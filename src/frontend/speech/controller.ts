@@ -2,7 +2,7 @@ import {speechPlaybackProgress,type SpeechPlaybackProgress} from './read-along.j
 import type { SpeechSettings } from "../../speech-config.js";
 import { DEFAULT_SPEECH_SETTINGS } from "../../speech-config.js";
 import { DELIVERY_ADAPTER_VERSION, formatSpeechDelivery } from "./delivery.js";
-import type { SpeechDirection } from "../../shared/speech-direction.js";
+import { sceneSpeechEnabled, type SpeechDirection } from "../../shared/speech-direction.js";
 import { resolveVoiceForParagraph } from "./voice-resolution.js";
 import { prepareSpeechText } from "../../shared/text-effects.js";
 import { SpeechTransportError, type TtsProfileSnapshot, type TtsTransport } from "./transport.js";
@@ -70,12 +70,19 @@ export type SpeechAudioElement = {
 export type SpeechControllerOptions = {
   transport: TtsTransport;
   onStatus?: (status: SpeechStatus) => void;
+  onDelivery?: (delivery: SpeechDeliveryReadout) => void;
   onProgress?: (progress:SpeechPlaybackProgress|null) => void;
   createAudio?: () => SpeechAudioElement;
   createObjectUrl?: (blob: Blob) => string;
   revokeObjectUrl?: (url: string) => void;
   maxCacheItems?: number;
   maxCacheBytes?: number;
+};
+
+export type SpeechDeliveryReadout = {
+  sceneAware: boolean;
+  selected: SpeechDirection | undefined;
+  last: { tag: string | null; source: "request" | "cache" } | null;
 };
 
 const DEFAULT_MAX_CACHE_ITEMS = 16;
@@ -133,6 +140,8 @@ export class SpeechController {
   private audioListeners:Array<{type:string;listener:()=>void}>=[];
   private loadedUrl:string|null=null;
   private readonly onStatus: (status: SpeechStatus) => void;
+  private readonly onDelivery: NonNullable<SpeechControllerOptions["onDelivery"]>;
+  private lastDelivery: SpeechDeliveryReadout["last"] = null;
   private readonly createAudio: () => SpeechAudioElement;
   private readonly createObjectUrl: (blob: Blob) => string;
   private readonly revokeObjectUrl: (url: string) => void;
@@ -169,6 +178,7 @@ export class SpeechController {
   constructor(options: SpeechControllerOptions) {
     this.transport = options.transport;
     this.onStatus = options.onStatus ?? (() => undefined);
+    this.onDelivery = options.onDelivery ?? (() => undefined);
     this.onProgress=options.onProgress??(()=>undefined);
     this.createAudio = options.createAudio ?? (() => new Audio());
     this.createObjectUrl = options.createObjectUrl ?? ((blob) => URL.createObjectURL(blob));
@@ -189,6 +199,7 @@ export class SpeechController {
     const voicesChanged = JSON.stringify({ ...previous, volume: 0, autoplay: false })
       !== JSON.stringify({ ...next, volume: 0, autoplay: false });
     if (voicesChanged) {
+      this.lastDelivery = null;
       // A profile/voice/delivery change invalidates everything synthesized so far.
       this.profileMemo.clear();
       this.stop("settings-changed");
@@ -223,6 +234,7 @@ export class SpeechController {
   onChatChanged(): void {
     if (this.disposed) return;
     this.cursor = null;
+    this.lastDelivery = null;
     this.stop("chat-changed");
     this.clearCache();
     this.publishBaseline();
@@ -235,7 +247,8 @@ export class SpeechController {
    */
   setCursor(cursor: SpeechCursor | null, options: { autoplay?: boolean } = {}): void {
     if (this.disposed) return;
-    if (cursor && this.cursor && sameCursorIdentity(this.cursor, cursor)){this.cursor=cursor;this.publishProgress();return;}
+    if (cursor && this.cursor && sameCursorIdentity(this.cursor, cursor)){this.cursor=cursor;this.publishDelivery();this.publishProgress();return;}
+    this.lastDelivery = null;
     this.cursor = cursor;
     this.stop("cursor-changed");
     this.publishBaseline();
@@ -349,7 +362,7 @@ export class SpeechController {
     if (this.disposed || myEpoch !== this.epoch) return;
 
     const spoken = prepareSpeechText(cursor.text);
-    const outbound = formatSpeechDelivery(spoken, cursor.text, this.settings, snapshot.model, cursor.speechDirection, cursor.poseExpressionId);
+    const { text: outbound, tag } = formatSpeechDelivery(spoken, cursor.text, this.settings, snapshot.model, cursor.speechDirection, cursor.poseExpressionId);
     const effectiveVoice = resolved.ref.voice || snapshot.voice;
     const key = [
       "v" + DELIVERY_ADAPTER_VERSION,
@@ -363,6 +376,8 @@ export class SpeechController {
     ].join("\u0000");
 
     const cached = this.cache.get(key);
+    this.lastDelivery = { tag, source: cached ? "cache" : "request" };
+    this.publishDelivery();
     if (cached) {
       if (this.inflight === abort) this.inflight = null;
       // LRU touch.
@@ -446,7 +461,7 @@ export class SpeechController {
         if (this.disposed || myEpoch !== this.epoch || abort.signal.aborted) return;
         const spoken = prepareSpeechText(nextCursor.text);
         if (!spoken.trim()) return;
-        const outbound = formatSpeechDelivery(spoken, nextCursor.text, this.settings, snapshot.model, nextCursor.speechDirection, nextCursor.poseExpressionId);
+        const { text: outbound } = formatSpeechDelivery(spoken, nextCursor.text, this.settings, snapshot.model, nextCursor.speechDirection, nextCursor.poseExpressionId);
         const effectiveVoice = ref.voice || snapshot.voice;
         const key = [
           "v" + DELIVERY_ADAPTER_VERSION,
@@ -542,7 +557,18 @@ export class SpeechController {
   private publish(status: SpeechStatus): void {
     this.status = status;
     this.onStatus(status);
+    this.publishDelivery();
     this.publishProgress();
+  }
+
+  private publishDelivery(): void {
+    const sceneAware = sceneSpeechEnabled(this.settings);
+    const eligible = this.eligible();
+    this.onDelivery({
+      sceneAware,
+      selected: sceneAware && eligible ? this.cursor?.speechDirection : undefined,
+      last: eligible ? this.lastDelivery : null,
+    });
   }
 
   private publishBaseline(): void {

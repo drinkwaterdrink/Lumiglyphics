@@ -96,23 +96,30 @@ export function formatSpeechDelivery(
   model: string,
   direction?: SpeechDirection,
   pose?: string | null,
-): string {
-  if (!deliveryTagAllowedForModel(settings.deliveryMode, model, settings.deliveryAllProviders)) return spoken;
+): { text: string; tag: string | null } {
+  const plain = { text: spoken, tag: null };
+  if (!deliveryTagAllowedForModel(settings.deliveryMode, model, settings.deliveryAllProviders)) return plain;
+  const prefix = (hint: string) => {
+    const text = formatOutboundText(spoken, settings.deliveryMode, hint);
+    return text === spoken ? plain : { text, tag: text.slice(0, text.indexOf("]") + 1) };
+  };
   const modern = /(?:^|[/:])gemini-3\.8-flash(?:-lite)?-tts$/i.test(model.trim());
   const manual = settings.deliveryTag.trim();
   if (manual) {
-    if (!modern) return formatOutboundText(spoken, settings.deliveryMode, manual);
+    if (!modern) return prefix(manual);
     const event = manual.toLowerCase().replace(/^[\[<]|[\]>]$/g, "").trim();
     const allowed = [...SPEECH_EVENTS, "cough", "giggle", "whispers", "whispering"];
-    return allowed.includes(event) ? `<${event}> ${spoken}` : spoken;
+    return allowed.includes(event) ? { text: `<${event}> ${spoken}`, tag: `<${event}>` } : plain;
   }
   if (sceneSpeechEnabled(settings)) {
     const validated = SpeechDirectionSchema.safeParse(direction);
-    if (!validated.success || !/(?:^|[/:])gemini-[\w.-]*tts(?:-preview)?$/i.test(model.trim())) return spoken;
+    if (!validated.success || !/(?:^|[/:])gemini-[\w.-]*tts(?:-preview)?$/i.test(model.trim())) return plain;
     const cue = validated.data;
     const legacyEvent = { laugh: "laughs", chuckle: "laughs", sigh: "sighs" } as const;
     const event = modern ? cue.event : (legacyEvent[cue.event as keyof typeof legacyEvent] ?? cue.event);
-    return insertSpeechEvent(spoken, cue, modern ? `<${event}>` : `[${event}]`);
+    const tag = modern ? `<${event}>` : `[${event}]`;
+    const text = insertSpeechEvent(spoken, cue, tag);
+    return text === spoken ? plain : { text, tag };
   }
-  return modern ? spoken : formatOutboundText(spoken, settings.deliveryMode, inferAutoDeliveryTag(original, pose));
+  return modern ? plain : prefix(inferAutoDeliveryTag(original, pose));
 }

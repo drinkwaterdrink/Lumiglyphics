@@ -64820,7 +64820,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.20-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.21-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -74364,27 +74364,34 @@ function inferAutoDeliveryTag(text3, poseExpressionId) {
   return "";
 }
 function formatSpeechDelivery(spoken, original, settings, model, direction, pose) {
+  const plain = { text: spoken, tag: null };
   if (!deliveryTagAllowedForModel(settings.deliveryMode, model, settings.deliveryAllProviders))
-    return spoken;
+    return plain;
+  const prefix = (hint) => {
+    const text3 = formatOutboundText(spoken, settings.deliveryMode, hint);
+    return text3 === spoken ? plain : { text: text3, tag: text3.slice(0, text3.indexOf("]") + 1) };
+  };
   const modern = /(?:^|[/:])gemini-3\.8-flash(?:-lite)?-tts$/i.test(model.trim());
   const manual = settings.deliveryTag.trim();
   if (manual) {
     if (!modern)
-      return formatOutboundText(spoken, settings.deliveryMode, manual);
+      return prefix(manual);
     const event = manual.toLowerCase().replace(/^[\[<]|[\]>]$/g, "").trim();
     const allowed = [...SPEECH_EVENTS, "cough", "giggle", "whispers", "whispering"];
-    return allowed.includes(event) ? `<${event}> ${spoken}` : spoken;
+    return allowed.includes(event) ? { text: `<${event}> ${spoken}`, tag: `<${event}>` } : plain;
   }
   if (sceneSpeechEnabled(settings)) {
     const validated = SpeechDirectionSchema.safeParse(direction);
     if (!validated.success || !/(?:^|[/:])gemini-[\w.-]*tts(?:-preview)?$/i.test(model.trim()))
-      return spoken;
+      return plain;
     const cue = validated.data;
     const legacyEvent = { laugh: "laughs", chuckle: "laughs", sigh: "sighs" };
     const event = modern ? cue.event : legacyEvent[cue.event] ?? cue.event;
-    return insertSpeechEvent(spoken, cue, modern ? `<${event}>` : `[${event}]`);
+    const tag = modern ? `<${event}>` : `[${event}]`;
+    const text3 = insertSpeechEvent(spoken, cue, tag);
+    return text3 === spoken ? plain : { text: text3, tag };
   }
-  return modern ? spoken : formatOutboundText(spoken, settings.deliveryMode, inferAutoDeliveryTag(original, pose));
+  return modern ? plain : prefix(inferAutoDeliveryTag(original, pose));
 }
 
 // src/frontend/speech/voice-resolution.ts
@@ -74529,6 +74536,8 @@ class SpeechController {
   audioListeners = [];
   loadedUrl = null;
   onStatus;
+  onDelivery;
+  lastDelivery = null;
   createAudio;
   createObjectUrl;
   revokeObjectUrl;
@@ -74559,6 +74568,9 @@ class SpeechController {
     this.onStatus = options.onStatus ?? (() => {
       return;
     });
+    this.onDelivery = options.onDelivery ?? (() => {
+      return;
+    });
     this.onProgress = options.onProgress ?? (() => {
       return;
     });
@@ -74580,6 +74592,7 @@ class SpeechController {
       this.audio.volume = next.volume;
     const voicesChanged = JSON.stringify({ ...previous, volume: 0, autoplay: false }) !== JSON.stringify({ ...next, volume: 0, autoplay: false });
     if (voicesChanged) {
+      this.lastDelivery = null;
       this.profileMemo.clear();
       this.stop("settings-changed");
       this.clearCache();
@@ -74617,6 +74630,7 @@ class SpeechController {
     if (this.disposed)
       return;
     this.cursor = null;
+    this.lastDelivery = null;
     this.stop("chat-changed");
     this.clearCache();
     this.publishBaseline();
@@ -74626,9 +74640,11 @@ class SpeechController {
       return;
     if (cursor && this.cursor && sameCursorIdentity(this.cursor, cursor)) {
       this.cursor = cursor;
+      this.publishDelivery();
       this.publishProgress();
       return;
     }
+    this.lastDelivery = null;
     this.cursor = cursor;
     this.stop("cursor-changed");
     this.publishBaseline();
@@ -74728,7 +74744,7 @@ class SpeechController {
     if (this.disposed || myEpoch !== this.epoch)
       return;
     const spoken = prepareSpeechText(cursor.text);
-    const outbound = formatSpeechDelivery(spoken, cursor.text, this.settings, snapshot.model, cursor.speechDirection, cursor.poseExpressionId);
+    const { text: outbound, tag } = formatSpeechDelivery(spoken, cursor.text, this.settings, snapshot.model, cursor.speechDirection, cursor.poseExpressionId);
     const effectiveVoice = resolved.ref.voice || snapshot.voice;
     const key = [
       "v" + DELIVERY_ADAPTER_VERSION,
@@ -74741,6 +74757,8 @@ class SpeechController {
       outbound
     ].join("\x00");
     const cached2 = this.cache.get(key);
+    this.lastDelivery = { tag, source: cached2 ? "cache" : "request" };
+    this.publishDelivery();
     if (cached2) {
       if (this.inflight === abort)
         this.inflight = null;
@@ -74821,7 +74839,7 @@ class SpeechController {
         const spoken = prepareSpeechText(nextCursor.text);
         if (!spoken.trim())
           return;
-        const outbound = formatSpeechDelivery(spoken, nextCursor.text, this.settings, snapshot.model, nextCursor.speechDirection, nextCursor.poseExpressionId);
+        const { text: outbound } = formatSpeechDelivery(spoken, nextCursor.text, this.settings, snapshot.model, nextCursor.speechDirection, nextCursor.poseExpressionId);
         const effectiveVoice = ref.voice || snapshot.voice;
         const key = [
           "v" + DELIVERY_ADAPTER_VERSION,
@@ -74907,7 +74925,17 @@ class SpeechController {
   publish(status) {
     this.status = status;
     this.onStatus(status);
+    this.publishDelivery();
     this.publishProgress();
+  }
+  publishDelivery() {
+    const sceneAware = sceneSpeechEnabled(this.settings);
+    const eligible = this.eligible();
+    this.onDelivery({
+      sceneAware,
+      selected: sceneAware && eligible ? this.cursor?.speechDirection : undefined,
+      last: eligible ? this.lastDelivery : null
+    });
   }
   publishBaseline() {
     if (this.disposed)
@@ -75090,6 +75118,9 @@ class SpeechController {
 // src/frontend/speech/ui.ts
 var DOCK_CSS = `
 ${VN_SHELL_PRESET_TOKENS_CSS}
+.tts-delivery { margin-top: 8px; font-size: 12px; overflow-wrap: anywhere; }
+.tts-delivery summary { display: list-item; padding: 10px 0; min-height: 40px; box-sizing: border-box; cursor: pointer; }
+.tts-delivery p { margin: 2px 0 6px; }
 :host {
   position: absolute;
   top: calc(58px + env(safe-area-inset-top, 0px));
@@ -75260,6 +75291,8 @@ class SpeechDock {
   progressWrap;
   progressBar;
   progressLabel;
+  selectedCue;
+  sentCue;
   enabled = false;
   overlayActive = false;
   playing = false;
@@ -75375,6 +75408,17 @@ class SpeechDock {
     timing.textContent = "Paragraph tracking · word timing unavailable";
     timing.style.cssText = "display:block;margin-top:4px;opacity:.8";
     this.progressWrap.append(this.progressLabel, this.progressBar, timing);
+    const delivery = document.createElement("details");
+    delivery.className = "tts-delivery";
+    const summary = document.createElement("summary");
+    summary.textContent = "Show speech tags";
+    const readout = document.createElement("div");
+    readout.setAttribute("aria-live", "polite");
+    this.selectedCue = document.createElement("p");
+    this.sentCue = document.createElement("p");
+    readout.append(this.selectedCue, this.sentCue);
+    delivery.append(summary, readout);
+    this.setDelivery({ sceneAware: false, selected: undefined, last: null });
     dock.addEventListener("click", (event) => event.stopPropagation());
     dock.addEventListener("keydown", (event) => {
       event.stopPropagation();
@@ -75383,7 +75427,7 @@ class SpeechDock {
         this.sync();
       }
     });
-    dock.append(head, controls, speedRow, this.statusEl, this.progressWrap);
+    dock.append(head, controls, speedRow, this.statusEl, this.progressWrap, delivery);
     shadow.append(style, dock);
     this.setStatus({ kind: "off" });
     this.sync();
@@ -75449,6 +75493,14 @@ class SpeechDock {
     const desc = describeStatus(status);
     this.statusEl.textContent = desc || (this.enabled ? "Ready to read current passage" : "Tap Start to read aloud");
     this.sync();
+  }
+  setDelivery({ sceneAware, selected, last }) {
+    const picked = selected ? `Sidecar picked ${selected.event} after “${selected.anchor}”` : sceneAware ? "No Sidecar cue for this passage yet." : "Scene-aware delivery is off or overridden.";
+    const sent = last ? `${last.source === "cache" ? "Cached take" : "Last TTS request"} · ${last.tag ?? "plain speech"}` : "Press Play to see what is sent.";
+    if (this.selectedCue.textContent !== picked)
+      this.selectedCue.textContent = picked;
+    if (this.sentCue.textContent !== sent)
+      this.sentCue.textContent = sent;
   }
   destroy() {
     this.host.remove();
@@ -76903,6 +76955,7 @@ function setupVisualNovelFrontend(baseContext) {
   let wasSpeechPlaying = false;
   speech = new SpeechController({
     transport: createSpeechTransport(),
+    onDelivery: (delivery) => speechDock.setDelivery(delivery),
     onProgress: (progress) => {
       const loaded = loadedReadingCursor.turn;
       const current = loaded && !stage.isReadingUserParagraph() ? speechCursorFor(loaded, stage.getState().currentParagraphIndex) : null;

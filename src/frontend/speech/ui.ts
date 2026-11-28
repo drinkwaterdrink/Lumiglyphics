@@ -1,5 +1,5 @@
 import {audioProgressFraction,type SpeechPlaybackProgress} from './read-along.js';
-import type { SpeechStatus } from "./controller.js";
+import type { SpeechDeliveryReadout, SpeechStatus } from "./controller.js";
 import { VN_SHELL_PRESET_TOKENS_CSS } from "../theme/palette-tokens.js";
 
 /**
@@ -20,6 +20,9 @@ export type SpeechDockOptions = {
 
 const DOCK_CSS = `
 ${VN_SHELL_PRESET_TOKENS_CSS}
+.tts-delivery { margin-top: 8px; font-size: 12px; overflow-wrap: anywhere; }
+.tts-delivery summary { display: list-item; padding: 10px 0; min-height: 40px; box-sizing: border-box; cursor: pointer; }
+.tts-delivery p { margin: 2px 0 6px; }
 :host {
   position: absolute;
   top: calc(58px + env(safe-area-inset-top, 0px));
@@ -189,6 +192,8 @@ export class SpeechDock {
   private readonly progressWrap:HTMLElement;
   private readonly progressBar:HTMLProgressElement;
   private readonly progressLabel:HTMLElement;
+  private readonly selectedCue: HTMLElement;
+  private readonly sentCue: HTMLElement;
   private enabled = false;
   private overlayActive = false;
   private playing = false;
@@ -304,6 +309,17 @@ export class SpeechDock {
     this.progressLabel=document.createElement('span');this.progressLabel.dataset.speechElapsed='';this.progressLabel.style.cssText='font-variant-numeric:tabular-nums;font-size:12px';
     const timing=document.createElement('small');timing.textContent='Paragraph tracking · word timing unavailable';timing.style.cssText='display:block;margin-top:4px;opacity:.8';
     this.progressWrap.append(this.progressLabel,this.progressBar,timing);
+    const delivery = document.createElement("details");
+    delivery.className = "tts-delivery";
+    const summary = document.createElement("summary");
+    summary.textContent = "Show speech tags";
+    const readout = document.createElement("div");
+    readout.setAttribute("aria-live", "polite");
+    this.selectedCue = document.createElement("p");
+    this.sentCue = document.createElement("p");
+    readout.append(this.selectedCue, this.sentCue);
+    delivery.append(summary, readout);
+    this.setDelivery({ sceneAware: false, selected: undefined, last: null });
     dock.addEventListener("click", (event) => event.stopPropagation());
     dock.addEventListener("keydown", (event) => {
       event.stopPropagation();
@@ -312,7 +328,7 @@ export class SpeechDock {
         this.sync();
       }
     });
-    dock.append(head, controls, speedRow, this.statusEl,this.progressWrap);
+    dock.append(head, controls, speedRow, this.statusEl,this.progressWrap, delivery);
     shadow.append(style, dock);
     this.setStatus({ kind: "off" });
     this.sync();
@@ -372,6 +388,15 @@ export class SpeechDock {
     const desc = describeStatus(status);
     this.statusEl.textContent = desc || (this.enabled ? "Ready to read current passage" : "Tap Start to read aloud");
     this.sync();
+  }
+
+  setDelivery({ sceneAware, selected, last }: SpeechDeliveryReadout): void {
+    const picked = selected ? `Sidecar picked ${selected.event} after “${selected.anchor}”`
+      : sceneAware ? "No Sidecar cue for this passage yet." : "Scene-aware delivery is off or overridden.";
+    const sent = last ? `${last.source === "cache" ? "Cached take" : "Last TTS request"} · ${last.tag ?? "plain speech"}`
+      : "Press Play to see what is sent.";
+    if (this.selectedCue.textContent !== picked) this.selectedCue.textContent = picked;
+    if (this.sentCue.textContent !== sent) this.sentCue.textContent = sent;
   }
 
   destroy(): void {

@@ -948,6 +948,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   let wasSpeechPlaying = false;
   speech = new SpeechController({
     transport: createSpeechTransport(),
+    onDelivery: delivery => speechDock.setDelivery(delivery),
     onProgress:progress=>{const loaded=loadedReadingCursor.turn;const current=loaded&&!stage.isReadingUserParagraph()?speechCursorFor(loaded,stage.getState().currentParagraphIndex):null;const valid=progressForCursor(progress,current);stage.setSpeechProgress(valid);speechDock.setProgress(valid);},
     onStatus: (status) => {
       speechDock.setStatus(status);

@@ -61,6 +61,8 @@ In **Settings → Audio → Speech**, enable speech, select a Gemini TTS profile
 
 Gemini 3.8 Flash TTS and Flash-Lite TTS use angle brackets for inline cues such as `<short pause>` and `<sigh>`. Earlier Gemini TTS profiles use bracket tags. Automatic cues require a recognized Gemini TTS model on the selected profile. Manual tags take priority. Gemini 3.8 manual tags are limited to supported inline cues such as `sigh`, `gasp`, or `short pause`.
 
+In the **Voice Reader**, open **Show speech tags** to see the Sidecar's cue and its placement in the current passage. Press Play to see the exact tag sent to the TTS route or used in a cached take. The readout shows the request. Listen to the take to judge how the model performed it.
+
 This feature uses the Lumiverse connection's existing text route. Sustained Gemini 3.8 delivery in `speech_metadata.style` requires structured metadata forwarding that the current extension transport does not expose. See the [Gemini speech-generation guide](https://aistudio.google.com/docs/speech-generation#prompting-guide).
 
 ## Truthful limitations (v1)

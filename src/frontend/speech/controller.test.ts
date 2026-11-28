@@ -110,6 +110,7 @@ function rig(options: { settings?: SpeechSettings; maxCacheItems?: number; maxCa
   const transport = new FakeTransport();
   const audio = new FakeAudio();
   const statuses: SpeechStatus[] = [];
+  const deliveries: import("./controller.js").SpeechDeliveryReadout[] = [];
   const progresses:Array<SpeechPlaybackProgress|null>=[];
   const created: string[] = [];
   const revoked: string[] = [];
@@ -117,6 +118,7 @@ function rig(options: { settings?: SpeechSettings; maxCacheItems?: number; maxCa
   const controller = new SpeechController({
     transport,
     onStatus: (status) => statuses.push(status),
+    onDelivery: delivery => deliveries.push(delivery),
     onProgress: progress=>progresses.push(progress),
     createAudio: () => audio,
     createObjectUrl: () => { const url = `blob:fake-${counter += 1}`; created.push(url); return url; },
@@ -126,7 +128,7 @@ function rig(options: { settings?: SpeechSettings; maxCacheItems?: number; maxCa
   });
   controller.setSettings(options.settings ?? enabledSettings());
   controller.setActive(true);
-  return { transport, audio, statuses, progresses, created, revoked, controller };
+  return { transport, audio, statuses, progresses, deliveries, created, revoked, controller };
 }
 
 /** Dispatch a play and settle up to the pending synthesize request. */
@@ -289,7 +291,7 @@ describe("profile revision refresh (updated_at cache keying)", () => {
 
 describe("delivery tag gating by actual profile model", () => {
   test("late Sidecar cue keeps current audio playing and changes the next synthesis", async () => {
-    const { transport, controller, audio } = rig({ settings: enabledSettings({ deliveryMode: "gemini-audio-tags", sceneAwareDelivery: true }) });
+    const { transport, controller, audio, deliveries } = rig({ settings: enabledSettings({ deliveryMode: "gemini-audio-tags", sceneAwareDelivery: true }) });
     transport.profiles.set("conn-n", snapshot("conn-n", { model: "gemini-3.8-flash-tts" }));
     const passage = { ...cursor(), text: "Wait… did you hear that?" };
     controller.setCursor(passage);
@@ -298,12 +300,19 @@ describe("delivery tag gating by actual profile model", () => {
     transport.requests[0]!.resolve(audioBlob());
     await done;
     controller.setCursor({ ...passage, speechDirection: { paragraphIndex: passage.paragraphIndex, anchor: "Wait…", event: "short pause" } });
+    expect(deliveries.at(-1)).toMatchObject({ selected: { event: "short pause" }, last: { tag: null, source: "request" } });
     expect(controller.getStatus().kind).toBe("playing");
     audio.emit("ended");
     const { done: replay } = await dispatchPlay(controller);
     expect(transport.requests[1]!.input.text).toBe("Wait… <short pause> did you hear that?");
+    expect(deliveries.at(-1)?.last).toEqual({ tag: "<short pause>", source: "request" });
     transport.requests[1]!.resolve(audioBlob());
     await replay;
+    audio.emit("ended");
+    await controller.playCurrent();
+    expect(deliveries.at(-1)?.last).toEqual({ tag: "<short pause>", source: "cache" });
+    controller.setCursor({ ...passage, paragraphIndex: passage.paragraphIndex + 1 });
+    expect(deliveries.at(-1)?.last).toBeNull();
     controller.dispose();
   });
   test("Gemini-family model on the selected profile gets the tag", async () => {
