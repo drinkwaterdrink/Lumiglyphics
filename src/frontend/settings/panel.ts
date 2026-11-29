@@ -669,7 +669,8 @@ export class VisualNovelSettingsPanel {
                 </div>
               </details>
             `, { id: "system-prompts", apply: true });
-    const tabs = SETTINGS_SECTIONS.map(({ id, label }) => `
+    const categories=SETTINGS_SECTIONS.filter(section=>section.id!=='characters');
+    const tabs = categories.map(({ id, label }) => `
           <button type="button" role="tab" id="tab-${id}" data-tab="${id}" aria-controls="pane-${id}" aria-selected="false" tabindex="-1" aria-labelledby="tab-${id}-label" aria-describedby="tab-${id}-summary">
             ${icon(ICONS[id])}<span data-tab-text><span id="tab-${id}-label" data-tab-label>${esc(label)}</span><span id="tab-${id}-summary" data-tab-summary></span></span>${id === "connections" ? '<span data-tab-dot data-level="loading" aria-hidden="true"></span>' : ""}<span data-tab-badge hidden></span>
           </button>`).join("");
@@ -686,7 +687,7 @@ export class VisualNovelSettingsPanel {
           <div id="settings-search-results" data-search-results hidden></div>
         </div><span data-status role="status" aria-live="polite"></span>
       </div>
-      <dialog data-category-dialog aria-label="Settings categories"><header><h2>All settings</h2><button type="button" data-close-categories aria-label="Close categories">×</button></header><div data-category-options>${SETTINGS_SECTIONS.map(section=>`<button type="button" data-page-link="${section.id==='sound'?'audio':section.id}">${esc(section.label)}<span>›</span></button>`).join('')}</div></dialog>
+      <dialog data-category-dialog aria-label="Settings categories"><header><h2>All settings</h2><button type="button" data-close-categories aria-label="Close categories">×</button></header><div data-category-options>${categories.map(section=>`<button type="button" data-page-link="${section.id==='sound'?'audio':section.id}">${esc(section.label)}<span>›</span></button>`).join('')}</div></dialog>
       <dialog data-leave-dialog aria-label="Unsaved changes"><h2>Unsaved changes</h2><p>Save this page, discard its edits, or stay here.</p><div data-actions><button type="button" data-leave-save data-primary>Save changes</button><button type="button" data-leave-discard>Discard</button><button type="button" data-leave-stay>Stay</button></div></dialog>
 
       <section data-setup aria-labelledby="setup-title" hidden>
@@ -877,7 +878,7 @@ export class VisualNovelSettingsPanel {
             <div data-generated-only>
               <label data-check ${find('Data saver','pause automatic images metered network calls activity')}><input name="dataSaverMode" type="checkbox"><span>Data saver<small>Off by default. Pause unsent automatic image calls. Saved artwork and prompt previews remain available. Approve individual pictures to generate them. Calls already sent may finish and bill.</small></span></label>
               <label data-field ${find("Image generation trigger", "image generation trigger per beat scene change only save tokens calls")}><span>When pictures generate</span><select name="imageGenerationTrigger"><option value="per-beat">Every visual beat (Default)</option><option value="scene-change">Scene change only (Reuse backdrop &amp; skip dialogue-only beats)</option></select><small>Every visual beat draws cues as planned. Scene change only generates once per new room or setting jump and reuses saved backdrops when revisiting.</small></label>
-              ${group("Prompt review", `<label data-check><input name="reviewImages" type="checkbox" /><span>Review before generating<small>Applies to the next image batch. Hold pictures to inspect and edit their prompts in the Image prompts panel. The inspector stays available in automatic mode.</small></span></label>`, { find: find("Prompt review", "inspect approve preview prompts automatic") })}
+              ${group("Prompt review", `<label data-check><input name="reviewImages" type="checkbox" /><span>Review before generating<small data-image-review-state></small></span></label>`, { find: find("Prompt review", "inspect approve preview prompts automatic") })}
               ${group("Pictures per reply", `
                 <fieldset aria-label="Pictures per reply">
                   ${segments("budgetPreset", BUDGET_PRESETS.map((preset) => ({ label: preset.label, value: preset.id })), true)}
@@ -983,13 +984,12 @@ export class VisualNovelSettingsPanel {
               ${this.pageLink('rules', '⚙️ Presentation rules')}
               ${this.pageLink('consistency', '🧬 Consistency & DNA')}
               ${this.pageLink('generation', '🎨 Model overrides')}
-              ${this.pageLink('characters', '👤 Characters & places')}
             </div>
             <section data-workspace-page="templates"><label data-check><input name="dynamicImageTemplates" type="checkbox"><span>Choose templates from story context<small>Only included templates are available. Budget and review remain independent.</small></span></label><div data-templates-mount ${find('Scene templates','manga ensemble character portrait dynamic prompt format')}></div></section>
             <section data-workspace-page="style">${sharedStyle}</section>
             <section data-workspace-page="rules"><div data-rules-mount ${find('Presentation rules','template preferences effects gentle off music quiet mute dialogue arrival priority scope remember')}></div></section>
             <section data-workspace-page="consistency">
-              <p>Generation references may be sent to the image model. Compatible picture reuse avoids a new image request. Display portraits are gallery assignments managed under Characters & places.</p>
+              <p>Generation references may be sent to the image model. Compatible picture reuse avoids a new image request. Manage display portrait assignments under Advanced → Saved cast &amp; location artwork.</p>
               ${group("Consistent characters", `
                 <label data-check><input name="referenceAnchoring" type="checkbox" /><span>Keep each character looking the same between pictures<small>Reuses a character's first portrait as a reference for later ones.</small></span></label>
                 <fieldset data-reference-source hidden>
@@ -1037,7 +1037,7 @@ export class VisualNovelSettingsPanel {
               </section>
             </section>
           `)}
-          ${pane("characters", `<div style="padding:12px;margin-bottom:12px;border:1px solid var(--set-border,#444);border-radius:10px;background:var(--set-field,#181925)"><strong>Tip: Character Folio & World Lens</strong><small>Character appearances, Cropper, Wardrobes, Locations, Items, and Documents now live directly in the reader's <strong>Cast (Character Folio)</strong> and <strong>Lens (World Lens)</strong> panels. Legacy controls below remain available for compatibility.</small></div><div data-character-tabs><button type="button" data-entity-tab="cast" aria-pressed="true">Characters</button><button type="button" data-entity-tab="places" aria-pressed="false">Places</button></div><div data-cast-mount ${find('Characters & places','cast npc character appearance outfits portrait gallery scan context voice')}></div><div data-places-mount hidden></div>`)}
+          ${pane("characters", `<p>Use Character Folio for character DNA and wardrobe, and World Lens for places, items, and documents. Use this page for saved portrait assignments, variant preferences, and location artwork management.</p><div data-character-tabs><button type="button" data-entity-tab="cast" aria-pressed="true">Characters</button><button type="button" data-entity-tab="places" aria-pressed="false">Places</button></div><div data-cast-mount ${find('Saved cast & location artwork','characters places cast appearance outfits portrait gallery scan context voice')}></div><div data-places-mount hidden></div>`)}
           ${pane("sound", `
             <section data-workspace-page="audio"><div data-page-links>${this.pageLink('speech')}${this.pageLink('music')}</div></section>
             ${group("Typewriter sound effects", `
@@ -1205,7 +1205,7 @@ export class VisualNovelSettingsPanel {
     this.root.querySelector<HTMLElement>('[data-all-settings]')!.hidden=next.id==='home';
     const back=this.root.querySelector<HTMLElement>('[data-all-settings]')!,backTitle=next.id==='speech'&&this.voiceReturn?'Character':settingsPage(next.parent??'home').title;
     back.querySelector('span')!.textContent=backTitle;back.setAttribute('aria-label',`Back to ${backTitle}`);
-    const category=next.section==='voice'?'sound':next.section;
+    const category=next.section==='characters'?'advanced':next.section==='voice'?'sound':next.section;
     for(const tab of this.root.querySelectorAll<HTMLButtonElement>('[data-tab]')){
       const active=tab.dataset.tab===category&&next.id!=='home';
       tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;
@@ -2612,6 +2612,12 @@ export class VisualNovelSettingsPanel {
     this.control<HTMLInputElement>("showPanelsMenu").checked = config.showPanelsMenu;
     this.control<HTMLInputElement>("referenceAnchoring").checked = config.referenceAnchoring;
     this.control<HTMLInputElement>("reviewImages").checked = config.reviewImages;
+    const reviewState=this.root.querySelector<HTMLElement>('[data-image-review-state]')!;
+    reviewState.textContent=config.reviewImages
+      ? "The next image batch waits for your approval in Art Studio."
+      : config.dataSaverMode
+        ? "Data Saver holds automatic image requests. You can approve individual pictures in Art Studio."
+        : "Eligible pictures start automatically. Turn this on to inspect and edit prompts before they generate.";
     this.control<HTMLInputElement>("dynamicImageTemplates").checked = config.dynamicImageTemplates;
     this.control<HTMLInputElement>("includeSimTrackerContext").checked = config.includeSimTrackerContext;
     this.setRadio("referenceSource", config.referenceSource);

@@ -11,7 +11,7 @@ export const SETTINGS_PAGES = [
  {id:'rules',section:'pictures',title:'Presentation rules',description:'Optional template, background, effect and music preferences.',parent:'images'},
  {id:'consistency',section:'pictures',title:'Consistency & reuse',description:'Generation references and compatible saved pictures.',parent:'images'},
  {id:'generation',section:'pictures',title:'Advanced generation',description:'Model-specific controls and image overrides.',parent:'images'},
- {id:'characters',section:'characters',title:'Characters & places',description:'Saved presentation guidance for this story.',parent:'home'},
+ {id:'characters',section:'characters',title:'Saved cast & location artwork',description:'Manage saved portrait assignments, preferred variants, and the location artwork library.',parent:'advanced'},
  {id:'audio',section:'sound',title:'Audio',description:'Speech, music and sound effects.',parent:'home'},
  {id:'music',section:'sound',title:'Music & sound',description:'Library and volume controls.',parent:'audio'},
  {id:'speech',section:'voice',title:'Speech',description:'Existing profiles and character voice overrides.',parent:'audio'},

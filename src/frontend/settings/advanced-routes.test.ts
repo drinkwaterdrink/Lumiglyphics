@@ -6,7 +6,7 @@ function render(){
  return {html:renderAdvancedRoutes(markup),groups,pages};
 }
 test('advanced routes retain every page, field name and navigation destination',()=>{
- const {html,pages}=render();expect(pages).toEqual(['parameters','filtering','css','storage','reset']);
+ const {html,pages}=render();expect(pages).toEqual(['parameters','filtering','css','storage','reset','characters']);
  expect([...html.matchAll(/data-workspace-page="([^"]+)"/g)].map(match=>match[1])).toEqual(['filtering','parameters','css','storage','reset']);
  expect([...html.matchAll(/name="([^"]+)"/g)].map(match=>match[1])).toEqual(['ignoredTags','displayRegexRules','parserParameters','customCss','audioDirectory','debugLogging']);
 });

@@ -8,6 +8,8 @@ The `0.2.23-beta.185` Phase 1 checkpoint adds direct Voice settings search and s
 
 The `0.2.24-beta.185` checkpoint adds Voice setup cues, Settings save-impact summaries, and an optional disclosure for earlier passages on the resume card.
 
+The `0.2.25-beta.185` checkpoint consolidates the Settings navigation around Folio and World Lens, retaining artwork records under Advanced. Image Settings now explains review and Data Saver behavior.
+
 1. Shipped in `0.2.12-beta.185`: Story DNA, autofill saves, speech consent, host lifecycle, and Director artwork targeting.
 2. Shipped in `0.2.13-beta.185`: source-grounded Sidecar and branch-aware story data.
 3. Shipped in `0.2.14-beta.185`: embedded Settings navigation, artwork lightbox focus, passage timeline and picker, camera intensity, presentation presets, and branch-aware bond banners.

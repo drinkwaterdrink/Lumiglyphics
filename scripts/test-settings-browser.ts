@@ -32,7 +32,7 @@ try {
   await settings.waitFor();
   await mkdir(".cache/ux-redesign", { recursive: true });
   const labels: Record<string, string> = { Look: "Appearance", Pictures: "Images", Sound: "Audio", Voice: "Audio" };
-  const pages: Record<string, string> = { Reading: "reading", Look: "appearance", Pictures: "images", Sound: "music", Voice: "speech", Connections: "connections", Advanced: "advanced", Appearance: "appearance", Images: "images", Audio: "audio", "Characters & places": "characters" };
+  const pages: Record<string, string> = { Reading: "reading", Look: "appearance", Pictures: "images", Sound: "music", Voice: "speech", Connections: "connections", Advanced: "advanced", Appearance: "appearance", Images: "images", Audio: "audio", "Saved cast & location artwork": "characters" };
   const tab = (name: string) => settings.getByRole("tab", { name: labels[name] ?? name, exact: true });
   const openPage = async (id: string) => page.evaluate(id => (window as any).settingsFixture.panel.openPage(id), id);
   const openTab = async (name: string) => openPage(pages[name] ?? name);

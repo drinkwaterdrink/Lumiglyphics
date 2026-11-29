@@ -9,7 +9,7 @@ export interface AdvancedRouteMarkup {
 export function renderAdvancedRoutes({group,find,more,pageLink}:AdvancedRouteMarkup):string {
  return `
             <p class="muted">Focused technical editors. Save each page explicitly; ordinary preferences save as you change them.</p>
-            <div data-page-links>${['parameters','filtering','css','storage','reset'].map(id=>pageLink(id)).join('')}</div>
+            <div data-page-links>${['parameters','filtering','css','storage','reset','characters'].map(id=>pageLink(id)).join('')}</div>
             <section data-workspace-page="filtering">${group("Text filtering", `
               <label data-field ${find("Ignored tags", "status inventory hide strip blocks filter")}><span>Ignored tags</span><input name="ignoredTags" type="text" placeholder="status, stats, system, inventory" /><small>Comma-separated tag names. Removes the whole matching block from dialogue and image planning.</small>${more("For example status, inventory, WORLD_VOICE. Multiline blocks are removed too. Recognized status blocks stay available as plain-text cards in Panels. The chat message is not edited.")}</label>
               <label data-field ${find("Display regex rules", "regex replace formatting dialogue pattern")}><span>Display regex rules</span><textarea name="displayRegexRules" spellcheck="false" placeholder="/§([^§]+)§/g => <em class=&quot;vn-transmission&quot;>$1</em>"></textarea><small>One rule per line: <code>/pattern/flags =&gt; replacement</code>. Dialogue formatting only.</small>${more("<code>pattern =&gt; replacement</code> also works. An empty replacement hides a match from dialogue, not from image planning. Only safe inline formatting renders here. For full HTML/SVG cards, open Panels in the novel view.")}</label>

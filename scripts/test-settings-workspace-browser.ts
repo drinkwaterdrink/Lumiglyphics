@@ -14,6 +14,15 @@ try{
  assert.deepEqual(await settings.locator('[data-home-categories] button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('data-page-link'))),
   ['reading','look','audio','pictures','connections','advanced']);
  assert.deepEqual(await settings.locator('[data-settings-home-group] h2').allTextContents(),['Reading','Look & sound','Artwork','Setup & advanced']);
+ assert.equal(await settings.locator('[data-tablist] [data-tab="characters"]').count(),0);
+ assert.equal(await settings.locator('[data-category-options] [data-page-link="characters"]').count(),0);
+ await settings.locator('[data-home-categories] [data-page-link="advanced"]').click();
+ await settings.getByRole('button',{name:/^Saved cast & location artwork/}).click();
+ assert.equal(await settings.locator('[data-cast-mount]').isVisible(),true);
+ await settings.getByRole('button',{name:'Places',exact:true}).click();
+ assert.equal(await settings.locator('[data-places-mount]').isVisible(),true);
+ await settings.getByRole('button',{name:'Back to Advanced',exact:true}).click();
+ assert.equal(await settings.locator('[data-pane="advanced"]').isVisible(),true);
  await settings.locator('[data-toggle-search]').click();
  await settings.getByRole('searchbox',{name:'Search Lumiglyphics',exact:true}).fill('Delivery style');
  await settings.locator('[data-search-result="speech:delivery-mode"]').click();
@@ -53,6 +62,15 @@ try{
  await settings.locator('[data-home-categories] [data-page-link="pictures"]').click();
  assert.equal(await settings.locator('[name="maxImagesPerTurn"]').count(),1);
  const saver=settings.locator('[name="dataSaverMode"]');assert.equal(await saver.isChecked(),false);await saver.check();assert.equal(await page.evaluate(()=>(window as any).settingsFixture.patches.at(-1).dataSaverMode),true);await saver.uncheck();assert.equal(await page.evaluate(()=>(window as any).settingsFixture.patches.at(-1).dataSaverMode),false);
+ const review=settings.locator('[name="reviewImages"]');
+ await review.uncheck();
+ assert.match(await settings.locator('[data-image-review-state]').innerText(),/start automatically/);
+ await saver.check();
+ assert.match(await settings.locator('[data-image-review-state]').innerText(),/Data Saver holds/);
+ await review.check();
+ assert.match(await settings.locator('[data-image-review-state]').innerText(),/waits for your approval/);
+ await saver.uncheck();
+ assert.equal(await settings.locator('[data-pane="pictures"] [data-page-link="characters"]:visible').count(),0);
 
  assert.equal(await settings.locator('[name="imageOutputAspectRatio"]').isVisible(),true);
  await page.screenshot({path:'.cache/settings-workspace/images-mobile.png',fullPage:true});
