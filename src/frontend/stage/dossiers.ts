@@ -6,6 +6,8 @@ import {stripTextEffectTags} from '../../shared/text-effects.js';
 import {availableInteractionVerbs,buildInteractionDraft,buildSyntheticInteractionDraft,mergeInteractionDraft,type DraftMergeMode,type InteractionDraft} from '../../shared/scene-interactions.js';
 import {referenceEntriesWithHistory,dossierWithHistory,selectEarlierDossier,normalizeTooltipPreferences,linkEntityMentions,createReferenceLinkBudget,eligibleEntities,selectReaderDossier,entityOverride,applyOverrideFactEdits,type TooltipPreferences} from '../../shared/dossiers.js';
 import {referenceHistoryFor,type ReferenceHistory} from '../../shared/reference-history.js';
+import {isOccurrenceSuppressed,occurrenceCorrectionKey,type ReferenceOccurrenceCorrection} from '../../shared/reference-corrections.js';
+import {advanceWorldLensCheckpoint,computeWorldLensChanges,type WorldLensChangeEvent,type WorldLensCheckpoint} from '../../shared/world-lens-changes.js';
 import {samePresentationTurn,type ReaderPresentation,type PresentationEntity,type PresentationSnapshot} from '../../shared/presentation-entities.js';
 import {parseReaderPresentation,presentationTurnKey,createPresentationCursor} from '../../shared/presentation-selectors.js';
 import {
@@ -37,6 +39,9 @@ export class StageDossiers {
  private tooltipPopover:HTMLElement|null=null;
  private tooltipDismissCleanup:(()=>void)|null=null;
  private tooltipHolding=false;
+ private readonly occurrenceCorrections=new Map<string,ReferenceOccurrenceCorrection>();
+ private readonly worldLensCheckpoints=new Map<string,WorldLensCheckpoint>();
+ private jumpToParagraphHandler?:(paragraphIndex:number)=>void;
  private trackPill:HTMLElement|null=null;
  private trackCleanup:(()=>void)|null=null;
  private documentAssets:Record<string,DocumentAssetView>={};
@@ -216,6 +221,7 @@ export class StageDossiers {
   if(this.folioOpener)this.card.setFolioOpener((charName)=>{this.npcActionToolsHandler?.(this.buildNpcActionTools(charName),charName);this.workspace?.open('character');this.folioOpener?.(charName);});
   workspace.register('story',{element:this.card.host,hideAtHome:true,enter:()=>this.openReferences(),leave:()=>this.card.close(),back:()=>this.card.back()});
  }
+ setParagraphJumper(handler:(paragraphIndex:number)=>void):void{this.jumpToParagraphHandler=handler;}
  private folioOpener?: (charName: string) => void;
  private npcActionToolsHandler?: (tools: { drafts: InteractionDraft[]; current: () => string; focus: () => void; apply: (draft: InteractionDraft, mode: DraftMergeMode) => boolean } | null, charName?: string) => void;
  setNpcActionToolsHandler(fn: (tools: { drafts: InteractionDraft[]; current: () => string; focus: () => void; apply: (draft: InteractionDraft, mode: DraftMergeMode) => boolean } | null, charName?: string) => void): void {
@@ -347,6 +353,31 @@ export class StageDossiers {
      this.characterDnaSaver?.(nextDna);
      if(this.card.isOpen())this.card.setSceneHubContext(this.buildSceneHubContext(this.snapshot()));
    }}:{}),
+   ...(snapshot?(()=>{
+    const chatId=snapshot.at.key.chatId;
+    const branchKey=`${snapshot.at.key.sourceFingerprint}:${snapshot.at.key.revision}`;
+    const currentIdx=Math.max(0,this.index);
+    const events:WorldLensChangeEvent[]=[];
+    if(activePlace){
+     events.push({id:`loc:${activePlace.id}`,kind:'location',label:activePlace.name,detail:activePlace.facts[0]?.value??'',paragraphIndex:activePlace.firstParagraph??0,sourceFingerprint:snapshot.at.key.sourceFingerprint,revision:snapshot.at.key.revision});
+    }
+    for(const e of eligible){
+     if(e.kind==='npc'){
+      const outfitFact=e.facts.find(f=>f.field==='outfit');
+      if(outfitFact){
+       events.push({id:`outfit:${e.id}:${outfitFact.id}`,kind:'outfit',label:e.name,detail:outfitFact.value,paragraphIndex:outfitFact.revealedAt?.paragraphIndex??e.firstParagraph??0,sourceFingerprint:snapshot.at.key.sourceFingerprint,revision:snapshot.at.key.revision});
+      }
+     }else if(e.kind==='object'){
+      events.push({id:`item:${e.id}`,kind:'item',label:e.name,detail:e.facts[0]?.value??'',paragraphIndex:e.firstParagraph??0,sourceFingerprint:snapshot.at.key.sourceFingerprint,revision:snapshot.at.key.revision});
+     }
+    }
+    const changesSinceLastVisit=computeWorldLensChanges(events,this.worldLensCheckpoints.get(chatId),currentIdx,branchKey);
+    this.worldLensCheckpoints.set(chatId,advanceWorldLensCheckpoint(chatId,branchKey,currentIdx,events));
+    return {
+     changesSinceLastVisit,
+     ...(this.jumpToParagraphHandler?{onJumpToParagraph:(paragraphIndex:number)=>{this.card.close();this.jumpToParagraphHandler?.(paragraphIndex);}}:{}),
+    };
+   })():{}),
   };
  }
  private mergedTrayEntries(snapshot:PresentationSnapshot|undefined) {
@@ -684,6 +715,29 @@ export class StageDossiers {
   };
   if(microRow.childElementCount>0)pop.append(head,body,microRow,cta);
   else pop.append(head,body,cta);
+  const refActions=document.createElement('div');
+  refActions.className='vn-inline-tooltip-actions';
+  refActions.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;';
+  const surfaceText=(trigger.textContent??entity.name).trim();
+  const occurrenceIndex=Math.max(0,Number(trigger.dataset.refOccurrence??0)||0);
+  const anchor={sourceFingerprint:snapshot.at.key.sourceFingerprint,paragraphIndex:Math.max(0,this.index),occurrenceIndex,surfaceText};
+  const makeRefBtn=(label:string,attr:string,onClick:()=>void):HTMLButtonElement=>{
+   const b=document.createElement('button');b.type='button';b.className='vn-inline-tooltip-micro';b.textContent=label;b.setAttribute(attr,'');b.onclick=e=>{e.stopPropagation();onClick();};return b;
+  };
+  refActions.append(
+   makeRefBtn('Show source','data-ref-show-source',()=>{this.dismissTooltipPopover();this.open(id,trigger,true);}),
+   makeRefBtn('Hide this mention','data-ref-hide-mention',()=>{
+    this.occurrenceCorrections.set(occurrenceCorrectionKey(anchor),{anchor,kind:'hide',source:'user',updatedAt:new Date().toISOString()});
+    this.dismissTooltipPopover();
+    this.refresh(this.index);
+   }),
+   makeRefBtn('Wrong entity','data-ref-wrong-entity',()=>{
+    this.occurrenceCorrections.set(occurrenceCorrectionKey(anchor),{anchor,kind:'wrong_entity',source:'user',updatedAt:new Date().toISOString()});
+    this.dismissTooltipPopover();
+    this.refresh(this.index);
+   }),
+  );
+  pop.append(refActions);
    if(entity.kind==='npc'&&this.folioOpener){
     const folio=document.createElement('button');
     folio.type='button';
@@ -728,12 +782,26 @@ export class StageDossiers {
   const visibleDocs=visibleStoryDocuments(this.presentation?.documents??[],Math.max(0,index));
   const docEntityIds=new Set(eligible.filter(e=>e.kind==='object'&&Boolean(this.matchStoryDocument(e,visibleDocs))).map(e=>e.id));
   const salient=this.salientByParagraph.get(index)??new Set<string>();
-  const anchors=linkEntityMentions(this.text.textContent??'',snapshot.entities,this.prefs,snapshot.at.key.chatId,Math.min(this.prefs.maxLinksPerParagraph,24-used),protectedEntityRanges(this.text),this.prefs.linking==='important'?priorIds:new Set(),salient);
+  const rawText=this.text.textContent??'';
+  const rawAnchors=linkEntityMentions(rawText,snapshot.entities,this.prefs,snapshot.at.key.chatId,Math.min(this.prefs.maxLinksPerParagraph,24-used),protectedEntityRanges(this.text),this.prefs.linking==='important'?priorIds:new Set(),salient);
+  const surfaceCounts=new Map<string,number>();
+  const keptOccurrences:number[]=[];
+  const anchors=rawAnchors.filter(a=>{
+   const surface=rawText.slice(a.start,a.end).trim();
+   const key=surface.toLowerCase();
+   const occ=surfaceCounts.get(key)??0;
+   surfaceCounts.set(key,occ+1);
+   const suppressed=isOccurrenceSuppressed({sourceFingerprint:snapshot.at.key.sourceFingerprint,paragraphIndex:Math.max(0,index),occurrenceIndex:occ,surfaceText:surface},this.occurrenceCorrections);
+   if(!suppressed)keptOccurrences.push(occ);
+   return !suppressed;
+  });
   applyEntityAnchors(this.text,anchors,(id,trigger)=>this.showTooltipPopover(id,trigger),id=>{
    const raw=selectReaderDossier(id,snapshot,'brief',this.prefs.fieldGroups);
    const edited=raw?applyOverrideFactEdits(raw,entityOverride(this.prefs,snapshot.at.key.chatId,raw.entity)):undefined;
    return edited?.facts[0]?.value??'View established story information';
   },id=>docEntityIds.has(id));
+  const renderedButtons=this.text.querySelectorAll<HTMLElement>('[data-vn-entity]');
+  renderedButtons.forEach((btn,i)=>{if(keptOccurrences[i]!==undefined)btn.dataset.refOccurrence=String(keptOccurrences[i]);});
  }
  private resolveVisualContext(entity:PresentationEntity):DossierVisualContext {
   const snapshot=this.snapshot();

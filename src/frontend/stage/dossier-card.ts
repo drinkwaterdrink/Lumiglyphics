@@ -64,6 +64,8 @@ export interface DossierSceneHubContext {
   actionsEnabled?: boolean | undefined;
   onDraftAction?: ((text: string) => void) | undefined;
   onJumpToMessage?: ((messageId: string) => void) | undefined;
+  onJumpToParagraph?: ((paragraphIndex: number) => void) | undefined;
+  changesSinceLastVisit?: ReadonlyArray<import('../../shared/world-lens-changes.js').WorldLensChangeEvent> | undefined;
 }
 
 const VALID_DOC_KINDS = new Set<StoryDocumentKind>([
@@ -1488,7 +1490,27 @@ export class DossierCard {
           bannerOverlay.append(pinLocBtn);
         }
         banner.append(bannerOverlay);
+        let changesCard: HTMLElement | null = null;
+        const changes = this.sceneHubContext?.changesSinceLastVisit ?? [];
+        if (changes.length > 0) {
+          changesCard = document.createElement('div');
+          changesCard.className = 'world-lens-section';
+          changesCard.dataset.worldLensChanges = '';
+          const chTitle = document.createElement('h4');
+          chTitle.textContent = 'Changes since last visit';
+          changesCard.append(chTitle);
+          for (const ch of changes) {
+            const rowBtn = document.createElement('button');
+            rowBtn.type = 'button';
+            rowBtn.className = 'world-lens-cta';
+            rowBtn.style.cssText = 'display:block;width:100%;text-align:left;margin-top:4px;';
+            rowBtn.textContent = `[${ch.kind}] ${ch.label}${ch.detail ? ` — ${ch.detail}` : ''} (Passage ${ch.paragraphIndex + 1})`;
+            rowBtn.onclick = () => this.sceneHubContext?.onJumpToParagraph?.(ch.paragraphIndex);
+            changesCard.append(rowBtn);
+          }
+        }
         sceneHub.append(banner);
+        if (changesCard) sceneHub.append(changesCard);
 
         const castWrap = document.createElement('div');
         castWrap.className = 'world-scene-cast';

@@ -32363,6 +32363,79 @@ function referenceEntries(snapshot, prefs, query = "", kind = "all") {
   }).sort((a, b) => Number(b.pinned) - Number(a.pinned) || Number(b.current) - Number(a.current) || a.entity.name.localeCompare(b.entity.name));
 }
 
+// src/shared/reference-corrections.ts
+var ReferenceOccurrenceAnchorSchema = exports_external.object({
+  sourceFingerprint: exports_external.string().min(1).max(256),
+  paragraphIndex: exports_external.number().int().nonnegative(),
+  occurrenceIndex: exports_external.number().int().nonnegative(),
+  surfaceText: exports_external.string().min(1).max(200)
+}).strict();
+var ReferenceOccurrenceCorrectionSchema = exports_external.object({
+  anchor: ReferenceOccurrenceAnchorSchema,
+  kind: exports_external.enum(["hide", "wrong_entity"]),
+  source: exports_external.literal("user"),
+  updatedAt: exports_external.string().min(1)
+}).strict();
+function occurrenceCorrectionKey(anchor2) {
+  return [
+    anchor2.sourceFingerprint,
+    String(anchor2.paragraphIndex),
+    String(anchor2.occurrenceIndex),
+    anchor2.surfaceText.trim().toLowerCase()
+  ].join("\x00");
+}
+function isOccurrenceSuppressed(anchor2, corrections) {
+  const entry = corrections.get(occurrenceCorrectionKey(anchor2));
+  return entry?.kind === "hide" || entry?.kind === "wrong_entity";
+}
+
+// src/shared/world-lens-changes.ts
+var WorldLensChangeKindSchema = exports_external.enum([
+  "location",
+  "outfit",
+  "relationship",
+  "item",
+  "thread"
+]);
+var WorldLensChangeEventSchema = exports_external.object({
+  id: exports_external.string().min(1).max(200),
+  kind: WorldLensChangeKindSchema,
+  label: exports_external.string().min(1).max(160),
+  detail: exports_external.string().max(240),
+  paragraphIndex: exports_external.number().int().nonnegative(),
+  sourceFingerprint: exports_external.string().min(1).max(256),
+  revision: exports_external.number().int().nonnegative()
+}).strict();
+function worldLensEventKey(event) {
+  return `${event.kind}:${event.label.trim().toLowerCase()}:${event.paragraphIndex}`;
+}
+function computeWorldLensChanges(events, checkpoint, currentParagraphIndex, branchKey, limit = 6) {
+  const reached = events.filter((event) => event.paragraphIndex <= currentParagraphIndex);
+  const deduped = new Map;
+  for (const event of reached) {
+    const key = worldLensEventKey(event);
+    const existing = deduped.get(key);
+    if (!existing || event.revision >= existing.revision) {
+      deduped.set(key, event);
+    }
+  }
+  const latest = [...deduped.values()].sort((a, b) => b.paragraphIndex - a.paragraphIndex);
+  if (!checkpoint || checkpoint.branchKey !== branchKey) {
+    return latest.slice(0, limit);
+  }
+  const seen = new Set(checkpoint.seenKeys);
+  return latest.filter((event) => !seen.has(worldLensEventKey(event))).slice(0, limit);
+}
+function advanceWorldLensCheckpoint(chatId, branchKey, currentParagraphIndex, events) {
+  const seenKeys = Array.from(new Set(events.filter((event) => event.paragraphIndex <= currentParagraphIndex).map((event) => worldLensEventKey(event)))).slice(-64);
+  return {
+    chatId,
+    branchKey,
+    lastVisitedParagraphIndex: currentParagraphIndex,
+    seenKeys
+  };
+}
+
 // src/frontend/stage/entity-anchors.ts
 function clearEntityAnchors(root) {
   const buttons = [...root.querySelectorAll("[data-entity-anchor]")];
@@ -35241,7 +35314,28 @@ class DossierCard {
           bannerOverlay.append(pinLocBtn);
         }
         banner.append(bannerOverlay);
+        let changesCard = null;
+        const changes = this.sceneHubContext?.changesSinceLastVisit ?? [];
+        if (changes.length > 0) {
+          changesCard = document.createElement("div");
+          changesCard.className = "world-lens-section";
+          changesCard.dataset.worldLensChanges = "";
+          const chTitle = document.createElement("h4");
+          chTitle.textContent = "Changes since last visit";
+          changesCard.append(chTitle);
+          for (const ch of changes) {
+            const rowBtn = document.createElement("button");
+            rowBtn.type = "button";
+            rowBtn.className = "world-lens-cta";
+            rowBtn.style.cssText = "display:block;width:100%;text-align:left;margin-top:4px;";
+            rowBtn.textContent = `[${ch.kind}] ${ch.label}${ch.detail ? ` — ${ch.detail}` : ""} (Passage ${ch.paragraphIndex + 1})`;
+            rowBtn.onclick = () => this.sceneHubContext?.onJumpToParagraph?.(ch.paragraphIndex);
+            changesCard.append(rowBtn);
+          }
+        }
         sceneHub.append(banner);
+        if (changesCard)
+          sceneHub.append(changesCard);
         const castWrap = document.createElement("div");
         castWrap.className = "world-scene-cast";
         const castTitle = document.createElement("div");
@@ -36641,6 +36735,9 @@ class StageDossiers {
   tooltipPopover = null;
   tooltipDismissCleanup = null;
   tooltipHolding = false;
+  occurrenceCorrections = new Map;
+  worldLensCheckpoints = new Map;
+  jumpToParagraphHandler;
   trackPill = null;
   trackCleanup = null;
   documentAssets = {};
@@ -36878,6 +36975,9 @@ class StageDossiers {
       });
     workspace.register("story", { element: this.card.host, hideAtHome: true, enter: () => this.openReferences(), leave: () => this.card.close(), back: () => this.card.back() });
   }
+  setParagraphJumper(handler) {
+    this.jumpToParagraphHandler = handler;
+  }
   folioOpener;
   npcActionToolsHandler;
   setNpcActionToolsHandler(fn) {
@@ -37009,7 +37109,35 @@ class StageDossiers {
         this.characterDnaSaver?.(nextDna);
         if (this.card.isOpen())
           this.card.setSceneHubContext(this.buildSceneHubContext(this.snapshot()));
-      } } : {}
+      } } : {},
+      ...snapshot ? (() => {
+        const chatId = snapshot.at.key.chatId;
+        const branchKey = `${snapshot.at.key.sourceFingerprint}:${snapshot.at.key.revision}`;
+        const currentIdx = Math.max(0, this.index);
+        const events = [];
+        if (activePlace) {
+          events.push({ id: `loc:${activePlace.id}`, kind: "location", label: activePlace.name, detail: activePlace.facts[0]?.value ?? "", paragraphIndex: activePlace.firstParagraph ?? 0, sourceFingerprint: snapshot.at.key.sourceFingerprint, revision: snapshot.at.key.revision });
+        }
+        for (const e of eligible) {
+          if (e.kind === "npc") {
+            const outfitFact = e.facts.find((f) => f.field === "outfit");
+            if (outfitFact) {
+              events.push({ id: `outfit:${e.id}:${outfitFact.id}`, kind: "outfit", label: e.name, detail: outfitFact.value, paragraphIndex: outfitFact.revealedAt?.paragraphIndex ?? e.firstParagraph ?? 0, sourceFingerprint: snapshot.at.key.sourceFingerprint, revision: snapshot.at.key.revision });
+            }
+          } else if (e.kind === "object") {
+            events.push({ id: `item:${e.id}`, kind: "item", label: e.name, detail: e.facts[0]?.value ?? "", paragraphIndex: e.firstParagraph ?? 0, sourceFingerprint: snapshot.at.key.sourceFingerprint, revision: snapshot.at.key.revision });
+          }
+        }
+        const changesSinceLastVisit = computeWorldLensChanges(events, this.worldLensCheckpoints.get(chatId), currentIdx, branchKey);
+        this.worldLensCheckpoints.set(chatId, advanceWorldLensCheckpoint(chatId, branchKey, currentIdx, events));
+        return {
+          changesSinceLastVisit,
+          ...this.jumpToParagraphHandler ? { onJumpToParagraph: (paragraphIndex) => {
+            this.card.close();
+            this.jumpToParagraphHandler?.(paragraphIndex);
+          } } : {}
+        };
+      })() : {}
     };
   }
   mergedTrayEntries(snapshot) {
@@ -37477,6 +37605,37 @@ class StageDossiers {
       pop.append(head, body2, microRow, cta);
     else
       pop.append(head, body2, cta);
+    const refActions = document.createElement("div");
+    refActions.className = "vn-inline-tooltip-actions";
+    refActions.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;";
+    const surfaceText = (trigger.textContent ?? entity.name).trim();
+    const occurrenceIndex = Math.max(0, Number(trigger.dataset.refOccurrence ?? 0) || 0);
+    const anchor2 = { sourceFingerprint: snapshot.at.key.sourceFingerprint, paragraphIndex: Math.max(0, this.index), occurrenceIndex, surfaceText };
+    const makeRefBtn = (label, attr, onClick) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "vn-inline-tooltip-micro";
+      b.textContent = label;
+      b.setAttribute(attr, "");
+      b.onclick = (e) => {
+        e.stopPropagation();
+        onClick();
+      };
+      return b;
+    };
+    refActions.append(makeRefBtn("Show source", "data-ref-show-source", () => {
+      this.dismissTooltipPopover();
+      this.open(id8, trigger, true);
+    }), makeRefBtn("Hide this mention", "data-ref-hide-mention", () => {
+      this.occurrenceCorrections.set(occurrenceCorrectionKey(anchor2), { anchor: anchor2, kind: "hide", source: "user", updatedAt: new Date().toISOString() });
+      this.dismissTooltipPopover();
+      this.refresh(this.index);
+    }), makeRefBtn("Wrong entity", "data-ref-wrong-entity", () => {
+      this.occurrenceCorrections.set(occurrenceCorrectionKey(anchor2), { anchor: anchor2, kind: "wrong_entity", source: "user", updatedAt: new Date().toISOString() });
+      this.dismissTooltipPopover();
+      this.refresh(this.index);
+    }));
+    pop.append(refActions);
     if (entity.kind === "npc" && this.folioOpener) {
       const folio = document.createElement("button");
       folio.type = "button";
@@ -37533,12 +37692,30 @@ class StageDossiers {
     const visibleDocs = visibleStoryDocuments(this.presentation?.documents ?? [], Math.max(0, index));
     const docEntityIds = new Set(eligible.filter((e) => e.kind === "object" && Boolean(this.matchStoryDocument(e, visibleDocs))).map((e) => e.id));
     const salient = this.salientByParagraph.get(index) ?? new Set;
-    const anchors = linkEntityMentions(this.text.textContent ?? "", snapshot.entities, this.prefs, snapshot.at.key.chatId, Math.min(this.prefs.maxLinksPerParagraph, 24 - used), protectedEntityRanges(this.text), this.prefs.linking === "important" ? priorIds : new Set, salient);
+    const rawText = this.text.textContent ?? "";
+    const rawAnchors = linkEntityMentions(rawText, snapshot.entities, this.prefs, snapshot.at.key.chatId, Math.min(this.prefs.maxLinksPerParagraph, 24 - used), protectedEntityRanges(this.text), this.prefs.linking === "important" ? priorIds : new Set, salient);
+    const surfaceCounts = new Map;
+    const keptOccurrences = [];
+    const anchors = rawAnchors.filter((a) => {
+      const surface = rawText.slice(a.start, a.end).trim();
+      const key = surface.toLowerCase();
+      const occ = surfaceCounts.get(key) ?? 0;
+      surfaceCounts.set(key, occ + 1);
+      const suppressed = isOccurrenceSuppressed({ sourceFingerprint: snapshot.at.key.sourceFingerprint, paragraphIndex: Math.max(0, index), occurrenceIndex: occ, surfaceText: surface }, this.occurrenceCorrections);
+      if (!suppressed)
+        keptOccurrences.push(occ);
+      return !suppressed;
+    });
     applyEntityAnchors(this.text, anchors, (id8, trigger) => this.showTooltipPopover(id8, trigger), (id8) => {
       const raw = selectReaderDossier(id8, snapshot, "brief", this.prefs.fieldGroups);
       const edited = raw ? applyOverrideFactEdits(raw, entityOverride(this.prefs, snapshot.at.key.chatId, raw.entity)) : undefined;
       return edited?.facts[0]?.value ?? "View established story information";
     }, (id8) => docEntityIds.has(id8));
+    const renderedButtons = this.text.querySelectorAll("[data-vn-entity]");
+    renderedButtons.forEach((btn, i) => {
+      if (keptOccurrences[i] !== undefined)
+        btn.dataset.refOccurrence = String(keptOccurrences[i]);
+    });
   }
   resolveVisualContext(entity) {
     const snapshot = this.snapshot();
@@ -47999,6 +48176,10 @@ class VnStage {
       }
     }, onDocumentToggle, onDossierToggle, () => null);
     this.dossiers.connectWorkspace(this.workspace, shell);
+    this.dossiers.setParagraphJumper((idx) => {
+      this.jumpToParagraph(idx);
+      this.focus();
+    });
     this.dossiers.setLightboxOpener((src, title) => FullscreenLightbox.open({ src, title, subtitle: "Document Close-up Inspection", themeSource: this.root }));
     this.composeToggle = this.themeRoot.querySelector("[data-vn-compose-toggle]");
     this.composeBadge = this.themeRoot.querySelector("[data-vn-compose-badge]");
@@ -65708,7 +65889,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.31-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.32-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -76068,6 +76249,7 @@ class SpeechController {
   onStatus;
   onDelivery;
   lastDelivery = null;
+  lastAuditionMeta = null;
   lastTagMarker;
   createAudio;
   createObjectUrl;
@@ -76243,7 +76425,7 @@ class SpeechController {
       });
       return;
     }
-    if (this.playState === "paused" && this.loadedKey !== null && this.audio) {
+    if (this.playState === "paused" && this.loadedKey !== null && this.audio && (!options.deliveryOverride || this.lastAuditionMeta?.mode === options.deliveryOverride)) {
       await this.tryPlay(this.audio, this.loadedKey, options.auto === true, this.epoch);
       return;
     }
@@ -76275,7 +76457,9 @@ class SpeechController {
     if (this.disposed || myEpoch !== this.epoch)
       return;
     const spoken = prepareSpeechText(cursor.text);
-    const { text: outbound, tag } = formatSpeechDelivery(spoken, cursor.text, this.settings, snapshot.model, cursor.speechDirection, cursor.poseExpressionId);
+    const formatted = options.deliveryOverride === "plain" ? { text: spoken, tag: null } : formatSpeechDelivery(spoken, cursor.text, this.settings, snapshot.model, cursor.speechDirection, cursor.poseExpressionId);
+    const outbound = formatted.text;
+    const tag = formatted.tag;
     const effectiveVoice = resolved.ref.voice || snapshot.voice;
     const key = [
       "v" + DELIVERY_ADAPTER_VERSION,
@@ -76289,6 +76473,10 @@ class SpeechController {
     ].join("\x00");
     const cached2 = this.cache.get(key);
     this.lastDelivery = { tag, source: cached2 ? "cache" : "request" };
+    this.lastAuditionMeta = {
+      script: outbound,
+      mode: options.deliveryOverride ?? (tag ? "directed" : "plain")
+    };
     this.lastTagMarker = tag ? {
       paragraphId: `${cursor.sourceFingerprint}:${cursor.paragraphIndex}`,
       tag,
@@ -76467,11 +76655,40 @@ class SpeechController {
   publishDelivery() {
     const sceneAware = sceneSpeechEnabled(this.settings);
     const eligible = this.eligible();
+    let audition;
+    if (eligible && this.cursor) {
+      const resolved = resolveVoiceForParagraph(this.settings, {
+        chatId: this.cursor.chatId,
+        paragraphSpeaker: this.cursor.paragraphSpeaker,
+        turnSpeaker: this.cursor.turnSpeaker,
+        ...this.cursor.aliases !== undefined ? { aliases: this.cursor.aliases } : {}
+      });
+      const snapshot = resolved.ref ? this.profileMemo.get(resolved.ref.connectionId)?.snapshot : undefined;
+      const plainScript = prepareSpeechText(this.cursor.text);
+      const directed = formatSpeechDelivery(plainScript, this.cursor.text, this.settings, snapshot?.model ?? "", this.cursor.speechDirection, this.cursor.poseExpressionId);
+      const hasCached = (script) => {
+        for (const k of this.cache.keys()) {
+          if (k.endsWith(`\x00${script}`))
+            return true;
+        }
+        return false;
+      };
+      audition = {
+        plainScript,
+        directedScript: directed.text,
+        plainCached: hasCached(plainScript),
+        directedCached: hasCached(directed.text),
+        tagSupported: this.settings.deliveryMode === "gemini-audio-tags",
+        ...this.lastAuditionMeta?.script ? { lastScript: this.lastAuditionMeta.script } : {},
+        ...this.lastAuditionMeta?.mode ? { lastMode: this.lastAuditionMeta.mode } : {}
+      };
+    }
     this.onDelivery({
       sceneAware,
       selected: sceneAware && eligible ? this.cursor?.speechDirection : undefined,
       last: eligible ? this.lastDelivery : null,
-      ...eligible && this.lastDelivery?.tag && this.lastTagMarker ? { marker: this.lastTagMarker } : {}
+      ...eligible && this.lastDelivery?.tag && this.lastTagMarker ? { marker: this.lastTagMarker } : {},
+      ...audition ? { audition } : {}
     });
   }
   publishBaseline() {
@@ -76834,6 +77051,11 @@ class SpeechDock {
   progressLabel;
   selectedCue;
   sentCue;
+  auditionWrap;
+  auditionPlainBtn;
+  auditionDirectedBtn;
+  auditionScriptEl;
+  auditionNoteEl;
   showTags;
   profilePrereq;
   profilePrereqText;
@@ -77024,11 +77246,34 @@ class SpeechDock {
     this.sentCue = document.createElement("p");
     readout.append(this.selectedCue, this.sentCue);
     readout.hidden = true;
+    this.auditionWrap = document.createElement("div");
+    this.auditionWrap.dataset.ttsAudition = "";
+    this.auditionWrap.hidden = true;
+    const auditionBtns = document.createElement("div");
+    auditionBtns.className = "tts-prereq-actions";
+    this.auditionPlainBtn = document.createElement("button");
+    this.auditionPlainBtn.type = "button";
+    this.auditionPlainBtn.dataset.ttsAuditionPlain = "";
+    this.auditionPlainBtn.textContent = "Play plain";
+    this.auditionPlainBtn.onclick = () => this.options.onAudition?.("plain");
+    this.auditionDirectedBtn = document.createElement("button");
+    this.auditionDirectedBtn.type = "button";
+    this.auditionDirectedBtn.dataset.ttsAuditionDirected = "";
+    this.auditionDirectedBtn.textContent = "Play directed";
+    this.auditionDirectedBtn.onclick = () => this.options.onAudition?.("directed");
+    auditionBtns.append(this.auditionPlainBtn, this.auditionDirectedBtn);
+    this.auditionScriptEl = document.createElement("small");
+    this.auditionScriptEl.dataset.ttsScript = "";
+    this.auditionScriptEl.style.cssText = "display:block;margin-top:4px;opacity:.9;overflow-wrap:anywhere;";
+    this.auditionNoteEl = document.createElement("small");
+    this.auditionNoteEl.dataset.ttsAuditionNote = "";
+    this.auditionNoteEl.style.cssText = "display:block;margin-top:2px;opacity:.8;";
+    this.auditionWrap.append(auditionBtns, this.auditionScriptEl, this.auditionNoteEl);
     this.showTags.onchange = () => {
       readout.hidden = !this.showTags.checked;
       this.options.onSpeechTag?.(this.showTags.checked ? this.marker : undefined);
     };
-    delivery.append(this.deliveryPrereq, toggle, readout);
+    delivery.append(this.deliveryPrereq, toggle, readout, this.auditionWrap);
     this.setDelivery({ sceneAware: false, selected: undefined, last: null });
     dock.addEventListener("click", (event) => event.stopPropagation());
     dock.addEventListener("keydown", (event) => {
@@ -77153,7 +77398,7 @@ class SpeechDock {
     this.statusEl.textContent = desc || (this.enabled ? "Ready to read current passage" : "Tap Start to read aloud");
     this.sync();
   }
-  setDelivery({ sceneAware, selected, last, marker }) {
+  setDelivery({ sceneAware, selected, last, marker, audition }) {
     if (marker !== this.marker) {
       this.marker = marker;
       if (this.showTags.checked)
@@ -77165,6 +77410,17 @@ class SpeechDock {
       this.selectedCue.textContent = picked;
     if (this.sentCue.textContent !== sent)
       this.sentCue.textContent = sent;
+    if (!audition || !this.options.onAudition) {
+      this.auditionWrap.hidden = true;
+    } else {
+      this.auditionWrap.hidden = false;
+      this.auditionPlainBtn.textContent = audition.plainCached ? "Play plain (cached)" : "Play plain (new audio)";
+      this.auditionDirectedBtn.textContent = audition.directedCached ? "Play directed (cached)" : "Play directed (new audio)";
+      this.auditionDirectedBtn.disabled = !audition.tagSupported;
+      const activeScript = audition.lastScript ?? (audition.tagSupported ? audition.directedScript : audition.plainScript);
+      this.auditionScriptEl.textContent = `Outgoing script: ${activeScript}`;
+      this.auditionNoteEl.textContent = audition.tagSupported ? "Compare plain vs directed using the same voice & settings." : "Active delivery mode uses plain speech without audio tags. Enable Gemini audio tags in Voice settings to audition directed tags.";
+    }
   }
   destroy() {
     this.host.remove();
@@ -78674,6 +78930,9 @@ function setupVisualNovelFrontend(baseContext) {
       speech.setPlaybackRate(rate);
     },
     onSpeechTag: (marker) => stage.setSpeechTag(marker),
+    onAudition: (mode) => {
+      speech.playCurrent({ deliveryOverride: mode });
+    },
     onSetupSceneDirected: () => {
       const current = configRef.current;
       if (!current || current.speech.deliveryTag.trim())

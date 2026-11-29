@@ -155,6 +155,8 @@ In `0.2.30-beta.185`, Smart Framing (`Settings → Images → Generated image sh
 
 In `0.2.31-beta.185`, the Sidecar prompt builder eliminates the references-only `storyDocuments` contract conflict and scopes reference overrides strictly to `storyReferences`, **Connections → Sidecar** displays per-reply channel receipts (`Applied`, `Checked (no findings)`, `Partially accepted`, `Invalid`, `Unavailable`) with a targeted **Retry speech directions** action that preserves other channels, and **Advanced → Text filtering** adds **Try on this reply** to dry-run `ignoredTags` and `displayRegexRules` against the latest reply without mutating chat history or calling any model.
 
+In `0.2.32-beta.185`, the Voice player adds **Play plain** and **Play directed** audition buttons with distinct cache keys and an outgoing script readout, inline reference popovers add **Show source**, **Hide this mention**, and **Wrong entity** occurrence-anchored actions, and **World Lens** adds a branch-scoped **Changes since last visit** list that jumps directly to supporting passages.
+
 The build writes `dist/backend.js` and `dist/frontend.js`, referenced by `spindle.json`. Lumiglyphics has a separate installation identifier and storage from Cue. Run one visual novel extension at a time during host testing.
 
 ## Test in Lumiverse

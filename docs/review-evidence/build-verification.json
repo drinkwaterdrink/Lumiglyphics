@@ -1,7 +1,7 @@
 {
-  "checkedAt": "2026-11-29T18:20:38.399Z",
+  "checkedAt": "2026-11-29T18:45:53.353Z",
   "identifier": "lumiglyphics",
-  "version": "0.2.31-beta.185",
+  "version": "0.2.32-beta.185",
   "entries": [
     {
       "entry": "dist/backend.js",
@@ -10,8 +10,8 @@
     },
     {
       "entry": "dist/frontend.js",
-      "bytes": 3565943,
-      "sha256": "c8d9cbf4eb2f854307d712c11127f0d1d77f416380e9f80a2e4786d4bdf0a99d"
+      "bytes": 3578933,
+      "sha256": "f2e00e81c911ea8f68685e984cab454f71e13d1d3ef597a84b411c1e20ea2cc8"
     }
   ],
   "localStaticPatterns": {

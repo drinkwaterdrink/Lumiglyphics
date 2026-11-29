@@ -84,6 +84,15 @@ export type SpeechDeliveryReadout = {
   selected: SpeechDirection | undefined;
   last: { tag: string | null; source: "request" | "cache" } | null;
   marker?: SpeechTagMarker;
+  audition?: {
+    plainScript: string;
+    directedScript: string;
+    plainCached: boolean;
+    directedCached: boolean;
+    tagSupported: boolean;
+    lastScript?: string;
+    lastMode?: "plain" | "directed";
+  };
 };
 export type SpeechTagMarker = { paragraphId: string; tag: string; after?: string };
 
@@ -144,6 +153,7 @@ export class SpeechController {
   private readonly onStatus: (status: SpeechStatus) => void;
   private readonly onDelivery: NonNullable<SpeechControllerOptions["onDelivery"]>;
   private lastDelivery: SpeechDeliveryReadout["last"] = null;
+  private lastAuditionMeta: { script?: string; mode?: "plain" | "directed" } | null = null;
   private lastTagMarker: SpeechTagMarker | undefined;
   private readonly createAudio: () => SpeechAudioElement;
   private readonly createObjectUrl: (blob: Blob) => string;
@@ -302,7 +312,7 @@ export class SpeechController {
    * that can start a synthesis request, and only when every eligibility gate
    * holds at dispatch time AND when the response arrives.
    */
-  async playCurrent(options: { auto?: boolean } = {}): Promise<void> {
+  async playCurrent(options: { auto?: boolean; deliveryOverride?: "plain" | "directed" } = {}): Promise<void> {
     if (this.disposed || !this.settings.enabled) return;
     if (!this.eligible()) {
       this.publishBaseline();
@@ -327,7 +337,7 @@ export class SpeechController {
     // boundary (cursor/settings/chat/close) clears the paused state, so a
     // paused player always holds audio for the current cursor and settings.
     // Profile-revision checking happens on each FRESH Play dispatch below.
-    if (this.playState === "paused" && this.loadedKey !== null && this.audio) {
+    if (this.playState === "paused" && this.loadedKey !== null && this.audio && (!options.deliveryOverride || this.lastAuditionMeta?.mode === options.deliveryOverride)) {
       await this.tryPlay(this.audio, this.loadedKey, options.auto === true, this.epoch);
       return;
     }
@@ -365,7 +375,11 @@ export class SpeechController {
     if (this.disposed || myEpoch !== this.epoch) return;
 
     const spoken = prepareSpeechText(cursor.text);
-    const { text: outbound, tag } = formatSpeechDelivery(spoken, cursor.text, this.settings, snapshot.model, cursor.speechDirection, cursor.poseExpressionId);
+    const formatted = options.deliveryOverride === "plain"
+      ? { text: spoken, tag: null }
+      : formatSpeechDelivery(spoken, cursor.text, this.settings, snapshot.model, cursor.speechDirection, cursor.poseExpressionId);
+    const outbound = formatted.text;
+    const tag = formatted.tag;
     const effectiveVoice = resolved.ref.voice || snapshot.voice;
     const key = [
       "v" + DELIVERY_ADAPTER_VERSION,
@@ -380,6 +394,10 @@ export class SpeechController {
 
     const cached = this.cache.get(key);
     this.lastDelivery = { tag, source: cached ? "cache" : "request" };
+    this.lastAuditionMeta = {
+      script: outbound,
+      mode: options.deliveryOverride ?? (tag ? "directed" : "plain"),
+    };
     this.lastTagMarker = tag ? {
       paragraphId: `${cursor.sourceFingerprint}:${cursor.paragraphIndex}`,
       tag,
@@ -572,11 +590,46 @@ export class SpeechController {
   private publishDelivery(): void {
     const sceneAware = sceneSpeechEnabled(this.settings);
     const eligible = this.eligible();
+    let audition: SpeechDeliveryReadout["audition"] | undefined;
+    if (eligible && this.cursor) {
+      const resolved = resolveVoiceForParagraph(this.settings, {
+        chatId: this.cursor.chatId,
+        paragraphSpeaker: this.cursor.paragraphSpeaker,
+        turnSpeaker: this.cursor.turnSpeaker,
+        ...(this.cursor.aliases !== undefined ? { aliases: this.cursor.aliases } : {}),
+      });
+      const snapshot = resolved.ref ? this.profileMemo.get(resolved.ref.connectionId)?.snapshot : undefined;
+      const plainScript = prepareSpeechText(this.cursor.text);
+      const directed = formatSpeechDelivery(
+        plainScript,
+        this.cursor.text,
+        this.settings,
+        snapshot?.model ?? "",
+        this.cursor.speechDirection,
+        this.cursor.poseExpressionId,
+      );
+      const hasCached = (script: string): boolean => {
+        for (const k of this.cache.keys()) {
+          if (k.endsWith(`\u0000${script}`)) return true;
+        }
+        return false;
+      };
+      audition = {
+        plainScript,
+        directedScript: directed.text,
+        plainCached: hasCached(plainScript),
+        directedCached: hasCached(directed.text),
+        tagSupported: this.settings.deliveryMode === "gemini-audio-tags",
+        ...(this.lastAuditionMeta?.script ? { lastScript: this.lastAuditionMeta.script } : {}),
+        ...(this.lastAuditionMeta?.mode ? { lastMode: this.lastAuditionMeta.mode } : {}),
+      };
+    }
     this.onDelivery({
       sceneAware,
       selected: sceneAware && eligible ? this.cursor?.speechDirection : undefined,
       last: eligible ? this.lastDelivery : null,
       ...(eligible && this.lastDelivery?.tag && this.lastTagMarker ? {marker:this.lastTagMarker} : {}),
+      ...(audition ? { audition } : {}),
     });
   }
 

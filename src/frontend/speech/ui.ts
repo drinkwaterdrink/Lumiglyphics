@@ -24,6 +24,7 @@ export type SpeechDockOptions = {
   onSpeedChange?: (rate: number) => void;
   onSpeechTag?: (marker: SpeechTagMarker | undefined) => void;
   onSetupSceneDirected?: () => void;
+  onAudition?: (mode: "plain" | "directed") => void;
 };
 
 const DOCK_CSS = `
@@ -206,6 +207,11 @@ export class SpeechDock {
   private readonly progressLabel:HTMLElement;
   private readonly selectedCue: HTMLElement;
   private readonly sentCue: HTMLElement;
+  private readonly auditionWrap: HTMLElement;
+  private readonly auditionPlainBtn: HTMLButtonElement;
+  private readonly auditionDirectedBtn: HTMLButtonElement;
+  private readonly auditionScriptEl: HTMLElement;
+  private readonly auditionNoteEl: HTMLElement;
   private readonly showTags: HTMLInputElement;
   private readonly profilePrereq: HTMLElement;
   private readonly profilePrereqText: HTMLElement;
@@ -397,11 +403,34 @@ export class SpeechDock {
     this.sentCue = document.createElement("p");
     readout.append(this.selectedCue, this.sentCue);
     readout.hidden = true;
+    this.auditionWrap = document.createElement("div");
+    this.auditionWrap.dataset.ttsAudition = "";
+    this.auditionWrap.hidden = true;
+    const auditionBtns = document.createElement("div");
+    auditionBtns.className = "tts-prereq-actions";
+    this.auditionPlainBtn = document.createElement("button");
+    this.auditionPlainBtn.type = "button";
+    this.auditionPlainBtn.dataset.ttsAuditionPlain = "";
+    this.auditionPlainBtn.textContent = "Play plain";
+    this.auditionPlainBtn.onclick = () => this.options.onAudition?.("plain");
+    this.auditionDirectedBtn = document.createElement("button");
+    this.auditionDirectedBtn.type = "button";
+    this.auditionDirectedBtn.dataset.ttsAuditionDirected = "";
+    this.auditionDirectedBtn.textContent = "Play directed";
+    this.auditionDirectedBtn.onclick = () => this.options.onAudition?.("directed");
+    auditionBtns.append(this.auditionPlainBtn, this.auditionDirectedBtn);
+    this.auditionScriptEl = document.createElement("small");
+    this.auditionScriptEl.dataset.ttsScript = "";
+    this.auditionScriptEl.style.cssText = "display:block;margin-top:4px;opacity:.9;overflow-wrap:anywhere;";
+    this.auditionNoteEl = document.createElement("small");
+    this.auditionNoteEl.dataset.ttsAuditionNote = "";
+    this.auditionNoteEl.style.cssText = "display:block;margin-top:2px;opacity:.8;";
+    this.auditionWrap.append(auditionBtns, this.auditionScriptEl, this.auditionNoteEl);
     this.showTags.onchange = () => {
       readout.hidden = !this.showTags.checked;
       this.options.onSpeechTag?.(this.showTags.checked ? this.marker : undefined);
     };
-    delivery.append(this.deliveryPrereq, toggle, readout);
+    delivery.append(this.deliveryPrereq, toggle, readout, this.auditionWrap);
     this.setDelivery({ sceneAware: false, selected: undefined, last: null });
     dock.addEventListener("click", (event) => event.stopPropagation());
     dock.addEventListener("keydown", (event) => {
@@ -524,7 +553,7 @@ export class SpeechDock {
     this.sync();
   }
 
-  setDelivery({ sceneAware, selected, last, marker }: SpeechDeliveryReadout): void {
+  setDelivery({ sceneAware, selected, last, marker, audition }: SpeechDeliveryReadout): void {
     if (marker !== this.marker) {
       this.marker = marker;
       if (this.showTags.checked) this.options.onSpeechTag?.(marker);
@@ -535,6 +564,19 @@ export class SpeechDock {
       : "Press Play to see what is sent.";
     if (this.selectedCue.textContent !== picked) this.selectedCue.textContent = picked;
     if (this.sentCue.textContent !== sent) this.sentCue.textContent = sent;
+    if (!audition || !this.options.onAudition) {
+      this.auditionWrap.hidden = true;
+    } else {
+      this.auditionWrap.hidden = false;
+      this.auditionPlainBtn.textContent = audition.plainCached ? "Play plain (cached)" : "Play plain (new audio)";
+      this.auditionDirectedBtn.textContent = audition.directedCached ? "Play directed (cached)" : "Play directed (new audio)";
+      this.auditionDirectedBtn.disabled = !audition.tagSupported;
+      const activeScript = audition.lastScript ?? (audition.tagSupported ? audition.directedScript : audition.plainScript);
+      this.auditionScriptEl.textContent = `Outgoing script: ${activeScript}`;
+      this.auditionNoteEl.textContent = audition.tagSupported
+        ? "Compare plain vs directed using the same voice & settings."
+        : "Active delivery mode uses plain speech without audio tags. Enable Gemini audio tags in Voice settings to audition directed tags.";
+    }
   }
 
   destroy(): void {

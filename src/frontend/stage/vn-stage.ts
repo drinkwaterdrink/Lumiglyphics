@@ -478,6 +478,7 @@ export class VnStage {
       focus:()=>{this.syncComposeUi();if(selectVnStageView(this.state).showStandardInput)this.input.focus();else{const p=this.state.draft.trim().slice(0,36);this.setActivity(p?`Drafted: "${p}…" (tap ✎ to edit/send)`:'Action saved to Reply Draft (tap ✎ to edit).','success');this.focus();}}
     },onDocumentToggle,onDossierToggle,()=>null);
     this.dossiers.connectWorkspace(this.workspace, shell);
+    this.dossiers.setParagraphJumper((idx) => { this.jumpToParagraph(idx); this.focus(); });
     this.dossiers.setLightboxOpener((src, title) => FullscreenLightbox.open({ src, title, subtitle: "Document Close-up Inspection", themeSource: this.root }));
     this.composeToggle = this.themeRoot.querySelector<HTMLButtonElement>("[data-vn-compose-toggle]");
     this.composeBadge = this.themeRoot.querySelector<HTMLElement>("[data-vn-compose-badge]");

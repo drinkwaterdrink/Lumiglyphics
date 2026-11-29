@@ -951,6 +951,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     onStop: () => { stage.toggleAutoPlay(false); speech.stop("user-stop"); },
     onSpeedChange: (rate) => { speech.setPlaybackRate(rate); },
     onSpeechTag: marker => stage.setSpeechTag(marker),
+    onAudition: (mode) => { void speech.playCurrent({ deliveryOverride: mode }); },
     onSetupSceneDirected: () => {
       const current = configRef.current;
       if (!current || current.speech.deliveryTag.trim()) return;
