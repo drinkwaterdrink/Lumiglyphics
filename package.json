@@ -1,6 +1,6 @@
 {
   "name": "lumiglyphics",
-  "version": "0.2.27-beta.185",
+  "version": "0.2.28-beta.185",
   "private": true,
   "type": "module",
   "packageManager": "bun@1.4.0",
@@ -12,7 +12,7 @@
     "test:panels": "bun run ./scripts/test-panels-browser.ts",
     "test:settings": "bun run ./scripts/test-settings-browser.ts",
     "test:settings-workspace": "node --experimental-strip-types ./scripts/test-settings-workspace-browser.ts",
-    "test:embedded-settings": "bun run ./scripts/test-embedded-settings-browser.ts",
+    "test:embedded-settings": "node --experimental-strip-types ./scripts/test-embedded-settings-browser.ts",
     "test:reader-timeline": "bun run ./scripts/test-reader-timeline-browser.ts",
     "test:cast-workspace": "node --experimental-strip-types ./scripts/test-cast-workspace-browser.ts",
     "test:settings-resilience": "node --experimental-strip-types ./scripts/test-settings-resilience-browser.ts",
@@ -30,7 +30,7 @@
     "test:error-notices": "bun run ./scripts/test-error-notices-browser.ts",
     "test:image-retry-queue": "node --experimental-strip-types ./scripts/test-image-retry-queue-browser.ts",
     "test:image-recovery": "node --experimental-strip-types ./scripts/test-image-recovery-browser.ts",
-    "test:image-review": "bun run ./scripts/test-image-review-browser.ts",
+    "test:image-review": "node --experimental-strip-types ./scripts/test-image-review-browser.ts",
     "test:image-library": "node --experimental-strip-types ./scripts/test-image-library-browser.ts",
     "test:cast-suggestions": "node --experimental-strip-types ./scripts/test-cast-suggestions-browser.ts",
     "test:cast-preparation": "node --experimental-strip-types ./scripts/test-cast-preparation-browser.ts",
@@ -70,7 +70,7 @@
     "test:reply-layout": "node --experimental-strip-types ./scripts/test-reply-layout-browser.ts",
     "test:cast-setup": "bun run ./scripts/test-cast-setup-browser.ts",
     "test:model-prompts": "node --experimental-strip-types ./scripts/test-model-prompts-browser.ts",
-    "test:reader-first": "bun run ./scripts/test-reader-first-browser.ts",
+    "test:reader-first": "node --experimental-strip-types ./scripts/test-reader-first-browser.ts",
     "serve:reader-first": "bun run ./scripts/serve-reader-first.ts"
   },
   "dependencies": {

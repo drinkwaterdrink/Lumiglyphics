@@ -1,5 +1,6 @@
 import {audioProgressFraction,type SpeechPlaybackProgress} from './read-along.js';
 import type { SpeechDeliveryReadout, SpeechStatus, SpeechTagMarker } from "./controller.js";
+import type { SpeechSettings } from "../../speech-config.js";
 import { VN_SHELL_PRESET_TOKENS_CSS } from "../theme/palette-tokens.js";
 
 /**
@@ -9,6 +10,11 @@ import { VN_SHELL_PRESET_TOKENS_CSS } from "../theme/palette-tokens.js";
  * active AND speech is enabled. Errors/blocked autoplay are displayed here and
  * never thrown into the reading flow.
  */
+export type SpeechDockSetupState = {
+  settings: SpeechSettings;
+  hasVoiceProfile: boolean;
+};
+
 export type SpeechDockOptions = {
   mount: HTMLElement;
   onPlay: () => void;
@@ -17,6 +23,7 @@ export type SpeechDockOptions = {
   onEnableAndPlay?: () => void;
   onSpeedChange?: (rate: number) => void;
   onSpeechTag?: (marker: SpeechTagMarker | undefined) => void;
+  onSetupSceneDirected?: () => void;
 };
 
 const DOCK_CSS = `
@@ -24,6 +31,10 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 .tts-delivery { margin-top: 8px; font-size: 12px; overflow-wrap: anywhere; }
 .tts-delivery summary { display: list-item; padding: 10px 0; min-height: 40px; box-sizing: border-box; cursor: pointer; }
 .tts-delivery p { margin: 2px 0 6px; }
+.tts-prereq { display: grid; gap: 6px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--vn-shell-border, rgba(220, 238, 173, 0.28)); background: var(--vn-shell-field, rgba(255, 255, 255, 0.05)); font-size: 12px; }
+.tts-prereq[hidden] { display: none; }
+.tts-prereq-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.tts-prereq-actions button { flex: 1 1 auto; min-height: 44px; padding: 6px 10px; font-size: 11.5px; border-radius: 10px; }
 :host {
   position: absolute;
   top: calc(58px + env(safe-area-inset-top, 0px));
@@ -196,6 +207,14 @@ export class SpeechDock {
   private readonly selectedCue: HTMLElement;
   private readonly sentCue: HTMLElement;
   private readonly showTags: HTMLInputElement;
+  private readonly profilePrereq: HTMLElement;
+  private readonly profilePrereqText: HTMLElement;
+  private readonly profilePrereqBtn: HTMLButtonElement;
+  private readonly deliveryPrereq: HTMLElement;
+  private readonly deliveryPrereqText: HTMLElement;
+  private readonly deliveryPrereqLink: HTMLButtonElement;
+  private readonly deliveryPrereqSetup: HTMLButtonElement;
+  private deliveryPrereqField = "speech:delivery-mode";
   private marker: SpeechTagMarker | undefined;
   private enabled = false;
   private overlayActive = false;
@@ -271,6 +290,7 @@ export class SpeechDock {
       this.host.dispatchEvent(new CustomEvent("lumiglyphics:open-voice-settings", {
         bubbles: true,
         composed: true,
+        detail: { field: "speech:enable", reopenDock: true, focusSelector: "[data-tts-icon]" },
       }));
     });
 
@@ -312,8 +332,61 @@ export class SpeechDock {
     this.progressLabel=document.createElement('span');this.progressLabel.dataset.speechElapsed='';this.progressLabel.style.cssText='font-variant-numeric:tabular-nums;font-size:12px';
     const timing=document.createElement('small');timing.textContent='Paragraph tracking · word timing unavailable';timing.style.cssText='display:block;margin-top:4px;opacity:.8';
     this.progressWrap.append(this.progressLabel,this.progressBar,timing);
+    this.profilePrereq = document.createElement("div");
+    this.profilePrereq.className = "tts-prereq";
+    this.profilePrereq.dataset.speechProfilePrereq = "";
+    this.profilePrereq.hidden = true;
+    this.profilePrereqText = document.createElement("span");
+    const profileActions = document.createElement("div");
+    profileActions.className = "tts-prereq-actions";
+    this.profilePrereqBtn = document.createElement("button");
+    this.profilePrereqBtn.type = "button";
+    this.profilePrereqBtn.dataset.speechPrereqLink = "speech:narrator-profile";
+    this.profilePrereqBtn.textContent = "Choose voice profile";
+    this.profilePrereqBtn.addEventListener("click", () => {
+      this.popoverOpen = false;
+      this.sync();
+      this.host.dispatchEvent(new CustomEvent("lumiglyphics:open-voice-settings", {
+        bubbles: true,
+        composed: true,
+        detail: { field: "speech:narrator-profile", reopenDock: true, focusSelector: "[data-speech-prereq-link='speech:narrator-profile']" },
+      }));
+    });
+    profileActions.append(this.profilePrereqBtn);
+    this.profilePrereq.append(this.profilePrereqText, profileActions);
+
     const delivery = document.createElement("div");
     delivery.className = "tts-delivery";
+    this.deliveryPrereq = document.createElement("div");
+    this.deliveryPrereq.className = "tts-prereq";
+    this.deliveryPrereq.dataset.speechPrerequisite = "";
+    this.deliveryPrereq.hidden = true;
+    this.deliveryPrereqText = document.createElement("span");
+    const deliveryActions = document.createElement("div");
+    deliveryActions.className = "tts-prereq-actions";
+    this.deliveryPrereqLink = document.createElement("button");
+    this.deliveryPrereqLink.type = "button";
+    this.deliveryPrereqLink.dataset.speechDeliveryLink = "";
+    this.deliveryPrereqLink.textContent = "Open setting";
+    this.deliveryPrereqLink.addEventListener("click", () => {
+      this.popoverOpen = false;
+      this.sync();
+      this.host.dispatchEvent(new CustomEvent("lumiglyphics:open-voice-settings", {
+        bubbles: true,
+        composed: true,
+        detail: { field: this.deliveryPrereqField, reopenDock: true, focusSelector: "[data-speech-delivery-link]" },
+      }));
+    });
+    this.deliveryPrereqSetup = document.createElement("button");
+    this.deliveryPrereqSetup.type = "button";
+    this.deliveryPrereqSetup.dataset.speechSetupSceneAware = "";
+    this.deliveryPrereqSetup.textContent = "Set up scene-directed speech";
+    this.deliveryPrereqSetup.hidden = true;
+    this.deliveryPrereqSetup.addEventListener("click", () => {
+      this.options.onSetupSceneDirected?.();
+    });
+    deliveryActions.append(this.deliveryPrereqLink, this.deliveryPrereqSetup);
+    this.deliveryPrereq.append(this.deliveryPrereqText, deliveryActions);
     const toggle = document.createElement("label");
     this.showTags = document.createElement("input");
     this.showTags.type = "checkbox";
@@ -328,7 +401,7 @@ export class SpeechDock {
       readout.hidden = !this.showTags.checked;
       this.options.onSpeechTag?.(this.showTags.checked ? this.marker : undefined);
     };
-    delivery.append(toggle, readout);
+    delivery.append(this.deliveryPrereq, toggle, readout);
     this.setDelivery({ sceneAware: false, selected: undefined, last: null });
     dock.addEventListener("click", (event) => event.stopPropagation());
     dock.addEventListener("keydown", (event) => {
@@ -338,7 +411,7 @@ export class SpeechDock {
         this.sync();
       }
     });
-    dock.append(head, controls, speedRow, this.statusEl,this.progressWrap, delivery);
+    dock.append(head, controls, speedRow, this.statusEl, this.profilePrereq, this.progressWrap, delivery);
     shadow.append(style, dock);
     this.setStatus({ kind: "off" });
     this.sync();
@@ -354,6 +427,57 @@ export class SpeechDock {
     this.overlayActive = true;
     this.popoverOpen = !this.popoverOpen;
     this.sync();
+  }
+
+  openPopover(focusSelector?: string): void {
+    this.overlayActive = true;
+    this.popoverOpen = true;
+    this.sync();
+    if (focusSelector) {
+      this.host.shadowRoot?.querySelector<HTMLElement>(focusSelector)?.focus({ preventScroll: true });
+    } else {
+      this.playButton.focus({ preventScroll: true });
+    }
+  }
+
+  setSetupState({ settings, hasVoiceProfile }: SpeechDockSetupState): void {
+    if (!hasVoiceProfile) {
+      this.profilePrereq.hidden = false;
+      this.profilePrereqText.textContent = "Needs setup · Choose a TTS voice profile";
+    } else {
+      this.profilePrereq.hidden = true;
+      this.profilePrereqText.textContent = "";
+    }
+
+    if (settings.deliveryMode !== "gemini-audio-tags") {
+      this.deliveryPrereq.hidden = false;
+      this.deliveryPrereqText.textContent = "Needs setup · Select Gemini audio tags";
+      this.deliveryPrereqField = "speech:delivery-mode";
+      this.deliveryPrereqLink.textContent = "Open setting";
+      this.deliveryPrereqSetup.hidden = !this.options.onSetupSceneDirected || Boolean(settings.deliveryTag.trim());
+      this.deliveryPrereqSetup.title = "Enables Gemini audio tags and Scene-aware delivery";
+      return;
+    }
+    if (settings.deliveryTag.trim()) {
+      this.deliveryPrereq.hidden = false;
+      this.deliveryPrereqText.textContent = "Clear the manual tag to let the Sidecar choose";
+      this.deliveryPrereqField = "speech:delivery-tag";
+      this.deliveryPrereqLink.textContent = "Open manual tag";
+      this.deliveryPrereqSetup.hidden = true;
+      return;
+    }
+    if (!settings.sceneAwareDelivery) {
+      this.deliveryPrereq.hidden = false;
+      this.deliveryPrereqText.textContent = "Needs setup · Enable Scene-aware delivery";
+      this.deliveryPrereqField = "speech:scene-aware-delivery";
+      this.deliveryPrereqLink.textContent = "Open setting";
+      this.deliveryPrereqSetup.hidden = !this.options.onSetupSceneDirected;
+      this.deliveryPrereqSetup.title = "Enables Scene-aware delivery";
+      return;
+    }
+    this.deliveryPrereq.hidden = true;
+    this.deliveryPrereqText.textContent = "";
+    this.deliveryPrereqSetup.hidden = true;
   }
 
   /** Enabled = the speech setting; the dock stays hidden until opened or actively speaking. */

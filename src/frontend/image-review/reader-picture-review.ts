@@ -11,6 +11,7 @@ export class ReaderPictureReview {
   private readonly negative: HTMLTextAreaElement;
   private readonly status: HTMLElement;
   private readonly approve: HTMLButtonElement;
+  private readonly approveNext: HTMLButtonElement;
   private readonly skip: HTMLButtonElement;
   private readonly studio: HTMLButtonElement;
 
@@ -18,6 +19,7 @@ export class ReaderPictureReview {
     pick: (jobId: string) => void;
     edit: (draft: PromptDraft) => void;
     approve: () => void;
+    approveNext: () => void;
     skip: () => void;
     studio: () => void;
     visibility: (open: boolean) => void;
@@ -54,6 +56,7 @@ export class ReaderPictureReview {
       </main>
       <footer>
         <button type="button" data-approve>Approve &amp; generate</button>
+        <button type="button" data-approve-next hidden>Approve &amp; show next</button>
         <button type="button" data-skip>Skip picture</button>
         <button type="button" data-studio>Open in Art Studio</button>
       </footer>`;
@@ -64,6 +67,7 @@ export class ReaderPictureReview {
     this.negative = this.dialog.querySelector('[data-negative]')!;
     this.status = this.dialog.querySelector('[data-status]')!;
     this.approve = this.dialog.querySelector('[data-approve]')!;
+    this.approveNext = this.dialog.querySelector('[data-approve-next]')!;
     this.skip = this.dialog.querySelector('[data-skip]')!;
     this.studio = this.dialog.querySelector('[data-studio]')!;
     this.dialog.querySelector<HTMLButtonElement>('[data-close]')!.onclick = () => this.close();
@@ -71,6 +75,7 @@ export class ReaderPictureReview {
     this.picture.onchange = () => actions.pick(this.picture.value);
     this.prompt.oninput = this.negative.oninput = () => actions.edit({prompt: this.prompt.value, negative: this.negative.value});
     this.approve.onclick = actions.approve;
+    this.approveNext.onclick = actions.approveNext;
     this.skip.onclick = actions.skip;
     this.studio.onclick = actions.studio;
     mount.append(host);
@@ -104,12 +109,14 @@ export class ReaderPictureReview {
     if (this.negative.value !== negative) this.negative.value = negative;
     this.picture.disabled = pending || records.length < 2;
     this.prompt.disabled = this.negative.disabled = this.skip.disabled = this.studio.disabled = pending || !record;
-    this.updateApproval(changed, pending, Boolean(record), notice);
+    this.updateApproval(changed, pending, Boolean(record), notice, records.length > 1);
   }
 
-  updateApproval(changed: boolean, pending: boolean, available: boolean, notice: string): void {
+  updateApproval(changed: boolean, pending: boolean, available: boolean, notice: string, hasNext = !this.approveNext.hidden): void {
     this.status.textContent = notice;
     this.approve.textContent = changed ? 'Preview edits' : 'Approve & generate';
     this.approve.disabled = pending || !available;
+    this.approveNext.hidden = changed || !hasNext;
+    this.approveNext.disabled = pending || !available || changed || !hasNext;
   }
 }

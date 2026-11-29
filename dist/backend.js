@@ -38968,9 +38968,9 @@ class ImageReviewGate {
       assertCapabilityOutput(edited.promptProfile.output, edited.parameters ?? {});
     return edited;
   }
-  async revise(requestId, edits) {
+  async revise(requestId, edits, jobId) {
     const item = this.pending.get(requestId);
-    if (!item || item.signal.aborted)
+    if (!item || item.signal.aborted || jobId !== undefined && item.record.jobId !== jobId)
       return false;
     const request = this.validateEdit(item, edits);
     const { promptAdaptationError: _previousError, ...metadata } = item.metadata;
@@ -38995,9 +38995,9 @@ class ImageReviewGate {
       throw error61;
     }
   }
-  decide(requestId, action, edits) {
+  decide(requestId, action, edits, jobId) {
     const item = this.pending.get(requestId);
-    if (!item || item.signal.aborted)
+    if (!item || item.signal.aborted || jobId !== undefined && item.record.jobId !== jobId)
       return false;
     if (action === "skip") {
       this.pending.delete(requestId);
@@ -58402,16 +58402,17 @@ async function handleImageReviewRpc(request, context) {
       if (typeof request.chatId !== "string" || typeof request.requestId !== "string" || request.requestId.length > 100 || request.action !== "generate" && request.action !== "skip" && request.action !== "preview")
         throw new Error("Invalid image review action.");
       const { open: open2, turn, gate } = context.current();
-      if (!open2 || !turn || turn.assistantMessageId !== request.messageId || turn.sourceFingerprint !== request.sourceFingerprint)
+      if (!open2 || !turn || turn.assistantMessageId !== request.messageId || turn.sourceFingerprint !== request.sourceFingerprint || request.swipeId !== undefined && turn.swipeId !== undefined && Number(turn.swipeId ?? 0) !== request.swipeId)
         throw new Error("This review belongs to an older or closed turn.");
       if (request.action === "preview") {
         if (!request.edits)
           throw new Error("Enter an edit before updating the preview.");
-        if (!await gate?.revise(request.requestId, request.edits))
+        if (!await (request.jobId !== undefined ? gate?.revise(request.requestId, request.edits, request.jobId) : gate?.revise(request.requestId, request.edits)))
           throw new Error("This request has already been handled or cancelled.");
         return;
       }
-      if (!gate?.decide(request.requestId, request.action, request.edits ?? {}) && !(request.action === "generate" && !request.edits && await context.approveHeld?.(request.requestId)))
+      const decided = request.jobId !== undefined ? gate?.decide(request.requestId, request.action, request.edits ?? {}, request.jobId) : gate?.decide(request.requestId, request.action, request.edits ?? {});
+      if (!decided && !(request.action === "generate" && !request.edits && await (request.jobId !== undefined ? context.approveHeld?.(request.requestId, request.jobId) : context.approveHeld?.(request.requestId))))
         throw new Error("This request has already been handled or cancelled. Prepare it again if needed.");
       return;
     }
@@ -62339,9 +62340,9 @@ async function startAssets(spindle2, record5, path3, userId, options3 = {}) {
     spindle2.sendToFrontend({ type: "vn_image_requests", chatId: record5.plan.key.chatId, messageId: record5.plan.key.assistantMessageId, sourceFingerprint: record5.plan.key.sourceFingerprint, requests: current.imageRequests ?? [] }, userId);
   };
   const gate = new ImageReviewGate(recordRequest);
-  operations.approveHeld = async (requestId) => {
+  operations.approveHeld = async (requestId, jobId) => {
     const request = current.imageRequests?.find((item) => item.requestId === requestId);
-    if (!request || request.state !== "prepared" || requestIds.get(request.jobId) !== requestId || !heldJobs.has(request.jobId) || !ownsBatch() || !views.isOpen(userId, record5.plan.key.chatId) || operations.overrides.has(request.jobId))
+    if (!request || jobId !== undefined && request.jobId !== jobId || request.state !== "prepared" || requestIds.get(request.jobId) !== requestId || !heldJobs.has(request.jobId) || !ownsBatch() || !views.isOpen(userId, record5.plan.key.chatId) || operations.overrides.has(request.jobId))
       return false;
     heldJobs.delete(request.jobId);
     await recordRequest({ ...request, state: "approved" });
@@ -63828,7 +63829,7 @@ async function handleFrontendMessage(spindle2, request, userId) {
           const key = runtimeKey(userId, request.chatId);
           return { open: views.isOpen(userId, request.chatId), turn: activeTurnKeys.get(key), gate: imageReviewGates.get(key) };
         },
-        approveHeld: (requestId) => assetBatchOperations.get(runtimeKey(userId, request.chatId))?.approveHeld?.(requestId)
+        approveHeld: (requestId, jobId) => assetBatchOperations.get(runtimeKey(userId, request.chatId))?.approveHeld?.(requestId, jobId)
       });
       return;
     }

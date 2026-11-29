@@ -5,8 +5,8 @@ import type {ImageReviewGate} from './image-review.js';
 export type ImageReviewRpcRequest=Extract<FrontendRequest,{type:'vn_regenerate_image_prompt'|'vn_enrich_image_prompt'|'vn_reprepare_image_template'|'vn_image_review'}>;
 export interface ReviewRpcContext {
  /** Resolve current state from the controller's operator/chat scope after input validation. */
- current:()=>{open:boolean;turn:Pick<TurnKey,'assistantMessageId'|'sourceFingerprint'>|undefined;gate:Pick<ImageReviewGate,'regenerate'|'enrich'|'reprepare'|'decide'|'revise'>|undefined};
- approveHeld?:((requestId:string)=>Promise<boolean>|undefined)|undefined;
+ current:()=>{open:boolean;turn:(Pick<TurnKey,'assistantMessageId'|'sourceFingerprint'>&{swipeId?:TurnKey['swipeId']})|undefined;gate:Pick<ImageReviewGate,'regenerate'|'enrich'|'reprepare'|'decide'|'revise'>|undefined};
+ approveHeld?:((requestId:string,jobId?:string)=>Promise<boolean>|undefined)|undefined;
 }
 /** Dispatch only. Gate/batch owners retain cancellation, persistence and generation. */
 export async function handleImageReviewRpc(request:ImageReviewRpcRequest,context:ReviewRpcContext):Promise<void>{
@@ -46,13 +46,16 @@ export async function handleImageReviewRpc(request:ImageReviewRpcRequest,context
     case "vn_image_review": {
       if (typeof request.chatId !== "string" || typeof request.requestId !== "string" || request.requestId.length > 100 || (request.action !== "generate" && request.action !== "skip" && request.action !== "preview")) throw new Error("Invalid image review action.");
       const {open,turn,gate}=context.current();
-      if (!open || !turn || turn.assistantMessageId !== request.messageId || turn.sourceFingerprint !== request.sourceFingerprint) throw new Error("This review belongs to an older or closed turn.");
+      if (!open || !turn || turn.assistantMessageId !== request.messageId || turn.sourceFingerprint !== request.sourceFingerprint || (request.swipeId !== undefined && turn.swipeId !== undefined && Number(turn.swipeId ?? 0) !== request.swipeId)) throw new Error("This review belongs to an older or closed turn.");
       if (request.action === "preview") {
         if (!request.edits) throw new Error("Enter an edit before updating the preview.");
-        if (!await gate?.revise(request.requestId, request.edits)) throw new Error("This request has already been handled or cancelled.");
+        if (!await (request.jobId !== undefined ? gate?.revise(request.requestId, request.edits, request.jobId) : gate?.revise(request.requestId, request.edits))) throw new Error("This request has already been handled or cancelled.");
         return;
       }
-      if (!gate?.decide(request.requestId, request.action, request.edits ?? {}) && !(request.action==='generate'&&!request.edits&&await context.approveHeld?.(request.requestId))) throw new Error("This request has already been handled or cancelled. Prepare it again if needed.");
+      const decided = request.jobId !== undefined
+        ? gate?.decide(request.requestId, request.action, request.edits ?? {}, request.jobId)
+        : gate?.decide(request.requestId, request.action, request.edits ?? {});
+      if (!decided && !(request.action==='generate'&&!request.edits&&await (request.jobId !== undefined ? context.approveHeld?.(request.requestId, request.jobId) : context.approveHeld?.(request.requestId)))) throw new Error("This request has already been handled or cancelled. Prepare it again if needed.");
       return;
     }
   }

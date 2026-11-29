@@ -1,7 +1,8 @@
 /** UI-only sample host. Uses the shipped controller and tools, not the concept UI.
  * No live backend, credentials, generation, or durable story storage. */
 import './host-lifecycle-fixture.js';
-import { normalizeConfig } from '../src/config.js';
+import { normalizeConfig, THEME_PRESET_IDS, DEFAULT_CONFIG } from '../src/config.js';
+import { SETTINGS_PAGES, SETTINGS_FIELD_PAGES } from '../src/frontend/settings/routes.js';
 import { normalizeStoryDocuments } from '../src/shared/story-documents.js';
 import { buildPresentationTimeline } from '../src/backend/runtime/presentation-timeline.js';
 import type { TurnView, FrontendRequest } from '../src/protocol.js';
@@ -45,4 +46,4 @@ chat.innerHTML = '<h1>Lumiglyphics · production UI fixture</h1><p>Sample conten
 Object.assign(chat.style,{padding:'32px',font:'16px/1.6 system-ui',color:'#22302d',background:'#f2f1eb',minHeight:'100vh',boxSizing:'border-box'});
 chat.querySelector('button')!.onclick=()=>{f.open();f.state(view);};document.body.prepend(chat);
 f.state(view);f.open();f.state(view);
-Object.assign(window,{readerFirstFixture:{view,config:f.config,sent:f.sent,stage:()=>f.stage()}});
+Object.assign(window,{readerFirstFixture:{view,config:f.config,sent:f.sent,stage:()=>f.stage(),THEME_PRESET_IDS,DEFAULT_CONFIG,SETTINGS_PAGES,SETTINGS_FIELD_PAGES}});

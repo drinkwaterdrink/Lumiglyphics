@@ -10,7 +10,7 @@ import {resolveImagePromptProfile,promptProfileSummary} from "../../shared/image
 import { compileDisplayRules } from '../../shared/display-rules.js';
 import { escapeHtml as esc } from '../../shared/html-escape.js';
 import { createUiId } from "../request-id.js";
-import {SETTINGS_PAGES,SETTINGS_HOME_GROUPS,SETTINGS_FIELD_PAGES,settingsPage,type SettingsPageId} from "./routes.js";
+import {SETTINGS_PAGES,SETTINGS_HOME_GROUPS,SETTINGS_FIELD_PAGES,settingsPage,resolveSettingsDestination,type SettingsDestination,type SettingsPageId} from "./routes.js";
 import {WORKSPACE_CSS} from "./workspace-css.js";
 import { APERTURE_SETTINGS_CSS } from "../theme/aperture-theme.js";
 import {PresentationRulesPanel} from './presentation-rules.js';
@@ -464,9 +464,11 @@ const VOICE_SEARCH_ENTRIES = [
   { field: "load-profiles", label: "TTS profiles", keywords: "speech load profiles voice connection" },
   { field: "narrator-profile", label: "Narrator voice", keywords: "speech tts narration" },
   { field: "character-default-profile", label: "Character voices", keywords: "speech tts per character override default voice" },
-  { field: "delivery-mode", label: "Delivery style", keywords: "speech gemini audio tags whisper emotion" },
+  { field: "delivery-mode", label: "Delivery style", keywords: "speech gemini audio tags whisper emotion cues" },
+  { field: "delivery-tag", label: "Manual delivery tag", keywords: "speech manual tag sigh pause cue" },
   { field: "scene-aware-delivery", label: "Scene-aware delivery", keywords: "speech sidecar voice direction cues" },
-  { field: "volume", label: "Speech volume", keywords: "speech tts autoplay auto-play loudness" },
+  { field: "autoplay", label: "Auto-play each new paragraph", keywords: "speech tts autoplay auto-play" },
+  { field: "volume", label: "Speech volume", keywords: "speech tts loudness" },
 ] as const;
 
 const READER_PRESENTATION_PRESETS = [
@@ -509,6 +511,8 @@ export class VisualNovelSettingsPanel {
   private section: SettingsSectionId = "reading";
   private page:SettingsPageId="home";
   private voiceReturn=false;
+  private enteredFromExternalTool=false;
+  private voiceFieldRevealer: ((fieldKey: string, options?: { flash?: boolean; focus?: boolean }) => boolean) | null = null;
   private pageScroll=new Map<SettingsPageId,number>();
   private navigationSequence=0;
   private deferredNavigation:(()=>void)|null=null;
@@ -1171,8 +1175,51 @@ export class VisualNovelSettingsPanel {
     this.deferredNavigation=null;this.afterSaveNavigation=null;
     for(const dialog of this.root.querySelectorAll<HTMLDialogElement>('dialog[open]'))dialog.close();
   }
-  backWithinWorkspace():boolean {const parent=settingsPage(this.page).parent;if(!parent)return false;this.openPage(parent,{focus:true});return true;}
+  backWithinWorkspace():boolean {
+    if (this.enteredFromExternalTool) {
+      this.enteredFromExternalTool = false;
+      return false;
+    }
+    const parent=settingsPage(this.page).parent;if(!parent)return false;this.openPage(parent,{focus:true});return true;
+  }
   getPage():SettingsPageId {return this.page;}
+  setVoiceFieldRevealer(revealer: ((fieldKey: string, options?: { flash?: boolean; focus?: boolean }) => boolean) | null): void {
+    this.voiceFieldRevealer = revealer;
+  }
+  openDestination(destination: SettingsDestination, options: { preserveDraft?: boolean; fromExternalTool?: boolean; remember?: boolean } = {}): void {
+    const pageId = resolveSettingsDestination(destination);
+    this.enteredFromExternalTool = Boolean(options.fromExternalTool);
+    const field = destination.field;
+    const focusAfter = () => {
+      if (field && field.startsWith('speech:')) {
+        const speechKey = field.slice('speech:'.length);
+        if (this.voiceFieldRevealer?.(speechKey, { flash: true, focus: true })) return;
+        const speechRoot = this.root.querySelector<HTMLElement>('[data-speech-mount] > *')?.shadowRoot;
+        const el = speechRoot?.querySelector<HTMLElement>(`[data-speech-field="${speechKey}"]`);
+        if (el && !el.matches(':disabled') && !el.closest('[hidden]')) {
+          el.scrollIntoView({ block: 'center' });
+          el.focus({ preventScroll: true });
+          return;
+        }
+        this.root.querySelector<HTMLElement>('[data-pane="voice"] [data-pane-head] h2')?.focus();
+        return;
+      }
+      if (field) {
+        const target = this.root.querySelector<HTMLElement>(`[name="${field}"]`)
+          ?? this.root.querySelector<HTMLElement>(`[data-field="${field}"]`);
+        if (target) {
+          this.revealTargetOnCurrentPage(target);
+          return;
+        }
+      }
+      this.root.querySelector<HTMLElement>(pageId === 'home' ? '[data-home] h1' : `[data-pane="${settingsPage(pageId).section}"] [data-pane-head] h2`)?.focus({ preventScroll: true });
+    };
+    if (options.preserveDraft) {
+      this.applyPage(pageId, { ...(options.remember !== undefined ? { remember: options.remember } : {}), focus: false, after: focusAfter });
+      return;
+    }
+    this.openPage(pageId, { ...(options.remember !== undefined ? { remember: options.remember } : {}), focus: false, after: focusAfter });
+  }
   openPage(id:string,options:{focus?:boolean;remember?:boolean;after?:()=>void}={}):void {
     this.afterSaveNavigation=null;
     const next=settingsPage(id);
@@ -1261,7 +1308,7 @@ export class VisualNovelSettingsPanel {
     leave.oncancel=()=>{this.deferredNavigation=null;this.afterSaveNavigation=null;};
     this.root.querySelector<HTMLElement>('[data-leave-discard]')!.onclick=()=>{const next=this.deferredNavigation;cancelLeave();this.discardAdvanced();next?.();};
     this.root.querySelector<HTMLElement>('[data-leave-save]')!.onclick=()=>{const next=this.deferredNavigation;cancelLeave();this.afterSaveNavigation=next;this.applyAdvanced();};
-    this.root.querySelector<HTMLElement>('[data-all-settings]')!.onclick=()=>{if(this.page==='speech'&&this.voiceReturn){this.voiceReturn=false;this.openPage('characters');}else this.openPage(settingsPage(this.page).parent??'home');};
+    this.root.querySelector<HTMLElement>('[data-all-settings]')!.onclick=()=>{this.enteredFromExternalTool=false;if(this.page==='speech'&&this.voiceReturn){this.voiceReturn=false;this.openPage('characters');}else this.openPage(settingsPage(this.page).parent??'home');};
     this.root.querySelector<HTMLElement>('[data-category-picker]')!.onclick=()=>categories.showModal();
     this.root.querySelector<HTMLElement>('[data-close-categories]')!.onclick=()=>categories.close();
     this.root.querySelector<HTMLElement>('[data-toggle-search]')!.onclick=()=>{
@@ -1271,6 +1318,7 @@ export class VisualNovelSettingsPanel {
     this.root.addEventListener('click',event=>{
       const element=(event.target as Element)?.closest<HTMLElement>('[data-page-link],[data-tab],[data-goto],[data-jump-to]');
       if(!element)return;
+      this.enteredFromExternalTool=false;
       categories.close();
       if(element.dataset.gotoTarget){const target=this.root.querySelector<HTMLElement>(`[name="${element.dataset.gotoTarget}"]`);if(target){this.reveal(target);return;}}
       this.openPage(element.dataset.pageLink??(element.dataset.tab==='sound'?'audio':element.dataset.tab)??element.dataset.goto??element.dataset.jumpTo??'home',{focus:!element.matches('[data-tab]')});
@@ -1282,7 +1330,7 @@ export class VisualNovelSettingsPanel {
       if(event.key==='ArrowDown'||event.key==='ArrowRight')next=(index+1)%tabs.length;
       else if(event.key==='ArrowUp'||event.key==='ArrowLeft')next=(index-1+tabs.length)%tabs.length;
       else if(event.key==='Home')next=0;else if(event.key==='End')next=tabs.length-1;else return;
-      event.preventDefault();const target=tabs[next];if(target){this.openPage(target.dataset.tab==='sound'?'audio':target.dataset.tab!);target.focus();}
+      event.preventDefault();const target=tabs[next];if(target){this.enteredFromExternalTool=false;this.openPage(target.dataset.tab==='sound'?'audio':target.dataset.tab!);target.focus();}
     };
     const previewDetails = this.root.querySelector<HTMLDetailsElement>('[data-appearance-preview]');
     if (previewDetails) previewDetails.ontoggle = () => this.restartSample();
@@ -1291,17 +1339,17 @@ export class VisualNovelSettingsPanel {
       this.castArtPanel.guardNavigation(apply);
     };
     this.host.addEventListener("lumiglyphics:navigate", (e: Event) => {
-      const d = (e as CustomEvent<{page?:string}>).detail;
-      if (d?.page) this.openPage(d.page, { focus: true });
+      const d = (e as CustomEvent<{page?:string;field?:string;preserveDraft?:boolean;fromExternalTool?:boolean}>).detail;
+      if (d?.page || d?.field) this.openDestination(d, {
+        ...(d.preserveDraft !== undefined ? { preserveDraft: d.preserveDraft } : {}),
+        ...(d.fromExternalTool !== undefined ? { fromExternalTool: d.fromExternalTool } : {}),
+      });
     });
   }
 
   /** Opens the section holding `element`, any closed disclosure around it, scrolls to it and focuses it. */
-  private reveal(element:HTMLElement,options:{flash?:boolean;focus?:boolean}={}):void {
-    const pane=element.closest<HTMLElement>('[data-pane]');
-    const name=element.matches('[name]')?element.getAttribute('name'):element.querySelector('[name]')?.getAttribute('name');
-    const destination=element.closest<HTMLElement>('[data-workspace-page]')?.dataset.workspacePage ?? (name&&SETTINGS_FIELD_PAGES[name as keyof VisualNovelConfig]) ?? pane?.dataset.pane ?? 'home';
-    const show=()=>{
+  private revealTargetOnCurrentPage(element: HTMLElement, options: { flash?: boolean; focus?: boolean } = {}): void {
+    const pane = element.closest<HTMLElement>('[data-pane]');
     for (let parent = element.parentElement; parent; parent = parent.parentElement) {
       if (parent instanceof HTMLDetailsElement) parent.open = true;
     }
@@ -1325,8 +1373,12 @@ export class VisualNovelSettingsPanel {
         : target.querySelector<HTMLElement>("input:checked, input:not([type=hidden]), select, textarea, button");
       focusable?.focus({ preventScroll: true });
     }
-    };
-    this.openPage(destination,{after:show});
+  }
+  private reveal(element:HTMLElement,options:{flash?:boolean;focus?:boolean}={}):void {
+    const pane=element.closest<HTMLElement>('[data-pane]');
+    const name=element.matches('[name]')?element.getAttribute('name'):element.querySelector('[name]')?.getAttribute('name');
+    const destination=element.closest<HTMLElement>('[data-workspace-page]')?.dataset.workspacePage ?? (name&&SETTINGS_FIELD_PAGES[name as keyof VisualNovelConfig]) ?? pane?.dataset.pane ?? 'home';
+    this.openPage(destination,{after:()=>this.revealTargetOnCurrentPage(element,options)});
   }
 
   /* ---------------------------------------------------------------------- */
@@ -1380,21 +1432,14 @@ export class VisualNovelSettingsPanel {
       const voiceEntry=VOICE_SEARCH_ENTRIES.find(entry=>id===`speech:${entry.field}`);
       if (voiceEntry) {
         close();
-        this.openPage("speech",{after:()=>{
-          const speech=this.root.querySelector<HTMLElement>("[data-speech-mount] > *")?.shadowRoot;
-          const field=speech?.querySelector<HTMLElement>(`[data-speech-field="${voiceEntry.field}"]`);
-          if (!field || field.matches(":disabled") || field.closest("[hidden]")) {
-            this.root.querySelector<HTMLElement>('[data-pane="voice"] [data-pane-head] h2')?.focus();
-            return;
-          }
-          field.scrollIntoView({block:"center"});
-          field.focus({preventScroll:true});
-        }});
+        this.enteredFromExternalTool = false;
+        this.openDestination({ field: `speech:${voiceEntry.field}` });
         return;
       }
       const target = id ? this.searchTargets.get(id) : undefined;
       if (!target) return;
       close();
+      this.enteredFromExternalTool = false;
       this.reveal(target);
     };
     const render = () => {

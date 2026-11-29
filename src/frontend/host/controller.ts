@@ -929,6 +929,17 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   };
   stage.panelMount.closest("[data-vn-shell]")?.addEventListener("lumiglyphics:quick-director", onQuickDirectorEvent);
 
+  function syncSpeechDockSetup(): void {
+    const sp = configRef.current?.speech;
+    if (!sp) return;
+    const hasVoiceProfile = Boolean(
+      sp.narrator?.connectionId ||
+      sp.characterDefault?.connectionId ||
+      Object.values(sp.characters).some((ref) => Boolean(ref?.connectionId)),
+    );
+    speechDock.setSetupState({ settings: sp, hasVoiceProfile });
+  }
+
   speechDock = new SpeechDock({
     mount: stage.panelMount,
     onPlay: () => { void speech.playCurrent(); },
@@ -936,12 +947,27 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     onStop: () => { stage.toggleAutoPlay(false); speech.stop("user-stop"); },
     onSpeedChange: (rate) => { speech.setPlaybackRate(rate); },
     onSpeechTag: marker => stage.setSpeechTag(marker),
+    onSetupSceneDirected: () => {
+      const current = configRef.current;
+      if (!current || current.speech.deliveryTag.trim()) return;
+      const nextSpeech = {
+        ...current.speech,
+        deliveryMode: "gemini-audio-tags" as const,
+        sceneAwareDelivery: true,
+      };
+      configRef.current = { ...current, speech: nextSpeech };
+      speech.setSettings(nextSpeech);
+      syncSpeechDockSetup();
+      speechSettings?.setConfig(nextSpeech);
+      ctx.sendToBackend({ type: "vn_set_config", patch: { speech: nextSpeech }, chatId: chatId() ?? "" });
+    },
     onEnableAndPlay: () => {
       if (configRef.current && !configRef.current.speech.enabled) {
         const nextSpeech = { ...configRef.current.speech, enabled: true };
         configRef.current = { ...configRef.current, speech: nextSpeech };
         speech.setSettings(nextSpeech);
         speechDock.setEnabled(true);
+        syncSpeechDockSetup();
         ctx.sendToBackend({ type: "vn_set_config", patch: { speech: nextSpeech }, chatId: chatId() ?? "" });
       }
       void speech.playCurrent();
@@ -1036,6 +1062,9 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     readerPictureReviewOpen = open;
     if (open) { stage.toggleSkip(false); stage.holdAutoPlay(); }
     else if (active) stage.checkAutoPlay();
+  }, (field, trigger) => {
+    stage.workspace.open('settings', trigger);
+    settingsPanel?.openDestination({ field }, { preserveDraft: true, fromExternalTool: true });
   });
   stage.workspace.register('artwork',{element:imageStudio.getElement(),hideAtHome:true,enter:()=>imageStudio.open(),leave:()=>imageStudio.close()});
   stage.workspace.register('history',{element:imageLibrary.getElement(),hideAtHome:true,enter:()=>{imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(),(idx)=>seekLoadedHistory(idx));if(!imageLibrary.isOpen())imageLibrary.openWorkspace();},leave:()=>imageLibrary.close(),back:()=>imageLibrary.backWithinWorkspace()});
@@ -1134,8 +1163,10 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
         ctx.sendToBackend({type:'vn_delete_image',chatId:owner,imageUrl});
       }
     },
-    onConfigureVoice:(_charName)=>{
-      settingsPanel?.openPage('speech', { focus: true });
+    onConfigureVoice:(charName)=>{
+      stage.workspace.open('settings', characterFolio.element);
+      settingsPanel?.openDestination({ page: 'speech' }, { preserveDraft: true, fromExternalTool: true });
+      speechSettings?.prepareCharacter(charName);
     },
     onClose:()=>stage.workspace.close()
   });
@@ -1307,6 +1338,8 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   stage.workspace.register('settings',{element:settingsPanel.getElement(),hideAtHome:!settingsHandle,enter:()=>{settingsPanel.getElement().dataset.vnWorkspaceTool='settings';},leave:()=>{settingsPanel.leaveWorkspace();delete settingsPanel.getElement().dataset.vnWorkspaceTool;},back:()=>settingsPanel.backWithinWorkspace()});
   delete settingsPanel.getElement().dataset.vnWorkspaceTool;
   stage.workspace.onSettingsPage=page=>settingsPanel.openPage(page,{focus:true});
+  stage.workspace.onOpenSettingsDestination=(destination,options)=>settingsPanel.openDestination(destination,options);
+  stage.workspace.onReopenSpeechDock=(focusSelector)=>speechDock.openPopover(focusSelector);
   const speechSettings = new SpeechSettingsSection({
     mount: settingsPanel.voiceMount(),
     onSave: (speechPatch) => {
@@ -1328,6 +1361,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       return [...names].map((name) => ({ name }));
     },
   });
+  settingsPanel.setVoiceFieldRevealer((fieldKey, options) => speechSettings.revealField(fieldKey, options));
 
   function chatId(): string {
     return ctx.getActiveChat().chatId ?? "";
@@ -1807,6 +1841,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       if(turn&&active)syncAudioForParagraph(turn,stage.getState().currentParagraphIndex,false);
       speech.setSettings(configRef.current.speech);
       speechDock.setEnabled(configRef.current.speech.enabled);
+      syncSpeechDockSetup();
       speechSettings?.setConfig(configRef.current.speech);
       settingsPanel?.setConfig(configRef.current);
       quickTuner.setConfig(configRef.current);
@@ -1862,6 +1897,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       if(turn&&active)syncAudioForParagraph(turn,stage.getState().currentParagraphIndex,false);
       speech.setSettings(configRef.current.speech);
       speechDock.setEnabled(configRef.current.speech.enabled);
+      syncSpeechDockSetup();
       speechSettings?.setConfig(configRef.current.speech);
       settingsPanel?.setConfig(configRef.current, message.requestId);
       quickTuner.setConfig(configRef.current);

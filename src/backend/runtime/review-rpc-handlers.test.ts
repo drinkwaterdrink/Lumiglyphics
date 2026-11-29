@@ -47,3 +47,10 @@ test('gate failures propagate without attempting a second approval',async()=>{co
 test('false gate results never silently succeed or generate a second request',async()=>{
  for(const request of requests){const h=harness();h.state.gate.regenerate=async()=>false;h.state.gate.enrich=async()=>false;h.state.gate.reprepare=async()=>false;h.state.gate.decide=()=>false;h.context.approveHeld=async()=>false;await expect(handleImageReviewRpc(request,h.context)).rejects.toThrow(/handled or cancelled/);}
 });
+test('swipeId mismatch is rejected and jobId is forwarded when provided',async()=>{
+ const h=harness();(h.state.turn as any).swipeId=1;
+ await expect(handleImageReviewRpc({...scope,type:'vn_image_review',action:'generate',swipeId:0},h.context)).rejects.toThrow(/older or closed turn/);
+ expect(h.calls).toEqual([]);
+ await handleImageReviewRpc({...scope,type:'vn_image_review',action:'generate',swipeId:1,jobId:'job-2'},h.context);
+ expect(h.calls).toEqual([['decide','request','generate',{},'job-2']]);
+});

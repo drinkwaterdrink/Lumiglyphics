@@ -1,5 +1,5 @@
 import {ResumeCard,type ResumeCardModel} from './resume-card.js';
-import { SETTINGS_PAGES } from '../settings/routes.js';
+import { SETTINGS_PAGES, type SettingsDestination } from '../settings/routes.js';
 import { APERTURE_ICONS } from '../theme/aperture-theme.js';
 
 export type ReaderDestination = 'story' | 'character' | 'artwork' | 'history' | 'settings';
@@ -38,7 +38,6 @@ export const readerIcon = (name: string): string => `<svg viewBox="0 0 24 24" ar
  * No story text, model requests or configuration copies are kept here. */
 export class ReaderWorkspace {
   private readonly resumeCard: ResumeCard;
-  private readonly nav: HTMLElement;
   private readonly header: HTMLElement;
   private readonly panel: HTMLElement;
   private readonly content: HTMLElement;
@@ -55,7 +54,8 @@ export class ReaderWorkspace {
   private readonly abort = new AbortController();
   private readonly tools = new Map<ReaderDestination, WorkspaceSurface>();
   private current: ReaderDestination | 'more' | null = null;
-  private historyStack: (ReaderDestination | 'more')[] = [];
+  private historyStack: Array<{ destination: ReaderDestination | 'more'; opener: HTMLElement | null; onReturn?: (() => void) | undefined }> = [];
+  private activeReturnAction: (() => void) | undefined;
   private changing = false;
   private destroyed = false;
   private opener: HTMLElement | null = null;
@@ -68,6 +68,8 @@ export class ReaderWorkspace {
   private musicTracks:Array<{url:string;label:string}>=[];
   onMusicSelection:((track:string|null)=>void)|undefined;
   onSettingsPage: ((page: string) => void) | undefined;
+  onOpenSettingsDestination: ((destination: SettingsDestination, options?: { preserveDraft?: boolean; fromExternalTool?: boolean }) => void) | undefined;
+  onReopenSpeechDock: ((focusSelector?: string) => void) | undefined;
 
   constructor(private readonly shell: HTMLElement, private readonly reader: HTMLElement,
     private readonly pause: () => void, private readonly focusReader: () => void,
@@ -75,13 +77,7 @@ export class ReaderWorkspace {
     this.resumeCard=new ResumeCard(focusReader);shell.append(this.resumeCard.element);
     shell.dataset.vnReaderFirst = 'true';
     const wrapper = document.createElement('div');
-    wrapper.innerHTML = `<nav data-vn-navigation aria-label="Reader navigation">
-      <span data-vn-navigation-brand aria-label="Lumiglyphics">✧</span>
-      <button type="button" data-reader-destination="read" aria-label="Read" aria-current="page">${readerIcon('read')}<span>Read</span></button>
-      ${destinations.map(d => `<button type="button" data-reader-destination="${d.id}" aria-label="${d.label}" aria-expanded="false">${readerIcon(d.icon)}<span>${d.label}</span>${d.id === 'artwork' ? '<span data-reader-attention hidden></span>' : ''}</button>`).join('')}
-      <button type="button" data-reader-destination="more" aria-label="More" aria-expanded="false">${readerIcon('more')}<span>More</span></button>
-    </nav>
-    <header data-vn-reader-header class="reader-topbar">
+    wrapper.innerHTML = `<header data-vn-reader-header class="reader-topbar">
       <button type="button" class="round-ghost vn-pyramid-menu-btn" data-aperture-open aria-label="Open Lumiglyphics APERTURE navigation" title="Lumiglyphics Menu">${APERTURE_ICONS.pyramid}</button>
       <div class="reading-heading" style="padding-left:4px">
         <strong data-reader-caption-strong>Current Scene</strong>
@@ -91,9 +87,9 @@ export class ReaderWorkspace {
         <button type="button" class="round-ghost" data-action="cast-toggle" title="Toggle cast portraits" aria-label="Toggle cast portraits">${APERTURE_ICONS.cast}</button>
         <button type="button" class="round-ghost" data-action="panels-toggle" title="Pin a card from this reply" aria-label="Open Panels" hidden>${APERTURE_ICONS.panel}</button>
         <button type="button" class="round-ghost" data-action="voice-toggle" title="Voice controls" aria-label="Voice controls">${APERTURE_ICONS.speaker}</button>
-        <button type="button" class="round-ghost" data-action="studio-toggle" title="Art Studio" aria-label="Open Art Studio">${APERTURE_ICONS.image}</button>
+        <button type="button" class="round-ghost" data-action="studio-toggle" title="Art Studio" aria-label="Open Art Studio" aria-expanded="false">${APERTURE_ICONS.image}<span data-reader-attention hidden></span></button>
         <button type="button" class="round-ghost" data-reader-search title="Search menus and settings (/)" aria-label="Search menus and settings (/)">${readerIcon('search')}</button>
-        <button type="button" data-reader-focus aria-label="Hide navigation ([)" aria-keyshortcuts="[" style="display:none">${readerIcon('focus')}<span>Hide chrome</span><kbd>[</kbd></button>
+        <button type="button" data-reader-focus aria-label="Focus reading" aria-keyshortcuts="[">${readerIcon('focus')}<span>Hide chrome</span><kbd>[</kbd></button>
         <button type="button" class="round-ghost" data-action="chat-exit" title="Back to chat" aria-label="Back to Lumiverse chat">${APERTURE_ICONS.chat}</button>
       </div>
     </header>
@@ -127,7 +123,7 @@ export class ReaderWorkspace {
     <dialog data-reader-command aria-label="Find menus and settings"><form method="dialog"><header><h2>Find your way</h2><button type="submit" aria-label="Close menu search">${readerIcon('close')}</button></header></form><label>${readerIcon('search')}<input type="search" maxlength="120" placeholder="Search menus and settings…" aria-label="Search menus and settings" autocomplete="off"></label><div data-reader-command-results></div><p>Navigation only. Searching never starts generation.</p></dialog>`;
     shell.append(...Array.from(wrapper.childNodes));
     const q = <T extends Element>(s: string) => shell.querySelector<T>(s)!;
-    this.nav = q('[data-vn-navigation]'); this.header = q('[data-vn-reader-header]');
+    this.header = q('[data-vn-reader-header]');
     const existingStrip = this.header.querySelector<HTMLElement>('[data-vn-world-strip]');
     const stripEl = existingStrip ?? document.createElement('div');
     stripEl.dataset.vnWorldStrip = '';
@@ -149,13 +145,6 @@ export class ReaderWorkspace {
 
     const signal = this.abort.signal;
     this.musicPicker.addEventListener("change",()=>this.onMusicSelection?.(this.musicPicker.value?this.musicTracks[Number(this.musicPicker.value)-1]?.url??null:null),{signal});
-    this.nav.addEventListener('click', event => {
-      const b = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('[data-reader-destination]') : null;
-      if (!b) return;
-      const id = b.dataset.readerDestination;
-      if (id === 'read') this.close(); else if (id === 'more') this.openMore(b);
-      else if (destinations.some(d => d.id === id)) this.open(id as ReaderDestination, b);
-    }, {signal});
     this.closeButton.addEventListener('click', () => this.close(), {signal});
     this.backButton.addEventListener('click', () => this.goBack(), {signal});
     q('[data-reader-focus]').addEventListener('click', () => this.setFocus(this.shell.dataset.vnReadingFocus !== 'true'), {signal});
@@ -202,10 +191,20 @@ export class ReaderWorkspace {
       const playing = Boolean((event as CustomEvent<{ playing?: boolean }>).detail?.playing);
       voiceBtn?.classList.toggle('speaking', playing);
     }, {signal});
-    this.shell.addEventListener('lumiglyphics:open-voice-settings', () => {
-      this.open('settings');
-      const settingsHost = this.shell.querySelector<HTMLElement>('[data-vn-settings-panel]');
-      settingsHost?.dispatchEvent(new CustomEvent("lumiglyphics:navigate", { detail: { page: "speech" } }));
+    this.shell.addEventListener('lumiglyphics:open-voice-settings', (event: Event) => {
+      const detail = (event as CustomEvent<{ field?: string; reopenDock?: boolean; focusSelector?: string }>).detail;
+      const returnOpener = voiceBtn instanceof HTMLElement ? voiceBtn : undefined;
+      this.open('settings', returnOpener);
+      this.activeReturnAction = detail?.reopenDock
+        ? () => this.onReopenSpeechDock?.(detail.focusSelector)
+        : undefined;
+      if (this.onOpenSettingsDestination) {
+        this.onOpenSettingsDestination({ page: 'speech', field: detail?.field ?? 'speech:enable' }, { preserveDraft: true, fromExternalTool: true });
+      } else {
+        this.onSettingsPage?.('speech');
+        const settingsHost = this.shell.querySelector<HTMLElement>('[data-vn-settings]');
+        settingsHost?.dispatchEvent(new CustomEvent("lumiglyphics:navigate", { detail: { page: "speech", field: detail?.field, preserveDraft: true, fromExternalTool: true } }));
+      }
     }, {signal});
     q('[data-action="studio-toggle"]')?.addEventListener('click', (event) => {
       this.open('artwork',event.currentTarget as HTMLElement);
@@ -274,31 +273,6 @@ export class ReaderWorkspace {
     window.visualViewport?.addEventListener('resize',this.onViewportResize,{signal});
     window.visualViewport?.addEventListener('scroll',this.onViewportResize,{signal});
     window.addEventListener('resize',this.onViewportResize,{signal});
-    const settingsBtn = this.nav.querySelector<HTMLButtonElement>('[data-reader-destination="settings"]');
-    if (settingsBtn) {
-      let pressTimer: ReturnType<typeof setTimeout> | null = null;
-      let longPressed = false;
-      const clearPress = () => { if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } };
-      signal.addEventListener('abort', clearPress, { once: true });
-      settingsBtn.addEventListener('pointerdown', () => {
-        clearPress();
-        longPressed = false;
-        pressTimer = setTimeout(() => {
-          pressTimer = null;
-          longPressed = true;
-          this.shell.dispatchEvent(new CustomEvent('lumiglyphics:quick-tuner', { bubbles: true, detail: { opener: settingsBtn } }));
-        }, 450);
-      }, { signal });
-      settingsBtn.addEventListener('pointerup', clearPress, { signal });
-      settingsBtn.addEventListener('pointercancel', clearPress, { signal });
-      settingsBtn.addEventListener('click', (e) => {
-        if (longPressed) {
-          longPressed = false;
-          e.preventDefault();
-          e.stopImmediatePropagation();
-        }
-      }, { capture: true, signal });
-    }
     this.syncViewport();this.syncReader();
   }
 
@@ -374,23 +348,39 @@ export class ReaderWorkspace {
   goBack(): void {
     const currentTool = this.current && this.current !== 'more' ? this.tools.get(this.current) : null;
     if (currentTool?.back && currentTool.back()) return;
+    const returnAction = this.activeReturnAction;
+    this.activeReturnAction = undefined;
     if (this.historyStack.length > 0) {
       const prev = this.historyStack.pop()!;
-      if (prev === 'more') this.openMore(this.closeButton, false);
-      else this.open(prev, undefined, false);
+      const returnTarget = this.opener;
+      if (prev.destination === 'more') this.openMore(prev.opener ?? this.closeButton, false);
+      else this.open(prev.destination, prev.opener ?? undefined, false);
+      this.activeReturnAction = prev.onReturn;
+      if (returnTarget && returnTarget.isConnected) {
+        queueMicrotask(() => {
+          if (returnTarget.isConnected && returnTarget.getClientRects().length && !returnTarget.closest('[hidden]')) {
+            returnTarget.focus({ preventScroll: true });
+          }
+        });
+      }
+      returnAction?.();
     } else {
-      this.close();
+      this.close(!returnAction);
+      returnAction?.();
     }
   }
   open(id: ReaderDestination, trigger?: HTMLElement, pushHistory = true): void {
     if (this.destroyed || this.changing || this.current === id) return;
     if (pushHistory && this.current && this.current !== id) {
-      this.historyStack.push(this.current);
+      this.historyStack.push({ destination: this.current, opener: this.opener, onReturn: this.activeReturnAction });
+      this.activeReturnAction = undefined;
     }
     if(this.shell.dataset.vnReadingFocus === 'true') this.setFocus(false);
     this.changing = true;
     try {
-      this.pause(); this.opener = trigger ?? this.nav.querySelector<HTMLElement>(`[data-reader-destination="${id}"]`);
+      this.pause(); this.opener = trigger ?? (id === 'artwork'
+        ? this.header.querySelector<HTMLElement>('[data-action="studio-toggle"]')
+        : this.header.querySelector<HTMLElement>('[data-aperture-open]'));
       this.release(); this.current = id;
       const d = destinations.find(d => d.id === id)!;
       this.title.textContent = id === 'story' ? 'World Lens' : d.label; this.subtitle.textContent = d.hint;
@@ -413,7 +403,8 @@ export class ReaderWorkspace {
   private openMore(trigger: HTMLElement, pushHistory = true): void {
     if (this.destroyed || this.changing) return;
     if (pushHistory && this.current && this.current !== 'more') {
-      this.historyStack.push(this.current);
+      this.historyStack.push({ destination: this.current, opener: this.opener, onReturn: this.activeReturnAction });
+      this.activeReturnAction = undefined;
     }
     this.changing = true;
     try {
@@ -431,6 +422,7 @@ export class ReaderWorkspace {
   close(restoreFocus = true): void {
     if (this.changing || !this.current) return;
     this.historyStack = [];
+    this.activeReturnAction = undefined;
     this.changing = true;
     try {
       this.release(); this.current = null; this.panel.hidden = true; delete this.shell.dataset.vnWorkspace;
@@ -474,15 +466,27 @@ export class ReaderWorkspace {
     }
   }
   setAttention(count: number): void {
-    const badge = this.nav.querySelector<HTMLElement>('[data-reader-attention]')!;
-    badge.hidden = count <= 0; badge.textContent = String(count); badge.setAttribute('aria-label', `${count} pictures need review`);
     const studioBtn = this.header.querySelector<HTMLElement>('[data-action="studio-toggle"]');
-    if (studioBtn) {
-      if (count > 0) studioBtn.dataset.attentionCount = String(count);
-      else delete studioBtn.dataset.attentionCount;
+    const badge = studioBtn?.querySelector<HTMLElement>('[data-reader-attention]');
+    if (badge) {
+      badge.hidden = count <= 0;
+      badge.textContent = String(count);
+      badge.setAttribute('aria-label', `${count} pictures need review`);
     }
-    const button=this.nav.querySelector('[data-reader-destination="artwork"]')!;
-    if(count>0)button.setAttribute('aria-description',`${count} picture${count===1?'':'s'} need${count===1?'s':''} review`);else button.removeAttribute('aria-description');
+    if (studioBtn) {
+      if (count > 0) {
+        studioBtn.dataset.attentionCount = String(count);
+        studioBtn.setAttribute('aria-description', `${count} picture${count === 1 ? '' : 's'} need${count === 1 ? 's' : ''} review`);
+      } else {
+        delete studioBtn.dataset.attentionCount;
+        studioBtn.removeAttribute('aria-description');
+      }
+    }
+    const apertureStudio = this.apertureOverlay.querySelector<HTMLElement>('[data-aperture-route="studio"]');
+    if (apertureStudio) {
+      if (count > 0) apertureStudio.setAttribute('aria-description', `${count} picture${count === 1 ? '' : 's'} need${count === 1 ? 's' : ''} review`);
+      else apertureStudio.removeAttribute('aria-description');
+    }
   }
   private syncViewport():void {
     const viewport=window.visualViewport;
@@ -498,10 +502,12 @@ export class ReaderWorkspace {
     this.reader.inert = covered;
     for(const element of this.shell.querySelectorAll<HTMLElement>('[data-vn-panel-layer],[data-vn-speech-dock]'))element.inert=covered;
     if (covered) this.reader.setAttribute('aria-hidden', 'true'); else this.reader.removeAttribute('aria-hidden');
-    for (const b of this.nav.querySelectorAll<HTMLElement>('[data-reader-destination]')) {
-      const active = b.dataset.readerDestination === (this.current ?? 'read') || b.dataset.readerDestination === 'more' && this.media?.matches && (this.current === 'settings' || this.current === 'history');
-      if (active) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
-      if (b.dataset.readerDestination !== 'read') b.setAttribute('aria-expanded', String(active));
+    const studioBtn = this.header.querySelector<HTMLElement>('[data-action="studio-toggle"]');
+    studioBtn?.setAttribute('aria-expanded', String(this.current === 'artwork'));
+    const activeRoute = this.current === 'story' ? 'world' : this.current === 'artwork' ? 'studio' : this.current === 'more' ? 'workspace' : (this.current ?? 'read');
+    for (const link of this.apertureOverlay.querySelectorAll<HTMLElement>('[data-aperture-route]')) {
+      if (link.dataset.apertureRoute === activeRoute) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
     }
   }
   private keydown(event: KeyboardEvent): void {
@@ -516,7 +522,7 @@ export class ReaderWorkspace {
     }
     if (event.key !== 'Escape') return;
     if (this.apertureOverlay.classList.contains('open')) { event.preventDefault(); this.toggleAperture(false); return; }
-    if (this.current) { event.preventDefault(); event.stopPropagation(); const tool = this.current !== 'more' ? this.tools.get(this.current) : undefined; if (!tool?.back?.()) this.close(); }
+    if (this.current) { event.preventDefault(); event.stopPropagation(); const tool = this.current !== 'more' ? this.tools.get(this.current) : undefined; if (!tool?.back?.()) { if (this.activeReturnAction) this.goBack(); else this.close(); } }
     else if (this.shell.dataset.vnReadingFocus === 'true') { event.preventDefault(); event.stopPropagation(); this.setFocus(false); }
   }
   private wrapFocus(event:KeyboardEvent,active:EventTarget|undefined):void {
@@ -554,6 +560,6 @@ export class ReaderWorkspace {
     this.resumeCard.destroy();
     this.abort.abort(); this.media?.removeEventListener?.('change', this.onMedia); this.reader.inert = false; this.reader.removeAttribute('aria-hidden');
     for(const element of this.shell.querySelectorAll<HTMLElement>('[data-vn-panel-layer],[data-vn-speech-dock]'))element.inert=false;
-    this.nav.remove(); this.header.remove(); this.panel.remove(); this.search.remove(); this.apertureOverlay.remove(); this.tools.clear(); this.homes.clear();
+    this.header.remove(); this.panel.remove(); this.search.remove(); this.apertureOverlay.remove(); this.tools.clear(); this.homes.clear();
   }
 }

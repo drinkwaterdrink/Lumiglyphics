@@ -61,7 +61,7 @@ const assetBatchOperations=new Map<string,{
   owner:AbortController;revision:number;pendingRestores:number;key:StoredTurnRecord['plan']['key'];restoreWaiters:Set<()=>void>;
   overrides:Map<string,StoredTurnRecord['jobs'][number]>;
   cancelJob?: (jobId:string)=>void;
-  approveHeld?:((requestId:string)=>Promise<boolean>)|undefined;
+  approveHeld?:((requestId:string,jobId?:string)=>Promise<boolean>)|undefined;
   applyRestore:(record:StoredTurnRecord,job:StoredTurnRecord['jobs'][number])=>void;
 }>();
 const recoveringImageBatches = new Map<string,string>();
@@ -1189,7 +1189,7 @@ async function startAssets(
   let current=record;
   // Register ownership before configuration/provider awaits so a restore can
   // supersede a queued job even while this batch is still starting.
-  const operations={owner:controller,key:record.plan.key,revision:0,pendingRestores:0,restoreWaiters:new Set<()=>void>(),approveHeld:undefined as undefined|((requestId:string)=>Promise<boolean>),overrides:new Map<string,StoredTurnRecord['jobs'][number]>(),applyRestore:(restored:StoredTurnRecord,job:StoredTurnRecord['jobs'][number])=>{
+  const operations={owner:controller,key:record.plan.key,revision:0,pendingRestores:0,restoreWaiters:new Set<()=>void>(),approveHeld:undefined as undefined|((requestId:string,jobId?:string)=>Promise<boolean>),overrides:new Map<string,StoredTurnRecord['jobs'][number]>(),applyRestore:(restored:StoredTurnRecord,job:StoredTurnRecord['jobs'][number])=>{
     operations.revision++;
     operations.overrides.set(job.jobId,job);
     const restoreCue=(cue:StoredTurnRecord['plan']['visualCues'][number])=>cue.assetJobId===job.jobId?([...restored.plan.visualCues,...(restored.plan.cacheCues??[])].find(saved=>saved.assetJobId===job.jobId)??cue):cue;
@@ -1256,7 +1256,7 @@ async function startAssets(
     spindle.sendToFrontend({ type: "vn_image_requests", chatId: record.plan.key.chatId, messageId: record.plan.key.assistantMessageId, sourceFingerprint: record.plan.key.sourceFingerprint, requests:current.imageRequests??[] }, userId);
   };
   const gate=new ImageReviewGate(recordRequest);
-  operations.approveHeld=async requestId=>{const request=current.imageRequests?.find(item=>item.requestId===requestId);if(!request||request.state!=='prepared'||requestIds.get(request.jobId)!==requestId||!heldJobs.has(request.jobId)||!ownsBatch()||!views.isOpen(userId,record.plan.key.chatId)||operations.overrides.has(request.jobId))return false;heldJobs.delete(request.jobId);await recordRequest({...request,state:'approved'});return ownsBatch();};
+  operations.approveHeld=async (requestId, jobId)=>{const request=current.imageRequests?.find(item=>item.requestId===requestId);if(!request||(jobId!==undefined&&request.jobId!==jobId)||request.state!=='prepared'||requestIds.get(request.jobId)!==requestId||!heldJobs.has(request.jobId)||!ownsBatch()||!views.isOpen(userId,record.plan.key.chatId)||operations.overrides.has(request.jobId))return false;heldJobs.delete(request.jobId);await recordRequest({...request,state:'approved'});return ownsBatch();};
   let batchScheduler: AssetScheduler | undefined;
   imageReviewGates.set(key, gate);
   const mergeJobs = (jobs: StoredTurnRecord["jobs"]): StoredTurnRecord["jobs"] => (options.onlyJobId ? current.jobs.map((job) => jobs.find((entry) => entry.jobId === job.jobId) ?? job) : jobs).map(job=>operations.overrides.get(job.jobId)??job);
@@ -2638,7 +2638,7 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
           const key=runtimeKey(userId,request.chatId);
           return {open:views.isOpen(userId,request.chatId),turn:activeTurnKeys.get(key),gate:imageReviewGates.get(key)};
         },
-        approveHeld:requestId=>assetBatchOperations.get(runtimeKey(userId,request.chatId))?.approveHeld?.(requestId)
+        approveHeld:(requestId,jobId)=>assetBatchOperations.get(runtimeKey(userId,request.chatId))?.approveHeld?.(requestId,jobId)
       });
       return;
     }

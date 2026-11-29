@@ -49,3 +49,35 @@ export const SETTINGS_HOME_GROUPS = [
  {title:'Artwork', sections:['pictures']},
  {title:'Setup & advanced', sections:['connections','advanced']},
 ] as const;
+
+export const SPEECH_SETTINGS_FIELDS = [
+ 'enable',
+ 'load-profiles',
+ 'narrator-profile',
+ 'narrator-voice',
+ 'character-default-profile',
+ 'character-default-voice',
+ 'add-character-name',
+ 'auto-cast-voices',
+ 'delivery-mode',
+ 'delivery-tag',
+ 'scene-aware-delivery',
+ 'delivery-compat',
+ 'autoplay',
+ 'volume',
+] as const;
+export type SpeechSettingsField = typeof SPEECH_SETTINGS_FIELDS[number];
+
+export type SettingsDestination = {
+ page?: SettingsPageId | string;
+ field?: keyof VisualNovelConfig | `speech:${SpeechSettingsField}` | string;
+};
+
+export function resolveSettingsDestination(destination: SettingsDestination): SettingsPageId {
+ if (destination.field) {
+  if (destination.field.startsWith('speech:')) return 'speech';
+  const mapped = SETTINGS_FIELD_PAGES[destination.field as keyof VisualNovelConfig];
+  if (mapped) return mapped;
+ }
+ return settingsPage(destination.page ?? 'home').id;
+}

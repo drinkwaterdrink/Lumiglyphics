@@ -11,8 +11,8 @@ describe('reader-first same-instance workspace',()=>{
  beforeEach(()=>{restore=installFakeDocument();shell=new FakeNode('main');reader=new FakeNode('div');shell.append(reader);calls.length=0;workspace=new ReaderWorkspace(el(shell),el(reader),()=>calls.push('pause'),()=>reader.focus());});
  afterEach(()=>{workspace.destroy();restore();});
  test('navigation labels separate reading destinations from the protected exit',()=>{
-  expect(shell.querySelector('[data-vn-navigation]')?.getAttribute('aria-label')).toBe('Reader navigation');
-  expect(shell.querySelectorAll('[data-reader-destination]').map(n=>n.getAttribute('aria-label'))).toEqual(['Read','World Lens','Cast','Artwork','History','Settings','More']);
+  expect(shell.querySelector('[data-vn-reader-header]')?.className).toContain('reader-topbar');
+  expect(shell.querySelectorAll('[data-aperture-route]').map(n=>n.dataset.apertureRoute)).toEqual(['read','world','character','studio','history','settings','workspace','chat']);
   expect(shell.querySelector('[data-workspace-close]')?.getAttribute('aria-label')).toBe('Close workspace and return to reader');
  });
  test('moves the original tool and restores its exact home, siblings and local draft',()=>{
@@ -40,7 +40,7 @@ describe('reader-first same-instance workspace',()=>{
  });
  test('attention clears and destruction restores the owner before removing chrome',()=>{
   const tool=new FakeNode('div');shell.append(tool);workspace.register('history',{element:el(tool),enter:()=>{},leave:()=>calls.push('leave')});workspace.setAttention(2);expect(shell.querySelector('[data-reader-attention]')!.textContent).toBe('2');workspace.setAttention(0);expect(shell.querySelector('[data-reader-attention]')!.hidden).toBe(true);
-  workspace.open('history');workspace.destroy();workspace.destroy();expect(tool.parentNode).toBe(shell);expect(shell.querySelector('[data-vn-navigation]')).toBeNull();expect(calls.filter(c=>c==='leave')).toHaveLength(1);workspace.open('history');expect(workspace.isOpen()).toBe(false);
+  workspace.open('history');workspace.destroy();workspace.destroy();expect(tool.parentNode).toBe(shell);expect(shell.querySelector('[data-vn-reader-header]')).toBeNull();expect(calls.filter(c=>c==='leave')).toHaveLength(1);workspace.open('history');expect(workspace.isOpen()).toBe(false);
  });
  test('the real stage pauses Auto/Skip, blocks advance and preserves cursor and reply on Settings',()=>{
   const mount=new FakeNode('div');const stage=new VnStage({mount:el(mount),textSpeed:0});

@@ -1827,3 +1827,70 @@ test('P1 rollback: deleting the active turn restores chatState to the surviving 
   expect(saved.activeTurnPath).toBe(firstPath);
   expect(saved.latestScene?.sceneId).toBe(firstPlan.scenes[0]!.sceneId);
 });
+
+test('six-picture review queue dispatches only the two approved payloads and honors skip, swipeId, jobId, double-tap, and Data Saver', async () => {
+  const f = generationFixture();
+  const dispatched: Array<{ prompt: string }> = [];
+  f.spindle.imageGen.generate = (async (input: { prompt: string }) => {
+    dispatched.push({ prompt: input.prompt });
+    return { imageId: `img-${dispatched.length}`, imageUrl: `/img-${dispatched.length}`, imageDataUrl: null, model: 'mock', provider: 'mock' };
+  }) as any;
+  const sixParagraphs = [
+    'Passage 1: Dawn breaks over the harbor.',
+    'Passage 2: Mira checks the brass compass.',
+    'Passage 3: Fog curls around the stone pier.',
+    'Passage 4: A lantern flickers near the gate.',
+    'Passage 5: Mira steps onto the wooden deck.',
+    'Passage 6: The shipbell rings in the mist.',
+  ].join('\n\n');
+  f.spindle.chat.getMessages = async () => [{ id: 'assistant-1', role: 'assistant', is_user: false, swipe_id: 0, swipes: [sixParagraphs], name: 'Mira', content: sixParagraphs }] as any;
+  f.spindle.generate.raw = async () => ({
+    content: JSON.stringify(generationPayload([0, 1, 2, 3, 4, 5])),
+  });
+  f.data.set('config.json', {
+    generateImages: true,
+    reviewImages: true,
+    referenceAnchoring: false,
+    maxImagesPerTurn: 6,
+    imageConcurrency: 6,
+    includeCharacterContext: false,
+    includePersonaContext: false,
+  });
+  registerVisualNovelBackend(f.spindle);
+  await sendState(f.spindle, 'chat', 'batch-user', { viewOpen: true });
+  const saved = () => f.data.get(turnPath('chat', 'assistant-1', 0)) as StoredTurnRecord;
+  await waitFor(() => (saved()?.imageRequests?.filter(r => r.state === 'review').length ?? 0) === 6);
+  const requests = saved().imageRequests!.filter(r => r.state === 'review');
+  expect(requests).toHaveLength(6);
+  expect(dispatched).toHaveLength(0);
+
+  const scope = {
+    chatId: 'chat',
+    messageId: 'assistant-1',
+    swipeId: 0,
+    sourceFingerprint: saved().plan.key.sourceFingerprint,
+  };
+  // Wrong swipeId and mismatched jobId are rejected with zero dispatches.
+  f.request({ type: 'vn_image_review', ...scope, swipeId: 1, jobId: requests[1]!.jobId, requestId: requests[1]!.requestId, action: 'generate' }, 'batch-user');
+  f.request({ type: 'vn_image_review', ...scope, jobId: requests[0]!.jobId, requestId: requests[1]!.requestId, action: 'generate' }, 'batch-user');
+  await new Promise(resolve => setTimeout(resolve, 10));
+  expect(dispatched).toHaveLength(0);
+
+  // Approve #2 and #5 only; double-tap #2 must not dispatch twice.
+  f.request({ type: 'vn_image_review', ...scope, jobId: requests[1]!.jobId, requestId: requests[1]!.requestId, action: 'generate' }, 'batch-user');
+  f.request({ type: 'vn_image_review', ...scope, jobId: requests[1]!.jobId, requestId: requests[1]!.requestId, action: 'generate' }, 'batch-user');
+  f.request({ type: 'vn_image_review', ...scope, jobId: requests[4]!.jobId, requestId: requests[4]!.requestId, action: 'generate' }, 'batch-user');
+  // Skip #3 (0 provider calls).
+  f.request({ type: 'vn_image_review', ...scope, jobId: requests[2]!.jobId, requestId: requests[2]!.requestId, action: 'skip' }, 'batch-user');
+  await waitFor(() => dispatched.length === 2);
+  await new Promise(resolve => setTimeout(resolve, 15));
+
+  expect(dispatched.map(d => d.prompt)).toEqual([requests[1]!.prompt, requests[4]!.prompt]);
+  const latestByJob = new Map(saved().imageRequests!.map(r => [r.jobId, r]));
+  expect(latestByJob.get(requests[1]!.jobId)?.state).toBe('approved');
+  expect(latestByJob.get(requests[4]!.jobId)?.state).toBe('approved');
+  expect(latestByJob.get(requests[2]!.jobId)?.state).toBe('skipped');
+  for (const idx of [0, 3, 5]) {
+    expect(latestByJob.get(requests[idx]!.jobId)?.state).toBe('review');
+  }
+});

@@ -308,9 +308,9 @@ export class ImageReviewGate {
     return edited;
   }
 
-  async revise(requestId: string, edits: ImageRequestEdits): Promise<boolean> {
+  async revise(requestId: string, edits: ImageRequestEdits, jobId?: string): Promise<boolean> {
     const item = this.pending.get(requestId);
-    if (!item || item.signal.aborted) return false;
+    if (!item || item.signal.aborted || (jobId !== undefined && item.record.jobId !== jobId)) return false;
     const request = this.validateEdit(item, edits);
     const {promptAdaptationError: _previousError, ...metadata} = item.metadata;
     const record = reviewRecord(item.record.jobId, item.record.paragraphIndex, request, metadata, true);
@@ -335,9 +335,9 @@ export class ImageReviewGate {
     }
   }
 
-  decide(requestId: string, action: "generate" | "skip", edits: ImageRequestEdits): boolean {
+  decide(requestId: string, action: "generate" | "skip", edits: ImageRequestEdits, jobId?: string): boolean {
     const item = this.pending.get(requestId);
-    if (!item || item.signal.aborted) return false;
+    if (!item || item.signal.aborted || (jobId !== undefined && item.record.jobId !== jobId)) return false;
     if (action === "skip") { this.pending.delete(requestId); item.skipped = true; item.reject(aborted("Image skipped.")); return true; }
     const edited = this.validateEdit(item, edits);
     this.pending.delete(requestId);

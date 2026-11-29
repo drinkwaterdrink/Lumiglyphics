@@ -26133,6 +26133,16 @@ var SETTINGS_HOME_GROUPS = [
   { title: "Artwork", sections: ["pictures"] },
   { title: "Setup & advanced", sections: ["connections", "advanced"] }
 ];
+function resolveSettingsDestination(destination) {
+  if (destination.field) {
+    if (destination.field.startsWith("speech:"))
+      return "speech";
+    const mapped = SETTINGS_FIELD_PAGES[destination.field];
+    if (mapped)
+      return mapped;
+  }
+  return settingsPage(destination.page ?? "home").id;
+}
 
 // src/frontend/theme/aperture/foundation.ts
 var APERTURE_CSS_FOUNDATION = `
@@ -26565,18 +26575,6 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
 }
 
 /* Reserve scrolling room above the persistent route bar */
-
-/* Legacy navigation suppressed offscreen */
-[data-vn-navigation] {
-  display: none !important;
-  visibility: hidden !important;
-  position: absolute !important;
-  left: -9999px !important;
-  opacity: 0 !important;
-  pointer-events: none !important;
-  width: 1px !important;
-  height: 1px !important;
-}
 
 /* Hide legacy elements in APERTURE v4 while allowing TTS mini-player popover when open */
 .vn-speech-dock:not([data-open="true"]),
@@ -30561,7 +30559,6 @@ class ReaderWorkspace {
   focusReader;
   onExit;
   resumeCard;
-  nav;
   header;
   panel;
   content;
@@ -30579,6 +30576,7 @@ class ReaderWorkspace {
   tools = new Map;
   current = null;
   historyStack = [];
+  activeReturnAction;
   changing = false;
   destroyed = false;
   opener = null;
@@ -30591,6 +30589,8 @@ class ReaderWorkspace {
   musicTracks = [];
   onMusicSelection;
   onSettingsPage;
+  onOpenSettingsDestination;
+  onReopenSpeechDock;
   constructor(shell, reader, pause, focusReader, onExit) {
     this.shell = shell;
     this.reader = reader;
@@ -30601,13 +30601,7 @@ class ReaderWorkspace {
     shell.append(this.resumeCard.element);
     shell.dataset.vnReaderFirst = "true";
     const wrapper = document.createElement("div");
-    wrapper.innerHTML = `<nav data-vn-navigation aria-label="Reader navigation">
-      <span data-vn-navigation-brand aria-label="Lumiglyphics">✧</span>
-      <button type="button" data-reader-destination="read" aria-label="Read" aria-current="page">${readerIcon("read")}<span>Read</span></button>
-      ${destinations.map((d) => `<button type="button" data-reader-destination="${d.id}" aria-label="${d.label}" aria-expanded="false">${readerIcon(d.icon)}<span>${d.label}</span>${d.id === "artwork" ? "<span data-reader-attention hidden></span>" : ""}</button>`).join("")}
-      <button type="button" data-reader-destination="more" aria-label="More" aria-expanded="false">${readerIcon("more")}<span>More</span></button>
-    </nav>
-    <header data-vn-reader-header class="reader-topbar">
+    wrapper.innerHTML = `<header data-vn-reader-header class="reader-topbar">
       <button type="button" class="round-ghost vn-pyramid-menu-btn" data-aperture-open aria-label="Open Lumiglyphics APERTURE navigation" title="Lumiglyphics Menu">${APERTURE_ICONS.pyramid}</button>
       <div class="reading-heading" style="padding-left:4px">
         <strong data-reader-caption-strong>Current Scene</strong>
@@ -30617,9 +30611,9 @@ class ReaderWorkspace {
         <button type="button" class="round-ghost" data-action="cast-toggle" title="Toggle cast portraits" aria-label="Toggle cast portraits">${APERTURE_ICONS.cast}</button>
         <button type="button" class="round-ghost" data-action="panels-toggle" title="Pin a card from this reply" aria-label="Open Panels" hidden>${APERTURE_ICONS.panel}</button>
         <button type="button" class="round-ghost" data-action="voice-toggle" title="Voice controls" aria-label="Voice controls">${APERTURE_ICONS.speaker}</button>
-        <button type="button" class="round-ghost" data-action="studio-toggle" title="Art Studio" aria-label="Open Art Studio">${APERTURE_ICONS.image}</button>
+        <button type="button" class="round-ghost" data-action="studio-toggle" title="Art Studio" aria-label="Open Art Studio" aria-expanded="false">${APERTURE_ICONS.image}<span data-reader-attention hidden></span></button>
         <button type="button" class="round-ghost" data-reader-search title="Search menus and settings (/)" aria-label="Search menus and settings (/)">${readerIcon("search")}</button>
-        <button type="button" data-reader-focus aria-label="Hide navigation ([)" aria-keyshortcuts="[" style="display:none">${readerIcon("focus")}<span>Hide chrome</span><kbd>[</kbd></button>
+        <button type="button" data-reader-focus aria-label="Focus reading" aria-keyshortcuts="[">${readerIcon("focus")}<span>Hide chrome</span><kbd>[</kbd></button>
         <button type="button" class="round-ghost" data-action="chat-exit" title="Back to chat" aria-label="Back to Lumiverse chat">${APERTURE_ICONS.chat}</button>
       </div>
     </header>
@@ -30653,7 +30647,6 @@ class ReaderWorkspace {
     <dialog data-reader-command aria-label="Find menus and settings"><form method="dialog"><header><h2>Find your way</h2><button type="submit" aria-label="Close menu search">${readerIcon("close")}</button></header></form><label>${readerIcon("search")}<input type="search" maxlength="120" placeholder="Search menus and settings…" aria-label="Search menus and settings" autocomplete="off"></label><div data-reader-command-results></div><p>Navigation only. Searching never starts generation.</p></dialog>`;
     shell.append(...Array.from(wrapper.childNodes));
     const q = (s) => shell.querySelector(s);
-    this.nav = q("[data-vn-navigation]");
     this.header = q("[data-vn-reader-header]");
     const existingStrip = this.header.querySelector("[data-vn-world-strip]");
     const stripEl = existingStrip ?? document.createElement("div");
@@ -30689,18 +30682,6 @@ class ReaderWorkspace {
     this.setMusicTracks([], null);
     const signal = this.abort.signal;
     this.musicPicker.addEventListener("change", () => this.onMusicSelection?.(this.musicPicker.value ? this.musicTracks[Number(this.musicPicker.value) - 1]?.url ?? null : null), { signal });
-    this.nav.addEventListener("click", (event) => {
-      const b = event.target instanceof Element ? event.target.closest("[data-reader-destination]") : null;
-      if (!b)
-        return;
-      const id8 = b.dataset.readerDestination;
-      if (id8 === "read")
-        this.close();
-      else if (id8 === "more")
-        this.openMore(b);
-      else if (destinations.some((d) => d.id === id8))
-        this.open(id8, b);
-    }, { signal });
     this.closeButton.addEventListener("click", () => this.close(), { signal });
     this.backButton.addEventListener("click", () => this.goBack(), { signal });
     q("[data-reader-focus]").addEventListener("click", () => this.setFocus(this.shell.dataset.vnReadingFocus !== "true"), { signal });
@@ -30754,10 +30735,18 @@ class ReaderWorkspace {
       const playing = Boolean(event.detail?.playing);
       voiceBtn?.classList.toggle("speaking", playing);
     }, { signal });
-    this.shell.addEventListener("lumiglyphics:open-voice-settings", () => {
-      this.open("settings");
-      const settingsHost = this.shell.querySelector("[data-vn-settings-panel]");
-      settingsHost?.dispatchEvent(new CustomEvent("lumiglyphics:navigate", { detail: { page: "speech" } }));
+    this.shell.addEventListener("lumiglyphics:open-voice-settings", (event) => {
+      const detail = event.detail;
+      const returnOpener = voiceBtn instanceof HTMLElement ? voiceBtn : undefined;
+      this.open("settings", returnOpener);
+      this.activeReturnAction = detail?.reopenDock ? () => this.onReopenSpeechDock?.(detail.focusSelector) : undefined;
+      if (this.onOpenSettingsDestination) {
+        this.onOpenSettingsDestination({ page: "speech", field: detail?.field ?? "speech:enable" }, { preserveDraft: true, fromExternalTool: true });
+      } else {
+        this.onSettingsPage?.("speech");
+        const settingsHost = this.shell.querySelector("[data-vn-settings]");
+        settingsHost?.dispatchEvent(new CustomEvent("lumiglyphics:navigate", { detail: { page: "speech", field: detail?.field, preserveDraft: true, fromExternalTool: true } }));
+      }
     }, { signal });
     q('[data-action="studio-toggle"]')?.addEventListener("click", (event) => {
       this.open("artwork", event.currentTarget);
@@ -30836,36 +30825,6 @@ class ReaderWorkspace {
     window.visualViewport?.addEventListener("resize", this.onViewportResize, { signal });
     window.visualViewport?.addEventListener("scroll", this.onViewportResize, { signal });
     window.addEventListener("resize", this.onViewportResize, { signal });
-    const settingsBtn = this.nav.querySelector('[data-reader-destination="settings"]');
-    if (settingsBtn) {
-      let pressTimer = null;
-      let longPressed = false;
-      const clearPress = () => {
-        if (pressTimer) {
-          clearTimeout(pressTimer);
-          pressTimer = null;
-        }
-      };
-      signal.addEventListener("abort", clearPress, { once: true });
-      settingsBtn.addEventListener("pointerdown", () => {
-        clearPress();
-        longPressed = false;
-        pressTimer = setTimeout(() => {
-          pressTimer = null;
-          longPressed = true;
-          this.shell.dispatchEvent(new CustomEvent("lumiglyphics:quick-tuner", { bubbles: true, detail: { opener: settingsBtn } }));
-        }, 450);
-      }, { signal });
-      settingsBtn.addEventListener("pointerup", clearPress, { signal });
-      settingsBtn.addEventListener("pointercancel", clearPress, { signal });
-      settingsBtn.addEventListener("click", (e) => {
-        if (longPressed) {
-          longPressed = false;
-          e.preventDefault();
-          e.stopImmediatePropagation();
-        }
-      }, { capture: true, signal });
-    }
     this.syncViewport();
     this.syncReader();
   }
@@ -30949,28 +30908,42 @@ class ReaderWorkspace {
     const currentTool = this.current && this.current !== "more" ? this.tools.get(this.current) : null;
     if (currentTool?.back && currentTool.back())
       return;
+    const returnAction = this.activeReturnAction;
+    this.activeReturnAction = undefined;
     if (this.historyStack.length > 0) {
       const prev = this.historyStack.pop();
-      if (prev === "more")
-        this.openMore(this.closeButton, false);
+      const returnTarget = this.opener;
+      if (prev.destination === "more")
+        this.openMore(prev.opener ?? this.closeButton, false);
       else
-        this.open(prev, undefined, false);
+        this.open(prev.destination, prev.opener ?? undefined, false);
+      this.activeReturnAction = prev.onReturn;
+      if (returnTarget && returnTarget.isConnected) {
+        queueMicrotask(() => {
+          if (returnTarget.isConnected && returnTarget.getClientRects().length && !returnTarget.closest("[hidden]")) {
+            returnTarget.focus({ preventScroll: true });
+          }
+        });
+      }
+      returnAction?.();
     } else {
-      this.close();
+      this.close(!returnAction);
+      returnAction?.();
     }
   }
   open(id8, trigger, pushHistory = true) {
     if (this.destroyed || this.changing || this.current === id8)
       return;
     if (pushHistory && this.current && this.current !== id8) {
-      this.historyStack.push(this.current);
+      this.historyStack.push({ destination: this.current, opener: this.opener, onReturn: this.activeReturnAction });
+      this.activeReturnAction = undefined;
     }
     if (this.shell.dataset.vnReadingFocus === "true")
       this.setFocus(false);
     this.changing = true;
     try {
       this.pause();
-      this.opener = trigger ?? this.nav.querySelector(`[data-reader-destination="${id8}"]`);
+      this.opener = trigger ?? (id8 === "artwork" ? this.header.querySelector('[data-action="studio-toggle"]') : this.header.querySelector("[data-aperture-open]"));
       this.release();
       this.current = id8;
       const d = destinations.find((d2) => d2.id === id8);
@@ -31012,7 +30985,8 @@ class ReaderWorkspace {
     if (this.destroyed || this.changing)
       return;
     if (pushHistory && this.current && this.current !== "more") {
-      this.historyStack.push(this.current);
+      this.historyStack.push({ destination: this.current, opener: this.opener, onReturn: this.activeReturnAction });
+      this.activeReturnAction = undefined;
     }
     this.changing = true;
     try {
@@ -31036,6 +31010,7 @@ class ReaderWorkspace {
     if (this.changing || !this.current)
       return;
     this.historyStack = [];
+    this.activeReturnAction = undefined;
     this.changing = true;
     try {
       this.release();
@@ -31118,22 +31093,29 @@ class ReaderWorkspace {
     }
   }
   setAttention(count2) {
-    const badge = this.nav.querySelector("[data-reader-attention]");
-    badge.hidden = count2 <= 0;
-    badge.textContent = String(count2);
-    badge.setAttribute("aria-label", `${count2} pictures need review`);
     const studioBtn = this.header.querySelector('[data-action="studio-toggle"]');
-    if (studioBtn) {
-      if (count2 > 0)
-        studioBtn.dataset.attentionCount = String(count2);
-      else
-        delete studioBtn.dataset.attentionCount;
+    const badge = studioBtn?.querySelector("[data-reader-attention]");
+    if (badge) {
+      badge.hidden = count2 <= 0;
+      badge.textContent = String(count2);
+      badge.setAttribute("aria-label", `${count2} pictures need review`);
     }
-    const button = this.nav.querySelector('[data-reader-destination="artwork"]');
-    if (count2 > 0)
-      button.setAttribute("aria-description", `${count2} picture${count2 === 1 ? "" : "s"} need${count2 === 1 ? "s" : ""} review`);
-    else
-      button.removeAttribute("aria-description");
+    if (studioBtn) {
+      if (count2 > 0) {
+        studioBtn.dataset.attentionCount = String(count2);
+        studioBtn.setAttribute("aria-description", `${count2} picture${count2 === 1 ? "" : "s"} need${count2 === 1 ? "s" : ""} review`);
+      } else {
+        delete studioBtn.dataset.attentionCount;
+        studioBtn.removeAttribute("aria-description");
+      }
+    }
+    const apertureStudio = this.apertureOverlay.querySelector('[data-aperture-route="studio"]');
+    if (apertureStudio) {
+      if (count2 > 0)
+        apertureStudio.setAttribute("aria-description", `${count2} picture${count2 === 1 ? "" : "s"} need${count2 === 1 ? "s" : ""} review`);
+      else
+        apertureStudio.removeAttribute("aria-description");
+    }
   }
   syncViewport() {
     const viewport = window.visualViewport;
@@ -31166,14 +31148,14 @@ class ReaderWorkspace {
       this.reader.setAttribute("aria-hidden", "true");
     else
       this.reader.removeAttribute("aria-hidden");
-    for (const b of this.nav.querySelectorAll("[data-reader-destination]")) {
-      const active = b.dataset.readerDestination === (this.current ?? "read") || b.dataset.readerDestination === "more" && this.media?.matches && (this.current === "settings" || this.current === "history");
-      if (active)
-        b.setAttribute("aria-current", "page");
+    const studioBtn = this.header.querySelector('[data-action="studio-toggle"]');
+    studioBtn?.setAttribute("aria-expanded", String(this.current === "artwork"));
+    const activeRoute = this.current === "story" ? "world" : this.current === "artwork" ? "studio" : this.current === "more" ? "workspace" : this.current ?? "read";
+    for (const link of this.apertureOverlay.querySelectorAll("[data-aperture-route]")) {
+      if (link.dataset.apertureRoute === activeRoute)
+        link.setAttribute("aria-current", "page");
       else
-        b.removeAttribute("aria-current");
-      if (b.dataset.readerDestination !== "read")
-        b.setAttribute("aria-expanded", String(active));
+        link.removeAttribute("aria-current");
     }
   }
   keydown(event) {
@@ -31208,8 +31190,12 @@ class ReaderWorkspace {
       event.preventDefault();
       event.stopPropagation();
       const tool = this.current !== "more" ? this.tools.get(this.current) : undefined;
-      if (!tool?.back?.())
-        this.close();
+      if (!tool?.back?.()) {
+        if (this.activeReturnAction)
+          this.goBack();
+        else
+          this.close();
+      }
     } else if (this.shell.dataset.vnReadingFocus === "true") {
       event.preventDefault();
       event.stopPropagation();
@@ -31290,7 +31276,6 @@ class ReaderWorkspace {
     this.reader.removeAttribute("aria-hidden");
     for (const element of this.shell.querySelectorAll("[data-vn-panel-layer],[data-vn-speech-dock]"))
       element.inert = false;
-    this.nav.remove();
     this.header.remove();
     this.panel.remove();
     this.search.remove();
@@ -42209,23 +42194,17 @@ class RpgStageController {
 
 // src/frontend/theme/reader-shell-css.ts
 var READER_SHELL_CSS = `
-[data-vn-reader-first="true"] { --reader-keyboard-inset:0px; --reader-rail:82px; --reader-header:64px; --reader-gap:12px; --reader-bottom:0px; --reader-workspace:0px;--vn-shell-accent-contrast:var(--vn-shell-panel); font-family:var(--vn-shell-family); }
+[data-vn-reader-first="true"] { --reader-keyboard-inset:0px; --reader-rail:0px; --reader-header:64px; --reader-gap:12px; --reader-bottom:0px; --reader-workspace:0px;--vn-shell-accent-contrast:var(--vn-shell-panel); font-family:var(--vn-shell-family); }
 [data-vn-reader-first="true"][data-vn-preset="lumiverse"]{--vn-shell-accent-contrast:var(--lumiverse-primary-contrast,var(--vn-shell-panel));}
 [data-vn-reader-first="true"][data-vn-preset="literature-club"]{--vn-shell-accent-contrast:#2b0b18;--vn-shell-navigation-ink:#a72b53;}
 [data-vn-reader-first="true"] [hidden] { display:none!important; }
 [data-vn-reader-first="true"] [data-vn-theme-host] { width:auto;height:auto;left:calc(var(--reader-rail) + var(--reader-gap)); top:calc(var(--reader-header) + var(--reader-gap)); right:calc(var(--reader-workspace) + var(--reader-gap)); bottom:calc(var(--reader-bottom) + var(--reader-gap)); border-radius:min(var(--vn-shell-radius),12px); overflow:hidden; }
 [data-vn-reader-first="true"][data-vn-workspace] { --reader-workspace:clamp(370px,36%,560px); }
-[data-vn-navigation] { display:none!important;visibility:hidden!important;pointer-events:none!important;position:absolute!important;left:-9999px!important;opacity:0!important;width:1px!important;height:1px!important; }
-[data-vn-navigation-brand] { display:grid;place-items:center;min-height:48px;font:36px/1 Georgia,serif;color:var(--vn-shell-accent);margin-bottom:22px; }
 [data-vn-speech-tag] { margin-inline:.3em; padding:.08em .35em; border:1px solid currentColor; border-radius:.45em; color:var(--vn-shell-accent); font:600 .72em/1.4 var(--vn-shell-family,system-ui); overflow-wrap:anywhere; }
 [data-vn-speech-tag]::before { content:attr(data-vn-speech-tag); }
-[data-vn-navigation] button { position:relative;width:100%;min-height:64px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--vn-shell-muted);font:550 11px/1.25 var(--vn-shell-family);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:8px 2px; }
-[data-vn-navigation] svg { width:22px;height:22px;flex:none; }
-[data-vn-navigation] button:hover { background:color-mix(in srgb,var(--vn-shell-accent) 8%,transparent);color:var(--vn-shell-text); }
-[data-vn-navigation] button[aria-current="page"] { color:var(--vn-shell-navigation-ink,var(--vn-shell-accent));background:color-mix(in srgb,var(--vn-shell-accent) 12%,transparent);border-color:color-mix(in srgb,var(--vn-shell-accent) 25%,transparent); }
-[data-reader-destination="settings"] { margin-top:auto; }
-[data-vn-navigation] [data-reader-destination="more"] { display:none; }
-[data-reader-attention] { position:absolute;top:3px;right:3px;min-width:18px;padding:2px;border-radius:10px;background:var(--vn-shell-accent);color:var(--vn-shell-accent-contrast);font:700 10px/1.4 system-ui; }
+[data-vn-reader-header] [data-reader-focus] { display:none; }
+[data-vn-reader-header] [data-action="studio-toggle"] { position:relative; }
+[data-reader-attention] { position:absolute;top:2px;right:2px;min-width:18px;padding:1px 4px;border-radius:10px;background:var(--vn-shell-accent);color:var(--vn-shell-accent-contrast);font:700 10px/1.4 system-ui; }
 [data-vn-reader-header] { position:absolute;top:0;left:var(--reader-rail);right:0;height:var(--reader-header);padding:0 22px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--vn-shell-border);background:var(--vn-shell-panel);color:var(--vn-shell-text);box-sizing:border-box;z-index:11; }
 [data-vn-reader-header]>div { display:flex;align-items:center;gap:18px;min-width:0; }
 [data-vn-reader-wordmark] { font-size:10px;letter-spacing:.17em;color:var(--vn-shell-accent);font-weight:650; }
@@ -42264,11 +42243,11 @@ aside[data-vn-workspace] { position:absolute;right:var(--reader-gap);top:calc(va
 [data-reader-command-results] button:hover { background:color-mix(in srgb,var(--vn-shell-accent) 12%,transparent); }
 [data-reader-command-results] small { display:block;font-size:12px;color:var(--vn-shell-muted);margin-top:3px; }
 [data-reader-command]>p { font-size:12px;color:var(--vn-shell-muted);margin:16px 0 0; }
-[data-vn-reader-first="true"] :is([data-vn-navigation] button,[data-vn-reader-header] button,[data-workspace-heading] button,[data-reader-more] button,[data-reader-command] button,[data-reader-command] input):focus-visible { outline:2px solid var(--vn-shell-accent);outline-offset:2px; }
+[data-vn-reader-first="true"] :is([data-vn-reader-header] button,[data-workspace-heading] button,[data-reader-more] button,[data-reader-command] button,[data-reader-command] input):focus-visible { outline:2px solid var(--vn-shell-accent);outline-offset:2px; }
 [data-vn-reader-first="true"][data-vn-reading-focus="true"] { --reader-rail:0px;--reader-header:0px;--reader-bottom:0px;--reader-gap:0px; }
-[data-vn-reading-focus="true"] [data-vn-navigation],[data-vn-reading-focus="true"] [data-vn-reader-wordmark],[data-vn-reading-focus="true"] [data-reader-caption],[data-vn-reading-focus="true"] [data-reader-search] { display:none; }
+[data-vn-reading-focus="true"] [data-vn-reader-wordmark],[data-vn-reading-focus="true"] [data-reader-caption],[data-vn-reading-focus="true"] [data-reader-search],[data-vn-reading-focus="true"] [data-vn-reader-header] > :not([data-reader-header-actions]),[data-vn-reading-focus="true"] [data-reader-header-actions] > :not([data-reader-focus]):not([data-action="chat-exit"]) { display:none; }
 [data-vn-reading-focus="true"] [data-vn-reader-header] { left:auto;top:8px;right:8px;height:44px;border:0;padding:0;background:transparent;pointer-events:none; }
-[data-vn-reading-focus="true"] [data-reader-focus] { pointer-events:auto;background:var(--vn-shell-panel);border-color:var(--vn-shell-border); }
+[data-vn-reading-focus="true"] [data-reader-focus] { display:inline-flex;pointer-events:auto;background:var(--vn-shell-panel);border-color:var(--vn-shell-border); }
 [data-vn-reader-first="true"][data-vn-reading-focus="true"] [data-vn-exit] { left:12px;bottom:auto;top:10px;width:auto;min-height:44px;padding:10px 12px;flex-direction:row;background:var(--vn-shell-panel);border:1px solid var(--vn-shell-border); }
 [data-vn-reading-focus="true"] [data-vn-exit]::before { margin:0; }
 [data-vn-reader-first="true"] [data-vn-panel-layer], [data-vn-reader-first="true"] [data-vn-speech-dock] { left:calc(var(--reader-rail) + var(--reader-gap));top:calc(var(--reader-header) + var(--reader-gap));right:calc(var(--reader-workspace) + var(--reader-gap));bottom:calc(var(--reader-bottom) + var(--reader-gap));width:auto;height:auto; }
@@ -42280,11 +42259,6 @@ aside[data-vn-workspace] { position:absolute;right:var(--reader-gap);top:calc(va
  [data-vn-root] [data-vn-interaction] { bottom:calc(var(--reader-bottom) + var(--reader-keyboard-inset,0px)); }
  [data-vn-root] .reader-actions { bottom:calc(env(safe-area-inset-bottom,0px) + var(--reader-keyboard-inset,0px)); }
  [data-vn-reader-first="true"] { --reader-rail:0px;--reader-header:calc(56px + env(safe-area-inset-top));--reader-gap:0px;--reader-bottom:0px; }
- [data-vn-navigation] { display:none!important;visibility:hidden!important;pointer-events:none!important; }
- [data-vn-navigation-brand],[data-vn-navigation] [data-reader-destination="history"],[data-vn-navigation] [data-reader-destination="settings"] { display:none!important; }
- [data-vn-navigation] [data-reader-destination="more"] { display:none!important; }
- [data-vn-navigation] button { display:none!important; }
- [data-vn-navigation] svg { display:none!important; }
  [data-vn-reader-header] { padding:env(safe-area-inset-top) 10px 0 12px;gap:8px; }
  [data-vn-reader-wordmark],[data-reader-search] span,[data-reader-search] kbd,[data-reader-focus] span { display:none; }
  [data-vn-reader-header]>div { gap:4px; }
@@ -42303,14 +42277,8 @@ aside[data-vn-workspace] { position:absolute;right:var(--reader-gap);top:calc(va
  [data-vn-reader-first="true"][data-vn-reading-focus="true"] [data-vn-exit] { right:auto;left:8px;width:auto;border-radius:8px; }
  [data-vn-reading-focus="true"] [data-reader-focus] span { display:inline; }
 }
-@media(max-height:640px) and (min-width:761px) {
- [data-vn-navigation]{gap:4px;padding:8px 8px 66px;overflow-y:auto}
- [data-vn-navigation-brand]{display:none}
- [data-vn-navigation] button{min-height:48px;flex-shrink:0;gap:3px;padding:5px 2px}
- [data-vn-navigation] svg{width:18px;height:18px}
-}
 @media(prefers-reduced-motion:no-preference) {
- [data-vn-navigation] button,[data-vn-reader-header] button { transition:background-color 140ms ease,color 140ms ease; }
+ [data-vn-reader-header] button { transition:background-color 140ms ease,color 140ms ease; }
 }
 `;
 var READER_STAGE_CSS = `
@@ -57614,9 +57582,11 @@ var VOICE_SEARCH_ENTRIES = [
   { field: "load-profiles", label: "TTS profiles", keywords: "speech load profiles voice connection" },
   { field: "narrator-profile", label: "Narrator voice", keywords: "speech tts narration" },
   { field: "character-default-profile", label: "Character voices", keywords: "speech tts per character override default voice" },
-  { field: "delivery-mode", label: "Delivery style", keywords: "speech gemini audio tags whisper emotion" },
+  { field: "delivery-mode", label: "Delivery style", keywords: "speech gemini audio tags whisper emotion cues" },
+  { field: "delivery-tag", label: "Manual delivery tag", keywords: "speech manual tag sigh pause cue" },
   { field: "scene-aware-delivery", label: "Scene-aware delivery", keywords: "speech sidecar voice direction cues" },
-  { field: "volume", label: "Speech volume", keywords: "speech tts autoplay auto-play loudness" }
+  { field: "autoplay", label: "Auto-play each new paragraph", keywords: "speech tts autoplay auto-play" },
+  { field: "volume", label: "Speech volume", keywords: "speech tts loudness" }
 ];
 var READER_PRESENTATION_PRESETS = [
   { name: "Cinematic", camera: true, intensity: "full", lighting: true, banners: true },
@@ -57654,6 +57624,8 @@ class VisualNovelSettingsPanel {
   section = "reading";
   page = "home";
   voiceReturn = false;
+  enteredFromExternalTool = false;
+  voiceFieldRevealer = null;
   pageScroll = new Map;
   navigationSequence = 0;
   deferredNavigation = null;
@@ -58312,6 +58284,10 @@ class VisualNovelSettingsPanel {
       dialog.close();
   }
   backWithinWorkspace() {
+    if (this.enteredFromExternalTool) {
+      this.enteredFromExternalTool = false;
+      return false;
+    }
     const parent = settingsPage(this.page).parent;
     if (!parent)
       return false;
@@ -58320,6 +58296,43 @@ class VisualNovelSettingsPanel {
   }
   getPage() {
     return this.page;
+  }
+  setVoiceFieldRevealer(revealer) {
+    this.voiceFieldRevealer = revealer;
+  }
+  openDestination(destination, options = {}) {
+    const pageId = resolveSettingsDestination(destination);
+    this.enteredFromExternalTool = Boolean(options.fromExternalTool);
+    const field = destination.field;
+    const focusAfter = () => {
+      if (field && field.startsWith("speech:")) {
+        const speechKey = field.slice("speech:".length);
+        if (this.voiceFieldRevealer?.(speechKey, { flash: true, focus: true }))
+          return;
+        const speechRoot = this.root.querySelector("[data-speech-mount] > *")?.shadowRoot;
+        const el = speechRoot?.querySelector(`[data-speech-field="${speechKey}"]`);
+        if (el && !el.matches(":disabled") && !el.closest("[hidden]")) {
+          el.scrollIntoView({ block: "center" });
+          el.focus({ preventScroll: true });
+          return;
+        }
+        this.root.querySelector('[data-pane="voice"] [data-pane-head] h2')?.focus();
+        return;
+      }
+      if (field) {
+        const target2 = this.root.querySelector(`[name="${field}"]`) ?? this.root.querySelector(`[data-field="${field}"]`);
+        if (target2) {
+          this.revealTargetOnCurrentPage(target2);
+          return;
+        }
+      }
+      this.root.querySelector(pageId === "home" ? "[data-home] h1" : `[data-pane="${settingsPage(pageId).section}"] [data-pane-head] h2`)?.focus({ preventScroll: true });
+    };
+    if (options.preserveDraft) {
+      this.applyPage(pageId, { ...options.remember !== undefined ? { remember: options.remember } : {}, focus: false, after: focusAfter });
+      return;
+    }
+    this.openPage(pageId, { ...options.remember !== undefined ? { remember: options.remember } : {}, focus: false, after: focusAfter });
   }
   openPage(id9, options = {}) {
     this.afterSaveNavigation = null;
@@ -58464,6 +58477,7 @@ class VisualNovelSettingsPanel {
       this.applyAdvanced();
     };
     this.root.querySelector("[data-all-settings]").onclick = () => {
+      this.enteredFromExternalTool = false;
       if (this.page === "speech" && this.voiceReturn) {
         this.voiceReturn = false;
         this.openPage("characters");
@@ -58482,6 +58496,7 @@ class VisualNovelSettingsPanel {
       const element = event.target?.closest("[data-page-link],[data-tab],[data-goto],[data-jump-to]");
       if (!element)
         return;
+      this.enteredFromExternalTool = false;
       categories.close();
       if (element.dataset.gotoTarget) {
         const target2 = this.root.querySelector(`[name="${element.dataset.gotoTarget}"]`);
@@ -58509,6 +58524,7 @@ class VisualNovelSettingsPanel {
       event.preventDefault();
       const target2 = tabs[next];
       if (target2) {
+        this.enteredFromExternalTool = false;
         this.openPage(target2.dataset.tab === "sound" ? "audio" : target2.dataset.tab);
         target2.focus();
       }
@@ -58533,39 +58549,43 @@ class VisualNovelSettingsPanel {
       };
     this.host.addEventListener("lumiglyphics:navigate", (e) => {
       const d = e.detail;
-      if (d?.page)
-        this.openPage(d.page, { focus: true });
+      if (d?.page || d?.field)
+        this.openDestination(d, {
+          ...d.preserveDraft !== undefined ? { preserveDraft: d.preserveDraft } : {},
+          ...d.fromExternalTool !== undefined ? { fromExternalTool: d.fromExternalTool } : {}
+        });
     });
+  }
+  revealTargetOnCurrentPage(element, options = {}) {
+    const pane2 = element.closest("[data-pane]");
+    for (let parent = element.parentElement;parent; parent = parent.parentElement) {
+      if (parent instanceof HTMLDetailsElement)
+        parent.open = true;
+    }
+    let target2 = element;
+    while (target2.parentElement && target2 !== pane2 && target2.closest("[hidden]") && target2.closest("[hidden]") !== pane2) {
+      target2 = target2.parentElement;
+    }
+    target2.scrollIntoView({ block: "center" });
+    if (options.flash !== false) {
+      const flashTarget = target2.matches("[data-group], [data-field], fieldset, label") ? target2 : target2.closest("[data-field], fieldset, label[data-check], [data-group]") ?? target2;
+      flashTarget.removeAttribute("data-flash");
+      flashTarget.offsetWidth;
+      flashTarget.setAttribute("data-flash", "");
+      if (this.flashTimer)
+        clearTimeout(this.flashTimer);
+      this.flashTimer = setTimeout(() => flashTarget.removeAttribute("data-flash"), 1700);
+    }
+    if (options.focus !== false) {
+      const focusable = target2.matches("input, select, textarea, button") ? target2 : target2.querySelector("input:checked, input:not([type=hidden]), select, textarea, button");
+      focusable?.focus({ preventScroll: true });
+    }
   }
   reveal(element, options = {}) {
     const pane2 = element.closest("[data-pane]");
     const name2 = element.matches("[name]") ? element.getAttribute("name") : element.querySelector("[name]")?.getAttribute("name");
     const destination = element.closest("[data-workspace-page]")?.dataset.workspacePage ?? (name2 && SETTINGS_FIELD_PAGES[name2]) ?? pane2?.dataset.pane ?? "home";
-    const show = () => {
-      for (let parent = element.parentElement;parent; parent = parent.parentElement) {
-        if (parent instanceof HTMLDetailsElement)
-          parent.open = true;
-      }
-      let target2 = element;
-      while (target2.parentElement && target2 !== pane2 && target2.closest("[hidden]") && target2.closest("[hidden]") !== pane2) {
-        target2 = target2.parentElement;
-      }
-      target2.scrollIntoView({ block: "center" });
-      if (options.flash !== false) {
-        const flashTarget = target2.matches("[data-group], [data-field], fieldset, label") ? target2 : target2.closest("[data-field], fieldset, label[data-check], [data-group]") ?? target2;
-        flashTarget.removeAttribute("data-flash");
-        flashTarget.offsetWidth;
-        flashTarget.setAttribute("data-flash", "");
-        if (this.flashTimer)
-          clearTimeout(this.flashTimer);
-        this.flashTimer = setTimeout(() => flashTarget.removeAttribute("data-flash"), 1700);
-      }
-      if (options.focus !== false) {
-        const focusable = target2.matches("input, select, textarea, button") ? target2 : target2.querySelector("input:checked, input:not([type=hidden]), select, textarea, button");
-        focusable?.focus({ preventScroll: true });
-      }
-    };
-    this.openPage(destination, { after: show });
+    this.openPage(destination, { after: () => this.revealTargetOnCurrentPage(element, options) });
   }
   searchTargets = new Map;
   searchEntries() {
@@ -58617,22 +58637,15 @@ class VisualNovelSettingsPanel {
       const voiceEntry = VOICE_SEARCH_ENTRIES.find((entry) => id9 === `speech:${entry.field}`);
       if (voiceEntry) {
         close();
-        this.openPage("speech", { after: () => {
-          const speech = this.root.querySelector("[data-speech-mount] > *")?.shadowRoot;
-          const field = speech?.querySelector(`[data-speech-field="${voiceEntry.field}"]`);
-          if (!field || field.matches(":disabled") || field.closest("[hidden]")) {
-            this.root.querySelector('[data-pane="voice"] [data-pane-head] h2')?.focus();
-            return;
-          }
-          field.scrollIntoView({ block: "center" });
-          field.focus({ preventScroll: true });
-        } });
+        this.enteredFromExternalTool = false;
+        this.openDestination({ field: `speech:${voiceEntry.field}` });
         return;
       }
       const target2 = id9 ? this.searchTargets.get(id9) : undefined;
       if (!target2)
         return;
       close();
+      this.enteredFromExternalTool = false;
       this.reveal(target2);
     };
     const render2 = () => {
@@ -64243,6 +64256,7 @@ class ReaderPictureReview {
   negative;
   status;
   approve;
+  approveNext;
   skip;
   studio;
   constructor(mount, actions) {
@@ -64279,6 +64293,7 @@ class ReaderPictureReview {
       </main>
       <footer>
         <button type="button" data-approve>Approve &amp; generate</button>
+        <button type="button" data-approve-next hidden>Approve &amp; show next</button>
         <button type="button" data-skip>Skip picture</button>
         <button type="button" data-studio>Open in Art Studio</button>
       </footer>`;
@@ -64289,6 +64304,7 @@ class ReaderPictureReview {
     this.negative = this.dialog.querySelector("[data-negative]");
     this.status = this.dialog.querySelector("[data-status]");
     this.approve = this.dialog.querySelector("[data-approve]");
+    this.approveNext = this.dialog.querySelector("[data-approve-next]");
     this.skip = this.dialog.querySelector("[data-skip]");
     this.studio = this.dialog.querySelector("[data-studio]");
     this.dialog.querySelector("[data-close]").onclick = () => this.close();
@@ -64299,6 +64315,7 @@ class ReaderPictureReview {
     this.picture.onchange = () => actions.pick(this.picture.value);
     this.prompt.oninput = this.negative.oninput = () => actions.edit({ prompt: this.prompt.value, negative: this.negative.value });
     this.approve.onclick = actions.approve;
+    this.approveNext.onclick = actions.approveNext;
     this.skip.onclick = actions.skip;
     this.studio.onclick = actions.studio;
     mount.append(host);
@@ -64339,12 +64356,211 @@ class ReaderPictureReview {
       this.negative.value = negative;
     this.picture.disabled = pending || records.length < 2;
     this.prompt.disabled = this.negative.disabled = this.skip.disabled = this.studio.disabled = pending || !record2;
-    this.updateApproval(changed, pending, Boolean(record2), notice);
+    this.updateApproval(changed, pending, Boolean(record2), notice, records.length > 1);
   }
-  updateApproval(changed, pending, available, notice) {
+  updateApproval(changed, pending, available, notice, hasNext = !this.approveNext.hidden) {
     this.status.textContent = notice;
     this.approve.textContent = changed ? "Preview edits" : "Approve & generate";
     this.approve.disabled = pending || !available;
+    this.approveNext.hidden = changed || !hasNext;
+    this.approveNext.disabled = pending || !available || changed || !hasNext;
+  }
+}
+
+// src/frontend/image-review/batch-review-sheet.ts
+function framingFor(record2) {
+  const plan = record2.outputPlan ?? record2.imagePromptMetadata?.outputPlan;
+  const parameters = record2.parameters;
+  const dimensions = typeof parameters?.width === "number" && typeof parameters.height === "number" ? `${parameters.width}×${parameters.height}` : undefined;
+  const explicit = [parameters?.size, dimensions, parameters?.aspectRatio, parameters?.aspect_ratio].filter((value) => typeof value === "string" && Boolean(value));
+  return explicit[0] ?? plan?.size ?? plan?.actualRatio ?? "Model default framing";
+}
+
+class BatchReviewSheet {
+  actions;
+  host = document.createElement("div");
+  dialog = document.createElement("dialog");
+  summary;
+  list;
+  approveBtn;
+  skipBtn;
+  items = [];
+  checkedJobs = new Set;
+  excludedEditedCount = 0;
+  dataSaverMode = false;
+  opener = null;
+  constructor(mount, actions) {
+    this.actions = actions;
+    this.host.dataset.batchReviewSheet = "";
+    const root = this.host.attachShadow({ mode: "open" });
+    root.innerHTML = `<style>
+      ${VN_SHELL_PRESET_TOKENS_CSS}
+      dialog{box-sizing:border-box;width:min(40rem,calc(100% - 1rem));max-height:calc(100dvh - max(1rem,env(safe-area-inset-top)) - max(1rem,env(safe-area-inset-bottom)));padding:0;color:var(--vn-shell-text,#f2f4fc);background:var(--vn-shell-panel,#151924);border:1px solid var(--vn-shell-border,#45526a);border-radius:16px;font:14px/1.45 var(--vn-shell-family,system-ui);overflow:hidden}
+      dialog[open]{display:flex;flex-direction:column}
+      dialog::backdrop{background:rgb(0 0 0 / .6)}
+      header,footer{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;padding:.75rem .95rem;background:var(--vn-shell-panel,#151924);flex:none}
+      header{justify-content:space-between;border-bottom:1px solid var(--vn-shell-border,#45526a)}
+      footer{border-top:1px solid var(--vn-shell-border,#45526a)}
+      h2{margin:0;font-size:1rem}
+      main{display:grid;gap:.75rem;padding:.75rem .95rem;overflow:auto;overscroll-behavior:contain;min-height:0}
+      [data-batch-summary]{margin:0;padding:.55rem .75rem;border-radius:10px;border:1px solid color-mix(in srgb,var(--vn-shell-accent,#97c9fa) 40%,var(--vn-shell-border,#45526a));background:color-mix(in srgb,var(--vn-shell-accent,#97c9fa) 10%,transparent);font-size:.875rem}
+      [data-batch-list]{display:grid;gap:.65rem}
+      article[data-batch-item]{display:grid;gap:.45rem;padding:.7rem .8rem;border-radius:12px;border:1px solid var(--vn-shell-border,#45526a);background:var(--vn-shell-field,rgba(255,255,255,.03))}
+      .item-head{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;justify-content:space-between}
+      .item-check{display:inline-flex;align-items:center;gap:.55rem;min-height:44px;cursor:pointer;font-weight:650}
+      .item-check input{width:20px;height:20px;margin:0}
+      .item-meta{font-size:.8rem;color:var(--vn-shell-muted,#bbc)}
+      pre{margin:0;padding:.5rem .65rem;border-radius:8px;background:rgba(0,0,0,.22);border:1px solid color-mix(in srgb,var(--vn-shell-border,#45526a) 60%,transparent);white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.45 ui-monospace,monospace;max-height:7.5rem;overflow:auto}
+      button{box-sizing:border-box;min-height:44px;min-width:44px;padding:.45rem .8rem;border:1px solid var(--vn-shell-border,#45526a);border-radius:10px;background:var(--vn-shell-button,#242b3a);color:inherit;font:inherit;font-weight:600;cursor:pointer}
+      button:disabled{opacity:.5;cursor:default}
+      [data-confirm-batch-approve]{flex:1.4 1 180px;background:var(--vn-shell-accent,#97c9fa);color:var(--vn-shell-accent-contrast,#101720);border-color:var(--vn-shell-accent,#97c9fa);font-weight:750}
+      [data-confirm-batch-skip]{flex:1 1 130px}
+      :focus-visible{outline:2px solid var(--vn-shell-accent,#97c9fa);outline-offset:2px}
+      [hidden]{display:none!important}
+    </style>`;
+    this.dialog.setAttribute("aria-labelledby", "batch-review-title");
+    this.dialog.innerHTML = `
+      <header><h2 id="batch-review-title">Review selected pictures</h2><button type="button" data-close-batch-sheet autofocus>Close</button></header>
+      <main>
+        <p data-batch-summary role="status"></p>
+        <div data-batch-list></div>
+      </main>
+      <footer>
+        <button type="button" data-confirm-batch-approve>Approve &amp; generate selected</button>
+        <button type="button" data-confirm-batch-skip>Skip selected</button>
+      </footer>`;
+    root.append(this.dialog);
+    this.summary = this.dialog.querySelector("[data-batch-summary]");
+    this.list = this.dialog.querySelector("[data-batch-list]");
+    this.approveBtn = this.dialog.querySelector("[data-confirm-batch-approve]");
+    this.skipBtn = this.dialog.querySelector("[data-confirm-batch-skip]");
+    this.dialog.querySelector("[data-close-batch-sheet]").onclick = () => this.close();
+    this.dialog.onclose = () => {
+      const target2 = this.opener;
+      this.opener = null;
+      this.actions.close();
+      if (target2?.isConnected && target2.getClientRects?.().length) {
+        target2.focus({ preventScroll: true });
+      }
+    };
+    this.approveBtn.onclick = () => {
+      const chosen = this.selectedRecords();
+      if (!chosen.length)
+        return;
+      this.close();
+      this.actions.approve(chosen);
+    };
+    this.skipBtn.onclick = () => {
+      const chosen = this.selectedRecords();
+      if (!chosen.length)
+        return;
+      this.close();
+      this.actions.skip(chosen);
+    };
+    mount.append(this.host);
+  }
+  get open() {
+    return this.dialog.open;
+  }
+  show(items, options = {}) {
+    this.items = [...items];
+    this.checkedJobs = new Set(items.map((item) => item.record.jobId));
+    this.excludedEditedCount = options.excludedEditedCount ?? 0;
+    this.dataSaverMode = Boolean(options.dataSaverMode);
+    this.opener = options.opener ?? null;
+    this.render();
+    if (!this.dialog.open) {
+      if (typeof this.dialog.showModal === "function")
+        this.dialog.showModal();
+      else
+        this.dialog.open = true;
+    }
+  }
+  close() {
+    if (this.dialog.open) {
+      if (typeof this.dialog.close === "function")
+        this.dialog.close();
+      else {
+        this.dialog.open = false;
+        this.dialog.onclose?.(new Event("close"));
+      }
+    }
+  }
+  destroy() {
+    this.close();
+    this.host.remove();
+  }
+  selectedRecords() {
+    return this.items.filter((item) => this.checkedJobs.has(item.record.jobId)).map((item) => item.record);
+  }
+  render() {
+    this.list.replaceChildren();
+    for (const { record: record2, index } of this.items) {
+      const card = document.createElement("article");
+      card.dataset.batchItem = record2.jobId;
+      const head = document.createElement("div");
+      head.className = "item-head";
+      const label = document.createElement("label");
+      label.className = "item-check";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.dataset.batchCheck = record2.jobId;
+      checkbox.checked = this.checkedJobs.has(record2.jobId);
+      checkbox.onchange = () => {
+        if (checkbox.checked)
+          this.checkedJobs.add(record2.jobId);
+        else
+          this.checkedJobs.delete(record2.jobId);
+        this.syncCounts();
+      };
+      const title = document.createElement("span");
+      title.textContent = `Picture ${index + 1} · Passage ${record2.paragraphIndex + 1}`;
+      label.append(checkbox, title);
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.dataset.batchEdit = record2.jobId;
+      editBtn.textContent = "Edit in Studio";
+      editBtn.onclick = () => {
+        this.opener = null;
+        this.close();
+        this.actions.edit(record2.jobId);
+      };
+      head.append(label, editBtn);
+      const meta3 = document.createElement("div");
+      meta3.className = "item-meta";
+      meta3.textContent = `${record2.model} · ${framingFor(record2)}`;
+      const prompt = document.createElement("pre");
+      prompt.dataset.batchPrompt = "";
+      prompt.textContent = record2.prompt;
+      card.append(head, meta3, prompt);
+      const negativeVisible = record2.promptProfile?.negativeMode !== "positive-only" && record2.promptProfileV2?.negativePolicy !== "positive-only" && Boolean(record2.negativePrompt.trim());
+      if (negativeVisible) {
+        const neg = document.createElement("pre");
+        neg.dataset.batchNegative = "";
+        neg.textContent = `Negative: ${record2.negativePrompt}`;
+        card.append(neg);
+      }
+      this.list.append(card);
+    }
+    this.syncCounts();
+  }
+  syncCounts() {
+    const count3 = this.selectedRecords().length;
+    const parts = [
+      `Selected: ${count3} picture${count3 === 1 ? "" : "s"}`,
+      `Upper bound: up to ${count3} new image call${count3 === 1 ? "" : "s"}`
+    ];
+    if (this.excludedEditedCount > 0) {
+      parts.push(`${this.excludedEditedCount} edited draft${this.excludedEditedCount === 1 ? "" : "s"} excluded`);
+    }
+    if (this.dataSaverMode) {
+      parts.push("Held by Data Saver");
+    }
+    this.summary.textContent = parts.join(" · ");
+    this.approveBtn.textContent = `Approve & generate selected (${count3})`;
+    this.approveBtn.disabled = count3 === 0;
+    this.skipBtn.textContent = `Skip selected (${count3})`;
+    this.skipBtn.disabled = count3 === 0;
   }
 }
 
@@ -65038,7 +65254,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.27-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.28-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -65188,7 +65404,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 @media(max-height:500px){section{inset:max(76px,calc(env(safe-area-inset-top) + 64px)) 8px calc(max(12px,env(safe-area-inset-bottom)) + var(--reader-keyboard-inset,0px));width:auto;max-height:none}[data-studio-header],[data-studio-footer]{padding:8px 12px}[data-studio-footer] .row{flex-wrap:nowrap;overflow-x:auto}[data-studio-footer] .row button{flex:none}[data-studio-footer] [data-notice]{max-height:12dvh}}
 `;
 var INSPECTOR_CSS = `
-:host{--paper:var(--vn-shell-panel,#171822)}section{width:min(520px,calc(100% - 24px));color:var(--vn-shell-text,#eee);backdrop-filter:blur(16px)}section small,section p{color:var(--vn-shell-muted,#bbc)}[data-studio-body]{padding-top:12px}details{border:1px solid color-mix(in srgb,var(--edge) 65%,transparent);border-radius:10px;background:var(--vn-shell-field,rgba(255,255,255,.025));padding:0 12px;margin:8px 0}details[open]{padding-bottom:12px;background:var(--vn-shell-field,rgba(255,255,255,.04));border-color:color-mix(in srgb,var(--accent) 42%,var(--edge))}summary{font-weight:600}[data-context]{display:flex;gap:12px;align-items:flex-start;margin:8px 0 10px;padding:12px;border-radius:14px;background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 12%,var(--vn-shell-field,rgba(255,255,255,.03))),rgba(0,0,0,.18));border:1px solid color-mix(in srgb,var(--accent) 30%,var(--edge))}[data-context-text]{min-width:0;flex:1}[data-status]{font-size:15px;display:block}[data-paragraph]{display:inline-block;margin-top:3px;padding:2px 8px;border-radius:999px;background:color-mix(in srgb,var(--accent) 12%,var(--vn-shell-field,rgba(255,255,255,.07)));font-size:11px;font-weight:600}[data-scene]{margin:5px 0 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12.5px}[data-thumbnail]{position:relative;padding:0;cursor:zoom-in;width:84px;height:108px;flex:none;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--edge));border-radius:12px;background:var(--vn-shell-field,#101119);display:grid;place-items:center;overflow:hidden;box-shadow:0 4px 14px rgba(0,0,0,.35)}[data-thumbnail] img{width:100%;height:100%;object-fit:cover}[data-placeholder]{font-size:28px;color:var(--accent)}[data-state-detail]{margin:8px 0;font-size:13px}[data-meta]{font-size:12px;margin:4px 0;padding:4px 10px;border-radius:999px;background:var(--vn-shell-field,rgba(255,255,255,.05));display:inline-block}[data-prompt-editor]{margin:8px 0;padding:12px;border-radius:12px;background:var(--vn-shell-field,rgba(255,255,255,.025));border:1px solid color-mix(in srgb,var(--edge) 70%,transparent)}[data-edit-help]{font-size:12px;margin:0 0 8px}label{font-weight:500;margin:10px 0}label small{float:right;font-weight:400;font-size:11px}textarea{margin-top:6px;font:16px/1.5 var(--vn-shell-family,system-ui);border-radius:8px}select,input:not([type=checkbox]){font-size:16px}[data-positive]{min-height:130px;resize:vertical;transition:min-height .2s ease}[data-positive][data-expanded="true"]{min-height:260px}[data-negative]{min-height:68px;resize:vertical}[data-budget-meter]{height:6px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden;margin:8px 0 4px}[data-budget-fill]{height:100%;width:0%;background:var(--accent);border-radius:999px;transition:width .2s ease,background-color .2s ease}[data-budget-fill][data-tone="warn"]{background:#f5c462}[data-budget-fill][data-tone="over"]{background:var(--vn-shell-danger,#ffb4ab)}[data-combined-count]{display:block;font-variant-numeric:tabular-nums;text-align:right;font-size:12px}[data-validation]{display:block;color:var(--vn-shell-danger,#ffb4ab);margin:6px 0}[aria-invalid="true"]{border-color:var(--vn-shell-danger,#ffb4ab)}[data-picture-strip]{display:flex;gap:8px;margin-bottom:8px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding-bottom:4px}[data-picture-strip] button{flex:0 0 auto;min-width:134px;max-width:210px;min-height:48px;padding:6px 10px;font-size:12px;display:flex;align-items:center;gap:8px;border-radius:12px}[data-picture-strip] img{width:34px;height:40px;object-fit:cover;border-radius:6px;flex:none}[data-picture-strip] [aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--vn-shell-button,#252632));box-shadow:inset 0 0 0 1px var(--accent)}[data-picture-navigation] label{margin:0}[data-retry-queue]{margin:8px 0;padding:8px 10px;border-radius:10px;background:var(--vn-shell-field,rgba(255,255,255,.03));border:1px solid color-mix(in srgb,var(--edge) 55%,transparent)}[data-retry-queue] [data-queue-status]{display:block;margin-top:6px;font-size:12px}[data-studio-footer] .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}[data-studio-footer] button{flex:1 1 115px;min-height:44px;min-width:44px;border-color:var(--edge);background:var(--vn-shell-button,#252632);color:var(--vn-shell-text,#eee);font-weight:650;justify-content:center}[data-studio-footer] button[data-skip],[data-studio-footer] button[data-reset],[data-studio-footer] button[data-copy]{background:transparent;border-color:var(--edge)}[data-studio-footer] button[data-generate],[data-studio-footer] button[data-prepare],[data-studio-footer] button[data-primary-repair]{flex:1.6 1 165px;background:var(--accent);color:var(--vn-shell-accent-contrast,#0f2019);border-color:var(--accent);font-weight:750}[data-action-help]{display:block;font-size:11.5px;text-align:center;margin-top:6px}[data-notice-row]{border-top:1px solid var(--edge);margin-top:10px}[data-notice]{font-size:12px}[data-rewrite-changed]{padding:10px;border:1px solid var(--accent);border-radius:8px;margin:8px 0;background:color-mix(in srgb,var(--accent) 8%,transparent)}[data-rewrite-changed] p{margin:0 0 8px}[data-previous-scene]{padding-left:20px;overflow-wrap:anywhere}[data-reply-settings] details{margin-left:4px}[data-secondary-actions]{margin-bottom:8px}[data-secondary-actions] button{font-size:13px}[data-subject-name]{width:100%}
+:host{--paper:var(--vn-shell-panel,#171822)}section{width:min(520px,calc(100% - 24px));color:var(--vn-shell-text,#eee);backdrop-filter:blur(16px)}section small,section p{color:var(--vn-shell-muted,#bbc)}[data-studio-body]{padding-top:12px}details{border:1px solid color-mix(in srgb,var(--edge) 65%,transparent);border-radius:10px;background:var(--vn-shell-field,rgba(255,255,255,.025));padding:0 12px;margin:8px 0}details[open]{padding-bottom:12px;background:var(--vn-shell-field,rgba(255,255,255,.04));border-color:color-mix(in srgb,var(--accent) 42%,var(--edge))}summary{font-weight:600}[data-context]{display:flex;gap:12px;align-items:flex-start;margin:8px 0 10px;padding:12px;border-radius:14px;background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 12%,var(--vn-shell-field,rgba(255,255,255,.03))),rgba(0,0,0,.18));border:1px solid color-mix(in srgb,var(--accent) 30%,var(--edge))}[data-context-text]{min-width:0;flex:1}[data-status]{font-size:15px;display:block}[data-paragraph]{display:inline-block;margin-top:3px;padding:2px 8px;border-radius:999px;background:color-mix(in srgb,var(--accent) 12%,var(--vn-shell-field,rgba(255,255,255,.07)));font-size:11px;font-weight:600}[data-scene]{margin:5px 0 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12.5px}[data-thumbnail]{position:relative;padding:0;cursor:zoom-in;width:84px;height:108px;flex:none;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--edge));border-radius:12px;background:var(--vn-shell-field,#101119);display:grid;place-items:center;overflow:hidden;box-shadow:0 4px 14px rgba(0,0,0,.35)}[data-thumbnail] img{width:100%;height:100%;object-fit:cover}[data-placeholder]{font-size:28px;color:var(--accent)}[data-state-detail]{margin:8px 0;font-size:13px}[data-meta]{font-size:12px;margin:4px 0;padding:4px 10px;border-radius:999px;background:var(--vn-shell-field,rgba(255,255,255,.05));display:inline-block}[data-prompt-editor]{margin:8px 0;padding:12px;border-radius:12px;background:var(--vn-shell-field,rgba(255,255,255,.025));border:1px solid color-mix(in srgb,var(--edge) 70%,transparent)}[data-edit-help]{font-size:12px;margin:0 0 8px}label{font-weight:500;margin:10px 0}label small{float:right;font-weight:400;font-size:11px}textarea{margin-top:6px;font:16px/1.5 var(--vn-shell-family,system-ui);border-radius:8px}select,input:not([type=checkbox]){font-size:16px}[data-positive]{min-height:130px;resize:vertical;transition:min-height .2s ease}[data-positive][data-expanded="true"]{min-height:260px}[data-negative]{min-height:68px;resize:vertical}[data-budget-meter]{height:6px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden;margin:8px 0 4px}[data-budget-fill]{height:100%;width:0%;background:var(--accent);border-radius:999px;transition:width .2s ease,background-color .2s ease}[data-budget-fill][data-tone="warn"]{background:#f5c462}[data-budget-fill][data-tone="over"]{background:var(--vn-shell-danger,#ffb4ab)}[data-combined-count]{display:block;font-variant-numeric:tabular-nums;text-align:right;font-size:12px}[data-validation]{display:block;color:var(--vn-shell-danger,#ffb4ab);margin:6px 0}[aria-invalid="true"]{border-color:var(--vn-shell-danger,#ffb4ab)}[data-picture-strip]{display:flex;gap:8px;margin-bottom:8px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding-bottom:4px}.studio-strip-item{flex:0 0 auto;display:grid;gap:4px}[data-picture-strip] button[data-strip-pick]{min-width:134px;max-width:210px;min-height:48px;padding:6px 10px;font-size:12px;display:flex;align-items:center;gap:8px;border-radius:12px}[data-picture-strip] img{width:34px;height:40px;object-fit:cover;border-radius:6px;flex:none}[data-picture-strip] [aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--vn-shell-button,#252632));box-shadow:inset 0 0 0 1px var(--accent)}.studio-strip-check{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 8px;margin:0;border:1px solid var(--edge);border-radius:10px;background:var(--vn-shell-field,rgba(255,255,255,.04));font-size:12px;cursor:pointer}.studio-strip-check input{width:18px;height:18px;margin:0}.studio-strip-edited{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:2px 8px;border-radius:999px;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--edge));font-size:11px;color:var(--accent)}[data-picture-triage]{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 8px}[data-picture-triage] button{min-height:44px;min-width:44px;padding:6px 10px;font-size:12px;font-weight:650;border-radius:10px}[data-filter-attention][aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,var(--vn-shell-button,#252632));color:var(--accent)}[data-approve-selected]{background:var(--accent)!important;color:var(--vn-shell-accent-contrast,#0f2019)!important;border-color:var(--accent)!important;font-weight:750!important}[data-batch-call-bound]{flex:1 1 100%;font-size:11.5px;color:var(--vn-shell-muted,#9eb7a9)}[data-picture-navigation] label{margin:0}[data-retry-queue]{margin:8px 0;padding:8px 10px;border-radius:10px;background:var(--vn-shell-field,rgba(255,255,255,.03));border:1px solid color-mix(in srgb,var(--edge) 55%,transparent)}[data-retry-queue] [data-queue-status]{display:block;margin-top:6px;font-size:12px}[data-studio-footer] .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}[data-studio-footer] button{flex:1 1 115px;min-height:44px;min-width:44px;border-color:var(--edge);background:var(--vn-shell-button,#252632);color:var(--vn-shell-text,#eee);font-weight:650;justify-content:center}[data-studio-footer] button[data-skip],[data-studio-footer] button[data-reset],[data-studio-footer] button[data-copy]{background:transparent;border-color:var(--edge)}[data-studio-footer] button[data-generate],[data-studio-footer] button[data-prepare],[data-studio-footer] button[data-primary-repair]{flex:1.6 1 165px;background:var(--accent);color:var(--vn-shell-accent-contrast,#0f2019);border-color:var(--accent);font-weight:750}[data-action-help]{display:block;font-size:11.5px;text-align:center;margin-top:6px}[data-notice-row]{border-top:1px solid var(--edge);margin-top:10px}[data-notice]{font-size:12px}[data-rewrite-changed]{padding:10px;border:1px solid var(--accent);border-radius:8px;margin:8px 0;background:color-mix(in srgb,var(--accent) 8%,transparent)}[data-rewrite-changed] p{margin:0 0 8px}[data-previous-scene]{padding-left:20px;overflow-wrap:anywhere}[data-reply-settings] details{margin-left:4px}[data-secondary-actions]{margin-bottom:8px}[data-secondary-actions] button{font-size:13px}[data-subject-name]{width:100%}
 section[data-state="planning"],section[data-state="empty"],section[data-state="zero-budget"],section[data-state="idle"]{bottom:auto;max-height:calc(100% - 92px)}
 .studio-tab-bar{position:sticky;top:0;z-index:20;background:var(--paper);display:flex;align-items:center;gap:6px;overflow-x:auto;padding:6px 0 10px;margin-bottom:10px;border-bottom:1px solid var(--edge);scrollbar-width:none;-webkit-overflow-scrolling:touch}.studio-tab-bar::-webkit-scrollbar{display:none}
 .studio-tab-btn{background:var(--vn-shell-field,rgba(255,255,255,.05));border:1px solid var(--edge);border-radius:20px;padding:5px 12px;font-size:11.5px;font-weight:600;color:var(--vn-shell-muted,#aaa);cursor:pointer;white-space:nowrap;flex:none;min-height:44px;min-width:44px;transition:all .15s cubic-bezier(0.2,0,0,1)}.studio-tab-btn:hover{background:color-mix(in srgb,var(--accent) 10%,var(--vn-shell-button,rgba(255,255,255,.08)));color:var(--vn-shell-text,#eee);transform:translateY(-1px)}.studio-tab-btn[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:var(--vn-shell-accent-contrast,#0f2019);font-weight:700;box-shadow:0 0 10px color-mix(in srgb,var(--accent) 25%,transparent)}
@@ -65250,6 +65466,7 @@ class ImageStudio {
   saveReview;
   onVisibility;
   onOperations;
+  onOpenSettings;
   comparison = new VersionComparison;
   lastOpenCursor = null;
   workspaceScroll = 0;
@@ -65258,6 +65475,9 @@ class ImageStudio {
   host;
   root;
   quickReview;
+  batchReview;
+  selectedBatchJobs = new Set;
+  filterAttention = false;
   quickJob = "";
   quickPending;
   quickNotice = "";
@@ -65299,16 +65519,18 @@ class ImageStudio {
   dismissedNotices = new Set;
   renderHeavyTimeout = null;
   tabObserver = null;
-  constructor(mount, send, saveReview, onVisibility, onOperations, onQuickReviewVisibility) {
+  connectionCatalogStatus = "idle";
+  constructor(mount, send, saveReview, onVisibility, onOperations, onQuickReviewVisibility, onOpenSettings) {
     this.send = send;
     this.saveReview = saveReview;
     this.onVisibility = onVisibility;
     this.onOperations = onOperations;
+    this.onOpenSettings = onOpenSettings;
     this.host = document.createElement("div");
     this.host.dataset.imageStudio = "";
     this.host.hidden = true;
     this.root = this.host.attachShadow({ mode: "open" });
-    this.root.innerHTML = `<style>${CSS3}</style><button type="button" data-launch aria-expanded="false">Image prompts</button><section hidden aria-label="Image prompts"><div class="row" data-studio-header><div><h2>Image prompts</h2><small data-build>${LUMIGLYPHICS_VERSION}</small></div><button type="button" data-close aria-label="Close image prompts" title="Close image prompts">×</button></div><div data-studio-body><label class="toggle"><input type="checkbox" data-review checked>Review before generating</label><small data-review-help>Applies to the next image batch. Held pictures stay held. You can keep reading.</small><details data-card-role><summary>Card role for this chat</summary><label>Card role<select data-role aria-label="Card role"><option value="auto">Auto</option><option value="character">Character</option><option value="scenario">Scenario / world / narrator</option></select></label><button type="button" data-save-role>Save card role</button><small data-role-help>Applies to future replies. Existing pictures and held prompts stay unchanged. Auto uses available visual evidence.</small></details><details data-turn-recovery><summary>Reply recovery</summary><small>Retry unfinished pictures prepares only unfinished slots again and stops their current work. Completed pictures stay. New previews always need approval. Replan asks the story-reader model to reconsider the whole reply and may use text tokens.</small><button type="button" data-retry-unfinished>Prepare unfinished previews</button><button type="button" data-replan>Replan this reply</button></details><label>Picture<select data-picture aria-label="Picture"></select></label><label data-history hidden>Recorded request<select data-request aria-label="Recorded request"></select></label><div data-batch-recovery hidden><p data-batch-status role="status"></p><button type="button" data-stop-images>Stop pending pictures</button><small>Stops this reply’s waiting image work. Requests already sent may still finish at the provider. Completed pictures stay.</small></div><p data-scene></p><p data-meta></p><p data-model-help role="status" hidden></p><label>Picture template<select data-template aria-label="Picture template"></select></label><button type="button" data-use-template>Use template</button><div data-template-confirm hidden><p>Replacing rebuilds this prompt and parameters from the selected template. Your current edits will be replaced.</p><div class="row"><button type="button" data-keep>Keep edits</button><button type="button" data-replace>Replace with template</button></div></div><details data-recovery hidden><summary>Correct this picture’s subject</summary><small>Prepare a new preview for this picture only. No image is generated until you approve it.</small><label>Picture subject<select data-subject-mode aria-label="Picture subject"><option value="character">Character</option><option value="environment">Environment / no people</option></select></label><div data-person-fields><label>Character name<input data-subject-name aria-label="Character name" list="vn-subject-candidates" maxlength="160"></label><datalist id="vn-subject-candidates" data-candidates></datalist><label>Appearance<textarea data-subject-appearance aria-label="Appearance" maxlength="2000" placeholder="Concrete visual details, separated by commas: hair, eyes, skin, clothes, species…"></textarea></label><small>Use known appearance by leaving this blank, or supply details for this picture.</small><label class="toggle"><input type="checkbox" data-save-appearance>Save appearance for this character in this chat</label></div><small data-environment-help hidden>Choose a no-people template above. Character appearance and references are omitted.</small><button type="button" data-correct>Prepare corrected preview</button></details><details data-diagnostics><summary>Picture diagnostics</summary><p data-diagnostic></p><button type="button" data-copy-diagnostic>Copy diagnostics</button><small>Copies subject and template names and status only. No appearance descriptions, chat text, prompts or provider error payloads are included.</small></details><details><summary>Prompt sources</summary><p data-provenance></p></details><p data-edit-help role="status"></p><label>Positive prompt <small data-positive-count></small><textarea data-positive maxlength="65000" aria-label="Positive prompt" spellcheck="false" inputmode="text"></textarea></label><label>Negative prompt <small data-negative-count></small><textarea data-negative maxlength="65000" aria-label="Negative prompt" spellcheck="false" inputmode="text"></textarea></label><small data-prompt-profile></small><small data-combined-count role="status"></small><small>Regenerate prompt uses your story-reader model to prepare fresh wording. It uses text tokens; an image is generated only after approval.</small><small>Negative prompts and individual settings are model dependent.</small><details><summary>Parameters and references</summary><p data-reference></p><label>Parameters (JSON)<textarea data-parameters aria-label="Parameters (JSON)" spellcheck="false" inputmode="text"></textarea></label><small>Advanced overrides for this picture only. Reference bytes and host-managed fields are omitted. Your provider may ignore unsupported parameters.</small></details><small>Shows the extension request prepared for Lumiverse; the host converts it for the provider.</small></div><footer data-studio-footer><div class="row"><button type="button" data-generate>Generate this</button><button type="button" data-skip>Skip</button><button type="button" data-reset>Reset edits</button><button type="button" data-retry-image>Retry this picture</button><button type="button" data-prepare>Edit and regenerate</button><button type="button" data-regenerate-prompt>Regenerate prompt</button><button type="button" data-copy>Copy prompt</button></div><div data-notice-row hidden><p data-notice role="status"></p><button type="button" data-dismiss-notice aria-label="Dismiss image prompt notice" title="Dismiss image prompt notice">&#215;</button></div></footer></section>`;
+    this.root.innerHTML = `<style>${CSS3}</style><button type="button" data-launch aria-expanded="false">Image prompts</button><section hidden aria-label="Image prompts"><div class="row" data-studio-header><div><h2>Image prompts</h2><small data-build>${LUMIGLYPHICS_VERSION}</small></div><button type="button" data-close aria-label="Close image prompts" title="Close image prompts">×</button></div><div data-studio-body><label class="toggle"><input type="checkbox" data-review checked>Review before generating</label><small data-review-help>Applies to the next image batch. Held pictures stay held. You can keep reading.</small><details data-card-role><summary>Card role for this chat</summary><label>Card role<select data-role aria-label="Card role"><option value="auto">Auto</option><option value="character">Character</option><option value="scenario">Scenario / world / narrator</option></select></label><button type="button" data-save-role>Save card role</button><small data-role-help>Applies to future replies. Existing pictures and held prompts stay unchanged. Auto uses available visual evidence.</small></details><details data-turn-recovery><summary>Reply recovery</summary><small>Retry unfinished pictures prepares only unfinished slots again and stops their current work. Completed pictures stay. New previews always need approval. Replan asks the story-reader model to reconsider the whole reply and may use text tokens.</small><button type="button" data-retry-unfinished>Prepare unfinished previews</button><button type="button" data-replan>Replan this reply</button></details><label>Picture<select data-picture aria-label="Picture"></select></label><label data-history hidden>Recorded request<select data-request aria-label="Recorded request"></select></label><div data-batch-recovery hidden><p data-batch-status role="status"></p><button type="button" data-stop-images>Stop pending pictures</button><small>Stops this reply’s waiting image work. Requests already sent may still finish at the provider. Completed pictures stay.</small></div><p data-scene></p><p data-meta></p><p data-model-help role="status" hidden></p><label>Picture template<select data-template aria-label="Picture template"></select></label><button type="button" data-use-template>Use template</button><div data-template-confirm hidden><p>Replacing rebuilds this prompt and parameters from the selected template. Your current edits will be replaced.</p><div class="row"><button type="button" data-keep>Keep edits</button><button type="button" data-replace>Replace with template</button></div></div><details data-recovery hidden><summary>Correct this picture’s subject</summary><small>Prepare a new preview for this picture only. No image is generated until you approve it.</small><label>Picture subject<select data-subject-mode aria-label="Picture subject"><option value="character">Character</option><option value="environment">Environment / no people</option></select></label><div data-person-fields><label>Character name<input data-subject-name aria-label="Character name" list="vn-subject-candidates" maxlength="160"></label><datalist id="vn-subject-candidates" data-candidates></datalist><label>Appearance<textarea data-subject-appearance aria-label="Appearance" maxlength="2000" placeholder="Concrete visual details, separated by commas: hair, eyes, skin, clothes, species…"></textarea></label><small>Use known appearance by leaving this blank, or supply details for this picture.</small><label class="toggle"><input type="checkbox" data-save-appearance>Save appearance for this character in this chat</label></div><small data-environment-help hidden>Choose a no-people template above. Character appearance and references are omitted.</small><button type="button" data-correct>Prepare corrected preview</button></details><details data-diagnostics><summary>Picture diagnostics</summary><p data-diagnostic></p><button type="button" data-copy-diagnostic>Copy diagnostics</button><small>Copies subject and template names and status only. No appearance descriptions, chat text, prompts or provider error payloads are included.</small></details><details><summary>Prompt sources</summary><p data-provenance></p></details><p data-edit-help role="status"></p><label>Positive prompt <small data-positive-count></small><textarea data-positive maxlength="65000" aria-label="Positive prompt" spellcheck="false" inputmode="text"></textarea></label><label>Negative prompt <small data-negative-count></small><textarea data-negative maxlength="65000" aria-label="Negative prompt" spellcheck="false" inputmode="text"></textarea></label><small data-prompt-profile></small><small data-combined-count role="status"></small><small>Regenerate prompt uses your story-reader model to prepare fresh wording. It uses text tokens; an image is generated only after approval.</small><small>Negative prompts and individual settings are model dependent.</small><details><summary>Parameters and references</summary><p data-reference></p><label>Parameters (JSON)<textarea data-parameters aria-label="Parameters (JSON)" spellcheck="false" inputmode="text"></textarea></label><small>Advanced overrides for this picture only. Reference bytes and host-managed fields are omitted. Your provider may ignore unsupported parameters.</small></details><small>Shows the extension request prepared for Lumiverse; the host converts it for the provider.</small></div><footer data-studio-footer><div class="row"><button type="button" data-generate>Generate this</button><button type="button" data-generate-next hidden>Approve and show next</button><button type="button" data-skip>Skip</button><button type="button" data-reset>Reset edits</button><button type="button" data-retry-image>Retry this picture</button><button type="button" data-prepare>Edit and regenerate</button><button type="button" data-regenerate-prompt>Regenerate prompt</button><button type="button" data-copy>Copy prompt</button></div><div data-notice-row hidden><p data-notice role="status"></p><button type="button" data-dismiss-notice aria-label="Dismiss image prompt notice" title="Dismiss image prompt notice">&#215;</button></div></footer></section>`;
     this.layoutInspector();
     const activityDetails = document.createElement("details");
     activityDetails.dataset.activityDetails = "";
@@ -65396,6 +65618,7 @@ class ImageStudio {
       },
       edit: (draft) => this.editQuickReview(draft),
       approve: () => this.submitQuickReview("generate"),
+      approveNext: () => this.submitQuickReviewNext(),
       skip: () => this.submitQuickReview("skip"),
       visibility: (open2) => onQuickReviewVisibility?.(open2),
       studio: () => {
@@ -65410,6 +65633,18 @@ class ImageStudio {
         this.switchTab("prompt");
       }
     });
+    this.batchReview = new BatchReviewSheet(mount, {
+      approve: (records) => this.submitBatchReview(records, "generate"),
+      skip: (records) => this.submitBatchReview(records, "skip"),
+      edit: (jobId) => {
+        this.selectedJob = jobId;
+        this.selectedRequest = "";
+        this.render();
+        this.switchTab("prompt");
+      },
+      close: () => {}
+    });
+    this.el("[data-generate-next]").onclick = () => this.approveAndShowNext();
     this.el("[data-launch]").onclick = () => {
       if (this.el("section").hidden)
         this.open();
@@ -65450,6 +65685,7 @@ class ImageStudio {
         this.updateHistoryButtons();
         this.scheduleLint();
         this.updateCounts();
+        this.renderPictureStripAndTriage();
       };
     this.el("[data-use-template]").onclick = () => {
       const record2 = this.record();
@@ -66007,9 +66243,51 @@ class ImageStudio {
     versionsContainer.append(this.comparison.element);
     const detail = document.createElement("p");
     detail.dataset.stateDetail = "";
+    const prereq = document.createElement("div");
+    prereq.dataset.imagePrerequisite = "";
+    prereq.hidden = true;
+    prereq.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:8px 0;padding:8px 10px;border-radius:10px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--edge));background:color-mix(in srgb,var(--accent) 8%,var(--vn-shell-field,rgba(255,255,255,.03)));font-size:12px;";
+    const prereqText = document.createElement("span");
+    prereqText.dataset.imagePrerequisiteText = "";
+    const prereqLink = document.createElement("button");
+    prereqLink.type = "button";
+    prereqLink.dataset.imagePrerequisiteLink = "";
+    prereqLink.style.cssText = "min-height:44px;padding:4px 10px;font-size:12px;font-weight:650;border-radius:8px;flex:none;";
+    prereq.append(prereqText, prereqLink);
     const navigation = document.createElement("div");
     navigation.dataset.pictureNavigation = "";
-    navigation.innerHTML = '<div data-picture-strip role="group" aria-label="Pictures in this reply"></div>';
+    navigation.innerHTML = '<div data-picture-triage hidden><button type="button" data-filter-attention aria-pressed="false">Needs attention (0)</button><button type="button" data-select-unedited>Select unedited held</button><button type="button" data-clear-selection hidden>Clear</button><button type="button" data-approve-selected disabled>Approve selected (0)</button><small data-batch-call-bound role="status"></small></div><div data-picture-strip role="group" aria-label="Pictures in this reply"></div>';
+    navigation.querySelector("[data-filter-attention]").onclick = () => {
+      this.filterAttention = !this.filterAttention;
+      this.renderInspector();
+    };
+    navigation.querySelector("[data-select-unedited]").onclick = () => {
+      for (const record2 of this.uneditedReviewRecords(this.quickRecords())) {
+        this.selectedBatchJobs.add(record2.jobId);
+      }
+      this.renderInspector();
+    };
+    navigation.querySelector("[data-clear-selection]").onclick = () => {
+      this.selectedBatchJobs.clear();
+      this.renderInspector();
+    };
+    navigation.querySelector("[data-approve-selected]").onclick = (event) => {
+      const reviewable = this.quickRecords();
+      const unedited = this.uneditedReviewRecords(reviewable);
+      const excludedEditedCount = reviewable.filter((r) => !this.submitted.has(r.requestId) && this.quickEdited(r)).length;
+      const assets = this.turn?.assets ?? [];
+      const items = unedited.filter((r) => this.selectedBatchJobs.has(r.jobId)).map((record2) => ({
+        record: record2,
+        index: Math.max(0, assets.findIndex((a) => a.jobId === record2.jobId))
+      }));
+      if (!items.length)
+        return;
+      this.batchReview.show(items, {
+        excludedEditedCount,
+        dataSaverMode: Boolean(this.config?.dataSaverMode),
+        opener: event.currentTarget
+      });
+    };
     navigation.append(this.el("[data-picture]").closest("label"));
     const editor = document.createElement("div");
     editor.dataset.promptEditor = "";
@@ -66468,7 +66746,7 @@ class ImageStudio {
     correctionHelp.setAttribute("role", "status");
     correctionHelp.hidden = true;
     corrections.append(correctionButtons);
-    panelPicture.append(cardHeader("\uD83C\uDFE0", "Director’s Command Hub", "Tap any focus card below"), context, hubBox, versionsContainer, explanation, corrections, detail, this.brief.element, this.el("[data-recovery]").closest("details"));
+    panelPicture.append(cardHeader("\uD83C\uDFE0", "Director’s Command Hub", "Tap any focus card below"), context, hubBox, versionsContainer, explanation, corrections, detail, prereq, this.brief.element, this.el("[data-recovery]").closest("details"));
     const panelModel = document.createElement("div");
     panelModel.className = "studio-tab-panel";
     panelModel.dataset.tabPanel = "model";
@@ -67513,7 +67791,9 @@ Negative prompt
         type: "vn_image_review",
         chatId: turn.chatId,
         messageId: turn.messageId,
+        swipeId: turn.swipeId,
         sourceFingerprint: turn.sourceFingerprint,
+        jobId: record2.jobId,
         requestId: record2.requestId,
         action,
         ...action === "preview" ? { edits } : {}
@@ -67521,6 +67801,35 @@ Negative prompt
     } catch (error61) {
       this.showReviewError(error61 instanceof Error ? error61.message : String(error61), record2.requestId);
     }
+  }
+  submitQuickReviewNext() {
+    const record2 = this.quickRecord();
+    const turn = this.turn;
+    if (!record2 || !turn || this.quickPending || this.submitted.has(record2.requestId) || this.quickEdited(record2))
+      return;
+    const records = this.quickRecords();
+    const currentIndex = records.findIndex((entry) => entry.jobId === record2.jobId);
+    const nextRecord = records.find((_, index) => index > currentIndex) ?? records.find((entry) => entry.jobId !== record2.jobId);
+    if (!nextRecord) {
+      this.submitQuickReview("generate");
+      return;
+    }
+    this.submitted.add(record2.requestId);
+    this.selectedBatchJobs.delete(record2.jobId);
+    this.quickJob = nextRecord.jobId;
+    this.quickNotice = "Picture approved. Showing next held picture.";
+    this.send({
+      type: "vn_image_review",
+      chatId: turn.chatId,
+      messageId: turn.messageId,
+      swipeId: turn.swipeId,
+      sourceFingerprint: turn.sourceFingerprint,
+      jobId: record2.jobId,
+      requestId: record2.requestId,
+      action: "generate"
+    });
+    this.render();
+    this.renderQuickReview();
   }
   renderQuickReview() {
     if (!this.quickReview.open)
@@ -67539,6 +67848,9 @@ Negative prompt
       this.preferences.clear();
     if (this.turn?.chatId !== turn?.chatId || this.turn?.sourceFingerprint !== turn?.sourceFingerprint || this.turn?.messageId !== turn?.messageId || this.turn?.swipeId !== turn?.swipeId || this.turn?.revision !== turn?.revision) {
       this.quickReview.close();
+      this.batchReview.close();
+      this.selectedBatchJobs.clear();
+      this.filterAttention = false;
       this.quickPending = undefined;
       this.quickNotice = "";
       this.workspaceScroll = 0;
@@ -68254,6 +68566,121 @@ ${metadata.presentationRuleTrace.summary}`;
   currentInspectorState() {
     return this.stateForJob(this.selectedJob, this.record());
   }
+  renderPictureStripAndTriage() {
+    const planning = Boolean(this.planningChat) || this.turn?.status === "planning";
+    const strip = this.el("[data-picture-strip]");
+    strip.replaceChildren();
+    const assets = this.turn?.assets ?? [];
+    strip.hidden = assets.length < 2;
+    const stateFor = (jobId) => this.stateForJob(jobId, this.turn?.imageRequests?.filter((record3) => record3.jobId === jobId).at(-1));
+    const overview = this.el("[data-picture-overview]");
+    overview.hidden = planning || assets.length < 2;
+    overview.textContent = overview.hidden ? "" : pictureStateSummary(assets.map((entry) => stateFor(entry.jobId)));
+    const reviewableRecords = this.quickRecords();
+    const uneditedReviewRecords = this.uneditedReviewRecords(reviewableRecords);
+    const uneditedByJob = new Map(uneditedReviewRecords.map((r) => [r.jobId, r]));
+    const reviewByJob = new Map(reviewableRecords.map((r) => [r.jobId, r]));
+    for (const jobId of [...this.selectedBatchJobs]) {
+      if (!uneditedByJob.has(jobId))
+        this.selectedBatchJobs.delete(jobId);
+    }
+    const attentionJobs = new Set(assets.filter((entry) => {
+      const st = stateFor(entry.jobId);
+      const rec = this.turn?.imageRequests?.filter((r) => r.jobId === entry.jobId).at(-1);
+      return ["held", "failed"].includes(st.kind) || Boolean(rec?.promptAdaptationError);
+    }).map((entry) => entry.jobId));
+    const triage = this.root.querySelector("[data-picture-triage]");
+    if (triage) {
+      triage.hidden = planning || assets.length < 2;
+      const filterBtn = triage.querySelector("[data-filter-attention]");
+      filterBtn.setAttribute("aria-pressed", String(this.filterAttention));
+      filterBtn.textContent = `Needs attention (${attentionJobs.size})`;
+      const selectAllBtn = triage.querySelector("[data-select-unedited]");
+      selectAllBtn.hidden = uneditedReviewRecords.length === 0;
+      const clearBtn = triage.querySelector("[data-clear-selection]");
+      clearBtn.hidden = this.selectedBatchJobs.size === 0;
+      const selectedCount = this.selectedBatchJobs.size;
+      const approveSelectedBtn = triage.querySelector("[data-approve-selected]");
+      approveSelectedBtn.hidden = uneditedReviewRecords.length === 0;
+      approveSelectedBtn.disabled = planning || selectedCount === 0;
+      approveSelectedBtn.textContent = `Approve selected (${selectedCount})`;
+      const boundEl = triage.querySelector("[data-batch-call-bound]");
+      boundEl.hidden = uneditedReviewRecords.length === 0;
+      boundEl.textContent = selectedCount > 0 ? `Up to ${selectedCount} new image call${selectedCount === 1 ? "" : "s"}${this.config?.dataSaverMode ? " · held by Data Saver" : ""}` : "Select unedited held pictures to review & approve together.";
+    }
+    const visibleAssets = this.filterAttention ? assets.filter((entry) => attentionJobs.has(entry.jobId)) : assets;
+    if (!strip.hidden)
+      for (const entry of visibleAssets) {
+        const index = assets.indexOf(entry);
+        const label = pictureStateLabel(stateFor(entry.jobId));
+        const wrap = document.createElement("div");
+        wrap.className = "studio-strip-item";
+        const button2 = document.createElement("button");
+        button2.type = "button";
+        button2.dataset.stripPick = entry.jobId;
+        button2.setAttribute("aria-pressed", String(entry.jobId === this.selectedJob));
+        button2.setAttribute("aria-label", `Picture ${index + 1}, paragraph ${entry.paragraphIndex + 1}`);
+        button2.setAttribute("aria-description", label);
+        if (entry.imageUrl) {
+          const thumb = document.createElement("img");
+          thumb.src = entry.imageUrl;
+          thumb.alt = "";
+          button2.append(thumb);
+        }
+        const caption = document.createElement("span");
+        caption.textContent = `Picture ${index + 1} · ${label}`;
+        button2.append(caption);
+        button2.onclick = () => {
+          this.selectedJob = entry.jobId;
+          this.selectedRequest = "";
+          this.render();
+        };
+        wrap.append(button2);
+        const heldRec = reviewByJob.get(entry.jobId);
+        if (heldRec) {
+          if (uneditedByJob.has(entry.jobId)) {
+            const checkLabel = document.createElement("label");
+            checkLabel.className = "studio-strip-check";
+            const cb = document.createElement("input");
+            cb.type = "checkbox";
+            cb.dataset.selectPicture = entry.jobId;
+            cb.checked = this.selectedBatchJobs.has(entry.jobId);
+            cb.setAttribute("aria-label", `Select Picture ${index + 1} for batch review`);
+            cb.onchange = () => {
+              if (cb.checked)
+                this.selectedBatchJobs.add(entry.jobId);
+              else
+                this.selectedBatchJobs.delete(entry.jobId);
+              this.renderPictureStripAndTriage();
+            };
+            const checkText = document.createElement("span");
+            checkText.textContent = "Select";
+            checkLabel.append(cb, checkText);
+            wrap.append(checkLabel);
+          } else {
+            const editedTag = document.createElement("span");
+            editedTag.className = "studio-strip-edited";
+            editedTag.dataset.editedExcluded = entry.jobId;
+            editedTag.textContent = "Edited";
+            wrap.append(editedTag);
+          }
+        }
+        strip.append(wrap);
+      }
+    if (!strip.hidden && this.filterAttention && visibleAssets.length === 0) {
+      const emptyNote = document.createElement("small");
+      emptyNote.dataset.triageEmpty = "";
+      emptyNote.textContent = "No pictures currently need attention.";
+      strip.append(emptyNote);
+    }
+    const record2 = this.record();
+    const nextHeld = record2 && record2.state === "review" && !this.submitted.has(record2.requestId) && !this.quickEdited(record2) ? reviewableRecords.find((r) => r.jobId !== record2.jobId) : undefined;
+    const genNextBtn = this.root.querySelector("[data-generate-next]");
+    if (genNextBtn) {
+      genNextBtn.hidden = !nextHeld;
+      genNextBtn.disabled = !nextHeld || this.el("[data-generate]").disabled;
+    }
+  }
   renderInspector() {
     const asset = this.turn?.assets.find((entry) => entry.jobId === this.selectedJob), record2 = this.record();
     const planning = Boolean(this.planningChat) || this.turn?.status === "planning";
@@ -68262,6 +68689,7 @@ ${metadata.presentationRuleTrace.summary}`;
     this.el("section").dataset.state = state.kind;
     this.el("[data-status]").textContent = state.title;
     this.el("[data-state-detail]").textContent = state.detail;
+    this.renderImagePrerequisite(asset, record2, state.kind, planning);
     this.el("[data-paragraph]").textContent = asset && !planning ? `Picture ${(this.turn?.assets.indexOf(asset) ?? 0) + 1} of ${this.turn?.assets.length} · ${asset.stageAsset?.role === "background" ? "Background" : asset.stageAsset?.role === "portrait" ? "Portrait" : "Scene"} · Paragraph ${asset.paragraphIndex + 1}` : "";
     this.el("[data-picture-navigation]").hidden = !asset || planning || (this.turn?.assets.length ?? 0) < 2;
     this.el("[data-scene]").hidden = planning;
@@ -68368,39 +68796,8 @@ ${metadata.presentationRuleTrace.summary}`;
         container.hidden = true;
       }
     }
-    const strip = this.el("[data-picture-strip]");
-    strip.replaceChildren();
-    const assets = this.turn?.assets ?? [];
-    strip.hidden = assets.length < 2;
-    const stateFor = (jobId) => this.stateForJob(jobId, this.turn?.imageRequests?.filter((record3) => record3.jobId === jobId).at(-1));
-    const overview = this.el("[data-picture-overview]");
-    overview.hidden = planning || assets.length < 2;
-    overview.textContent = overview.hidden ? "" : pictureStateSummary(assets.map((entry) => stateFor(entry.jobId)));
-    if (!strip.hidden)
-      for (const [index, entry] of assets.entries()) {
-        const label = pictureStateLabel(stateFor(entry.jobId));
-        const button2 = document.createElement("button");
-        button2.type = "button";
-        button2.setAttribute("aria-pressed", String(entry.jobId === this.selectedJob));
-        button2.setAttribute("aria-label", `Picture ${index + 1}, paragraph ${entry.paragraphIndex + 1}`);
-        button2.setAttribute("aria-description", label);
-        if (entry.imageUrl) {
-          const thumb = document.createElement("img");
-          thumb.src = entry.imageUrl;
-          thumb.alt = "";
-          button2.append(thumb);
-        }
-        const caption = document.createElement("span");
-        caption.textContent = `Picture ${index + 1} · ${label}`;
-        button2.append(caption);
-        button2.onclick = () => {
-          this.selectedJob = entry.jobId;
-          this.selectedRequest = "";
-          this.render();
-        };
-        strip.append(button2);
-      }
-    this.el("[data-picture]").closest("label").hidden = assets.length >= 2;
+    this.renderPictureStripAndTriage();
+    this.el("[data-picture]").closest("label").hidden = (this.turn?.assets.length ?? 0) >= 2;
     this.syncDirectorViewfinder();
     this.syncPromptClausePills();
     const qFit = this.root.querySelector("[data-quick-fit]");
@@ -68421,6 +68818,10 @@ ${metadata.presentationRuleTrace.summary}`;
     this.el("[data-generate]").textContent = "Generate picture";
     this.el("[data-retry-image]").textContent = "Edit before retry";
     this.el("[data-prepare]").textContent = state.kind === "historical" ? "Prepare new preview" : "Prepare replacement";
+    const nextHeld = record2 && state.action === "generate" && !this.quickEdited(record2) ? this.quickRecords().find((r) => r.jobId !== record2.jobId) : undefined;
+    const genNextBtn = this.el("[data-generate-next]");
+    genNextBtn.hidden = !nextHeld;
+    genNextBtn.disabled = !nextHeld || this.el("[data-generate]").disabled;
     const queued = this.retryQueueJobs.has(this.selectedJob) || this.retryActive === this.selectedJob;
     const quickEligible = !!asset && !pending && asset.source !== "cache" && ["failed", "cancelled", "generated", "browser_ready"].includes(asset.status);
     const quick = this.el("[data-queue-retry]");
@@ -68430,6 +68831,7 @@ ${metadata.presentationRuleTrace.summary}`;
     quick.textContent = this.retryActive === this.selectedJob ? "Retry in progress…" : queued ? "Retry queued" : asset && ["generated", "browser_ready"].includes(asset.status) ? "Regenerate picture" : "Retry picture";
     quick.title = "Starts one image attempt without prompt review, using the saved scene and current image settings. Local prompt edits are not applied.";
     this.el("[data-retry-queue]").hidden = !this.turn || planning;
+    const assets = this.turn?.assets ?? [];
     const unfinished = assets.filter((a) => a.source !== "cache" && !["generated", "browser_ready"].includes(a.status));
     this.el("[data-queue-unfinished]").disabled = !unfinished.some((a) => !this.retryQueueJobs.has(a.jobId) && this.retryActive !== a.jobId) || this.replanning || !!this.recovering;
     this.el("[data-clear-retries]").hidden = this.retryQueueJobs.size === 0;
@@ -68454,7 +68856,7 @@ ${metadata.presentationRuleTrace.summary}`;
         assertPromptLengths(prompt, this.el("[data-negative]").value, record2.promptProfile);
       if (action === "generate" && !prompt.trim())
         throw new Error("Enter a positive prompt first.");
-      const request = { type: "vn_image_review", chatId: this.turn.chatId, messageId: this.turn.messageId, sourceFingerprint: this.turn.sourceFingerprint, requestId: record2.requestId, action, ...action === "generate" ? { edits: { prompt, negativePrompt: this.el("[data-negative]").value, parameters } } : {} };
+      const request = { type: "vn_image_review", chatId: this.turn.chatId, messageId: this.turn.messageId, swipeId: this.turn.swipeId, sourceFingerprint: this.turn.sourceFingerprint, jobId: record2.jobId, requestId: record2.requestId, action, ...action === "generate" ? { edits: { prompt, negativePrompt: this.el("[data-negative]").value, parameters } } : {} };
       this.submitted.add(record2.requestId);
       this.render();
       this.send(request);
@@ -68478,8 +68880,54 @@ ${metadata.presentationRuleTrace.summary}`;
   activeTab = "picture";
   setConnectionCatalog(state) {
     this.imageConnections = state.options ? [...state.options] : [];
+    if (state.status)
+      this.connectionCatalogStatus = state.status;
     this.renderConnectionDropdown();
     this.updateCostEstimate();
+    if (!this.el("section").hidden)
+      this.renderInspector();
+  }
+  renderImagePrerequisite(asset, record2, stateKind, planning) {
+    const box = this.root.querySelector("[data-image-prerequisite]");
+    const textEl = this.root.querySelector("[data-image-prerequisite-text]");
+    const linkBtn = this.root.querySelector("[data-image-prerequisite-link]");
+    if (!box || !textEl || !linkBtn)
+      return;
+    if (planning || !this.turn) {
+      box.hidden = true;
+      return;
+    }
+    const cfg = this.config;
+    const missingConnection = Boolean(cfg && cfg.generateImages && !cfg.useNativeCardImages && this.connectionCatalogStatus === "ready" && (this.imageConnections.length === 0 || cfg.imageConnectionId && !this.imageConnections.some((c) => c.id === cfg.imageConnectionId)));
+    if (missingConnection) {
+      box.hidden = false;
+      textEl.textContent = "Image connection needed · Select an image connection in Settings.";
+      linkBtn.hidden = !this.onOpenSettings;
+      linkBtn.textContent = "Open connection settings";
+      linkBtn.onclick = () => this.onOpenSettings?.("imageConnectionId", linkBtn);
+      return;
+    }
+    if (cfg?.dataSaverMode) {
+      box.hidden = false;
+      textEl.textContent = "Held by Data Saver · Automatic image calls are paused. Approve individual pictures to generate.";
+      linkBtn.hidden = !this.onOpenSettings;
+      linkBtn.textContent = "Open Data Saver";
+      linkBtn.onclick = () => this.onOpenSettings?.("dataSaverMode", linkBtn);
+      return;
+    }
+    if (stateKind === "reused" || asset?.source === "cache") {
+      box.hidden = false;
+      textEl.textContent = "Saved artwork reused · No new image request was sent.";
+      linkBtn.hidden = true;
+      return;
+    }
+    if (stateKind === "held" || record2?.state === "review") {
+      box.hidden = false;
+      textEl.textContent = "Waiting for review · Approve to start this image request.";
+      linkBtn.hidden = true;
+      return;
+    }
+    box.hidden = true;
   }
   switchTab(tabId) {
     this.activeTab = tabId;
@@ -68537,6 +68985,67 @@ ${metadata.presentationRuleTrace.summary}`;
   uneditedReviewRecords(records) {
     return records.filter((record2) => !this.submitted.has(record2.requestId) && !this.quickEdited(record2));
   }
+  approveAndShowNext() {
+    const record2 = this.record();
+    const turn = this.turn;
+    if (!turn || record2?.state !== "review" || this.submitted.has(record2.requestId) || this.rebuilding.has(record2.requestId) || this.rerolling.has(record2.requestId) || this.quickEdited(record2))
+      return;
+    const records = this.quickRecords();
+    const currentIndex = records.findIndex((r) => r.jobId === record2.jobId);
+    const nextRecord = records.find((_, idx) => idx > currentIndex) ?? records.find((r) => r.jobId !== record2.jobId);
+    if (!nextRecord) {
+      this.decide("generate");
+      return;
+    }
+    this.submitted.add(record2.requestId);
+    this.selectedBatchJobs.delete(record2.jobId);
+    this.send({
+      type: "vn_image_review",
+      chatId: turn.chatId,
+      messageId: turn.messageId,
+      swipeId: turn.swipeId,
+      sourceFingerprint: turn.sourceFingerprint,
+      jobId: record2.jobId,
+      requestId: record2.requestId,
+      action: "generate"
+    });
+    this.selectedJob = nextRecord.jobId;
+    this.selectedRequest = "";
+    this.render();
+  }
+  submitBatchReview(records, action) {
+    const turn = this.turn;
+    if (!turn || this.planningChat || turn.status === "planning")
+      return;
+    const uneditedIds = new Set(this.uneditedReviewRecords(this.quickRecords()).map((r) => r.requestId));
+    for (const record2 of records) {
+      if (!uneditedIds.has(record2.requestId) || this.submitted.has(record2.requestId))
+        continue;
+      try {
+        if (action === "generate") {
+          assertPromptLengths(record2.prompt, record2.negativePrompt, record2.promptProfile);
+          if (!record2.prompt.trim())
+            continue;
+        }
+        this.submitted.add(record2.requestId);
+        this.selectedBatchJobs.delete(record2.jobId);
+        this.send({
+          type: "vn_image_review",
+          chatId: turn.chatId,
+          messageId: turn.messageId,
+          swipeId: turn.swipeId,
+          sourceFingerprint: turn.sourceFingerprint,
+          jobId: record2.jobId,
+          requestId: record2.requestId,
+          action
+        });
+      } catch (error61) {
+        this.submitted.delete(record2.requestId);
+        this.showReviewError(error61 instanceof Error ? error61.message : String(error61), record2.requestId);
+      }
+    }
+    this.render();
+  }
   approveUnedited() {
     const turn = this.turn;
     if (!turn || this.planningChat || turn.status === "planning")
@@ -68547,11 +69056,14 @@ ${metadata.presentationRuleTrace.summary}`;
         if (!record2.prompt.trim())
           continue;
         this.submitted.add(record2.requestId);
+        this.selectedBatchJobs.delete(record2.jobId);
         this.send({
           type: "vn_image_review",
           chatId: turn.chatId,
           messageId: turn.messageId,
+          swipeId: turn.swipeId,
           sourceFingerprint: turn.sourceFingerprint,
+          jobId: record2.jobId,
           requestId: record2.requestId,
           action: "generate"
         });
@@ -68570,6 +69082,7 @@ ${metadata.presentationRuleTrace.summary}`;
   }
   destroy() {
     this.quickReview.destroy();
+    this.batchReview.destroy();
     this.tabObserver?.disconnect();
     this.tabObserver = null;
     this.comparison.destroy();
@@ -75495,6 +76008,10 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 .tts-delivery { margin-top: 8px; font-size: 12px; overflow-wrap: anywhere; }
 .tts-delivery summary { display: list-item; padding: 10px 0; min-height: 40px; box-sizing: border-box; cursor: pointer; }
 .tts-delivery p { margin: 2px 0 6px; }
+.tts-prereq { display: grid; gap: 6px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--vn-shell-border, rgba(220, 238, 173, 0.28)); background: var(--vn-shell-field, rgba(255, 255, 255, 0.05)); font-size: 12px; }
+.tts-prereq[hidden] { display: none; }
+.tts-prereq-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.tts-prereq-actions button { flex: 1 1 auto; min-height: 44px; padding: 6px 10px; font-size: 11.5px; border-radius: 10px; }
 :host {
   position: absolute;
   top: calc(58px + env(safe-area-inset-top, 0px));
@@ -75668,6 +76185,14 @@ class SpeechDock {
   selectedCue;
   sentCue;
   showTags;
+  profilePrereq;
+  profilePrereqText;
+  profilePrereqBtn;
+  deliveryPrereq;
+  deliveryPrereqText;
+  deliveryPrereqLink;
+  deliveryPrereqSetup;
+  deliveryPrereqField = "speech:delivery-mode";
   marker;
   enabled = false;
   overlayActive = false;
@@ -75736,7 +76261,8 @@ class SpeechDock {
       this.sync();
       this.host.dispatchEvent(new CustomEvent("lumiglyphics:open-voice-settings", {
         bubbles: true,
-        composed: true
+        composed: true,
+        detail: { field: "speech:enable", reopenDock: true, focusSelector: "[data-tts-icon]" }
       }));
     });
     controls.append(this.playButton, this.stopButton, this.settingsButton);
@@ -75784,8 +76310,60 @@ class SpeechDock {
     timing.textContent = "Paragraph tracking · word timing unavailable";
     timing.style.cssText = "display:block;margin-top:4px;opacity:.8";
     this.progressWrap.append(this.progressLabel, this.progressBar, timing);
+    this.profilePrereq = document.createElement("div");
+    this.profilePrereq.className = "tts-prereq";
+    this.profilePrereq.dataset.speechProfilePrereq = "";
+    this.profilePrereq.hidden = true;
+    this.profilePrereqText = document.createElement("span");
+    const profileActions = document.createElement("div");
+    profileActions.className = "tts-prereq-actions";
+    this.profilePrereqBtn = document.createElement("button");
+    this.profilePrereqBtn.type = "button";
+    this.profilePrereqBtn.dataset.speechPrereqLink = "speech:narrator-profile";
+    this.profilePrereqBtn.textContent = "Choose voice profile";
+    this.profilePrereqBtn.addEventListener("click", () => {
+      this.popoverOpen = false;
+      this.sync();
+      this.host.dispatchEvent(new CustomEvent("lumiglyphics:open-voice-settings", {
+        bubbles: true,
+        composed: true,
+        detail: { field: "speech:narrator-profile", reopenDock: true, focusSelector: "[data-speech-prereq-link='speech:narrator-profile']" }
+      }));
+    });
+    profileActions.append(this.profilePrereqBtn);
+    this.profilePrereq.append(this.profilePrereqText, profileActions);
     const delivery = document.createElement("div");
     delivery.className = "tts-delivery";
+    this.deliveryPrereq = document.createElement("div");
+    this.deliveryPrereq.className = "tts-prereq";
+    this.deliveryPrereq.dataset.speechPrerequisite = "";
+    this.deliveryPrereq.hidden = true;
+    this.deliveryPrereqText = document.createElement("span");
+    const deliveryActions = document.createElement("div");
+    deliveryActions.className = "tts-prereq-actions";
+    this.deliveryPrereqLink = document.createElement("button");
+    this.deliveryPrereqLink.type = "button";
+    this.deliveryPrereqLink.dataset.speechDeliveryLink = "";
+    this.deliveryPrereqLink.textContent = "Open setting";
+    this.deliveryPrereqLink.addEventListener("click", () => {
+      this.popoverOpen = false;
+      this.sync();
+      this.host.dispatchEvent(new CustomEvent("lumiglyphics:open-voice-settings", {
+        bubbles: true,
+        composed: true,
+        detail: { field: this.deliveryPrereqField, reopenDock: true, focusSelector: "[data-speech-delivery-link]" }
+      }));
+    });
+    this.deliveryPrereqSetup = document.createElement("button");
+    this.deliveryPrereqSetup.type = "button";
+    this.deliveryPrereqSetup.dataset.speechSetupSceneAware = "";
+    this.deliveryPrereqSetup.textContent = "Set up scene-directed speech";
+    this.deliveryPrereqSetup.hidden = true;
+    this.deliveryPrereqSetup.addEventListener("click", () => {
+      this.options.onSetupSceneDirected?.();
+    });
+    deliveryActions.append(this.deliveryPrereqLink, this.deliveryPrereqSetup);
+    this.deliveryPrereq.append(this.deliveryPrereqText, deliveryActions);
     const toggle = document.createElement("label");
     this.showTags = document.createElement("input");
     this.showTags.type = "checkbox";
@@ -75800,7 +76378,7 @@ class SpeechDock {
       readout.hidden = !this.showTags.checked;
       this.options.onSpeechTag?.(this.showTags.checked ? this.marker : undefined);
     };
-    delivery.append(toggle, readout);
+    delivery.append(this.deliveryPrereq, toggle, readout);
     this.setDelivery({ sceneAware: false, selected: undefined, last: null });
     dock.addEventListener("click", (event) => event.stopPropagation());
     dock.addEventListener("keydown", (event) => {
@@ -75810,7 +76388,7 @@ class SpeechDock {
         this.sync();
       }
     });
-    dock.append(head, controls, speedRow, this.statusEl, this.progressWrap, delivery);
+    dock.append(head, controls, speedRow, this.statusEl, this.profilePrereq, this.progressWrap, delivery);
     shadow.append(style, dock);
     this.setStatus({ kind: "off" });
     this.sync();
@@ -75825,6 +76403,54 @@ class SpeechDock {
     this.overlayActive = true;
     this.popoverOpen = !this.popoverOpen;
     this.sync();
+  }
+  openPopover(focusSelector) {
+    this.overlayActive = true;
+    this.popoverOpen = true;
+    this.sync();
+    if (focusSelector) {
+      this.host.shadowRoot?.querySelector(focusSelector)?.focus({ preventScroll: true });
+    } else {
+      this.playButton.focus({ preventScroll: true });
+    }
+  }
+  setSetupState({ settings, hasVoiceProfile }) {
+    if (!hasVoiceProfile) {
+      this.profilePrereq.hidden = false;
+      this.profilePrereqText.textContent = "Needs setup · Choose a TTS voice profile";
+    } else {
+      this.profilePrereq.hidden = true;
+      this.profilePrereqText.textContent = "";
+    }
+    if (settings.deliveryMode !== "gemini-audio-tags") {
+      this.deliveryPrereq.hidden = false;
+      this.deliveryPrereqText.textContent = "Needs setup · Select Gemini audio tags";
+      this.deliveryPrereqField = "speech:delivery-mode";
+      this.deliveryPrereqLink.textContent = "Open setting";
+      this.deliveryPrereqSetup.hidden = !this.options.onSetupSceneDirected || Boolean(settings.deliveryTag.trim());
+      this.deliveryPrereqSetup.title = "Enables Gemini audio tags and Scene-aware delivery";
+      return;
+    }
+    if (settings.deliveryTag.trim()) {
+      this.deliveryPrereq.hidden = false;
+      this.deliveryPrereqText.textContent = "Clear the manual tag to let the Sidecar choose";
+      this.deliveryPrereqField = "speech:delivery-tag";
+      this.deliveryPrereqLink.textContent = "Open manual tag";
+      this.deliveryPrereqSetup.hidden = true;
+      return;
+    }
+    if (!settings.sceneAwareDelivery) {
+      this.deliveryPrereq.hidden = false;
+      this.deliveryPrereqText.textContent = "Needs setup · Enable Scene-aware delivery";
+      this.deliveryPrereqField = "speech:scene-aware-delivery";
+      this.deliveryPrereqLink.textContent = "Open setting";
+      this.deliveryPrereqSetup.hidden = !this.options.onSetupSceneDirected;
+      this.deliveryPrereqSetup.title = "Enables Scene-aware delivery";
+      return;
+    }
+    this.deliveryPrereq.hidden = true;
+    this.deliveryPrereqText.textContent = "";
+    this.deliveryPrereqSetup.hidden = true;
   }
   setEnabled(enabled) {
     this.enabled = enabled;
@@ -75945,6 +76571,11 @@ label, .field { display: grid; gap: .35rem; font-weight: 600; font-size: .93rem;
 }
 [data-speech-status][data-tone="error"] { color: var(--set-danger); }
 .warn { padding: .5rem .7rem; border-radius: .6rem; background: color-mix(in srgb, var(--set-warning) 10%, transparent); font-size: .84rem; color: var(--set-warning); }
+[data-flash] { animation: speech-flash 1.6s ease-out; }
+@keyframes speech-flash { 0%, 35% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--set-accent) 70%, transparent); } 100% { box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  [data-flash] { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--set-accent) 70%, transparent); }
+}
 `;
 function moreDisclosure(text3) {
   const details = document.createElement("details");
@@ -75980,6 +76611,7 @@ class SpeechSettingsSection {
   lastChatId = "";
   previousOverridesBackup = null;
   autoCastMessage = "";
+  flashTimer = null;
   destroyed = false;
   constructor(options) {
     this.options = options;
@@ -76025,7 +76657,42 @@ class SpeechSettingsSection {
   }
   destroy() {
     this.destroyed = true;
+    if (this.flashTimer) {
+      clearTimeout(this.flashTimer);
+      this.flashTimer = null;
+    }
     this.host.remove();
+  }
+  revealField(fieldKey, options = {}) {
+    if (this.destroyed)
+      return false;
+    const allFields = Array.from(this.shadow.querySelectorAll("[data-speech-field]"));
+    let target2 = allFields.find((el) => el.getAttribute("data-speech-field") === fieldKey) ?? null;
+    if (!target2)
+      return false;
+    for (let parent = target2.parentElement;parent; parent = parent.parentElement) {
+      if (parent instanceof HTMLDetailsElement)
+        parent.open = true;
+    }
+    if (target2.matches(":disabled") || target2.closest("[hidden]")) {
+      const deliveryMode = allFields.find((el) => el.getAttribute("data-speech-field") === "delivery-mode");
+      target2 = (fieldKey === "delivery-tag" || fieldKey === "scene-aware-delivery" || fieldKey === "delivery-compat") && deliveryMode ? deliveryMode : target2.closest("fieldset, [data-speech-card]") ?? target2;
+    }
+    target2.scrollIntoView?.({ block: "center" });
+    if (options.flash !== false) {
+      const flashTarget = target2.closest("label, fieldset, [data-speech-card]") ?? target2;
+      flashTarget.removeAttribute("data-flash");
+      flashTarget.offsetWidth;
+      flashTarget.setAttribute("data-flash", "");
+      if (this.flashTimer)
+        clearTimeout(this.flashTimer);
+      this.flashTimer = setTimeout(() => flashTarget.removeAttribute("data-flash"), 1700);
+    }
+    if (options.focus !== false) {
+      const focusable = target2.matches("input, select, textarea, button") ? target2 : target2.querySelector("input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])");
+      focusable?.focus({ preventScroll: true });
+    }
+    return true;
   }
   save(mutate) {
     const next = JSON.parse(JSON.stringify(this.settings));
@@ -77329,6 +77996,13 @@ function setupVisualNovelFrontend(baseContext) {
     quickDirector.open(opener);
   };
   stage.panelMount.closest("[data-vn-shell]")?.addEventListener("lumiglyphics:quick-director", onQuickDirectorEvent);
+  function syncSpeechDockSetup() {
+    const sp = configRef.current?.speech;
+    if (!sp)
+      return;
+    const hasVoiceProfile = Boolean(sp.narrator?.connectionId || sp.characterDefault?.connectionId || Object.values(sp.characters).some((ref) => Boolean(ref?.connectionId)));
+    speechDock.setSetupState({ settings: sp, hasVoiceProfile });
+  }
   speechDock = new SpeechDock({
     mount: stage.panelMount,
     onPlay: () => {
@@ -77346,12 +78020,28 @@ function setupVisualNovelFrontend(baseContext) {
       speech.setPlaybackRate(rate);
     },
     onSpeechTag: (marker) => stage.setSpeechTag(marker),
+    onSetupSceneDirected: () => {
+      const current = configRef.current;
+      if (!current || current.speech.deliveryTag.trim())
+        return;
+      const nextSpeech = {
+        ...current.speech,
+        deliveryMode: "gemini-audio-tags",
+        sceneAwareDelivery: true
+      };
+      configRef.current = { ...current, speech: nextSpeech };
+      speech.setSettings(nextSpeech);
+      syncSpeechDockSetup();
+      speechSettings?.setConfig(nextSpeech);
+      ctx.sendToBackend({ type: "vn_set_config", patch: { speech: nextSpeech }, chatId: chatId() ?? "" });
+    },
     onEnableAndPlay: () => {
       if (configRef.current && !configRef.current.speech.enabled) {
         const nextSpeech = { ...configRef.current.speech, enabled: true };
         configRef.current = { ...configRef.current, speech: nextSpeech };
         speech.setSettings(nextSpeech);
         speechDock.setEnabled(true);
+        syncSpeechDockSetup();
         ctx.sendToBackend({ type: "vn_set_config", patch: { speech: nextSpeech }, chatId: chatId() ?? "" });
       }
       speech.playCurrent();
@@ -77514,6 +78204,9 @@ function setupVisualNovelFrontend(baseContext) {
       stage.holdAutoPlay();
     } else if (active)
       stage.checkAutoPlay();
+  }, (field, trigger) => {
+    stage.workspace.open("settings", trigger);
+    settingsPanel?.openDestination({ field }, { preserveDraft: true, fromExternalTool: true });
   });
   stage.workspace.register("artwork", { element: imageStudio.getElement(), hideAtHome: true, enter: () => imageStudio.open(), leave: () => imageStudio.close() });
   stage.workspace.register("history", { element: imageLibrary.getElement(), hideAtHome: true, enter: () => {
@@ -77645,8 +78338,10 @@ function setupVisualNovelFrontend(baseContext) {
         ctx.sendToBackend({ type: "vn_delete_image", chatId: owner, imageUrl });
       }
     },
-    onConfigureVoice: (_charName) => {
-      settingsPanel?.openPage("speech", { focus: true });
+    onConfigureVoice: (charName) => {
+      stage.workspace.open("settings", characterFolio.element);
+      settingsPanel?.openDestination({ page: "speech" }, { preserveDraft: true, fromExternalTool: true });
+      speechSettings?.prepareCharacter(charName);
     },
     onClose: () => stage.workspace.close()
   });
@@ -77826,6 +78521,8 @@ function setupVisualNovelFrontend(baseContext) {
   }, back: () => settingsPanel.backWithinWorkspace() });
   delete settingsPanel.getElement().dataset.vnWorkspaceTool;
   stage.workspace.onSettingsPage = (page) => settingsPanel.openPage(page, { focus: true });
+  stage.workspace.onOpenSettingsDestination = (destination, options) => settingsPanel.openDestination(destination, options);
+  stage.workspace.onReopenSpeechDock = (focusSelector) => speechDock.openPopover(focusSelector);
   const speechSettings = new SpeechSettingsSection({
     mount: settingsPanel.voiceMount(),
     onSave: (speechPatch) => {
@@ -77851,6 +78548,7 @@ function setupVisualNovelFrontend(baseContext) {
       return [...names].map((name2) => ({ name: name2 }));
     }
   });
+  settingsPanel.setVoiceFieldRevealer((fieldKey, options) => speechSettings.revealField(fieldKey, options));
   function chatId() {
     return ctx.getActiveChat().chatId ?? "";
   }
@@ -78480,6 +79178,7 @@ function setupVisualNovelFrontend(baseContext) {
         syncAudioForParagraph(turn, stage.getState().currentParagraphIndex, false);
       speech.setSettings(configRef.current.speech);
       speechDock.setEnabled(configRef.current.speech.enabled);
+      syncSpeechDockSetup();
       speechSettings?.setConfig(configRef.current.speech);
       settingsPanel?.setConfig(configRef.current);
       quickTuner.setConfig(configRef.current);
@@ -78540,6 +79239,7 @@ function setupVisualNovelFrontend(baseContext) {
         syncAudioForParagraph(turn, stage.getState().currentParagraphIndex, false);
       speech.setSettings(configRef.current.speech);
       speechDock.setEnabled(configRef.current.speech.enabled);
+      syncSpeechDockSetup();
       speechSettings?.setConfig(configRef.current.speech);
       settingsPanel?.setConfig(configRef.current, message.requestId);
       quickTuner.setConfig(configRef.current);

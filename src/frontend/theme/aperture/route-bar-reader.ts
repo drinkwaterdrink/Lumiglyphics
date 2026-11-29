@@ -123,18 +123,6 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 
 /* Reserve scrolling room above the persistent route bar */
 
-/* Legacy navigation suppressed offscreen */
-[data-vn-navigation] {
-  display: none !important;
-  visibility: hidden !important;
-  position: absolute !important;
-  left: -9999px !important;
-  opacity: 0 !important;
-  pointer-events: none !important;
-  width: 1px !important;
-  height: 1px !important;
-}
-
 /* Hide legacy elements in APERTURE v4 while allowing TTS mini-player popover when open */
 .vn-speech-dock:not([data-open="true"]),
 [data-vn-panel-layer] .launcher,

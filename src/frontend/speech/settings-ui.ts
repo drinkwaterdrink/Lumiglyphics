@@ -58,6 +58,11 @@ label, .field { display: grid; gap: .35rem; font-weight: 600; font-size: .93rem;
 }
 [data-speech-status][data-tone="error"] { color: var(--set-danger); }
 .warn { padding: .5rem .7rem; border-radius: .6rem; background: color-mix(in srgb, var(--set-warning) 10%, transparent); font-size: .84rem; color: var(--set-warning); }
+[data-flash] { animation: speech-flash 1.6s ease-out; }
+@keyframes speech-flash { 0%, 35% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--set-accent) 70%, transparent); } 100% { box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  [data-flash] { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--set-accent) 70%, transparent); }
+}
 `;
 
 function moreDisclosure(text: string): HTMLDetailsElement {
@@ -108,6 +113,7 @@ export class SpeechSettingsSection {
   private lastChatId = "";
   private previousOverridesBackup: Record<string, SpeechVoiceRef> | null = null;
   private autoCastMessage = "";
+  private flashTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
 
   constructor(private readonly options: SpeechSettingsSectionOptions) {
@@ -150,7 +156,41 @@ export class SpeechSettingsSection {
 
   destroy(): void {
     this.destroyed = true;
+    if (this.flashTimer) { clearTimeout(this.flashTimer); this.flashTimer = null; }
     this.host.remove();
+  }
+
+  /** Reveal, highlight, and focus a specific speech setting field. */
+  revealField(fieldKey: string, options: { flash?: boolean; focus?: boolean } = {}): boolean {
+    if (this.destroyed) return false;
+    const allFields = Array.from(this.shadow.querySelectorAll<HTMLElement>("[data-speech-field]"));
+    let target = allFields.find((el) => el.getAttribute("data-speech-field") === fieldKey) ?? null;
+    if (!target) return false;
+    for (let parent = target.parentElement; parent; parent = parent.parentElement) {
+      if (parent instanceof HTMLDetailsElement) parent.open = true;
+    }
+    if (target.matches(":disabled") || target.closest("[hidden]")) {
+      const deliveryMode = allFields.find((el) => el.getAttribute("data-speech-field") === "delivery-mode");
+      target = (fieldKey === "delivery-tag" || fieldKey === "scene-aware-delivery" || fieldKey === "delivery-compat") && deliveryMode
+        ? deliveryMode
+        : (target.closest<HTMLElement>("fieldset, [data-speech-card]") ?? target);
+    }
+    target.scrollIntoView?.({ block: "center" });
+    if (options.flash !== false) {
+      const flashTarget = target.closest<HTMLElement>("label, fieldset, [data-speech-card]") ?? target;
+      flashTarget.removeAttribute("data-flash");
+      void flashTarget.offsetWidth;
+      flashTarget.setAttribute("data-flash", "");
+      if (this.flashTimer) clearTimeout(this.flashTimer);
+      this.flashTimer = setTimeout(() => flashTarget.removeAttribute("data-flash"), 1700);
+    }
+    if (options.focus !== false) {
+      const focusable = target.matches("input, select, textarea, button")
+        ? target
+        : target.querySelector<HTMLElement>("input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])");
+      focusable?.focus({ preventScroll: true });
+    }
+    return true;
   }
 
   /* ---------------------------------------------------------------------- */

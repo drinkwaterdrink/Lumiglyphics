@@ -222,7 +222,7 @@ describe("ImageStudio Engine V3 Features (Phase 2)", () => {
     expect(batch.textContent).toBe("Approve unedited (1)");
     batch.click();
     expect(sent.filter(request => request.type === "vn_image_review")).toEqual([
-      {type: "vn_image_review", chatId: "test-chat", messageId: "msg-1", sourceFingerprint: "fp-1", requestId: "req-2", action: "generate"},
+      {type: "vn_image_review", chatId: "test-chat", messageId: "msg-1", swipeId: 0, sourceFingerprint: "fp-1", jobId: "job-2", requestId: "req-2", action: "generate"},
     ]);
     expect(field.value).toBe("A revised garden");
     studio.destroy();

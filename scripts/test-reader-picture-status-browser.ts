@@ -118,6 +118,87 @@ try{
  await badge.click();
  await quick.getByRole('button',{name:'Skip picture',exact:true}).click();
  assert.deepEqual((await reviewCalls()).slice(-1).map((entry:any)=>[entry.action,entry.requestId,entry.edits]),[['skip','other-chat',undefined]]);
+
+ // 6-picture held queue: Approve & show next + Art Studio Needs attention + Approve selected (excluding edited draft)
+ for (const [width, height] of [[360, 740], [1440, 900]] as const) {
+  await page.setViewportSize({ width, height });
+  await page.evaluate((vpWidth) => {
+   const f = (window as any).hostFixture;
+   f.changeChat(`batch-${vpWidth}`);
+   const t = f.turn(`batch-${vpWidth}`, 1);
+   t.paragraphs = [1, 2, 3, 4, 5, 6].map((n) => `Passage ${n}`);
+   t.assets = [1, 2, 3, 4, 5, 6].map((n) => ({ jobId: `job-${n}`, cueId: `cue-${n}`, paragraphIndex: n - 1, status: 'generating' }));
+   t.imageRequests = [1, 2, 3, 4, 5, 6].map((n) => ({
+    requestId: `req-${n}`,
+    jobId: `job-${n}`,
+    paragraphIndex: n - 1,
+    state: 'review',
+    prompt: `Prompt for picture ${n}`,
+    negativePrompt: '',
+    model: 'model-a',
+    provider: 'nanogpt',
+    connectionId: 'c',
+    parameters: { aspectRatio: '16:9' },
+    referenceSummary: 'none',
+    createdAt: 'now',
+   }));
+   f.current = t;
+   f.state(t);
+  }, width);
+  await badge.click();
+  assert.equal(await quick.getByRole('button', { name: 'Approve & show next', exact: true }).isVisible(), true);
+  const beforeNext = (await reviewCalls()).length;
+  await quick.getByRole('button', { name: 'Approve & show next', exact: true }).click();
+  const afterNext = await reviewCalls();
+  assert.equal(afterNext.length, beforeNext + 1);
+  assert.deepEqual([afterNext.at(-1).action, afterNext.at(-1).jobId, afterNext.at(-1).requestId], ['generate', 'job-1', 'req-1']);
+  assert.equal(await quick.locator('select').inputValue(), 'job-2');
+  await quick.getByRole('button', { name: 'Open in Art Studio', exact: true }).click();
+  await studio.getByRole('tab', { name: /Words$/ }).click();
+  await studio.locator('[data-strip-pick="job-3"]').click();
+  await studio.getByLabel('Positive prompt', { exact: true }).fill('Edited draft for job-3');
+  assert.equal(await studio.locator('[data-edited-excluded="job-3"]').isVisible(), true, 'edited draft is excluded from unedited batch selection');
+  await studio.locator('[data-select-picture="job-2"]').check();
+  await studio.locator('[data-select-picture="job-5"]').check();
+  assert.match(await studio.locator('[data-approve-selected]').innerText(), /Approve selected \(2\)/);
+  await studio.locator('[data-approve-selected]').click();
+  const batchDialog = page.locator('[data-batch-review-sheet] dialog');
+  assert.equal(await batchDialog.isVisible(), true);
+  const batchBox = await batchDialog.boundingBox();
+  assert.ok(batchBox && batchBox.x >= 0 && batchBox.y >= 0 && batchBox.x + batchBox.width <= width + 1 && batchBox.y + batchBox.height <= height + 1, `batch sheet fits ${width}x${height}`);
+  assert.match(await batchDialog.locator('[data-batch-summary]').innerText(), /Selected: 2 pictures · Upper bound: up to 2 new image calls · 1 edited draft excluded/);
+  const beforeBatch = (await reviewCalls()).length;
+  await batchDialog.locator('[data-confirm-batch-approve]').click();
+  const afterBatch = (await reviewCalls()).slice(beforeBatch);
+  assert.deepEqual(afterBatch.map((e: any) => [e.action, e.jobId, e.requestId]), [
+   ['generate', 'job-2', 'req-2'],
+   ['generate', 'job-5', 'req-5'],
+  ]);
+  await studio.locator('[data-strip-pick="job-3"]').click();
+  assert.equal(await studio.getByLabel('Positive prompt', { exact: true }).inputValue(), 'Edited draft for job-3');
+  await page.locator('[data-workspace-close]').click();
+ }
+
+ // Contextual Settings link from Voice Reader preserves dirty Advanced draft and returns focus on Back
+ await page.setViewportSize({ width: 360, height: 740 });
+ await page.locator('[data-aperture-open]').click();
+ await page.locator('[data-aperture-route="settings"]').click();
+ const settings = page.locator('[data-vn-settings]');
+ await page.evaluate(() => {
+  const s = (window as any).hostFixture;
+  s.stage().workspace.onSettingsPage?.('css');
+ });
+ await settings.locator('[name="customCss"]').fill('/* dirty draft */');
+ await page.locator('[data-workspace-close]').click();
+ await page.locator('[data-action="voice-toggle"]').click();
+ const speechDock = page.locator('.vn-speech-dock');
+ assert.match(await speechDock.locator('[data-speech-prerequisite]').innerText(), /Needs setup · Select Gemini audio tags/);
+ await speechDock.locator('[data-speech-delivery-link]').click();
+ await settings.locator('[data-speech-field="delivery-mode"]').waitFor();
+ assert.equal(await settings.locator('[data-speech-field="delivery-mode"]').evaluate((el) => el.getRootNode().activeElement === el), true);
+ assert.equal(await settings.locator('[name="customCss"]').inputValue(), '/* dirty draft */', 'contextual jump preserves dirty Advanced draft');
+ await page.locator('[data-workspace-back]').click();
+ assert.equal(await speechDock.isVisible(), true, 'Back returns to Voice Reader');
  assert.deepEqual(errors,[]);
- console.log('Reader picture status: held reviews, click-through, approval updates and scoped retry queues passed.');
+ console.log('Reader picture status: held reviews, 6-picture batch review, Approve & show next, contextual Settings links, and scoped retry queues passed.');
 }finally{await browser.close();await server.stop();}

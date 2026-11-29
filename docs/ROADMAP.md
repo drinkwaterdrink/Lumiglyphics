@@ -10,7 +10,9 @@ The `0.2.24-beta.185` checkpoint adds Voice setup cues, Settings save-impact sum
 
 The `0.2.25-beta.185` checkpoint consolidates the Settings navigation around Folio and World Lens, retaining artwork records under Advanced. Image Settings now explains review and Data Saver behavior.
 
-The `0.2.26-beta.185` reliability checkpoint adds opt-in per-beat illustration targets, exposes inline speech tags, and restores read-along highlights when the reader redraws. Reader-side review remains in Phase 2.
+The `0.2.27-beta.185` Phase 2 checkpoint adds reader-side review and individual approval.
+
+The `0.2.28-beta.185` checkpoint (on `Testing-(Antigravity)`) completes Phase 1 contextual Settings links and image/voice prerequisite guidance, consolidates reader navigation onto the visible header and APERTURE menu (retiring the hidden rail and fixing Focus Reading), and completes Phase 2 **Approve & show next** and Art Studio **Needs attention** + **Approve selected** batch review.
 
 1. Shipped in `0.2.12-beta.185`: Story DNA, autofill saves, speech consent, host lifecycle, and Director artwork targeting.
 2. Shipped in `0.2.13-beta.185`: source-grounded Sidecar and branch-aware story data.
