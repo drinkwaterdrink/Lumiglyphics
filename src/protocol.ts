@@ -1,4 +1,5 @@
 import { TurnKeySchema, type TurnKey } from "./shared/turn-key.js";
+import { IMAGE_OUTPUT_RATIOS } from "./shared/image-output.js";
 import type {ImageActivity} from './shared/image-usage.js';
 import {StoryDnaRequestSchema,type StoryDnaRequest,type StoryDNASet,type StoryAutofillResult} from './shared/story-dna.js';
 import {DnaRequestSchema,type DnaRequest,type DnaProposal} from './shared/character-dna-workflow.js';
@@ -42,9 +43,17 @@ const ManualLightingSchema = z.object({
   mood: z.string().trim().max(64).optional(),
 }).strict();
 export type ManualLightingSpec = z.infer<typeof ManualLightingSchema>;
-export const PrepareImageRequestSchema = z.object({type:z.literal('vn_prepare_image'),...imageOperationScope,jobId:z.string().min(1).max(200),directorScope:z.object({swipeId:z.number().int().nonnegative(),revision:z.number().int().nonnegative(),paragraphIndex:z.number().int().nonnegative(),imageId:z.string().min(1).max(256).optional()}).strict().optional(),templateId:z.string().min(1).max(100).optional(),...imagePromptOperation,regeneratePrompt:z.boolean().optional(),promptOperation:z.enum(['rewrite','enrich']).optional(),reframe:z.boolean().optional(),relight:z.boolean().optional(),lockContinuity:z.boolean().optional(),styleId:z.string().max(100).optional(),fitToModel:z.boolean().optional(),model:z.string().max(200).optional(),connectionId:z.string().max(200).optional(),quickGenerate:z.boolean().optional(),manualCamera:z.object({shotSize:z.string().optional(),angle:z.string().optional(),lensFeel:z.string().optional(),composition:z.string().optional(),depth:z.string().optional(),dialogueSafeArea:z.enum(['auto','always','off']).optional(),focalPoint:z.object({x:z.number().min(0).max(100),y:z.number().min(0).max(100)}).strict().optional()}).strict().optional(),manualLighting:ManualLightingSchema.optional()}).strict();
+export const PrepareImageRequestSchema = z.object({type:z.literal('vn_prepare_image'),...imageOperationScope,jobId:z.string().min(1).max(200),directorScope:z.object({swipeId:z.number().int().nonnegative(),revision:z.number().int().nonnegative(),paragraphIndex:z.number().int().nonnegative(),imageId:z.string().min(1).max(256).optional()}).strict().optional(),templateId:z.string().min(1).max(100).optional(),...imagePromptOperation,regeneratePrompt:z.boolean().optional(),promptOperation:z.enum(['rewrite','enrich']).optional(),reframe:z.boolean().optional(),relight:z.boolean().optional(),lockContinuity:z.boolean().optional(),styleId:z.string().max(100).optional(),fitToModel:z.boolean().optional(),model:z.string().max(200).optional(),connectionId:z.string().max(200).optional(),aspectRatio:z.enum(IMAGE_OUTPUT_RATIOS).optional(),quickGenerate:z.boolean().optional(),manualCamera:z.object({shotSize:z.string().optional(),angle:z.string().optional(),lensFeel:z.string().optional(),composition:z.string().optional(),depth:z.string().optional(),dialogueSafeArea:z.enum(['auto','always','off']).optional(),focalPoint:z.object({x:z.number().min(0).max(100),y:z.number().min(0).max(100)}).strict().optional()}).strict().optional(),manualLighting:ManualLightingSchema.optional()}).strict();
 export const RestorePreviousImageRequestSchema=z.object({type:z.literal('vn_restore_previous_image'),...imageOperationScope,swipeId:z.number().int().nonnegative().nullable(),revision:z.number().int().nonnegative(),jobId:z.string().min(1).max(200),versionId:z.string().min(1).max(256)}).strict();
 export const DeleteImageRequestSchema=z.object({type:z.literal('vn_delete_image'),chatId:z.string().min(1).max(256),imageId:z.string().min(1).max(256).optional(),imageUrl:z.string().min(1).max(2048).optional(),jobId:z.string().min(1).max(256).optional()}).strict();
+export const SetLocationArtRequestSchema = z.object({
+  type: z.literal("vn_set_location_art"),
+  chatId: z.string().min(1).max(256),
+  requestId: z.string().min(1).max(160),
+  location: z.string().trim().min(1).max(200),
+  imageId: z.string().trim().min(1).max(256),
+  mode: z.enum(["reuse", "reference", "clear"]),
+}).strict();
 export const GenerateDocumentImageRequestSchema = z.object({
   type: z.literal("vn_generate_document_image"),
   chatId: z.string().min(1).max(200),
@@ -65,6 +74,7 @@ export type FrontendRequest =
   | BranchChronicleRequest
   | z.infer<typeof RehearsalRequestSchema>
   | z.infer<typeof DeleteImageRequestSchema>
+  | z.infer<typeof SetLocationArtRequestSchema>
   | GenerateDocumentImageRequest
   | z.infer<typeof CastGalleryRequestSchema>
   | z.infer<typeof CastArtRequestSchema>
@@ -76,7 +86,7 @@ export type FrontendRequest =
   | z.infer<typeof SetCardRoleRequestSchema>
   | { type: "vn_reading_position"; position: ReadingPosition }
   | { type: "vn_image_review"; chatId: string; messageId: string; swipeId?: number; sourceFingerprint: string; jobId?: string; requestId: string; action: "generate" | "skip" | "preview"; edits?: ImageRequestEdits }
-  | { type:'vn_prepare_image';chatId:string;messageId:string;sourceFingerprint:string;jobId:string;directorScope?:{swipeId:number;revision:number;paragraphIndex:number;imageId?:string};templateId?:string;edits?:ImageRequestEdits;regeneratePrompt?:boolean;promptOperation?:'rewrite'|'enrich';guidance?:string;pinnedClauses?:string[]|undefined;reframe?:boolean|undefined;relight?:boolean|undefined;lockContinuity?:boolean|undefined;styleId?:string|undefined;fitToModel?:boolean|undefined;model?:string|undefined;connectionId?:string|undefined;quickGenerate?:boolean|undefined;manualCamera?:{shotSize?:string|undefined;angle?:string|undefined;lensFeel?:string|undefined;composition?:string|undefined;depth?:string|undefined;dialogueSafeArea?:'auto'|'always'|'off'|undefined;focalPoint?:{x:number;y:number}|undefined}|undefined;manualLighting?:ManualLightingSpec|undefined }
+  | { type:'vn_prepare_image';chatId:string;messageId:string;sourceFingerprint:string;jobId:string;directorScope?:{swipeId:number;revision:number;paragraphIndex:number;imageId?:string};templateId?:string;edits?:ImageRequestEdits;regeneratePrompt?:boolean;promptOperation?:'rewrite'|'enrich';guidance?:string;pinnedClauses?:string[]|undefined;reframe?:boolean|undefined;relight?:boolean|undefined;lockContinuity?:boolean|undefined;styleId?:string|undefined;fitToModel?:boolean|undefined;model?:string|undefined;connectionId?:string|undefined;aspectRatio?:import('./shared/image-output.js').ImageOutputRatio|undefined;quickGenerate?:boolean|undefined;manualCamera?:{shotSize?:string|undefined;angle?:string|undefined;lensFeel?:string|undefined;composition?:string|undefined;depth?:string|undefined;dialogueSafeArea?:'auto'|'always'|'off'|undefined;focalPoint?:{x:number;y:number}|undefined}|undefined;manualLighting?:ManualLightingSpec|undefined }
   | { type: "vn_regenerate_image_prompt"; chatId: string; messageId: string; sourceFingerprint: string; requestId: string; edits?: ImageRequestEdits | undefined; guidance?: string | undefined; pinnedClauses?: string[] | undefined }
   | { type: "vn_enrich_image_prompt"; chatId: string; messageId: string; sourceFingerprint: string; requestId: string; guidance?: string | undefined; edits?: ImageRequestEdits | undefined; pinnedClauses?: string[] | undefined }
   | z.infer<typeof RestorePreviousImageRequestSchema>
@@ -296,6 +306,7 @@ export type BackendResponse =
   | { type: "vn_turn_snapshot"; chatId: string; messageId: string; swipeId: number; turn: TurnView | null; requestId?: string }
   | {type:'vn_reference_history_invalidated';chatId:string}
   | { type: "vn_asset"; chatId: string; messageId: string; asset: AssetView; sourceFingerprint?: string; swipeId?: number; revision?: number }
+  | { type: "vn_location_look"; chatId: string; requestId: string; location: string; imageId: string; mode: "reuse" | "reference" | "clear"; note?: string }
   | { type: "vn_planning"; chatId: string }
   | NarrativePreview
   /**
@@ -360,6 +371,7 @@ export function isFrontendRequest(value: unknown): value is FrontendRequest {
   if ((value as {type?:unknown}).type === "vn_correct_image_subject") return CorrectImageSubjectRequestSchema.safeParse(value).success;
   if ((value as {type?:unknown}).type === "vn_set_card_role") return SetCardRoleRequestSchema.safeParse(value).success;
   if ((value as {type?:unknown}).type === "vn_delete_image") return DeleteImageRequestSchema.safeParse(value).success;
+  if ((value as {type?:unknown}).type === "vn_set_location_art") return SetLocationArtRequestSchema.safeParse(value).success;
   if ((value as {type?:unknown}).type === "vn_generate_document_image") return GenerateDocumentImageRequestSchema.safeParse(value).success;
   if ((value as { type?: unknown }).type === "vn_get_turn_snapshot") return z.object({ type: z.literal("vn_get_turn_snapshot"), chatId: z.string().min(1).max(128), messageId: z.string().min(1).max(128), swipeId: z.number().int().min(0).optional(), requestId: z.string().min(1).max(128).optional() }).strict().safeParse(value).success;
   if ((value as { type?: unknown }).type === "vn_submit" && "choiceScope" in value) {

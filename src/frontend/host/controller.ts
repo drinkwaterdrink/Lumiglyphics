@@ -620,7 +620,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   const syncSpeechCursor = (view: TurnView | null, paragraphIndex: number): void => {
     const nextCursor = view && view.status === "ready" ? speechCursorFor(view, paragraphIndex) : null;
     speech?.setCursor(nextCursor);
-    if (nextCursor && stage?.isAutoPlaying() && configRef.current?.speech.enabled && configRef.current.speech.autoplay) {
+    if (nextCursor && configRef.current?.speech.enabled && (stage?.isAutoPlaying() || configRef.current.speech.autoplay)) {
       const kind = speech?.getStatus().kind;
       if (kind === "idle" || kind === "paused") {
         void speech?.playCurrent();
@@ -702,8 +702,12 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     onAutoPlayChange: (autoActive) => {
       if (!speech) return;
       if (autoActive) {
-        if (configRef.current?.speech.enabled && configRef.current.speech.autoplay) {
+        if (configRef.current?.speech.enabled) {
           syncSpeechCursor(turn, stage.getState().currentParagraphIndex);
+          const kind = speech.getStatus().kind;
+          if (kind === "idle" || kind === "paused") {
+            void speech.playCurrent();
+          }
         }
       } else {
         const kind = speech.getStatus().kind;
@@ -1721,6 +1725,8 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     }
     if(message.type==='vn_image_library'){imageLibrary.receive(message.chatId,message.requestId,message.page);return;}
     if(message.type==='vn_error'&&message.operation==='vn_image_library'){imageLibrary.error(message.chatId??'',message.requestId,message.error);return;}
+    if(message.type==='vn_location_look'){imageLibrary.setLocationArtResult(message.note??`Saved look for ${message.location}.`);return;}
+    if(message.type==='vn_error'&&message.operation==='vn_set_location_art'){imageLibrary.setLocationArtResult(message.error);return;}
     if(message.type==='vn_branch_chronicle'){chronicle.receive(message.chatId,message.requestId,message.result);return;}
     if(message.type==='vn_error'&&message.operation==='vn_branch_chronicle'){chronicle.error(message.chatId??'',message.requestId,message.error);return;}
     if (message.type === 'vn_rehearsal_preset' || (message.type === 'vn_error' && message.operation === 'vn_rehearsal_preset')) {

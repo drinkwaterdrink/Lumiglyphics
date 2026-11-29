@@ -31,7 +31,10 @@ function collect(record:StoredTurnRecord):SavedLibraryImage[]{
   const template=request?.imagePromptMetadata?.template??cue?.imageTemplate;
   const characters=cueCharacters(cue,scene);
   const caption=(cue?.resolvedAttire||cue?.attire||template?.name||'').trim().slice(0,300);
+  const sceneForParagraph = record.plan.scenes.filter((s) => job.paragraphIndex >= s.startParagraph).at(-1) ?? record.plan.scenes[0];
+  const locationName = sceneForParagraph?.environment?.location?.trim().slice(0, 200);
   const parsed=SavedLibraryImageSchema.safeParse({key:record.plan.key,imageId:job.imageId,jobId:job.jobId,paragraphIndex:job.paragraphIndex,createdAt:job.generatedAt??record.updatedAt,excerpt:(record.plan.paragraphs[job.paragraphIndex]?.text??'').slice(0,600),
+   ...(locationName?{location:locationName}:{}),
    ...(record.source?{rawFingerprint:record.source.rawFingerprint}:{}),role:template?.category==='portrait'?'portrait':template?.category==='environment'?'background':'scene',...(template?{template:template.name}:{}),
    ...(characters.length?{characters}:{}),...(caption?{caption}:{}),
    ...(request?{prompt:request.prompt,negativePrompt:request.negativePrompt,model:request.model,provider:request.provider}:{})});

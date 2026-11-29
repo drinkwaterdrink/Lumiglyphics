@@ -99,7 +99,9 @@ export class ReaderPictureReview {
     const explicitFraming = [parameters?.size, dimensions, parameters?.aspectRatio, parameters?.aspect_ratio]
       .filter((value): value is string => typeof value === 'string' && Boolean(value));
     const framing = explicitFraming[0] ?? plan?.size ?? plan?.actualRatio;
-    this.context.textContent = record ? [record.model, framing ?? 'Model default framing'].join(' · ') : 'No pictures are waiting for review.';
+    const framingLabel = framing ? `${framing}${plan?.actualRatio && framing !== plan.actualRatio ? ` (${plan.actualRatio})` : ''}` : 'Model default framing';
+    const framingDetail = plan?.framingReason ? `New picture shape: ${framingLabel} · ${plan.framingReason}` : framingLabel;
+    this.context.textContent = record ? [record.model, framingDetail].join(' · ') : 'No pictures are waiting for review.';
     const negativeVisible = record?.promptProfile?.negativeMode !== 'positive-only' && record?.promptProfileV2?.negativePolicy !== 'positive-only';
     this.prompt.parentElement!.hidden = !record;
     this.negative.parentElement!.hidden = !record || !negativeVisible;

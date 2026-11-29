@@ -8,7 +8,7 @@ import {formatReplyUsage} from '../../shared/reply-usage.js';
 import { ReaderWorkspace } from "./reader-workspace.js";
 import {presentEffect} from '../host/effect-presentation.js';
 import {CastStage} from "./cast-stage.js";
-import {PreparationPreview} from './preparation-preview.js';
+import {PreparationPreview,formatPreparationElapsed} from './preparation-preview.js';
 import type {NarrativePreview} from '../../shared/preparation-preview.js';
 import type {ReferenceHistory} from '../../shared/reference-history.js';
 import type {TurnView,AssetView} from "../../protocol.js";
@@ -310,6 +310,8 @@ export class VnStage {
   private flashTimer: ReturnType<typeof setTimeout> | null = null;
   private fadeTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setTimeout> | null = null;
+  private phaseStartedAt: number | null = null;
+  private phaseTimer: ReturnType<typeof setInterval> | null = null;
   private sceneBackdropEl: HTMLImageElement | null = null;
   private readonly readParagraphIds = new Set<string>();
   /** Reading-session history. Capped so long mobile sessions cannot retain
@@ -1011,6 +1013,7 @@ export class VnStage {
       delete this.root.dataset.vnAtmosphericLighting;
     }
     this.readerPreferences = preferences;
+    if (this.state.displayedImage) this.updateSceneImage(this.state.displayedImage);
     this.root.dataset.vnCameraEnabled = String(preferences.virtualCameraEnabled !== false);
     this.root.dataset.vnCameraIntensity = preferences.cameraMotionIntensity ?? "full";
     if (preferences.confidantCutInsEnabled === false) {
@@ -1755,6 +1758,12 @@ export class VnStage {
     }
     if (this.destroyed) return;
     this.destroyed = true;
+    this.preparationPreview.clear();
+    if (this.phaseTimer !== null) {
+      clearInterval(this.phaseTimer);
+      this.phaseTimer = null;
+    }
+    this.phaseStartedAt = null;
     this.host.remove();
   }
 
@@ -1770,8 +1779,10 @@ export class VnStage {
     const art = image.dataset.vnEmpty === 'true' || !image.complete || !image.naturalWidth
       ? null : image.currentSrc || image.getAttribute('src');
     const cap = paragraph.effectLimit;
+    const artId = this.state.displayedImage?.url.match(/\/api\/v1\/images\/([^/?#]+)/)?.[1] ?? (art ? art.match(/\/api\/v1\/images\/([^/?#]+)/)?.[1] ?? null : null);
     return {
       art,
+      imageId: artId ? decodeURIComponent(artId) : null,
       fit: image.dataset.vnSceneImageFit === 'contain' ? 'contain' : 'cover',
       portraits: this.castStage.rehearsalPortraits(),
       text: stripUnknownPresetTags(paragraph.text).slice(0, 6000),
@@ -2278,6 +2289,12 @@ export class VnStage {
 
   private updateSceneImage(displayedImage: VnSceneImage): void {
     this.setPagePresentation(displayedImage);
+    const cropKey = displayedImage.url.match(/\/api\/v1\/images\/([^/?#]+)/)?.[1];
+    const crop = cropKey ? this.readerPreferences?.stageCrops?.[decodeURIComponent(cropKey)] : undefined;
+    const pos = crop ? `${crop.x}% ${crop.y}%` : "";
+    for (const img of [this.activeImageEl, this.incomingImageEl, this.sceneBackdropEl]) {
+      if (img) img.style.objectPosition = pos;
+    }
     if (this.sceneBackdropEl) {
       if (this.sceneBackdropEl.getAttribute("src") !== displayedImage.url) {
         this.sceneBackdropEl.src = displayedImage.url;
@@ -3032,6 +3049,20 @@ export class VnStage {
 
   private render(previousPhase: VnPhase | null): void {
     if (this.isSuspended) return;
+    if (this.state.phase !== previousPhase) {
+      if (this.phaseTimer !== null) {
+        clearInterval(this.phaseTimer);
+        this.phaseTimer = null;
+      }
+      if (this.state.phase === "planning") {
+        this.phaseStartedAt = Date.now();
+        this.phaseTimer = setInterval(() => {
+          if (!this.destroyed) this.renderStatus();
+        }, 1000);
+      } else {
+        this.phaseStartedAt = null;
+      }
+    }
     const view = selectVnStageView(this.state);
     this.root.dataset.vnMode = this.state.mode;
     this.root.dataset.vnPhase = this.state.phase;
@@ -3606,7 +3637,16 @@ export class VnStage {
     const badges: BadgeSpec[] = [];
     const phaseLabel = phaseLoadingLabel(this.state.phase);
     if (phaseLabel) {
-      badges.push({ kind: "loading", label: phaseLabel, icon: "spinner" });
+      const elapsedMs = this.state.phase === "planning" && this.phaseStartedAt !== null ? Date.now() - this.phaseStartedAt : 0;
+      const elapsed = elapsedMs >= 1000 ? ` (${formatPreparationElapsed(elapsedMs)})` : "";
+      const stageDetail = this.state.phase === "planning" ? this.preparationPreview.getStageLabel() : undefined;
+      const canInspect = this.state.phase === "planning" && this.preparationPreview.isActive();
+      badges.push({
+        kind: "loading",
+        label: `${stageDetail ? `${phaseLabel} · ${stageDetail}` : phaseLabel}${elapsed}`,
+        icon: "spinner",
+        ...(canInspect ? { interactive: true, action: () => this.preparationPreview.toggleDetails() } : {}),
+      });
     }
 
     if (this.state.assetProgress && this.state.assetProgress.total > 0) {

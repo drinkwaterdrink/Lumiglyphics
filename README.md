@@ -151,6 +151,8 @@ In the TTS menu, turn on **Show speech tags** and play a passage. The reader sho
 
 In `0.2.29-beta.185`, Art Studio adds per-person ensemble slot repair (preserving other slots and drafts, with roster disambiguation and in-place held-gate repair), structured image-version differences (`Model`, `Route`, `Output`, `References`, `Camera`, `Cast`, `Wardrobe`), and **Open in Studio** from History without triggering generation or restore calls.
 
+In `0.2.30-beta.185`, Smart Framing (`Settings → Images → Generated image shape`) selects scene-aware output ratios while honoring explicit overrides and model capabilities, Scene Rehearsal adds Phone (`9:16`) / Wide (`16:9`) caption previews and per-image display crop focal points (`stageCrops`) with zero image calls, Image Library adds **Use as the look for this place** (**Reuse this image** / **Reference for a new shot**), the **Auto-read & TTS** stage button now triggers speech playback directly when speech is enabled, and scene preparation displays a live elapsed timer with an expandable **Under the hood · Progress & reasoning** panel.
+
 The build writes `dist/backend.js` and `dist/frontend.js`, referenced by `spindle.json`. Lumiglyphics has a separate installation identifier and storage from Cue. Run one visual novel extension at a time during host testing.
 
 ## Test in Lumiverse

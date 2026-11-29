@@ -131,6 +131,7 @@ export type RebuildOptions = {
   fitToModel?: boolean | undefined;
   model?: string | undefined;
   connectionId?: string | undefined;
+  aspectRatio?: import("../../shared/image-output.js").ImageOutputRatio | undefined;
   generate?: boolean | undefined;
   manualCamera?: {
     shotSize?: string | undefined;

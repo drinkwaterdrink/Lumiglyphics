@@ -5,6 +5,7 @@ export type RehearsalScene = {
   text: string;
   speaker: string;
   art: string | null;
+  imageId?: string | null;
   fit: 'contain' | 'cover';
   portraits: { url: string; name: string; active: boolean }[];
   effectCap: 'off' | 'gentle' | 'full';
@@ -14,9 +15,11 @@ export type RehearsalScene = {
 export const REHEARSAL_CSS = `
 [data-scene-rehearsal]{padding:0 10px 8px;border-radius:10px;border:1px solid var(--vn-shell-border,#456);min-width:0;overflow-wrap:anywhere}
 [data-scene-rehearsal]>summary{min-height:44px;align-content:center;font-weight:650;cursor:pointer;color:var(--vn-shell-accent,#85d9fa)}
-[data-rehearsal-preview]{position:relative;isolation:isolate;display:grid;min-height:200px;align-content:end;border-radius:8px;overflow:hidden;background:linear-gradient(165deg,#202b3b,#0c121c)}
+[data-rehearsal-preview]{position:relative;isolation:isolate;display:grid;min-height:200px;align-content:end;border-radius:8px;overflow:hidden;background:linear-gradient(165deg,#202b3b,#0c121c);margin-inline:auto;width:100%}
+[data-rehearsal-preview][data-layout=phone]{max-width:230px;aspect-ratio:9/16;min-height:320px}
+[data-rehearsal-preview][data-layout=wide]{width:100%;aspect-ratio:16/9;min-height:180px}
 [data-rehearsal-art],[data-rehearsal-light]{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
-[data-rehearsal-art]{object-fit:var(--rehearsal-fit,cover);transform-origin:50% 45%}
+[data-rehearsal-art]{object-fit:var(--rehearsal-fit,cover);object-position:var(--rehearsal-pos,50% 45%);transform-origin:50% 45%}
 [data-rehearsal-light]{z-index:-1;background:linear-gradient(155deg,var(--rehearsal-tint,transparent),transparent 75%)}
 [data-rehearsal-art][data-camera=full]{animation:rehearsal-drift 14s ease-in-out infinite alternate;--rehearsal-scale:1.10}
 [data-rehearsal-art][data-camera=gentle]{animation:rehearsal-drift 22s ease-in-out infinite alternate;--rehearsal-scale:1.04}
@@ -71,7 +74,12 @@ export class SceneRehearsal {
   private build(scene: RehearsalScene, preferences: ReaderPreferences): void {
     const view = document.createElement('div');
     view.dataset.rehearsalPreview = '';
+    view.dataset.layout = 'phone';
     view.style.setProperty('--rehearsal-fit', scene.fit);
+    const savedCrop = scene.imageId ? preferences.stageCrops?.[scene.imageId] : undefined;
+    let cropX = savedCrop?.x ?? 50;
+    let cropY = savedCrop?.y ?? 45;
+    view.style.setProperty('--rehearsal-pos', `${cropX}% ${cropY}%`);
     const art = document.createElement('img');
     art.dataset.rehearsalArt = '';
     art.alt = '';
@@ -104,6 +112,26 @@ export class SceneRehearsal {
     caption.append(speaker, text);
     view.append(art, light, cast, caption);
 
+    const layout = document.createElement('select');
+    layout.dataset.rehearsalLayout = '';
+    layout.add(new Option('Phone (9:16)', 'phone'));
+    layout.add(new Option('Wide (16:9)', 'wide'));
+    const displayFit = document.createElement('select');
+    displayFit.add(new Option('Cover (fill frame)', 'cover'));
+    displayFit.add(new Option('Contain (show full edges)', 'contain'));
+    displayFit.value = scene.fit;
+    const focalX = document.createElement('input');
+    focalX.type = 'range';
+    focalX.min = '0';
+    focalX.max = '100';
+    focalX.step = '1';
+    focalX.value = String(Math.round(cropX));
+    const focalY = document.createElement('input');
+    focalY.type = 'range';
+    focalY.min = '0';
+    focalY.max = '100';
+    focalY.step = '1';
+    focalY.value = String(Math.round(cropY));
     const camera = document.createElement('select');
     for (const [value, label] of [['off', 'Still'], ['gentle', 'Gentle drift'], ['full', 'Cinematic']]) {
       camera.add(new Option(label, value));
@@ -129,6 +157,10 @@ export class SceneRehearsal {
       item.append(label, control);
       fields.append(item);
     };
+    addField('Preview layout', layout);
+    addField('Display fit', displayFit);
+    addField('Focal X (%)', focalX);
+    addField('Focal Y (%)', focalY);
     addField('Camera move', camera);
     addField('Atmospheric lighting', lighting);
     addField('Caption opacity', opacity);
@@ -142,9 +174,24 @@ export class SceneRehearsal {
       const settings = look();
       const movement = scene.effectCap === 'off' ? 'off'
         : scene.effectCap === 'gentle' && settings.camera === 'full' ? 'gentle' : settings.camera;
+      view.dataset.layout = layout.value === 'wide' ? 'wide' : 'phone';
+      view.style.setProperty('--rehearsal-fit', displayFit.value === 'contain' ? 'contain' : 'cover');
+      cropX = Math.max(0, Math.min(100, Number(focalX.value)));
+      cropY = Math.max(0, Math.min(100, Number(focalY.value)));
+      view.style.setProperty('--rehearsal-pos', `${cropX}% ${cropY}%`);
       art.dataset.camera = this.element.open ? movement : 'off';
       view.style.setProperty('--rehearsal-tint', settings.lighting && scene.effectCap !== 'off' ? scene.tint : 'transparent');
       caption.style.setProperty('--rehearsal-opacity', String(settings.captionOpacity));
+    };
+    view.onclick = (event) => {
+      if ((event.target as HTMLElement).closest('[data-rehearsal-caption]')) return;
+      const rect = view.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const nextX = Math.round(Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100)));
+      const nextY = Math.round(Math.max(0, Math.min(100, ((event.clientY - rect.top) / rect.height) * 100)));
+      focalX.value = String(nextX);
+      focalY.value = String(nextY);
+      repaint();
     };
     const setLook = (settings: RehearsalLook) => {
       camera.value = settings.camera;
@@ -189,6 +236,20 @@ export class SceneRehearsal {
         syncControls();
       });
     };
+    const saveCrop = addButton('Save stage crop', () => {
+      if (!scene.imageId) return;
+      send({ action: 'set_stage_crop', imageId: scene.imageId, focalPoint: { x: cropX, y: cropY } }, 'Stage crop saved (display only; zero image calls).');
+    });
+    const resetCrop = addButton('Reset crop', () => {
+      focalX.value = '50';
+      focalY.value = '45';
+      repaint();
+      if (scene.imageId) {
+        send({ action: 'set_stage_crop', imageId: scene.imageId, focalPoint: null }, 'Stage crop reset.');
+      }
+    });
+    saveCrop.disabled = !scene.imageId;
+    resetCrop.disabled = !scene.imageId;
     const save = addButton('Save preset', () => send({ action: 'save', preset: { name: name.value.trim(), ...look() } }, 'Preset saved.'));
     const apply = addButton('Apply selected preset', () => send({ action: 'apply', name: presets.value }, 'Preset applied to the reader.'));
     const remove = addButton('Remove selected preset', () => send({ action: 'remove', name: presets.value }, 'Preset removed.'));
@@ -198,7 +259,7 @@ export class SceneRehearsal {
       syncControls();
     };
     name.oninput = syncControls;
-    camera.onchange = lighting.onchange = opacity.oninput = repaint;
+    layout.onchange = displayFit.onchange = camera.onchange = lighting.onchange = opacity.oninput = focalX.oninput = focalY.oninput = repaint;
     this.element.ontoggle = repaint;
     this.element.append(empty, view, fields, controls, status);
     updateOptions();

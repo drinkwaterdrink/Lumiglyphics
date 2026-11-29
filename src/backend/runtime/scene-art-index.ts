@@ -10,6 +10,7 @@ const SceneArtEntrySchema = z.object({
   locationKey: z.string().min(1).max(160),
   location: z.string().min(1).max(200),
   imageId: z.string().min(1).max(256),
+  approvedMode: z.enum(["reuse", "reference"]).optional(),
   createdAt: z.string().min(1),
   lastUsedAt: z.string().min(1),
 }).strict();
@@ -145,4 +146,122 @@ export async function saveBackdropArt(
       return false;
     }
   });
+}
+
+export type ApprovedLocationArtResult =
+  | { status: "ready"; imageId: string; imageUrl: string; mode: "reuse" | "reference"; location: string }
+  | { status: "missing"; imageId: string; mode: "reuse" | "reference"; location: string };
+
+/** Approve a saved image as the canonical look (reuse or reference) for a location in this chat. */
+export async function approveLocationArt(
+  api: SpindleAPI,
+  chatId: string,
+  entry: { location: string; imageId: string; mode: "reuse" | "reference"; backdropDigest?: string },
+  userId?: string,
+): Promise<boolean> {
+  const location = entry.location.trim();
+  const imageId = entry.imageId.trim();
+  if (!location || !imageId) return false;
+  return runLocked(api, chatId, userId, async () => {
+    try {
+      const index = await loadSceneArtIndex(api, chatId, userId);
+      const now = new Date().toISOString();
+      const locationKey = location.toLowerCase().slice(0, 160);
+      for (const candidate of index.entries) {
+        if (candidate.locationKey === locationKey && candidate.imageId !== imageId) {
+          delete candidate.approvedMode;
+        }
+      }
+      const existing = index.entries.find(
+        (candidate) => candidate.locationKey === locationKey && candidate.imageId === imageId,
+      );
+      if (existing) {
+        existing.approvedMode = entry.mode;
+        existing.lastUsedAt = now;
+      } else {
+        index.entries.push({
+          backdropDigest: entry.backdropDigest?.trim() || `approved:${locationKey.slice(0, 48)}`,
+          locationKey,
+          location: location.slice(0, 200),
+          imageId,
+          approvedMode: entry.mode,
+          createdAt: now,
+          lastUsedAt: now,
+        });
+        if (index.entries.length > MAX_SCENE_ART_ENTRIES) {
+          index.entries.sort((a, b) => Number(Boolean(b.approvedMode)) - Number(Boolean(a.approvedMode)) || b.lastUsedAt.localeCompare(a.lastUsedAt));
+          index.entries = index.entries.slice(0, MAX_SCENE_ART_ENTRIES);
+        }
+      }
+      await api.userStorage.setJson(indexPath(chatId), SceneArtIndexSchema.parse(index), storageOpts(userId));
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** Clear an approved location look for a location in this chat. */
+export async function clearApprovedLocationArt(
+  api: SpindleAPI,
+  chatId: string,
+  location: string,
+  userId?: string,
+): Promise<boolean> {
+  const locationKey = location.trim().toLowerCase().slice(0, 160);
+  if (!locationKey) return false;
+  return runLocked(api, chatId, userId, async () => {
+    try {
+      const index = await loadSceneArtIndex(api, chatId, userId);
+      let changed = false;
+      for (const candidate of index.entries) {
+        if (candidate.locationKey === locationKey && candidate.approvedMode) {
+          delete candidate.approvedMode;
+          changed = true;
+        }
+      }
+      if (changed) {
+        await api.userStorage.setJson(indexPath(chatId), SceneArtIndexSchema.parse(index), storageOpts(userId));
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** Look up an explicitly approved location look and verify the stored asset still exists. */
+export async function findApprovedLocationArt(
+  api: SpindleAPI,
+  chatId: string,
+  location: string,
+  userId?: string,
+): Promise<ApprovedLocationArtResult | null> {
+  const locationKey = location.trim().toLowerCase().slice(0, 160);
+  if (!locationKey) return null;
+  const index = await loadSceneArtIndex(api, chatId, userId);
+  const approved = index.entries
+    .filter((entry) => entry.locationKey === locationKey && Boolean(entry.approvedMode))
+    .sort((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt))[0];
+  if (!approved || !approved.approvedMode) return null;
+  try {
+    const image = await api.images.get(approved.imageId, userId);
+    if (image) {
+      return {
+        status: "ready",
+        imageId: approved.imageId,
+        imageUrl: `/api/v1/images/${encodeURIComponent(approved.imageId)}`,
+        mode: approved.approvedMode,
+        location: approved.location,
+      };
+    }
+  } catch {
+    // Missing or inaccessible image returns explicit missing status for fallback explanation.
+  }
+  return {
+    status: "missing",
+    imageId: approved.imageId,
+    mode: approved.approvedMode,
+    location: approved.location,
+  };
 }

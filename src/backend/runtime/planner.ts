@@ -138,6 +138,8 @@ export function selectDramaticPeakCues<T extends { paragraphIndex: number; visua
 export type PlanTurnInput = {
   /** Escaped UI transport consumes the same parsed prose before model enrichment. */
   onNarrativePrepared?: (paragraphs: readonly string[]) => void;
+  /** Optional live progress and model reasoning updates during scene preparation. */
+  onPreparationProgress?: (event: { stageId: string; stageLabel: string; detail?: string; reasoning?: string }) => void;
   /** Filled in by planTurn with the text-model calls made for this reply. */
   usage?: ReplyUsage;
   cardRole?: CardRole;
@@ -1099,6 +1101,19 @@ async function requestPlannerOutput(
   });
   if (input.usage) addPlannerTokens(input.usage, (response as { usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } } | null | undefined)?.usage);
   const rawContent = extractResponseContent(response);
+  const responseRecord = response && typeof response === "object" ? response as Record<string, unknown> : {};
+  const responseReasoning = typeof responseRecord.reasoning === "string" && responseRecord.reasoning.trim().length > 0
+    ? responseRecord.reasoning.trim()
+    : undefined;
+  if (responseReasoning) {
+    try {
+      input.onPreparationProgress?.({
+        stageId: "planner",
+        stageLabel: "Building scenes, cast & camera",
+        reasoning: responseReasoning,
+      });
+    } catch {}
+  }
   const debug = plannerDebugLogger(spindle, input.config, plannerDebugScope(input));
   if (debug.enabled) {
     // Debug-only: the raw planner text is story content and is logged verbatim
@@ -2086,6 +2101,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
   if (narrative.paragraphs.length === 0) throw new Error("The assistant response does not contain a revealable paragraph.");
   // Preview delivery is optional enrichment; a disconnected frontend must not fail planning.
   try{input.onNarrativePrepared?.(narrative.paragraphs.map(paragraph=>paragraph.text));}catch{}
+  try{input.onPreparationProgress?.({stageId:'context',stageLabel:'Loading cast, lore & context'});}catch{}
 
   const [visualContext, storyDNAResult] = await Promise.all([
     loadVisualContext(spindle, {
@@ -2246,6 +2262,13 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
   for (let attempt = 1; !useContinuation && attempt <= PLANNER_ATTEMPTS; attempt += 1) {
     throwIfAborted(input.signal);
     try {
+      try {
+        input.onPreparationProgress?.({
+          stageId: "planner",
+          stageLabel: attempt > 1 ? `Retrying scene planner (attempt ${attempt})` : "Planning scenes, cast & camera",
+          ...(plannerConnection?.model ? { detail: plannerConnection.model } : {}),
+        });
+      } catch {}
       planner = await requestPlannerOutput(spindle, input, paragraphText, visualContext, plannerConnection, seedRegistry, promptParagraphs.length, retryFeedback, loadedStoryDnaSet);
       throwIfAborted(input.signal);
       // Require usable visual coverage when image generation is expected

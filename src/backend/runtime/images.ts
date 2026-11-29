@@ -4,7 +4,7 @@ import {buildV2ImageRequest} from './v2-request-builder.js';
 import type {ImageActivityInput} from '../../shared/image-usage.js';
 import {castAllocationCandidates} from './cast-allocation.js';
 import { loadImagePromptProfile, loadImagePromptProfileV2, prepareCapabilityOutput } from "./image-prompt-profile.js";
-import { resolveImageOutputPlan } from './image-output-plan.js';
+import { resolveImageOutputPlan, selectSmartFramingRatio } from './image-output-plan.js';
 import { resolveShotSpec } from './shot-director.js';
 import { resolveReferencePlan, type ReferencePlan } from './reference-plan.js';
 import { resolveStyleDNA, type StyleDNA } from '../../shared/style-dna.js';
@@ -13,7 +13,7 @@ import { V2_SERIALIZER_REVISION, resolveImagePromptProfileV2 } from "../../share
 import {assertCapabilityOutput} from '../../shared/model-output-capabilities.js';
 import {findCastArt,saveCastArt,castArtToken,type CastArtIdentity} from './cast-art.js';
 import {findLocationArt,saveLocationArt,locationArtToken,type LocationArtIdentity} from './location-art.js';
-import {findBackdropArt,saveBackdropArt} from './scene-art-index.js';
+import {findBackdropArt,saveBackdropArt,findApprovedLocationArt} from './scene-art-index.js';
 import { globalOutputParameters, templateOutputParameters, modelOutputParameters, assertModelOutputParameters, providerOutputParameters } from "./template-output.js";
 import { sanitizeImagePayloadParameters } from "../../shared/image-payload-sanitizer.js";
 import { applyAttireOverride } from "./attire.js";
@@ -487,14 +487,25 @@ export function computeDeterministicV2Plan(input: {
   const brief = { ...compiled.brief };
   // Display provenance does not change the rendered image or invalidate saved art.
   delete brief.subjectPreparation;
-  const outputPlan = resolveImageOutputPlan({
-    requestedRatio: config.imageOutputAspectRatio !== 'default'
-      ? config.imageOutputAspectRatio
-      : cue.imageTemplate?.outputAspectRatio === '9:16'
-        ? '9:16'
-        : undefined,
+  const smartFraming = selectSmartFramingRatio({
+    globalAspectRatio: config.imageOutputAspectRatio,
+    templateAspectRatio: cue.imageTemplate?.outputAspectRatio,
+    templateCategory: cue.imageTemplate?.category,
+    templateId: cue.imageTemplate?.id,
+    shotIntent: cue.shotHint?.intent,
+    subjectCount: cue.ensembleSubjects?.length ?? (cue.characterId ? 1 : 0),
     modelId: config.imageModel,
   });
+  const baseOutputPlan = resolveImageOutputPlan({
+    requestedRatio: smartFraming.requestedRatio,
+    modelId: config.imageModel,
+  });
+  const outputPlan = {
+    ...baseOutputPlan,
+    framingMode: (smartFraming.smartApplied ? "smart" : smartFraming.requestedRatio ? "manual" : "default") as "smart" | "manual" | "default",
+    framingReason: smartFraming.reason,
+    ...(smartFraming.uncertain ? { uncertain: true } : {}),
+  };
   const styleDNA = resolveStyleDNA(
     config,
     cue.imageTemplate?.cameraPolicy === 'fixed' ? cue.imageTemplate.id : config.selectedSharedStyleId,
@@ -1109,6 +1120,16 @@ export async function prepareAssetJobs(
         if (persisted) {
           candidates.push(locationArtJob(plan, cue, persisted, backdropDigest));
           continue;
+        }
+        const approvedLook = scene?.environment?.location
+          ? await findApprovedLocationArt(spindle, plan.key.chatId, scene.environment.location, userId).catch(() => null)
+          : null;
+        if (approvedLook?.status === "ready" && approvedLook.mode === "reuse") {
+          candidates.push(locationArtJob(plan, cue, approvedLook, backdropDigest));
+          continue;
+        }
+        if (approvedLook?.status === "missing") {
+          spindle.log.warn(`Approved look for "${approvedLook.location}" (${approvedLook.imageId}) is missing from storage; falling back to fresh generation.`);
         }
       }
       candidates.push(job);
@@ -1832,9 +1853,37 @@ export async function generateAssets(
             return rewriteImagePrompt(spindle,request,metadataFor(selectedCue),config,userId,jobSignal,mode,pinnedClauses);
           };
           const enrichFor=(selectedCue:VisualCue)=>(request:ImageGenerationRequest,guidance?:string,pinnedClauses?:readonly string[])=>enrichImagePrompt(spindle,request,metadataFor(selectedCue),config,userId,jobSignal,guidance,pinnedClauses);
-          frozen.parameters = modelOutputParameters(selected?.provider ?? provider, frozen.model, globalOutputParameters(config.imageOutputAspectRatio, selected?.provider ?? provider, frozen.model, frozen.parameters ?? {}));
           frozen.promptProfile=await loadImagePromptProfile(spindle,config,selected?.provider??provider,frozen.model);
-          frozen=prepareCapabilityOutput(frozen,config.imageOutputAspectRatio!=='default'?config.imageOutputAspectRatio:cue.imageTemplate?.outputAspectRatio==='9:16'?'9:16':undefined,config.automaticImagePromptSettings&&isFluxKleinModel(frozen.model)?'standard':config.imageResolutionPreference);
+          const frozenFraming = selectSmartFramingRatio({
+            globalAspectRatio: config.imageOutputAspectRatio,
+            templateAspectRatio: cue.imageTemplate?.outputAspectRatio,
+            templateCategory: cue.imageTemplate?.category,
+            templateId: cue.imageTemplate?.id,
+            shotIntent: cue.shotHint?.intent,
+            subjectCount: cue.ensembleSubjects?.length ?? (cue.characterId ? 1 : 0),
+            parameters: frozen.parameters,
+            capabilities: frozen.promptProfile?.output,
+            modelId: frozen.model,
+          });
+          const frozenTargetRatio = config.imageOutputAspectRatio === 'smart'
+            ? (frozenFraming.smartApplied ? (frozenFraming.requestedRatio ?? 'default') : 'default')
+            : config.imageOutputAspectRatio;
+          frozen.parameters = modelOutputParameters(selected?.provider ?? provider, frozen.model, globalOutputParameters(frozenTargetRatio as import("../../shared/image-output.js").ImageOutputRatio, selected?.provider ?? provider, frozen.model, frozen.parameters ?? {}));
+          frozen=prepareCapabilityOutput(frozen,frozenFraming.requestedRatio,config.automaticImagePromptSettings&&isFluxKleinModel(frozen.model)?'standard':config.imageResolutionPreference);
+          const resolvedFrozenPlan = resolveImageOutputPlan({
+            capabilities: frozen.promptProfile?.output,
+            parameters: frozen.parameters,
+            requestedRatio: frozenFraming.requestedRatio,
+            resolutionPreference: config.automaticImagePromptSettings&&isFluxKleinModel(frozen.model)?'standard':config.imageResolutionPreference,
+            source: frozen.promptProfile?.outputSource === 'live' ? 'live' : frozen.promptProfile?.outputSource === 'catalogue' ? 'catalogue' : 'fallback',
+            modelId: frozen.model,
+          });
+          frozen.outputPlan = {
+            ...resolvedFrozenPlan,
+            framingMode: frozenFraming.smartApplied ? "smart" : frozenFraming.requestedRatio ? "manual" : "default",
+            framingReason: frozenFraming.reason,
+            ...(frozenFraming.uncertain ? { uncertain: true } : {}),
+          };
           if (config.imagePromptEngineVersion === 2 && cue.imageTemplate) {
             const previousSceneShot = priorSceneShot && startedOrDoneJobIds.has(priorSceneShot.jobId)
               ? await priorSceneShot.promise
@@ -1976,9 +2025,40 @@ export async function generateAssets(
                 }
               };
               if (!effectiveModel) delete request.model;
-              request.parameters = modelOutputParameters(effectiveProvider, request.model, globalOutputParameters(latestConfig.imageOutputAspectRatio, effectiveProvider, request.model, request.parameters ?? {}));
               request.promptProfile = await loadImagePromptProfile(spindle, latestConfig, effectiveProvider, request.model);
-              const preparedRequest=prepareCapabilityOutput(request,latestConfig.imageOutputAspectRatio!=='default'?latestConfig.imageOutputAspectRatio:nextCue.imageTemplate?.outputAspectRatio==='9:16'?'9:16':undefined,latestConfig.automaticImagePromptSettings&&isFluxKleinModel(request.model)?'standard':latestConfig.imageResolutionPreference);
+              const rebuildFraming = selectSmartFramingRatio({
+                globalAspectRatio: latestConfig.imageOutputAspectRatio,
+                perPictureAspectRatio: options?.aspectRatio,
+                templateAspectRatio: nextCue.imageTemplate?.outputAspectRatio,
+                templateCategory: nextCue.imageTemplate?.category,
+                templateId: nextCue.imageTemplate?.id,
+                shotIntent: nextCue.shotHint?.intent,
+                subjectCount: nextCue.ensembleSubjects?.length ?? (nextCue.characterId ? 1 : 0),
+                parameters: request.parameters,
+                capabilities: request.promptProfile?.output,
+                modelId: request.model,
+              });
+              const rebuildTargetRatio = options?.aspectRatio && options.aspectRatio !== 'default'
+                ? (rebuildFraming.requestedRatio ?? 'default')
+                : latestConfig.imageOutputAspectRatio === 'smart'
+                  ? (rebuildFraming.smartApplied ? (rebuildFraming.requestedRatio ?? 'default') : 'default')
+                  : latestConfig.imageOutputAspectRatio;
+              request.parameters = modelOutputParameters(effectiveProvider, request.model, globalOutputParameters(rebuildTargetRatio as import("../../shared/image-output.js").ImageOutputRatio, effectiveProvider, request.model, request.parameters ?? {}));
+              const preparedRequest=prepareCapabilityOutput(request,rebuildFraming.requestedRatio,latestConfig.automaticImagePromptSettings&&isFluxKleinModel(request.model)?'standard':latestConfig.imageResolutionPreference);
+              const resolvedRebuildPlan = resolveImageOutputPlan({
+                capabilities: request.promptProfile?.output,
+                parameters: preparedRequest.parameters,
+                requestedRatio: rebuildFraming.requestedRatio,
+                resolutionPreference: latestConfig.automaticImagePromptSettings&&isFluxKleinModel(request.model)?'standard':latestConfig.imageResolutionPreference,
+                source: request.promptProfile?.outputSource === 'live' ? 'live' : request.promptProfile?.outputSource === 'catalogue' ? 'catalogue' : 'fallback',
+                modelId: request.model,
+              });
+              preparedRequest.outputPlan = {
+                ...resolvedRebuildPlan,
+                framingMode: rebuildFraming.smartApplied ? "smart" : rebuildFraming.requestedRatio ? "manual" : "default",
+                framingReason: rebuildFraming.reason,
+                ...(rebuildFraming.uncertain ? { uncertain: true } : {}),
+              };
               const nextMetadata=metadataFor(nextCue, relightScene)!;
               if (latestConfig.imagePromptEngineVersion === 2) {
                 const profileV2=await loadImagePromptProfileV2(spindle,latestConfig,effectiveProvider,request.model,request.parameters);

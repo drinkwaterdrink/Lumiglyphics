@@ -899,7 +899,7 @@ export class VisualNovelSettingsPanel {
               `, { find: find("Image connection", "image model provider stability comfyui novelai") })}
 
             </div>
-            <label data-field ${find("Generated image shape","dimensions resolution aspect ratio mobile 9:16 size")}><span>Generated image shape</span><select name="imageOutputAspectRatio">${IMAGE_OUTPUT_RATIOS.map(r=>`<option value="${r}">${r==='default'?'Template / connection default':r}</option>`).join('')}</select><small>Preferred output shape. Verified model constraints can limit it. Held pictures keep their prepared size; display fit is separate.</small></label>
+            <label data-field ${find("Generated image shape","dimensions resolution aspect ratio mobile 9:16 size smart framing")}><span>Generated image shape</span><select name="imageOutputAspectRatio">${IMAGE_OUTPUT_RATIOS.map(r=>`<option value="${r}">${r==='default'?'Template / connection default':r==='smart'?'Smart Framing (scene-aware)':r}</option>`).join('')}</select><small>Preferred output shape or opt-in Smart Framing. Verified model constraints can limit it. Held pictures keep their prepared size; display fit is separate.</small></label>
             <label data-field ${find("Default image resolution","image resolution quality tier standard 1k high 2k ultra 4k size dimensions")}>
               <span>Default image resolution</span>
               <select name="imageResolutionPreference">

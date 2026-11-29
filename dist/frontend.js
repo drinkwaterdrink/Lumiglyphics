@@ -21969,7 +21969,10 @@ var ImageOutputPlanSchema = exports_external.object({
   parameters: exports_external.record(exports_external.string(), exports_external.unknown()),
   source: exports_external.enum(["live", "catalogue", "connection", "raw-override", "default"]),
   summary: exports_external.string().max(1024),
-  warnings: exports_external.array(exports_external.string().max(500))
+  warnings: exports_external.array(exports_external.string().max(500)),
+  framingMode: exports_external.enum(["smart", "manual", "default"]).optional(),
+  framingReason: exports_external.string().max(400).optional(),
+  uncertain: exports_external.boolean().optional()
 }).strict();
 
 // src/shared/image-templates.ts
@@ -25504,6 +25507,12 @@ function selectHeldBackground(turn, index, current) {
 }
 
 // src/shared/preparation-preview.ts
+var PreparationStageSchema = exports_external.object({
+  id: exports_external.string().min(1).max(40),
+  label: exports_external.string().min(1).max(120),
+  status: exports_external.enum(["pending", "active", "done"]),
+  detail: exports_external.string().max(240).optional()
+}).strict();
 var NarrativePreviewSchema = exports_external.object({
   type: exports_external.literal("vn_narrative_preview"),
   chatId: exports_external.string().min(1).max(256),
@@ -25511,12 +25520,21 @@ var NarrativePreviewSchema = exports_external.object({
   swipeId: exports_external.number().int().nonnegative(),
   sourceFingerprint: exports_external.string().min(1).max(256),
   sessionId: exports_external.string().min(1).max(256),
-  paragraphs: exports_external.array(exports_external.string().min(1).max(20000)).min(1).max(256)
+  paragraphs: exports_external.array(exports_external.string().min(1).max(20000)).min(1).max(256),
+  stageLabel: exports_external.string().min(1).max(160).optional(),
+  stages: exports_external.array(PreparationStageSchema).max(8).optional(),
+  reasoning: exports_external.string().max(40000).optional()
 }).strict().refine((value) => value.paragraphs.reduce((size, text) => size + text.length, 0) <= 200000);
 function previewCursorForTurn(preview, index, turn) {
   if (preview.chatId !== turn.chatId || preview.messageId !== turn.messageId || preview.swipeId !== turn.swipeId || preview.sourceFingerprint !== turn.sourceFingerprint || preview.paragraphs.length !== turn.paragraphs.length || preview.paragraphs.some((text, i) => text !== turn.paragraphs[i]))
     return null;
   return Math.max(0, Math.min(Number.isFinite(index) ? Math.floor(index) : 0, turn.paragraphs.length - 1));
+}
+
+// src/shared/image-output.ts
+var IMAGE_OUTPUT_RATIOS = ["default", "smart", "1:1", "9:16", "16:9", "3:4", "4:3", "2:3", "3:2"];
+function normalizeImageOutputRatio(value) {
+  return IMAGE_OUTPUT_RATIOS.includes(value) ? value : "default";
 }
 
 // src/shared/image-retries.ts
@@ -25601,6 +25619,7 @@ var SavedLibraryImageSchema = exports_external.object({
   excerpt: exports_external.string().max(600),
   rawFingerprint: id7.optional(),
   template: exports_external.string().max(256).optional(),
+  location: exports_external.string().max(200).optional(),
   role: exports_external.enum(["scene", "background", "portrait"]).default("scene"),
   characters: exports_external.array(exports_external.string().max(160)).max(24).optional(),
   caption: exports_external.string().max(300).optional(),
@@ -25646,10 +25665,20 @@ var RehearsalLookSchema = exports_external.object({
 }).strict();
 var RehearsalPresetSchema = RehearsalLookSchema.extend({ name }).strict();
 var REHEARSAL_PRESET_LIMIT = 12;
+var STAGE_CROP_LIMIT = 64;
+var StageCropPointSchema = exports_external.object({
+  x: exports_external.number().min(0).max(100),
+  y: exports_external.number().min(0).max(100)
+}).strict();
 var RehearsalCommandSchema = exports_external.discriminatedUnion("action", [
   exports_external.object({ action: exports_external.literal("save"), preset: RehearsalPresetSchema }).strict(),
   exports_external.object({ action: exports_external.literal("apply"), name }).strict(),
-  exports_external.object({ action: exports_external.literal("remove"), name }).strict()
+  exports_external.object({ action: exports_external.literal("remove"), name }).strict(),
+  exports_external.object({
+    action: exports_external.literal("set_stage_crop"),
+    imageId: exports_external.string().trim().min(1).max(256),
+    focalPoint: StageCropPointSchema.nullable()
+  }).strict()
 ]);
 var RehearsalRequestSchema = exports_external.object({
   type: exports_external.literal("vn_rehearsal_preset"),
@@ -25719,9 +25748,17 @@ var ManualLightingSchema = exports_external.object({
   keyLightDirection: exports_external.enum(["left", "right", "backlit", "overhead", "ambient"]).optional(),
   mood: exports_external.string().trim().max(64).optional()
 }).strict();
-var PrepareImageRequestSchema = exports_external.object({ type: exports_external.literal("vn_prepare_image"), ...imageOperationScope, jobId: exports_external.string().min(1).max(200), directorScope: exports_external.object({ swipeId: exports_external.number().int().nonnegative(), revision: exports_external.number().int().nonnegative(), paragraphIndex: exports_external.number().int().nonnegative(), imageId: exports_external.string().min(1).max(256).optional() }).strict().optional(), templateId: exports_external.string().min(1).max(100).optional(), ...imagePromptOperation, regeneratePrompt: exports_external.boolean().optional(), promptOperation: exports_external.enum(["rewrite", "enrich"]).optional(), reframe: exports_external.boolean().optional(), relight: exports_external.boolean().optional(), lockContinuity: exports_external.boolean().optional(), styleId: exports_external.string().max(100).optional(), fitToModel: exports_external.boolean().optional(), model: exports_external.string().max(200).optional(), connectionId: exports_external.string().max(200).optional(), quickGenerate: exports_external.boolean().optional(), manualCamera: exports_external.object({ shotSize: exports_external.string().optional(), angle: exports_external.string().optional(), lensFeel: exports_external.string().optional(), composition: exports_external.string().optional(), depth: exports_external.string().optional(), dialogueSafeArea: exports_external.enum(["auto", "always", "off"]).optional(), focalPoint: exports_external.object({ x: exports_external.number().min(0).max(100), y: exports_external.number().min(0).max(100) }).strict().optional() }).strict().optional(), manualLighting: ManualLightingSchema.optional() }).strict();
+var PrepareImageRequestSchema = exports_external.object({ type: exports_external.literal("vn_prepare_image"), ...imageOperationScope, jobId: exports_external.string().min(1).max(200), directorScope: exports_external.object({ swipeId: exports_external.number().int().nonnegative(), revision: exports_external.number().int().nonnegative(), paragraphIndex: exports_external.number().int().nonnegative(), imageId: exports_external.string().min(1).max(256).optional() }).strict().optional(), templateId: exports_external.string().min(1).max(100).optional(), ...imagePromptOperation, regeneratePrompt: exports_external.boolean().optional(), promptOperation: exports_external.enum(["rewrite", "enrich"]).optional(), reframe: exports_external.boolean().optional(), relight: exports_external.boolean().optional(), lockContinuity: exports_external.boolean().optional(), styleId: exports_external.string().max(100).optional(), fitToModel: exports_external.boolean().optional(), model: exports_external.string().max(200).optional(), connectionId: exports_external.string().max(200).optional(), aspectRatio: exports_external.enum(IMAGE_OUTPUT_RATIOS).optional(), quickGenerate: exports_external.boolean().optional(), manualCamera: exports_external.object({ shotSize: exports_external.string().optional(), angle: exports_external.string().optional(), lensFeel: exports_external.string().optional(), composition: exports_external.string().optional(), depth: exports_external.string().optional(), dialogueSafeArea: exports_external.enum(["auto", "always", "off"]).optional(), focalPoint: exports_external.object({ x: exports_external.number().min(0).max(100), y: exports_external.number().min(0).max(100) }).strict().optional() }).strict().optional(), manualLighting: ManualLightingSchema.optional() }).strict();
 var RestorePreviousImageRequestSchema = exports_external.object({ type: exports_external.literal("vn_restore_previous_image"), ...imageOperationScope, swipeId: exports_external.number().int().nonnegative().nullable(), revision: exports_external.number().int().nonnegative(), jobId: exports_external.string().min(1).max(200), versionId: exports_external.string().min(1).max(256) }).strict();
 var DeleteImageRequestSchema = exports_external.object({ type: exports_external.literal("vn_delete_image"), chatId: exports_external.string().min(1).max(256), imageId: exports_external.string().min(1).max(256).optional(), imageUrl: exports_external.string().min(1).max(2048).optional(), jobId: exports_external.string().min(1).max(256).optional() }).strict();
+var SetLocationArtRequestSchema = exports_external.object({
+  type: exports_external.literal("vn_set_location_art"),
+  chatId: exports_external.string().min(1).max(256),
+  requestId: exports_external.string().min(1).max(160),
+  location: exports_external.string().trim().min(1).max(200),
+  imageId: exports_external.string().trim().min(1).max(256),
+  mode: exports_external.enum(["reuse", "reference", "clear"])
+}).strict();
 var GenerateDocumentImageRequestSchema = exports_external.object({
   type: exports_external.literal("vn_generate_document_image"),
   chatId: exports_external.string().min(1).max(200),
@@ -31841,16 +31878,25 @@ class CastStage {
 }
 
 // src/frontend/stage/preparation-preview.ts
+function formatPreparationElapsed(elapsedMs) {
+  const totalSeconds = Math.max(0, Math.floor(elapsedMs / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return minutes > 0 ? `${minutes}m ${String(seconds).padStart(2, "0")}s` : `${seconds}s`;
+}
+
 class PreparationPreview {
   host = document.createElement("section");
   preview = null;
   index = 0;
   collapsed = false;
+  startedAt = null;
+  timerHandle = null;
   constructor(mount) {
     this.host.dataset.vnPreparationPreview = "";
     this.host.hidden = true;
     this.host.setAttribute("aria-label", "Read reply while preparing");
-    this.host.innerHTML = `<button type="button" data-preview-restore hidden>Read reply while preparing</button><div data-preview-sheet><header><span><strong>Reply preview</strong><small>Pictures and references are still being prepared.</small></span><button type="button" data-preview-collapse aria-label="Hide reply preview" title="Hide reply preview">⌄</button></header><div data-preview-text tabindex="0" aria-label="Reply paragraph"></div><footer><span data-preview-progress></span><nav aria-label="Preview paragraphs"><button type="button" data-preview-previous aria-label="Previous preview paragraph">‹</button><button type="button" data-preview-next aria-label="Next preview paragraph">›</button></nav></footer></div>`;
+    this.host.innerHTML = `<button type="button" data-preview-restore hidden>Read reply while preparing</button><div data-preview-sheet><header><span><strong>Reply preview <span data-preview-timer>0s</span></strong><small>Pictures and references are still being prepared.</small></span><button type="button" data-preview-collapse aria-label="Hide reply preview" title="Hide reply preview">⌄</button></header><details data-preview-reasoning><summary data-preview-reasoning-summary>Under the hood · Progress &amp; reasoning</summary><div data-preview-stages></div><pre data-preview-reasoning-body></pre></details><div data-preview-text tabindex="0" aria-label="Reply paragraph"></div><footer><span data-preview-progress></span><nav aria-label="Preview paragraphs"><button type="button" data-preview-previous aria-label="Previous preview paragraph">‹</button><button type="button" data-preview-next aria-label="Next preview paragraph">›</button></nav></footer></div>`;
     const style = document.createElement("style");
     style.textContent = PREVIEW_CSS;
     this.host.append(style);
@@ -31884,16 +31930,37 @@ class PreparationPreview {
     const retained = this.preview ? previewCursorForTurn(this.preview, this.index, preview) : null;
     this.index = retained ?? 0;
     this.preview = preview;
-    if (retained === null)
+    if (retained === null) {
       this.collapsed = false;
-    this.host.querySelector("small").textContent = "Pictures and references are still being prepared.";
+      this.startedAt = Date.now();
+      this.startTimer();
+    }
+    this.host.querySelector("small").textContent = preview.stageLabel ? `${preview.stageLabel} · Pictures and references are still being prepared.` : "Pictures and references are still being prepared.";
     this.host.hidden = false;
     this.render();
+  }
+  getStageLabel() {
+    return this.preview?.stageLabel;
+  }
+  toggleDetails() {
+    if (!this.preview)
+      return;
+    if (this.collapsed) {
+      this.collapsed = false;
+      this.render();
+    }
+    const details = this.host.querySelector("[data-preview-reasoning]");
+    if (details) {
+      details.open = !details.open;
+      if (details.open)
+        details.scrollIntoView({ block: "nearest" });
+    }
   }
   cursorFor(turn) {
     return this.preview ? previewCursorForTurn(this.preview, this.index, turn) : null;
   }
   stopped() {
+    this.stopTimer();
     if (this.preview)
       this.host.querySelector("small").textContent = "Preparation stopped. You can still read this reply.";
   }
@@ -31901,12 +31968,32 @@ class PreparationPreview {
     return !this.host.hidden && this.preview !== null;
   }
   clear() {
+    this.stopTimer();
+    this.startedAt = null;
     this.host.hidden = true;
     if (!this.preview)
       return;
     this.preview = null;
     this.index = 0;
     this.host.querySelector("[data-preview-text]").textContent = "";
+    this.host.querySelector("[data-preview-stages]").replaceChildren();
+    this.host.querySelector("[data-preview-reasoning-body]").textContent = "";
+  }
+  startTimer() {
+    this.stopTimer();
+    this.updateTimerLabel();
+    this.timerHandle = setInterval(() => this.updateTimerLabel(), 1000);
+  }
+  stopTimer() {
+    if (this.timerHandle !== null) {
+      clearInterval(this.timerHandle);
+      this.timerHandle = null;
+    }
+  }
+  updateTimerLabel() {
+    const el = this.host.querySelector("[data-preview-timer]");
+    if (el)
+      el.textContent = this.startedAt === null ? "0s" : formatPreparationElapsed(Date.now() - this.startedAt);
   }
   move(delta) {
     if (!this.preview)
@@ -31917,8 +32004,23 @@ class PreparationPreview {
   render() {
     if (!this.preview)
       return;
+    this.updateTimerLabel();
     this.host.querySelector("[data-preview-sheet]").hidden = this.collapsed;
     this.host.querySelector("[data-preview-restore]").hidden = !this.collapsed;
+    const stagesEl = this.host.querySelector("[data-preview-stages]");
+    stagesEl.replaceChildren();
+    for (const stage of this.preview.stages ?? []) {
+      const row = document.createElement("div");
+      row.dataset.previewStage = stage.status;
+      const mark = stage.status === "done" ? "✓" : stage.status === "active" ? "⋯" : "○";
+      row.textContent = `${mark} ${stage.label}${stage.detail ? ` (${stage.detail})` : ""}`;
+      stagesEl.append(row);
+    }
+    const summaryEl = this.host.querySelector("[data-preview-reasoning-summary]");
+    const reasoningBody = this.host.querySelector("[data-preview-reasoning-body]");
+    const hasReasoning = Boolean(this.preview.reasoning?.trim());
+    summaryEl.textContent = hasReasoning ? "Under the hood · Reasoning & progress (available)" : "Under the hood · Progress";
+    reasoningBody.textContent = hasReasoning ? this.preview.reasoning : "No model reasoning was returned for this step.";
     const body2 = this.host.querySelector("[data-preview-text]");
     body2.innerHTML = formatDialogueText(this.preview.paragraphs[this.index]);
     body2.scrollTop = 0;
@@ -31934,6 +32036,12 @@ var PREVIEW_CSS = `
 [data-preview-sheet] header,[data-preview-sheet] footer{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
 [data-preview-sheet] header{padding-bottom:.6rem;border-bottom:1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.12))}
 [data-preview-sheet] small{display:block;color:var(--vn-shell-muted, #94a3b8);font-size:.78rem;margin-top:.2rem;line-height:1.4;font-family:system-ui,-apple-system,sans-serif}
+[data-preview-timer]{font-weight:500;font-size:.82rem;color:var(--vn-shell-accent,#85d9fa);margin-left:.35rem;font-variant-numeric:tabular-nums}
+[data-preview-reasoning]{margin-top:.55rem;padding:.45rem .6rem;border:1px solid var(--vn-shell-border, rgba(255,255,255,0.14));border-radius:10px;background:rgba(255,255,255,0.03);font-size:.8rem}
+[data-preview-reasoning] summary{cursor:pointer;color:var(--vn-shell-accent,#85d9fa);font-weight:600}
+[data-preview-stages]{display:grid;gap:3px;margin:.45rem 0;color:var(--vn-shell-muted,#cbd5e1)}
+[data-preview-stage=active]{color:var(--vn-shell-text,#f9faf6);font-weight:600}
+[data-preview-reasoning-body]{margin:.35rem 0 0;max-height:18dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--vn-shell-text,#e2e8f0)}
 [data-preview-text]{font-size:15px;line-height:1.65;max-height:35dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:.8rem 0;color:var(--vn-shell-text, #f9faf6)}
 [data-vn-preparation-preview] button{min-width:36px;min-height:36px;border:1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.14));border-radius:10px;background:rgba(255,255,255,0.06);color:var(--vn-shell-text, #eaf1e3);cursor:pointer;font:inherit;touch-action:manipulation;transition:background .15s ease,border-color .15s ease}
 [data-vn-preparation-preview] button:hover:not(:disabled){background:rgba(255,255,255,0.12);border-color:var(--accent, #6366f1)}
@@ -38233,6 +38341,15 @@ function normalizeReaderPreferences(value) {
     const parsed = RehearsalPresetSchema.safeParse(value2);
     return parsed.success ? [parsed.data] : [];
   }) : [];
+  const rawCrops = input2.stageCrops && typeof input2.stageCrops === "object" && !Array.isArray(input2.stageCrops) ? Object.entries(input2.stageCrops).slice(0, STAGE_CROP_LIMIT) : [];
+  const stageCrops = {};
+  for (const [key, val] of rawCrops) {
+    if (!key || key.length > 256)
+      continue;
+    const parsed = StageCropPointSchema.safeParse(val);
+    if (parsed.success)
+      stageCrops[key] = parsed.data;
+  }
   return {
     adjustableSheetEnabled: input2.adjustableSheetEnabled === true,
     layout: input2.layout === "image-first" ? "image-first" : "overlay",
@@ -38257,7 +38374,8 @@ function normalizeReaderPreferences(value) {
     virtualCameraEnabled: input2.virtualCameraEnabled !== undefined ? input2.virtualCameraEnabled === true : DEFAULT_READER_PREFERENCES.virtualCameraEnabled ?? true,
     confidantCutInsEnabled: input2.confidantCutInsEnabled !== undefined ? input2.confidantCutInsEnabled === true : DEFAULT_READER_PREFERENCES.confidantCutInsEnabled ?? true,
     adaptiveTint: input2.adaptiveTint !== undefined ? input2.adaptiveTint === true : DEFAULT_READER_PREFERENCES.adaptiveTint ?? true,
-    ...savedLooks.length ? { rehearsalPresets: savedLooks } : {}
+    ...savedLooks.length ? { rehearsalPresets: savedLooks } : {},
+    ...Object.keys(stageCrops).length ? { stageCrops } : {}
   };
 }
 function sceneLook(preferences) {
@@ -45454,12 +45572,6 @@ function normalizeTrackerMappings(value) {
   return Object.fromEntries(TRACKER_MAPPING_FIELDS.map((field) => [field, Array.isArray(input2[field]) ? [...new Set(input2[field].slice(0, 64).filter((p) => pathSchema.safeParse(p).success).map((p) => p.trim()))].slice(0, 6) : []]));
 }
 
-// src/shared/image-output.ts
-var IMAGE_OUTPUT_RATIOS = ["default", "1:1", "9:16", "16:9", "3:4", "4:3", "2:3", "3:2"];
-function normalizeImageOutputRatio(value) {
-  return IMAGE_OUTPUT_RATIOS.includes(value) ? value : "default";
-}
-
 // src/shared/context-sources.ts
 var ContextSourcesConfigSchema = exports_external.object({
   lumibooks: exports_external.boolean().default(false),
@@ -47690,6 +47802,8 @@ class VnStage {
   flashTimer = null;
   fadeTimer = null;
   heartbeatTimer = null;
+  phaseStartedAt = null;
+  phaseTimer = null;
   sceneBackdropEl = null;
   readParagraphIds = new Set;
   backlogEntries = [];
@@ -48437,6 +48551,8 @@ class VnStage {
       delete this.root.dataset.vnAtmosphericLighting;
     }
     this.readerPreferences = preferences;
+    if (this.state.displayedImage)
+      this.updateSceneImage(this.state.displayedImage);
     this.root.dataset.vnCameraEnabled = String(preferences.virtualCameraEnabled !== false);
     this.root.dataset.vnCameraIntensity = preferences.cameraMotionIntensity ?? "full";
     if (preferences.confidantCutInsEnabled === false) {
@@ -49172,6 +49288,12 @@ class VnStage {
     if (this.destroyed)
       return;
     this.destroyed = true;
+    this.preparationPreview.clear();
+    if (this.phaseTimer !== null) {
+      clearInterval(this.phaseTimer);
+      this.phaseTimer = null;
+    }
+    this.phaseStartedAt = null;
     this.host.remove();
   }
   getActiveSceneImage() {
@@ -49184,8 +49306,10 @@ class VnStage {
     const image = this.isCrossfading() && this.incomingImageEl.complete && this.incomingImageEl.naturalWidth ? this.incomingImageEl : this.activeImageEl;
     const art = image.dataset.vnEmpty === "true" || !image.complete || !image.naturalWidth ? null : image.currentSrc || image.getAttribute("src");
     const cap = paragraph.effectLimit;
+    const artId = this.state.displayedImage?.url.match(/\/api\/v1\/images\/([^/?#]+)/)?.[1] ?? (art ? art.match(/\/api\/v1\/images\/([^/?#]+)/)?.[1] ?? null : null);
     return {
       art,
+      imageId: artId ? decodeURIComponent(artId) : null,
       fit: image.dataset.vnSceneImageFit === "contain" ? "contain" : "cover",
       portraits: this.castStage.rehearsalPortraits(),
       text: stripUnknownPresetTags(paragraph.text).slice(0, 6000),
@@ -49682,6 +49806,13 @@ class VnStage {
   }
   updateSceneImage(displayedImage) {
     this.setPagePresentation(displayedImage);
+    const cropKey = displayedImage.url.match(/\/api\/v1\/images\/([^/?#]+)/)?.[1];
+    const crop = cropKey ? this.readerPreferences?.stageCrops?.[decodeURIComponent(cropKey)] : undefined;
+    const pos = crop ? `${crop.x}% ${crop.y}%` : "";
+    for (const img of [this.activeImageEl, this.incomingImageEl, this.sceneBackdropEl]) {
+      if (img)
+        img.style.objectPosition = pos;
+    }
     if (this.sceneBackdropEl) {
       if (this.sceneBackdropEl.getAttribute("src") !== displayedImage.url) {
         this.sceneBackdropEl.src = displayedImage.url;
@@ -50477,6 +50608,21 @@ class VnStage {
   render(previousPhase) {
     if (this.isSuspended)
       return;
+    if (this.state.phase !== previousPhase) {
+      if (this.phaseTimer !== null) {
+        clearInterval(this.phaseTimer);
+        this.phaseTimer = null;
+      }
+      if (this.state.phase === "planning") {
+        this.phaseStartedAt = Date.now();
+        this.phaseTimer = setInterval(() => {
+          if (!this.destroyed)
+            this.renderStatus();
+        }, 1000);
+      } else {
+        this.phaseStartedAt = null;
+      }
+    }
     const view = selectVnStageView(this.state);
     this.root.dataset.vnMode = this.state.mode;
     this.root.dataset.vnPhase = this.state.phase;
@@ -51043,7 +51189,16 @@ class VnStage {
     const badges = [];
     const phaseLabel = phaseLoadingLabel(this.state.phase);
     if (phaseLabel) {
-      badges.push({ kind: "loading", label: phaseLabel, icon: "spinner" });
+      const elapsedMs = this.state.phase === "planning" && this.phaseStartedAt !== null ? Date.now() - this.phaseStartedAt : 0;
+      const elapsed = elapsedMs >= 1000 ? ` (${formatPreparationElapsed(elapsedMs)})` : "";
+      const stageDetail = this.state.phase === "planning" ? this.preparationPreview.getStageLabel() : undefined;
+      const canInspect = this.state.phase === "planning" && this.preparationPreview.isActive();
+      badges.push({
+        kind: "loading",
+        label: `${stageDetail ? `${phaseLabel} · ${stageDetail}` : phaseLabel}${elapsed}`,
+        icon: "spinner",
+        ...canInspect ? { interactive: true, action: () => this.preparationPreview.toggleDetails() } : {}
+      });
     }
     if (this.state.assetProgress && this.state.assetProgress.total > 0) {
       badges.push({
@@ -52561,9 +52716,11 @@ class QuickTunerDrawer {
 var REHEARSAL_CSS = `
 [data-scene-rehearsal]{padding:0 10px 8px;border-radius:10px;border:1px solid var(--vn-shell-border,#456);min-width:0;overflow-wrap:anywhere}
 [data-scene-rehearsal]>summary{min-height:44px;align-content:center;font-weight:650;cursor:pointer;color:var(--vn-shell-accent,#85d9fa)}
-[data-rehearsal-preview]{position:relative;isolation:isolate;display:grid;min-height:200px;align-content:end;border-radius:8px;overflow:hidden;background:linear-gradient(165deg,#202b3b,#0c121c)}
+[data-rehearsal-preview]{position:relative;isolation:isolate;display:grid;min-height:200px;align-content:end;border-radius:8px;overflow:hidden;background:linear-gradient(165deg,#202b3b,#0c121c);margin-inline:auto;width:100%}
+[data-rehearsal-preview][data-layout=phone]{max-width:230px;aspect-ratio:9/16;min-height:320px}
+[data-rehearsal-preview][data-layout=wide]{width:100%;aspect-ratio:16/9;min-height:180px}
 [data-rehearsal-art],[data-rehearsal-light]{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
-[data-rehearsal-art]{object-fit:var(--rehearsal-fit,cover);transform-origin:50% 45%}
+[data-rehearsal-art]{object-fit:var(--rehearsal-fit,cover);object-position:var(--rehearsal-pos,50% 45%);transform-origin:50% 45%}
 [data-rehearsal-light]{z-index:-1;background:linear-gradient(155deg,var(--rehearsal-tint,transparent),transparent 75%)}
 [data-rehearsal-art][data-camera=full]{animation:rehearsal-drift 14s ease-in-out infinite alternate;--rehearsal-scale:1.10}
 [data-rehearsal-art][data-camera=gentle]{animation:rehearsal-drift 22s ease-in-out infinite alternate;--rehearsal-scale:1.04}
@@ -52617,7 +52774,12 @@ class SceneRehearsal {
   build(scene, preferences) {
     const view = document.createElement("div");
     view.dataset.rehearsalPreview = "";
+    view.dataset.layout = "phone";
     view.style.setProperty("--rehearsal-fit", scene.fit);
+    const savedCrop = scene.imageId ? preferences.stageCrops?.[scene.imageId] : undefined;
+    let cropX = savedCrop?.x ?? 50;
+    let cropY = savedCrop?.y ?? 45;
+    view.style.setProperty("--rehearsal-pos", `${cropX}% ${cropY}%`);
     const art = document.createElement("img");
     art.dataset.rehearsalArt = "";
     art.alt = "";
@@ -52655,6 +52817,26 @@ class SceneRehearsal {
     text.tabIndex = 0;
     caption.append(speaker, text);
     view.append(art, light, cast, caption);
+    const layout = document.createElement("select");
+    layout.dataset.rehearsalLayout = "";
+    layout.add(new Option("Phone (9:16)", "phone"));
+    layout.add(new Option("Wide (16:9)", "wide"));
+    const displayFit = document.createElement("select");
+    displayFit.add(new Option("Cover (fill frame)", "cover"));
+    displayFit.add(new Option("Contain (show full edges)", "contain"));
+    displayFit.value = scene.fit;
+    const focalX = document.createElement("input");
+    focalX.type = "range";
+    focalX.min = "0";
+    focalX.max = "100";
+    focalX.step = "1";
+    focalX.value = String(Math.round(cropX));
+    const focalY = document.createElement("input");
+    focalY.type = "range";
+    focalY.min = "0";
+    focalY.max = "100";
+    focalY.step = "1";
+    focalY.value = String(Math.round(cropY));
     const camera = document.createElement("select");
     for (const [value, label] of [["off", "Still"], ["gentle", "Gentle drift"], ["full", "Cinematic"]]) {
       camera.add(new Option(label, value));
@@ -52680,6 +52862,10 @@ class SceneRehearsal {
       item.append(label, control);
       fields2.append(item);
     };
+    addField("Preview layout", layout);
+    addField("Display fit", displayFit);
+    addField("Focal X (%)", focalX);
+    addField("Focal Y (%)", focalY);
     addField("Camera move", camera);
     addField("Atmospheric lighting", lighting);
     addField("Caption opacity", opacity);
@@ -52693,9 +52879,26 @@ class SceneRehearsal {
     const repaint = () => {
       const settings = look();
       const movement = scene.effectCap === "off" ? "off" : scene.effectCap === "gentle" && settings.camera === "full" ? "gentle" : settings.camera;
+      view.dataset.layout = layout.value === "wide" ? "wide" : "phone";
+      view.style.setProperty("--rehearsal-fit", displayFit.value === "contain" ? "contain" : "cover");
+      cropX = Math.max(0, Math.min(100, Number(focalX.value)));
+      cropY = Math.max(0, Math.min(100, Number(focalY.value)));
+      view.style.setProperty("--rehearsal-pos", `${cropX}% ${cropY}%`);
       art.dataset.camera = this.element.open ? movement : "off";
       view.style.setProperty("--rehearsal-tint", settings.lighting && scene.effectCap !== "off" ? scene.tint : "transparent");
       caption.style.setProperty("--rehearsal-opacity", String(settings.captionOpacity));
+    };
+    view.onclick = (event) => {
+      if (event.target.closest("[data-rehearsal-caption]"))
+        return;
+      const rect = view.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0)
+        return;
+      const nextX = Math.round(Math.max(0, Math.min(100, (event.clientX - rect.left) / rect.width * 100)));
+      const nextY = Math.round(Math.max(0, Math.min(100, (event.clientY - rect.top) / rect.height * 100)));
+      focalX.value = String(nextX);
+      focalY.value = String(nextY);
+      repaint();
     };
     const setLook = (settings) => {
       camera.value = settings.camera;
@@ -52743,6 +52946,21 @@ class SceneRehearsal {
         syncControls();
       });
     };
+    const saveCrop = addButton("Save stage crop", () => {
+      if (!scene.imageId)
+        return;
+      send({ action: "set_stage_crop", imageId: scene.imageId, focalPoint: { x: cropX, y: cropY } }, "Stage crop saved (display only; zero image calls).");
+    });
+    const resetCrop = addButton("Reset crop", () => {
+      focalX.value = "50";
+      focalY.value = "45";
+      repaint();
+      if (scene.imageId) {
+        send({ action: "set_stage_crop", imageId: scene.imageId, focalPoint: null }, "Stage crop reset.");
+      }
+    });
+    saveCrop.disabled = !scene.imageId;
+    resetCrop.disabled = !scene.imageId;
     const save = addButton("Save preset", () => send({ action: "save", preset: { name: name2.value.trim(), ...look() } }, "Preset saved."));
     const apply = addButton("Apply selected preset", () => send({ action: "apply", name: presets2.value }, "Preset applied to the reader."));
     const remove = addButton("Remove selected preset", () => send({ action: "remove", name: presets2.value }, "Preset removed."));
@@ -52755,7 +52973,7 @@ class SceneRehearsal {
       syncControls();
     };
     name2.oninput = syncControls;
-    camera.onchange = lighting.onchange = opacity.oninput = repaint;
+    layout.onchange = displayFit.onchange = camera.onchange = lighting.onchange = opacity.oninput = focalX.oninput = focalY.oninput = repaint;
     this.element.ontoggle = repaint;
     this.element.append(empty, view, fields2, controls, status);
     updateOptions();
@@ -58060,7 +58278,7 @@ class VisualNovelSettingsPanel {
               `, { find: find("Image connection", "image model provider stability comfyui novelai") })}
 
             </div>
-            <label data-field ${find("Generated image shape", "dimensions resolution aspect ratio mobile 9:16 size")}><span>Generated image shape</span><select name="imageOutputAspectRatio">${IMAGE_OUTPUT_RATIOS.map((r) => `<option value="${r}">${r === "default" ? "Template / connection default" : r}</option>`).join("")}</select><small>Preferred output shape. Verified model constraints can limit it. Held pictures keep their prepared size; display fit is separate.</small></label>
+            <label data-field ${find("Generated image shape", "dimensions resolution aspect ratio mobile 9:16 size smart framing")}><span>Generated image shape</span><select name="imageOutputAspectRatio">${IMAGE_OUTPUT_RATIOS.map((r) => `<option value="${r}">${r === "default" ? "Template / connection default" : r === "smart" ? "Smart Framing (scene-aware)" : r}</option>`).join("")}</select><small>Preferred output shape or opt-in Smart Framing. Verified model constraints can limit it. Held pictures keep their prepared size; display fit is separate.</small></label>
             <label data-field ${find("Default image resolution", "image resolution quality tier standard 1k high 2k ultra 4k size dimensions")}>
               <span>Default image resolution</span>
               <select name="imageResolutionPreference">
@@ -64390,7 +64608,9 @@ class ReaderPictureReview {
     const dimensions = typeof parameters?.width === "number" && typeof parameters.height === "number" ? `${parameters.width}×${parameters.height}` : undefined;
     const explicitFraming = [parameters?.size, dimensions, parameters?.aspectRatio, parameters?.aspect_ratio].filter((value) => typeof value === "string" && Boolean(value));
     const framing = explicitFraming[0] ?? plan?.size ?? plan?.actualRatio;
-    this.context.textContent = record2 ? [record2.model, framing ?? "Model default framing"].join(" · ") : "No pictures are waiting for review.";
+    const framingLabel = framing ? `${framing}${plan?.actualRatio && framing !== plan.actualRatio ? ` (${plan.actualRatio})` : ""}` : "Model default framing";
+    const framingDetail = plan?.framingReason ? `New picture shape: ${framingLabel} · ${plan.framingReason}` : framingLabel;
+    this.context.textContent = record2 ? [record2.model, framingDetail].join(" · ") : "No pictures are waiting for review.";
     const negativeVisible = record2?.promptProfile?.negativeMode !== "positive-only" && record2?.promptProfileV2?.negativePolicy !== "positive-only";
     this.prompt.parentElement.hidden = !record2;
     this.negative.parentElement.hidden = !record2 || !negativeVisible;
@@ -65382,7 +65602,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.29-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.30-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -69623,7 +69843,7 @@ class ImageLibrary {
     this.host.dataset.imageLibrary = "";
     this.host.hidden = true;
     this.root = this.host.attachShadow({ mode: "open" });
-    this.root.innerHTML = `<style>${css}</style><button type="button" data-library-launch title="Image library" aria-label="Open image library" aria-expanded="false" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m4 18 5-5 4 3 3-5 5 7"/></svg></button><section hidden role="dialog" aria-modal="true" aria-labelledby="library-title"><header><button type="button" data-detail-back hidden aria-label="Back to library" title="Back to library">‹</button><h2 id="library-title">Image library</h2><button type="button" data-library-close aria-label="Close image library" title="Close image library">×</button></header><div class="body"><div data-browse><div class="filters"><label>Story range<select data-range aria-label="Story range"><option value="read">Read so far</option><option value="all">All story images</option></select></label><label>Message versions<select data-versions aria-label="Message versions"><option value="active">Active story</option><option value="all">Include alternate versions</option></select></label><label>Sort<select data-order aria-label="Sort images"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label></div><label class="check"><input type="checkbox" data-replaced>Include replaced pictures</label><p class="note">Saved pictures from this chat. Viewing never generates an image. Older missing references cannot always be recovered.</p><div data-grid></div></div><div data-detail hidden><div class="viewer-tools"><button type="button" data-zoom-out aria-label="Zoom out" title="Zoom out">−</button><button type="button" data-fit>Fit</button><button type="button" data-zoom-in aria-label="Zoom in" title="Zoom in">+</button><span data-zoom-label>100%</span><button type="button" data-fullscreen style="margin-left:8px;font-weight:700">⛶ Fullscreen</button><button type="button" data-open-studio hidden style="margin-left:8px;font-weight:700">Open in Studio</button><button type="button" data-delete-picture style="margin-left:8px;background:rgba(239,68,68,0.2);color:var(--vn-shell-danger-ink,#fca5a5);border:1px solid rgba(239,68,68,0.35);padding:8px 12px;min-height:44px;min-width:44px;border-radius:6px;font-size:12px;cursor:pointer;">\uD83D\uDDD1️ Delete</button></div><div data-image-viewport><img data-full-image alt="Selected story image" data-zoom="1" style="cursor:pointer" title="Click to view fullscreen"></div><p data-description></p><p data-excerpt></p><details data-prompts><summary>Prompt details</summary><p class="note">Read-only saved wording. Older pictures may have no recorded request.</p><label class="prompt-label">Saved positive prompt<textarea data-positive aria-label="Saved positive prompt" readonly></textarea></label><label class="prompt-label">Saved negative prompt<textarea data-negative aria-label="Saved negative prompt" readonly></textarea></label><button type="button" data-copy>Copy prompt</button></details></div><p data-library-status role="status"></p><button type="button" data-retry hidden>Retry loading</button></div><footer data-library-footer><button type="button" data-page-prev>Previous page</button><span data-page-label>Page 1</span><button type="button" data-page-next>Next page</button></footer></section>`;
+    this.root.innerHTML = `<style>${css}</style><button type="button" data-library-launch title="Image library" aria-label="Open image library" aria-expanded="false" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m4 18 5-5 4 3 3-5 5 7"/></svg></button><section hidden role="dialog" aria-modal="true" aria-labelledby="library-title"><header><button type="button" data-detail-back hidden aria-label="Back to library" title="Back to library">‹</button><h2 id="library-title">Image library</h2><button type="button" data-library-close aria-label="Close image library" title="Close image library">×</button></header><div class="body"><div data-browse><div class="filters"><label>Story range<select data-range aria-label="Story range"><option value="read">Read so far</option><option value="all">All story images</option></select></label><label>Message versions<select data-versions aria-label="Message versions"><option value="active">Active story</option><option value="all">Include alternate versions</option></select></label><label>Sort<select data-order aria-label="Sort images"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label></div><label class="check"><input type="checkbox" data-replaced>Include replaced pictures</label><p class="note">Saved pictures from this chat. Viewing never generates an image. Older missing references cannot always be recovered.</p><div data-grid></div></div><div data-detail hidden><div class="viewer-tools"><button type="button" data-zoom-out aria-label="Zoom out" title="Zoom out">−</button><button type="button" data-fit>Fit</button><button type="button" data-zoom-in aria-label="Zoom in" title="Zoom in">+</button><span data-zoom-label>100%</span><button type="button" data-fullscreen style="margin-left:8px;font-weight:700">⛶ Fullscreen</button><button type="button" data-open-studio hidden style="margin-left:8px;font-weight:700">Open in Studio</button><button type="button" data-delete-picture style="margin-left:8px;background:rgba(239,68,68,0.2);color:var(--vn-shell-danger-ink,#fca5a5);border:1px solid rgba(239,68,68,0.35);padding:8px 12px;min-height:44px;min-width:44px;border-radius:6px;font-size:12px;cursor:pointer;">\uD83D\uDDD1️ Delete</button></div><div data-image-viewport><img data-full-image alt="Selected story image" data-zoom="1" style="cursor:pointer" title="Click to view fullscreen"></div><p data-description></p><details data-location-look hidden><summary>Use as the look for this place</summary><label class="prompt-label">Place name<input type="text" data-location-name aria-label="Place name" maxlength="200" placeholder="Enter place name"></label><div class="viewer-tools" style="justify-content:flex-start;margin-top:8px"><button type="button" data-location-reuse>Reuse this image</button><button type="button" data-location-reference>Reference for a new shot</button></div><p class="note" data-location-look-status role="status"></p></details><p data-excerpt></p><details data-prompts><summary>Prompt details</summary><p class="note">Read-only saved wording. Older pictures may have no recorded request.</p><label class="prompt-label">Saved positive prompt<textarea data-positive aria-label="Saved positive prompt" readonly></textarea></label><label class="prompt-label">Saved negative prompt<textarea data-negative aria-label="Saved negative prompt" readonly></textarea></label><button type="button" data-copy>Copy prompt</button></details></div><p data-library-status role="status"></p><button type="button" data-retry hidden>Retry loading</button></div><footer data-library-footer><button type="button" data-page-prev>Previous page</button><span data-page-label>Page 1</span><button type="button" data-page-next>Next page</button></footer></section>`;
     this.undoToast.dataset.libraryToast = "";
     this.undoToast.hidden = true;
     this.undoToast.setAttribute("role", "status");
@@ -70436,6 +70656,25 @@ Negative prompt:
     const openStudioBtn = this.el("[data-open-studio]");
     const entryContext = { chatId: entry.key.chatId, messageId: entry.key.assistantMessageId, swipeId: Number(entry.key.swipeId ?? 0) || 0, sourceFingerprint: entry.key.sourceFingerprint, revision: entry.key.revision };
     openStudioBtn.hidden = !this.studioOpener || !entry.jobId || !sameLibraryContext(entryContext, this.context);
+    const locationSection = this.el("[data-location-look]");
+    const locationInput = this.el("[data-location-name]");
+    const locationStatus = this.el("[data-location-look-status]");
+    locationSection.hidden = !entry.available || !entry.imageId;
+    locationSection.open = false;
+    locationInput.value = entry.location ?? "";
+    locationStatus.textContent = "";
+    const sendLocationLook = (mode) => {
+      const place = locationInput.value.trim();
+      if (!place) {
+        locationStatus.textContent = "Enter a place name first.";
+        locationInput.focus();
+        return;
+      }
+      locationStatus.textContent = "Saving location look…";
+      this.send({ type: "vn_set_location_art", chatId: entry.key.chatId, requestId: createUiId(), location: place, imageId: entry.imageId, mode });
+    };
+    this.el("[data-location-reuse]").onclick = () => sendLocationLook("reuse");
+    this.el("[data-location-reference]").onclick = () => sendLocationLook("reference");
     this.el("[data-excerpt]").textContent = stripUnknownPresetTags(entry.excerpt || "Source excerpt not recorded.");
     this.el("[data-positive]").value = entry.prompt ?? "Prompt not recorded for this picture.";
     this.el("[data-negative]").value = entry.negativePrompt ?? "Negative prompt not recorded.";
@@ -70471,6 +70710,11 @@ Negative prompt:
       this.render();
     if (focus)
       this.el(".body").scrollTop = this.browseScroll;
+  }
+  setLocationArtResult(note) {
+    const el = this.root.querySelector("[data-location-look-status]");
+    if (el)
+      el.textContent = note;
   }
   destroy() {
     this.close();
@@ -77946,7 +78190,7 @@ function setupVisualNovelFrontend(baseContext) {
   const syncSpeechCursor = (view, paragraphIndex) => {
     const nextCursor = view && view.status === "ready" ? speechCursorFor(view, paragraphIndex) : null;
     speech?.setCursor(nextCursor);
-    if (nextCursor && stage?.isAutoPlaying() && configRef.current?.speech.enabled && configRef.current.speech.autoplay) {
+    if (nextCursor && configRef.current?.speech.enabled && (stage?.isAutoPlaying() || configRef.current.speech.autoplay)) {
       const kind = speech?.getStatus().kind;
       if (kind === "idle" || kind === "paused") {
         speech?.playCurrent();
@@ -78053,8 +78297,12 @@ function setupVisualNovelFrontend(baseContext) {
       if (!speech)
         return;
       if (autoActive) {
-        if (configRef.current?.speech.enabled && configRef.current.speech.autoplay) {
+        if (configRef.current?.speech.enabled) {
           syncSpeechCursor(turn, stage.getState().currentParagraphIndex);
+          const kind = speech.getStatus().kind;
+          if (kind === "idle" || kind === "paused") {
+            speech.playCurrent();
+          }
         }
       } else {
         const kind = speech.getStatus().kind;
@@ -79265,6 +79513,14 @@ function setupVisualNovelFrontend(baseContext) {
     }
     if (message.type === "vn_error" && message.operation === "vn_image_library") {
       imageLibrary.error(message.chatId ?? "", message.requestId, message.error);
+      return;
+    }
+    if (message.type === "vn_location_look") {
+      imageLibrary.setLocationArtResult(message.note ?? `Saved look for ${message.location}.`);
+      return;
+    }
+    if (message.type === "vn_error" && message.operation === "vn_set_location_art") {
+      imageLibrary.setLocationArtResult(message.error);
       return;
     }
     if (message.type === "vn_branch_chronicle") {

@@ -1,4 +1,4 @@
-import { REHEARSAL_PRESET_LIMIT, RehearsalPresetSchema, type RehearsalCommand, type RehearsalLook, type RehearsalPreset } from './rehearsal-presets.js';
+import { REHEARSAL_PRESET_LIMIT, RehearsalPresetSchema, STAGE_CROP_LIMIT, StageCropPointSchema, type RehearsalCommand, type RehearsalLook, type RehearsalPreset, type StageCropPoint } from './rehearsal-presets.js';
 
 export const READER_DIALOGUE_STYLES = [
   "preset",
@@ -35,6 +35,7 @@ export type ReaderPreferences = {
   confidantCutInsEnabled?: boolean | undefined;
   adaptiveTint?: boolean | undefined;
   rehearsalPresets?: RehearsalPreset[] | undefined;
+  stageCrops?: Record<string, StageCropPoint> | undefined;
 };
 export const DEFAULT_READER_PREFERENCES: ReaderPreferences = {
   adjustableSheetEnabled: false,
@@ -56,6 +57,15 @@ export function normalizeReaderPreferences(value: unknown): ReaderPreferences {
     const parsed = RehearsalPresetSchema.safeParse(value);
     return parsed.success ? [parsed.data] : [];
   }) : [];
+  const rawCrops = input.stageCrops && typeof input.stageCrops === 'object' && !Array.isArray(input.stageCrops)
+    ? Object.entries(input.stageCrops as Record<string, unknown>).slice(0, STAGE_CROP_LIMIT)
+    : [];
+  const stageCrops: Record<string, StageCropPoint> = {};
+  for (const [key, val] of rawCrops) {
+    if (!key || key.length > 256) continue;
+    const parsed = StageCropPointSchema.safeParse(val);
+    if (parsed.success) stageCrops[key] = parsed.data;
+  }
   return {
     adjustableSheetEnabled: input.adjustableSheetEnabled === true,
     layout: input.layout === "image-first" ? "image-first" : "overlay",
@@ -83,6 +93,7 @@ export function normalizeReaderPreferences(value: unknown): ReaderPreferences {
     confidantCutInsEnabled: input.confidantCutInsEnabled !== undefined ? input.confidantCutInsEnabled === true : (DEFAULT_READER_PREFERENCES.confidantCutInsEnabled ?? true),
     adaptiveTint: input.adaptiveTint !== undefined ? input.adaptiveTint === true : (DEFAULT_READER_PREFERENCES.adaptiveTint ?? true),
     ...(savedLooks.length ? { rehearsalPresets: savedLooks } : {}),
+    ...(Object.keys(stageCrops).length ? { stageCrops } : {}),
   };
 }
 
@@ -95,6 +106,21 @@ export function sceneLook(preferences: ReaderPreferences): RehearsalLook {
 }
 
 export function changeRehearsalPreset(preferences: ReaderPreferences, command: RehearsalCommand): ReaderPreferences {
+  if (command.action === 'set_stage_crop') {
+    const nextCrops = { ...(preferences.stageCrops ?? {}) };
+    if (command.focalPoint === null) {
+      delete nextCrops[command.imageId];
+    } else {
+      delete nextCrops[command.imageId];
+      const keys = Object.keys(nextCrops);
+      if (keys.length >= STAGE_CROP_LIMIT) delete nextCrops[keys[0]!];
+      nextCrops[command.imageId] = command.focalPoint;
+    }
+    return {
+      ...preferences,
+      ...(Object.keys(nextCrops).length ? { stageCrops: nextCrops } : { stageCrops: undefined }),
+    };
+  }
   const presets = preferences.rehearsalPresets ?? [];
   const name = (command.action === 'save' ? command.preset.name : command.name).toLowerCase();
   const saved = presets.find(preset => preset.name.toLowerCase() === name);

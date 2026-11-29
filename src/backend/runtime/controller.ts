@@ -86,6 +86,7 @@ import { sceneSpeechEnabled } from "../../shared/speech-direction.js";
 import {readImageLibraryPage} from './image-library.js';
 import {readBranchChronicle} from './branch-chronicle.js';
 import {changeRehearsalPreset} from '../../shared/reader-preferences.js';
+import {approveLocationArt,clearApprovedLocationArt} from './scene-art-index.js';
 import {
   isUnselectedGreeting,
   needsResolution,
@@ -1562,7 +1563,7 @@ async function prepareSingleImageUnlocked(spindle: SpindleAPI, request: Extract<
   const view=await turnViewWithAudio(spindle,next,userId);
   if(!isCurrent())return;
   spindle.sendToFrontend({ type: "vn_turn", turn:view }, userId);
-  const rebuildOpts = request.type === 'vn_prepare_image' && (request.reframe || request.relight || request.lockContinuity || request.manualLighting || request.styleId || request.fitToModel || request.model || request.connectionId || request.manualCamera) ? { ...(request.reframe !== undefined ? { reframe: request.reframe } : {}), ...(request.relight !== undefined ? { relight: request.relight } : {}), ...(request.lockContinuity !== undefined ? { lockContinuity: request.lockContinuity } : {}), ...(request.manualLighting !== undefined ? { manualLighting: request.manualLighting } : {}), ...(request.styleId !== undefined ? { styleId: request.styleId } : {}), ...(request.fitToModel !== undefined ? { fitToModel: request.fitToModel } : {}), ...(request.model !== undefined ? { model: request.model } : {}), ...(request.connectionId !== undefined ? { connectionId: request.connectionId } : {}), ...(request.manualCamera !== undefined ? { manualCamera: request.manualCamera } : {}) } : undefined;
+  const rebuildOpts = request.type === 'vn_prepare_image' && (request.reframe || request.relight || request.lockContinuity || request.manualLighting || request.styleId || request.fitToModel || request.model || request.connectionId || request.aspectRatio || request.manualCamera) ? { ...(request.reframe !== undefined ? { reframe: request.reframe } : {}), ...(request.relight !== undefined ? { relight: request.relight } : {}), ...(request.lockContinuity !== undefined ? { lockContinuity: request.lockContinuity } : {}), ...(request.manualLighting !== undefined ? { manualLighting: request.manualLighting } : {}), ...(request.styleId !== undefined ? { styleId: request.styleId } : {}), ...(request.fitToModel !== undefined ? { fitToModel: request.fitToModel } : {}), ...(request.model !== undefined ? { model: request.model } : {}), ...(request.connectionId !== undefined ? { connectionId: request.connectionId } : {}), ...(request.aspectRatio !== undefined ? { aspectRatio: request.aspectRatio } : {}), ...(request.manualCamera !== undefined ? { manualCamera: request.manualCamera } : {}) } : undefined;
   await startAssets(spindle, next, path, userId, { onlyJobId: job.jobId, bypassJobIds: [job.jobId],...((quick || (request.type === "vn_prepare_image" && !directorScope && request.quickGenerate)) ? { quickGenerate: true } : {}),...(request.type === 'vn_prepare_image' && request.edits ? {initialEdits:request.edits} : {}),...(request.type==='vn_prepare_image' && (request.regeneratePrompt===true||request.promptOperation) ? {regeneratePrompt:true,...(request.promptOperation?{promptOperation:request.promptOperation}:{}),...(request.guidance?{guidance:request.guidance}:{}),...(request.pinnedClauses?.length?{pinnedClauses:request.pinnedClauses}:{})} : {}),...(rebuildOpts?{rebuild:rebuildOpts}:{}) });
 }
 
@@ -1749,13 +1750,57 @@ async function processAssistantMessage(
       operation.controller.abort("The visual novel view closed before planning ran.");
     }
     if (operation.controller.signal.aborted || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch) return;
+    const storyReasoningMatches = [...resolved.matchAll(/<(think|reasoning)\b[^>]*>([\s\S]*?)<\/\1>/gi)]
+      .map((match) => match[2]?.trim() ?? "")
+      .filter(Boolean);
+    let latestReasoning = storyReasoningMatches.length ? storyReasoningMatches.join("\n\n").slice(0, 39000) : undefined;
+    let preparedParagraphs: readonly string[] | null = null;
+    const preparationStages: Array<{ id: string; label: string; status: "pending" | "active" | "done"; detail?: string }> = [
+      { id: "narrative", label: "Parse reply & prose", status: "done" },
+      { id: "context", label: "Load cast, lore & context", status: "pending" },
+      { id: "planner", label: "Plan scenes, cast & camera", status: "pending" },
+    ];
+    const sendPreparationPreview = (stageLabel?: string): void => {
+      if (earlyPreviewSent || !preparedParagraphs?.length) return;
+      const sessionId = preparationSessions.get(intakeKey) ?? "__open__";
+      if (operation.controller.signal.aborted || !views.isOpen(userId, chatId) || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch) return;
+      const preview = NarrativePreviewSchema.safeParse({
+        type: "vn_narrative_preview",
+        chatId,
+        messageId: message.id,
+        swipeId: message.swipe_id ?? 0,
+        sourceFingerprint: fingerprint,
+        sessionId,
+        paragraphs: [...preparedParagraphs],
+        ...(stageLabel ? { stageLabel } : {}),
+        stages: preparationStages.map((stage) => ({ ...stage })),
+        ...(latestReasoning ? { reasoning: latestReasoning } : {}),
+      });
+      if (preview.success) spindle.sendToFrontend(preview.data, userId);
+    };
     const result = await planTurn(spindle, {
-      onNarrativePrepared: paragraphs=>{
-        if(earlyPreviewSent)return;
-        const sessionId=preparationSessions.get(intakeKey)??'__open__';
-        if(operation.controller.signal.aborted||!views.isOpen(userId,chatId)||(intakeEpochs.get(intakeKey)??0)!==intakeEpoch)return;
-        const preview=NarrativePreviewSchema.safeParse({type:'vn_narrative_preview',chatId,messageId:message.id,swipeId:message.swipe_id??0,sourceFingerprint:fingerprint,sessionId,paragraphs});
-        if(preview.success)spindle.sendToFrontend(preview.data,userId);
+      onNarrativePrepared: paragraphs => {
+        preparedParagraphs = paragraphs;
+        sendPreparationPreview("Reply ready · preparing scene");
+      },
+      onPreparationProgress: event => {
+        if (event.reasoning) {
+          latestReasoning = latestReasoning && !latestReasoning.includes(event.reasoning)
+            ? `${latestReasoning}\n\n[Planner]\n${event.reasoning}`.slice(0, 39000)
+            : event.reasoning.slice(0, 39000);
+        }
+        const activeIndex = preparationStages.findIndex((stage) => stage.id === event.stageId);
+        if (activeIndex >= 0) {
+          for (let i = 0; i < preparationStages.length; i += 1) {
+            const stage = preparationStages[i]!;
+            if (i < activeIndex) stage.status = "done";
+            else if (i === activeIndex) {
+              stage.status = "active";
+              if (event.detail) stage.detail = event.detail.slice(0, 240);
+            }
+          }
+        }
+        sendPreparationPreview(event.stageLabel);
       },
       signal: operation.controller.signal,
       chatId,
@@ -2731,6 +2776,49 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
       }), userId);
       spindle.sendToFrontend({
         type: 'vn_rehearsal_preset', chatId: request.chatId, requestId: request.requestId, preferences: config.readerPreferences,
+      }, userId);
+      return;
+    }
+    case 'vn_set_location_art': {
+      if (!await spindle.chats.get(request.chatId, userId)) throw new Error('This chat is unavailable.');
+      const config = await loadConfig(spindle, userId);
+      let note: string | undefined;
+      if (request.mode === 'clear') {
+        await clearApprovedLocationArt(spindle, request.chatId, request.location, userId);
+        note = `Cleared approved look for ${request.location}.`;
+      } else {
+        const storedImage = await spindle.images.get(request.imageId, userId).catch(() => null);
+        if (!storedImage) {
+          throw new Error('This saved image is no longer available in storage.');
+        }
+        const saved = await approveLocationArt(spindle, request.chatId, {
+          location: request.location,
+          imageId: request.imageId,
+          mode: request.mode,
+        }, userId);
+        if (!saved) throw new Error('Could not save the approved look for this place.');
+        if (request.mode === 'reference') {
+          const connId = config.imageConnectionId?.split('::')[0];
+          const conn = connId && typeof spindle.imageGen?.getConnection === 'function'
+            ? await spindle.imageGen.getConnection(connId, userId).catch(() => null)
+            : null;
+          const provider = conn?.provider?.trim().toLowerCase() ?? '';
+          const supportsRef = provider === 'gemini' || provider === 'google' || provider === 'nanogpt' || provider === 'openai' || provider === 'novelai' || provider === 'comfyui';
+          note = supportsRef
+            ? `Saved as reference look for ${request.location}.`
+            : `Saved for ${request.location}. Note: the active image provider (${provider || 'unconfigured'}) may not carry reference images; new shots will fall back to prompt wording.`;
+        } else {
+          note = `Saved to reuse for ${request.location} when output and scene placement match.`;
+        }
+      }
+      spindle.sendToFrontend({
+        type: 'vn_location_look',
+        chatId: request.chatId,
+        requestId: request.requestId,
+        location: request.location,
+        imageId: request.imageId,
+        mode: request.mode,
+        ...(note ? { note } : {}),
       }, userId);
       return;
     }

@@ -32,4 +32,5 @@ export type ImageRequestEdits = {
   prompt?: string;
   negativePrompt?: string;
   parameters?: Record<string, unknown>;
+  aspectRatio?: import('./image-output.js').ImageOutputRatio;
 };

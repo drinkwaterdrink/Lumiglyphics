@@ -13,7 +13,10 @@ export const ImageOutputPlanSchema = z.object({
   parameters: z.record(z.string(), z.unknown()),
   source: z.enum(['live', 'catalogue', 'connection', 'raw-override', 'default']),
   summary: z.string().max(1024),
-  warnings: z.array(z.string().max(500))
+  warnings: z.array(z.string().max(500)),
+  framingMode: z.enum(['smart', 'manual', 'default']).optional(),
+  framingReason: z.string().max(400).optional(),
+  uncertain: z.boolean().optional(),
 }).strict();
 export type ImageOutputPlan = z.infer<typeof ImageOutputPlanSchema>;
 
@@ -193,4 +196,95 @@ export function resolveImageOutputPlan(options: ResolveImageOutputPlanOptions): 
     summary: `Default geometry (${fallbackRatio}, ${fallbackSize}); endpoint output capabilities unverified.`,
     warnings: requestedRatio ? [`Unverified output capabilities; requested ratio ${requestedRatio} set as default target.`] : []
   });
+}
+
+export interface SmartFramingInput {
+  globalAspectRatio?: string | undefined;
+  perPictureAspectRatio?: string | undefined;
+  templateAspectRatio?: string | undefined;
+  templateCategory?: string | undefined;
+  templateId?: string | undefined;
+  shotIntent?: string | undefined;
+  subjectCount?: number | undefined;
+  parameters?: Record<string, unknown> | undefined;
+  capabilities?: ModelOutputCapabilities | undefined;
+  modelId?: string | undefined;
+}
+
+export interface SmartFramingResult {
+  requestedRatio?: string | undefined;
+  smartApplied: boolean;
+  reason: string;
+  uncertain: boolean;
+}
+
+/** Deterministic Smart Framing selector honoring explicit overrides, fixed templates, and model capabilities. */
+export function selectSmartFramingRatio(input: SmartFramingInput): SmartFramingResult {
+  const params = input.parameters ?? {};
+  if (params.rawRequestOverride !== undefined) {
+    let rawObj: Record<string, unknown> = {};
+    if (typeof params.rawRequestOverride === 'string') {
+      try { rawObj = JSON.parse(params.rawRequestOverride) as Record<string, unknown>; } catch {}
+    } else if (params.rawRequestOverride && typeof params.rawRequestOverride === 'object' && !Array.isArray(params.rawRequestOverride)) {
+      rawObj = params.rawRequestOverride as Record<string, unknown>;
+    }
+    const explicit = (typeof rawObj.aspect_ratio === 'string' ? rawObj.aspect_ratio : undefined)
+      ?? (typeof rawObj.aspectRatio === 'string' ? rawObj.aspectRatio : undefined)
+      ?? (typeof rawObj.size === 'string' ? formatRatioFromDimensions(rawObj.size) : undefined);
+    return { requestedRatio: explicit, smartApplied: false, reason: 'Explicit raw output parameters take precedence.', uncertain: false };
+  }
+  if (input.perPictureAspectRatio && input.perPictureAspectRatio !== 'default' && input.perPictureAspectRatio !== 'smart') {
+    return { requestedRatio: input.perPictureAspectRatio, smartApplied: false, reason: `Manual picture framing (${input.perPictureAspectRatio}).`, uncertain: false };
+  }
+  if (input.perPictureAspectRatio !== 'smart' && input.templateAspectRatio && input.templateAspectRatio !== 'default') {
+    return { requestedRatio: input.templateAspectRatio, smartApplied: false, reason: `Fixed template shape (${input.templateAspectRatio}).`, uncertain: false };
+  }
+  if (input.perPictureAspectRatio !== 'smart' && input.globalAspectRatio && input.globalAspectRatio !== 'default' && input.globalAspectRatio !== 'smart') {
+    return { requestedRatio: input.globalAspectRatio, smartApplied: false, reason: `Global shape setting (${input.globalAspectRatio}).`, uncertain: false };
+  }
+  const smartWanted = input.perPictureAspectRatio === 'smart' || input.globalAspectRatio === 'smart';
+  if (!smartWanted) {
+    return { requestedRatio: undefined, smartApplied: false, reason: 'Template or connection default.', uncertain: false };
+  }
+  if (isFlux3KleinSquareModel(input.modelId)) {
+    return { requestedRatio: '1:1', smartApplied: true, reason: 'Smart Framing: square-only model capability (1:1).', uncertain: false };
+  }
+  const caps = input.capabilities;
+  const squareOnly = caps
+    ? (caps.ratios ? caps.ratios.every((r) => r === '1:1' || r === 'auto') : caps.sizes.every((s) => computeOrientation(s) === 'square'))
+    : false;
+  if (squareOnly) {
+    return { requestedRatio: '1:1', smartApplied: true, reason: 'Smart Framing: endpoint publishes square output only (1:1).', uncertain: false };
+  }
+  const subjectCount = input.subjectCount ?? 0;
+  const cat = input.templateCategory ?? '';
+  const tid = input.templateId ?? '';
+  const intent = input.shotIntent ?? '';
+  let target = '1:1';
+  let reason = 'Smart Framing: balanced 1:1 framing.';
+  if (cat === 'environment' || cat === 'wide' || cat === 'establishing' || subjectCount >= 2 || /establishing|wide|panorama|ensemble|group|two-shot/i.test(`${tid} ${intent}`)) {
+    target = '16:9';
+    reason = 'Smart Framing: wide 16:9 for environment or multi-subject blocking.';
+  } else if (cat === 'object' || cat === 'document' || /prop|object|document|detail/i.test(`${tid} ${intent}`)) {
+    target = '1:1';
+    reason = 'Smart Framing: square 1:1 for prop or document detail.';
+  } else if (cat === 'portrait' || subjectCount === 1 || /portrait|character|solo/i.test(`${tid} ${intent}`)) {
+    target = '9:16';
+    reason = 'Smart Framing: vertical 9:16 for single-character portrait.';
+  }
+  if (!caps && !input.modelId) {
+    return { requestedRatio: '1:1', smartApplied: true, reason: 'Smart Framing: unknown model capability route; kept safe 1:1 default.', uncertain: true };
+  }
+  if (!caps) {
+    return { requestedRatio: target, smartApplied: true, reason: `${reason} (unverified model capabilities)`, uncertain: true };
+  }
+  const resolved = resolveImageOutputPlan({ capabilities: caps, requestedRatio: target, modelId: input.modelId });
+  return {
+    requestedRatio: resolved.actualRatio ?? target,
+    smartApplied: true,
+    reason: resolved.actualRatio && resolved.actualRatio !== target
+      ? `${reason} Adapted to supported ${resolved.actualRatio}.`
+      : reason,
+    uncertain: false,
+  };
 }

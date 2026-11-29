@@ -23751,6 +23751,71 @@ function resolveImageOutputPlan(options) {
     warnings: requestedRatio ? [`Unverified output capabilities; requested ratio ${requestedRatio} set as default target.`] : []
   });
 }
+function selectSmartFramingRatio(input2) {
+  const params = input2.parameters ?? {};
+  if (params.rawRequestOverride !== undefined) {
+    let rawObj = {};
+    if (typeof params.rawRequestOverride === "string") {
+      try {
+        rawObj = JSON.parse(params.rawRequestOverride);
+      } catch {}
+    } else if (params.rawRequestOverride && typeof params.rawRequestOverride === "object" && !Array.isArray(params.rawRequestOverride)) {
+      rawObj = params.rawRequestOverride;
+    }
+    const explicit = (typeof rawObj.aspect_ratio === "string" ? rawObj.aspect_ratio : undefined) ?? (typeof rawObj.aspectRatio === "string" ? rawObj.aspectRatio : undefined) ?? (typeof rawObj.size === "string" ? formatRatioFromDimensions(rawObj.size) : undefined);
+    return { requestedRatio: explicit, smartApplied: false, reason: "Explicit raw output parameters take precedence.", uncertain: false };
+  }
+  if (input2.perPictureAspectRatio && input2.perPictureAspectRatio !== "default" && input2.perPictureAspectRatio !== "smart") {
+    return { requestedRatio: input2.perPictureAspectRatio, smartApplied: false, reason: `Manual picture framing (${input2.perPictureAspectRatio}).`, uncertain: false };
+  }
+  if (input2.perPictureAspectRatio !== "smart" && input2.templateAspectRatio && input2.templateAspectRatio !== "default") {
+    return { requestedRatio: input2.templateAspectRatio, smartApplied: false, reason: `Fixed template shape (${input2.templateAspectRatio}).`, uncertain: false };
+  }
+  if (input2.perPictureAspectRatio !== "smart" && input2.globalAspectRatio && input2.globalAspectRatio !== "default" && input2.globalAspectRatio !== "smart") {
+    return { requestedRatio: input2.globalAspectRatio, smartApplied: false, reason: `Global shape setting (${input2.globalAspectRatio}).`, uncertain: false };
+  }
+  const smartWanted = input2.perPictureAspectRatio === "smart" || input2.globalAspectRatio === "smart";
+  if (!smartWanted) {
+    return { requestedRatio: undefined, smartApplied: false, reason: "Template or connection default.", uncertain: false };
+  }
+  if (isFlux3KleinSquareModel(input2.modelId)) {
+    return { requestedRatio: "1:1", smartApplied: true, reason: "Smart Framing: square-only model capability (1:1).", uncertain: false };
+  }
+  const caps = input2.capabilities;
+  const squareOnly = caps ? caps.ratios ? caps.ratios.every((r) => r === "1:1" || r === "auto") : caps.sizes.every((s) => computeOrientation(s) === "square") : false;
+  if (squareOnly) {
+    return { requestedRatio: "1:1", smartApplied: true, reason: "Smart Framing: endpoint publishes square output only (1:1).", uncertain: false };
+  }
+  const subjectCount = input2.subjectCount ?? 0;
+  const cat = input2.templateCategory ?? "";
+  const tid = input2.templateId ?? "";
+  const intent = input2.shotIntent ?? "";
+  let target = "1:1";
+  let reason = "Smart Framing: balanced 1:1 framing.";
+  if (cat === "environment" || cat === "wide" || cat === "establishing" || subjectCount >= 2 || /establishing|wide|panorama|ensemble|group|two-shot/i.test(`${tid} ${intent}`)) {
+    target = "16:9";
+    reason = "Smart Framing: wide 16:9 for environment or multi-subject blocking.";
+  } else if (cat === "object" || cat === "document" || /prop|object|document|detail/i.test(`${tid} ${intent}`)) {
+    target = "1:1";
+    reason = "Smart Framing: square 1:1 for prop or document detail.";
+  } else if (cat === "portrait" || subjectCount === 1 || /portrait|character|solo/i.test(`${tid} ${intent}`)) {
+    target = "9:16";
+    reason = "Smart Framing: vertical 9:16 for single-character portrait.";
+  }
+  if (!caps && !input2.modelId) {
+    return { requestedRatio: "1:1", smartApplied: true, reason: "Smart Framing: unknown model capability route; kept safe 1:1 default.", uncertain: true };
+  }
+  if (!caps) {
+    return { requestedRatio: target, smartApplied: true, reason: `${reason} (unverified model capabilities)`, uncertain: true };
+  }
+  const resolved = resolveImageOutputPlan({ capabilities: caps, requestedRatio: target, modelId: input2.modelId });
+  return {
+    requestedRatio: resolved.actualRatio ?? target,
+    smartApplied: true,
+    reason: resolved.actualRatio && resolved.actualRatio !== target ? `${reason} Adapted to supported ${resolved.actualRatio}.` : reason,
+    uncertain: false
+  };
+}
 var ImageOutputPlanSchema;
 var init_image_output_plan = __esm(() => {
   init_zod();
@@ -23764,7 +23829,10 @@ var init_image_output_plan = __esm(() => {
     parameters: exports_external.record(exports_external.string(), exports_external.unknown()),
     source: exports_external.enum(["live", "catalogue", "connection", "raw-override", "default"]),
     summary: exports_external.string().max(1024),
-    warnings: exports_external.array(exports_external.string().max(500))
+    warnings: exports_external.array(exports_external.string().max(500)),
+    framingMode: exports_external.enum(["smart", "manual", "default"]).optional(),
+    framingReason: exports_external.string().max(400).optional(),
+    uncertain: exports_external.boolean().optional()
   }).strict();
 });
 
@@ -37390,6 +37458,7 @@ var init_image_library = __esm(() => {
     excerpt: exports_external.string().max(600),
     rawFingerprint: id5.optional(),
     template: exports_external.string().max(256).optional(),
+    location: exports_external.string().max(200).optional(),
     role: exports_external.enum(["scene", "background", "portrait"]).default("scene"),
     characters: exports_external.array(exports_external.string().max(160)).max(24).optional(),
     caption: exports_external.string().max(300).optional(),
@@ -39096,6 +39165,8 @@ function collect(record2) {
     const template = request?.imagePromptMetadata?.template ?? cue?.imageTemplate;
     const characters = cueCharacters(cue, scene);
     const caption = (cue?.resolvedAttire || cue?.attire || template?.name || "").trim().slice(0, 300);
+    const sceneForParagraph = record2.plan.scenes.filter((s) => job.paragraphIndex >= s.startParagraph).at(-1) ?? record2.plan.scenes[0];
+    const locationName = sceneForParagraph?.environment?.location?.trim().slice(0, 200);
     const parsed = SavedLibraryImageSchema.safeParse({
       key: record2.plan.key,
       imageId: job.imageId,
@@ -39103,6 +39174,7 @@ function collect(record2) {
       paragraphIndex: job.paragraphIndex,
       createdAt: job.generatedAt ?? record2.updatedAt,
       excerpt: (record2.plan.paragraphs[job.paragraphIndex]?.text ?? "").slice(0, 600),
+      ...locationName ? { location: locationName } : {},
       ...record2.source ? { rawFingerprint: record2.source.rawFingerprint } : {},
       role: template?.category === "portrait" ? "portrait" : template?.category === "environment" ? "background" : "scene",
       ...template ? { template: template.name } : {},
@@ -40467,7 +40539,7 @@ function normalizeImageOutputRatio(value) {
 }
 var IMAGE_OUTPUT_RATIOS;
 var init_image_output = __esm(() => {
-  IMAGE_OUTPUT_RATIOS = ["default", "1:1", "9:16", "16:9", "3:4", "4:3", "2:3", "3:2"];
+  IMAGE_OUTPUT_RATIOS = ["default", "smart", "1:1", "9:16", "16:9", "3:4", "4:3", "2:3", "3:2"];
 });
 
 // src/shared/context-sources.ts
@@ -40577,7 +40649,7 @@ var init_speech_config = __esm(() => {
 });
 
 // src/shared/rehearsal-presets.ts
-var name, RehearsalLookSchema, RehearsalPresetSchema, REHEARSAL_PRESET_LIMIT = 12, RehearsalCommandSchema, RehearsalRequestSchema;
+var name, RehearsalLookSchema, RehearsalPresetSchema, REHEARSAL_PRESET_LIMIT = 12, STAGE_CROP_LIMIT = 64, StageCropPointSchema, RehearsalCommandSchema, RehearsalRequestSchema;
 var init_rehearsal_presets = __esm(() => {
   init_zod();
   name = exports_external.string().trim().min(1).max(48);
@@ -40587,10 +40659,19 @@ var init_rehearsal_presets = __esm(() => {
     captionOpacity: exports_external.number().min(0).max(1)
   }).strict();
   RehearsalPresetSchema = RehearsalLookSchema.extend({ name }).strict();
+  StageCropPointSchema = exports_external.object({
+    x: exports_external.number().min(0).max(100),
+    y: exports_external.number().min(0).max(100)
+  }).strict();
   RehearsalCommandSchema = exports_external.discriminatedUnion("action", [
     exports_external.object({ action: exports_external.literal("save"), preset: RehearsalPresetSchema }).strict(),
     exports_external.object({ action: exports_external.literal("apply"), name }).strict(),
-    exports_external.object({ action: exports_external.literal("remove"), name }).strict()
+    exports_external.object({ action: exports_external.literal("remove"), name }).strict(),
+    exports_external.object({
+      action: exports_external.literal("set_stage_crop"),
+      imageId: exports_external.string().trim().min(1).max(256),
+      focalPoint: StageCropPointSchema.nullable()
+    }).strict()
   ]);
   RehearsalRequestSchema = exports_external.object({
     type: exports_external.literal("vn_rehearsal_preset"),
@@ -40607,6 +40688,15 @@ function normalizeReaderPreferences(value) {
     const parsed = RehearsalPresetSchema.safeParse(value2);
     return parsed.success ? [parsed.data] : [];
   }) : [];
+  const rawCrops = input2.stageCrops && typeof input2.stageCrops === "object" && !Array.isArray(input2.stageCrops) ? Object.entries(input2.stageCrops).slice(0, STAGE_CROP_LIMIT) : [];
+  const stageCrops = {};
+  for (const [key, val] of rawCrops) {
+    if (!key || key.length > 256)
+      continue;
+    const parsed = StageCropPointSchema.safeParse(val);
+    if (parsed.success)
+      stageCrops[key] = parsed.data;
+  }
   return {
     adjustableSheetEnabled: input2.adjustableSheetEnabled === true,
     layout: input2.layout === "image-first" ? "image-first" : "overlay",
@@ -40631,10 +40721,27 @@ function normalizeReaderPreferences(value) {
     virtualCameraEnabled: input2.virtualCameraEnabled !== undefined ? input2.virtualCameraEnabled === true : DEFAULT_READER_PREFERENCES.virtualCameraEnabled ?? true,
     confidantCutInsEnabled: input2.confidantCutInsEnabled !== undefined ? input2.confidantCutInsEnabled === true : DEFAULT_READER_PREFERENCES.confidantCutInsEnabled ?? true,
     adaptiveTint: input2.adaptiveTint !== undefined ? input2.adaptiveTint === true : DEFAULT_READER_PREFERENCES.adaptiveTint ?? true,
-    ...savedLooks.length ? { rehearsalPresets: savedLooks } : {}
+    ...savedLooks.length ? { rehearsalPresets: savedLooks } : {},
+    ...Object.keys(stageCrops).length ? { stageCrops } : {}
   };
 }
 function changeRehearsalPreset(preferences, command) {
+  if (command.action === "set_stage_crop") {
+    const nextCrops = { ...preferences.stageCrops ?? {} };
+    if (command.focalPoint === null) {
+      delete nextCrops[command.imageId];
+    } else {
+      delete nextCrops[command.imageId];
+      const keys = Object.keys(nextCrops);
+      if (keys.length >= STAGE_CROP_LIMIT)
+        delete nextCrops[keys[0]];
+      nextCrops[command.imageId] = command.focalPoint;
+    }
+    return {
+      ...preferences,
+      ...Object.keys(nextCrops).length ? { stageCrops: nextCrops } : { stageCrops: undefined }
+    };
+  }
   const presets = preferences.rehearsalPresets ?? [];
   const name2 = (command.action === "save" ? command.preset.name : command.name).toLowerCase();
   const saved = presets.find((preset) => preset.name.toLowerCase() === name2);
@@ -48384,6 +48491,17 @@ async function requestPlannerOutput(spindle2, input2, paragraphText, visualConte
   if (input2.usage)
     addPlannerTokens(input2.usage, response?.usage);
   const rawContent = extractResponseContent(response);
+  const responseRecord = response && typeof response === "object" ? response : {};
+  const responseReasoning = typeof responseRecord.reasoning === "string" && responseRecord.reasoning.trim().length > 0 ? responseRecord.reasoning.trim() : undefined;
+  if (responseReasoning) {
+    try {
+      input2.onPreparationProgress?.({
+        stageId: "planner",
+        stageLabel: "Building scenes, cast & camera",
+        reasoning: responseReasoning
+      });
+    } catch {}
+  }
   const debug = plannerDebugLogger(spindle2, input2.config, plannerDebugScope(input2));
   if (debug.enabled) {
     const record3 = response && typeof response === "object" ? response : {};
@@ -49154,6 +49272,9 @@ async function planTurn(spindle2, input2) {
   try {
     input2.onNarrativePrepared?.(narrative.paragraphs.map((paragraph) => paragraph.text));
   } catch {}
+  try {
+    input2.onPreparationProgress?.({ stageId: "context", stageLabel: "Loading cast, lore & context" });
+  } catch {}
   const [visualContext, storyDNAResult] = await Promise.all([
     loadVisualContext(spindle2, {
       chatId: input2.chatId,
@@ -49299,6 +49420,13 @@ Card role: scenario/world/narrator. The card title is a wrapper, not a drawable 
   for (let attempt = 1;!useContinuation && attempt <= PLANNER_ATTEMPTS; attempt += 1) {
     throwIfAborted(input2.signal);
     try {
+      try {
+        input2.onPreparationProgress?.({
+          stageId: "planner",
+          stageLabel: attempt > 1 ? `Retrying scene planner (attempt ${attempt})` : "Planning scenes, cast & camera",
+          ...plannerConnection?.model ? { detail: plannerConnection.model } : {}
+        });
+      } catch {}
       planner = await requestPlannerOutput(spindle2, input2, paragraphText, visualContext, plannerConnection, seedRegistry, promptParagraphs.length, retryFeedback, loadedStoryDnaSet);
       throwIfAborted(input2.signal);
       if (narrative.paragraphs.length > 0) {
@@ -54810,6 +54938,97 @@ async function saveBackdropArt(api2, chatId, entry, userId) {
     }
   });
 }
+async function approveLocationArt(api2, chatId, entry, userId) {
+  const location = entry.location.trim();
+  const imageId = entry.imageId.trim();
+  if (!location || !imageId)
+    return false;
+  return runLocked(api2, chatId, userId, async () => {
+    try {
+      const index = await loadSceneArtIndex(api2, chatId, userId);
+      const now = new Date().toISOString();
+      const locationKey = location.toLowerCase().slice(0, 160);
+      for (const candidate of index.entries) {
+        if (candidate.locationKey === locationKey && candidate.imageId !== imageId) {
+          delete candidate.approvedMode;
+        }
+      }
+      const existing = index.entries.find((candidate) => candidate.locationKey === locationKey && candidate.imageId === imageId);
+      if (existing) {
+        existing.approvedMode = entry.mode;
+        existing.lastUsedAt = now;
+      } else {
+        index.entries.push({
+          backdropDigest: entry.backdropDigest?.trim() || `approved:${locationKey.slice(0, 48)}`,
+          locationKey,
+          location: location.slice(0, 200),
+          imageId,
+          approvedMode: entry.mode,
+          createdAt: now,
+          lastUsedAt: now
+        });
+        if (index.entries.length > MAX_SCENE_ART_ENTRIES) {
+          index.entries.sort((a, b) => Number(Boolean(b.approvedMode)) - Number(Boolean(a.approvedMode)) || b.lastUsedAt.localeCompare(a.lastUsedAt));
+          index.entries = index.entries.slice(0, MAX_SCENE_ART_ENTRIES);
+        }
+      }
+      await api2.userStorage.setJson(indexPath(chatId), SceneArtIndexSchema.parse(index), storageOpts(userId));
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+async function clearApprovedLocationArt(api2, chatId, location, userId) {
+  const locationKey = location.trim().toLowerCase().slice(0, 160);
+  if (!locationKey)
+    return false;
+  return runLocked(api2, chatId, userId, async () => {
+    try {
+      const index = await loadSceneArtIndex(api2, chatId, userId);
+      let changed = false;
+      for (const candidate of index.entries) {
+        if (candidate.locationKey === locationKey && candidate.approvedMode) {
+          delete candidate.approvedMode;
+          changed = true;
+        }
+      }
+      if (changed) {
+        await api2.userStorage.setJson(indexPath(chatId), SceneArtIndexSchema.parse(index), storageOpts(userId));
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+async function findApprovedLocationArt(api2, chatId, location, userId) {
+  const locationKey = location.trim().toLowerCase().slice(0, 160);
+  if (!locationKey)
+    return null;
+  const index = await loadSceneArtIndex(api2, chatId, userId);
+  const approved = index.entries.filter((entry) => entry.locationKey === locationKey && Boolean(entry.approvedMode)).sort((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt))[0];
+  if (!approved || !approved.approvedMode)
+    return null;
+  try {
+    const image = await api2.images.get(approved.imageId, userId);
+    if (image) {
+      return {
+        status: "ready",
+        imageId: approved.imageId,
+        imageUrl: `/api/v1/images/${encodeURIComponent(approved.imageId)}`,
+        mode: approved.approvedMode,
+        location: approved.location
+      };
+    }
+  } catch {}
+  return {
+    status: "missing",
+    imageId: approved.imageId,
+    mode: approved.approvedMode,
+    location: approved.location
+  };
+}
 var MAX_SCENE_ART_ENTRIES = 64, SceneArtEntrySchema, SceneArtIndexSchema, runtimes3;
 var init_scene_art_index = __esm(() => {
   init_zod();
@@ -54820,6 +55039,7 @@ var init_scene_art_index = __esm(() => {
     locationKey: exports_external.string().min(1).max(160),
     location: exports_external.string().min(1).max(200),
     imageId: exports_external.string().min(1).max(256),
+    approvedMode: exports_external.enum(["reuse", "reference"]).optional(),
     createdAt: exports_external.string().min(1),
     lastUsedAt: exports_external.string().min(1)
   }).strict();
@@ -55934,6 +56154,8 @@ function isFrontendRequest(value) {
     return SetCardRoleRequestSchema.safeParse(value).success;
   if (value.type === "vn_delete_image")
     return DeleteImageRequestSchema.safeParse(value).success;
+  if (value.type === "vn_set_location_art")
+    return SetLocationArtRequestSchema.safeParse(value).success;
   if (value.type === "vn_generate_document_image")
     return GenerateDocumentImageRequestSchema.safeParse(value).success;
   if (value.type === "vn_get_turn_snapshot")
@@ -55951,9 +56173,10 @@ function isFrontendRequest(value) {
     return ReadingPositionSchema.safeParse(value.position).success;
   return typeof value.type === "string" && String(value.type).startsWith("vn_");
 }
-var recoveryScope, CorrectImageSubjectRequestSchema, SetCardRoleRequestSchema, ReplanTurnRequestSchema, ContextSourcesRequestSchema, RecoverImagesRequestSchema, imageOperationScope, imageOperationEdits, imagePromptOperation, RewriteImagePromptRequestSchema, ManualLightingSchema, PrepareImageRequestSchema, RestorePreviousImageRequestSchema, DeleteImageRequestSchema, GenerateDocumentImageRequestSchema, REFERENCE_IMAGE_MAX_BYTES, REFERENCE_IMAGE_MIMES;
+var recoveryScope, CorrectImageSubjectRequestSchema, SetCardRoleRequestSchema, ReplanTurnRequestSchema, ContextSourcesRequestSchema, RecoverImagesRequestSchema, imageOperationScope, imageOperationEdits, imagePromptOperation, RewriteImagePromptRequestSchema, ManualLightingSchema, PrepareImageRequestSchema, RestorePreviousImageRequestSchema, DeleteImageRequestSchema, SetLocationArtRequestSchema, GenerateDocumentImageRequestSchema, REFERENCE_IMAGE_MAX_BYTES, REFERENCE_IMAGE_MIMES;
 var init_protocol = __esm(() => {
   init_turn_key();
+  init_image_output();
   init_story_dna();
   init_character_dna_workflow();
   init_image_retries();
@@ -55981,9 +56204,17 @@ var init_protocol = __esm(() => {
     keyLightDirection: exports_external.enum(["left", "right", "backlit", "overhead", "ambient"]).optional(),
     mood: exports_external.string().trim().max(64).optional()
   }).strict();
-  PrepareImageRequestSchema = exports_external.object({ type: exports_external.literal("vn_prepare_image"), ...imageOperationScope, jobId: exports_external.string().min(1).max(200), directorScope: exports_external.object({ swipeId: exports_external.number().int().nonnegative(), revision: exports_external.number().int().nonnegative(), paragraphIndex: exports_external.number().int().nonnegative(), imageId: exports_external.string().min(1).max(256).optional() }).strict().optional(), templateId: exports_external.string().min(1).max(100).optional(), ...imagePromptOperation, regeneratePrompt: exports_external.boolean().optional(), promptOperation: exports_external.enum(["rewrite", "enrich"]).optional(), reframe: exports_external.boolean().optional(), relight: exports_external.boolean().optional(), lockContinuity: exports_external.boolean().optional(), styleId: exports_external.string().max(100).optional(), fitToModel: exports_external.boolean().optional(), model: exports_external.string().max(200).optional(), connectionId: exports_external.string().max(200).optional(), quickGenerate: exports_external.boolean().optional(), manualCamera: exports_external.object({ shotSize: exports_external.string().optional(), angle: exports_external.string().optional(), lensFeel: exports_external.string().optional(), composition: exports_external.string().optional(), depth: exports_external.string().optional(), dialogueSafeArea: exports_external.enum(["auto", "always", "off"]).optional(), focalPoint: exports_external.object({ x: exports_external.number().min(0).max(100), y: exports_external.number().min(0).max(100) }).strict().optional() }).strict().optional(), manualLighting: ManualLightingSchema.optional() }).strict();
+  PrepareImageRequestSchema = exports_external.object({ type: exports_external.literal("vn_prepare_image"), ...imageOperationScope, jobId: exports_external.string().min(1).max(200), directorScope: exports_external.object({ swipeId: exports_external.number().int().nonnegative(), revision: exports_external.number().int().nonnegative(), paragraphIndex: exports_external.number().int().nonnegative(), imageId: exports_external.string().min(1).max(256).optional() }).strict().optional(), templateId: exports_external.string().min(1).max(100).optional(), ...imagePromptOperation, regeneratePrompt: exports_external.boolean().optional(), promptOperation: exports_external.enum(["rewrite", "enrich"]).optional(), reframe: exports_external.boolean().optional(), relight: exports_external.boolean().optional(), lockContinuity: exports_external.boolean().optional(), styleId: exports_external.string().max(100).optional(), fitToModel: exports_external.boolean().optional(), model: exports_external.string().max(200).optional(), connectionId: exports_external.string().max(200).optional(), aspectRatio: exports_external.enum(IMAGE_OUTPUT_RATIOS).optional(), quickGenerate: exports_external.boolean().optional(), manualCamera: exports_external.object({ shotSize: exports_external.string().optional(), angle: exports_external.string().optional(), lensFeel: exports_external.string().optional(), composition: exports_external.string().optional(), depth: exports_external.string().optional(), dialogueSafeArea: exports_external.enum(["auto", "always", "off"]).optional(), focalPoint: exports_external.object({ x: exports_external.number().min(0).max(100), y: exports_external.number().min(0).max(100) }).strict().optional() }).strict().optional(), manualLighting: ManualLightingSchema.optional() }).strict();
   RestorePreviousImageRequestSchema = exports_external.object({ type: exports_external.literal("vn_restore_previous_image"), ...imageOperationScope, swipeId: exports_external.number().int().nonnegative().nullable(), revision: exports_external.number().int().nonnegative(), jobId: exports_external.string().min(1).max(200), versionId: exports_external.string().min(1).max(256) }).strict();
   DeleteImageRequestSchema = exports_external.object({ type: exports_external.literal("vn_delete_image"), chatId: exports_external.string().min(1).max(256), imageId: exports_external.string().min(1).max(256).optional(), imageUrl: exports_external.string().min(1).max(2048).optional(), jobId: exports_external.string().min(1).max(256).optional() }).strict();
+  SetLocationArtRequestSchema = exports_external.object({
+    type: exports_external.literal("vn_set_location_art"),
+    chatId: exports_external.string().min(1).max(256),
+    requestId: exports_external.string().min(1).max(160),
+    location: exports_external.string().trim().min(1).max(200),
+    imageId: exports_external.string().trim().min(1).max(256),
+    mode: exports_external.enum(["reuse", "reference", "clear"])
+  }).strict();
   GenerateDocumentImageRequestSchema = exports_external.object({
     type: exports_external.literal("vn_generate_document_image"),
     chatId: exports_external.string().min(1).max(200),
@@ -56855,10 +57086,25 @@ function computeDeterministicV2Plan(input2) {
   const compiled = compileTemplateCue(config2, scene, cue, characterAppearance, characterDNALibrary, storyDNASet);
   const brief = { ...compiled.brief };
   delete brief.subjectPreparation;
-  const outputPlan = resolveImageOutputPlan({
-    requestedRatio: config2.imageOutputAspectRatio !== "default" ? config2.imageOutputAspectRatio : cue.imageTemplate?.outputAspectRatio === "9:16" ? "9:16" : undefined,
+  const smartFraming = selectSmartFramingRatio({
+    globalAspectRatio: config2.imageOutputAspectRatio,
+    templateAspectRatio: cue.imageTemplate?.outputAspectRatio,
+    templateCategory: cue.imageTemplate?.category,
+    templateId: cue.imageTemplate?.id,
+    shotIntent: cue.shotHint?.intent,
+    subjectCount: cue.ensembleSubjects?.length ?? (cue.characterId ? 1 : 0),
     modelId: config2.imageModel
   });
+  const baseOutputPlan = resolveImageOutputPlan({
+    requestedRatio: smartFraming.requestedRatio,
+    modelId: config2.imageModel
+  });
+  const outputPlan = {
+    ...baseOutputPlan,
+    framingMode: smartFraming.smartApplied ? "smart" : smartFraming.requestedRatio ? "manual" : "default",
+    framingReason: smartFraming.reason,
+    ...smartFraming.uncertain ? { uncertain: true } : {}
+  };
   const styleDNA = resolveStyleDNA(config2, cue.imageTemplate?.cameraPolicy === "fixed" ? cue.imageTemplate.id : config2.selectedSharedStyleId).styleDNA;
   const shotSpec = resolveShotSpec({
     brief,
@@ -57350,6 +57596,14 @@ async function prepareAssetJobs(spindle2, plan, config2, characterAppearance, ca
         if (persisted) {
           candidates.push(locationArtJob(plan, cue, persisted, backdropDigest));
           continue;
+        }
+        const approvedLook = scene?.environment?.location ? await findApprovedLocationArt(spindle2, plan.key.chatId, scene.environment.location, userId).catch(() => null) : null;
+        if (approvedLook?.status === "ready" && approvedLook.mode === "reuse") {
+          candidates.push(locationArtJob(plan, cue, approvedLook, backdropDigest));
+          continue;
+        }
+        if (approvedLook?.status === "missing") {
+          spindle2.log.warn(`Approved look for "${approvedLook.location}" (${approvedLook.imageId}) is missing from storage; falling back to fresh generation.`);
         }
       }
       candidates.push(job);
@@ -57995,9 +58249,35 @@ async function generateAssets(spindle2, plan, initialJobs, config2, signal, onUp
               return rewriteImagePrompt(spindle2, request, metadataFor(selectedCue), config2, userId, jobSignal, mode, pinnedClauses);
             };
             const enrichFor = (selectedCue) => (request, guidance2, pinnedClauses) => enrichImagePrompt(spindle2, request, metadataFor(selectedCue), config2, userId, jobSignal, guidance2, pinnedClauses);
-            frozen.parameters = modelOutputParameters(selected?.provider ?? provider, frozen.model, globalOutputParameters(config2.imageOutputAspectRatio, selected?.provider ?? provider, frozen.model, frozen.parameters ?? {}));
             frozen.promptProfile = await loadImagePromptProfile(spindle2, config2, selected?.provider ?? provider, frozen.model);
-            frozen = prepareCapabilityOutput(frozen, config2.imageOutputAspectRatio !== "default" ? config2.imageOutputAspectRatio : cue.imageTemplate?.outputAspectRatio === "9:16" ? "9:16" : undefined, config2.automaticImagePromptSettings && isFluxKleinModel(frozen.model) ? "standard" : config2.imageResolutionPreference);
+            const frozenFraming = selectSmartFramingRatio({
+              globalAspectRatio: config2.imageOutputAspectRatio,
+              templateAspectRatio: cue.imageTemplate?.outputAspectRatio,
+              templateCategory: cue.imageTemplate?.category,
+              templateId: cue.imageTemplate?.id,
+              shotIntent: cue.shotHint?.intent,
+              subjectCount: cue.ensembleSubjects?.length ?? (cue.characterId ? 1 : 0),
+              parameters: frozen.parameters,
+              capabilities: frozen.promptProfile?.output,
+              modelId: frozen.model
+            });
+            const frozenTargetRatio = config2.imageOutputAspectRatio === "smart" ? frozenFraming.smartApplied ? frozenFraming.requestedRatio ?? "default" : "default" : config2.imageOutputAspectRatio;
+            frozen.parameters = modelOutputParameters(selected?.provider ?? provider, frozen.model, globalOutputParameters(frozenTargetRatio, selected?.provider ?? provider, frozen.model, frozen.parameters ?? {}));
+            frozen = prepareCapabilityOutput(frozen, frozenFraming.requestedRatio, config2.automaticImagePromptSettings && isFluxKleinModel(frozen.model) ? "standard" : config2.imageResolutionPreference);
+            const resolvedFrozenPlan = resolveImageOutputPlan({
+              capabilities: frozen.promptProfile?.output,
+              parameters: frozen.parameters,
+              requestedRatio: frozenFraming.requestedRatio,
+              resolutionPreference: config2.automaticImagePromptSettings && isFluxKleinModel(frozen.model) ? "standard" : config2.imageResolutionPreference,
+              source: frozen.promptProfile?.outputSource === "live" ? "live" : frozen.promptProfile?.outputSource === "catalogue" ? "catalogue" : "fallback",
+              modelId: frozen.model
+            });
+            frozen.outputPlan = {
+              ...resolvedFrozenPlan,
+              framingMode: frozenFraming.smartApplied ? "smart" : frozenFraming.requestedRatio ? "manual" : "default",
+              framingReason: frozenFraming.reason,
+              ...frozenFraming.uncertain ? { uncertain: true } : {}
+            };
             if (config2.imagePromptEngineVersion === 2 && cue.imageTemplate) {
               const previousSceneShot = priorSceneShot && startedOrDoneJobIds.has(priorSceneShot.jobId) ? await priorSceneShot.promise : undefined;
               const profileV2 = await loadImagePromptProfileV2(spindle2, config2, selected?.provider ?? provider, frozen.model, frozen.parameters);
@@ -58130,9 +58410,36 @@ async function generateAssets(spindle2, plan, initialJobs, config2, signal, onUp
                 };
                 if (!effectiveModel)
                   delete request.model;
-                request.parameters = modelOutputParameters(effectiveProvider, request.model, globalOutputParameters(latestConfig.imageOutputAspectRatio, effectiveProvider, request.model, request.parameters ?? {}));
                 request.promptProfile = await loadImagePromptProfile(spindle2, latestConfig, effectiveProvider, request.model);
-                const preparedRequest = prepareCapabilityOutput(request, latestConfig.imageOutputAspectRatio !== "default" ? latestConfig.imageOutputAspectRatio : nextCue.imageTemplate?.outputAspectRatio === "9:16" ? "9:16" : undefined, latestConfig.automaticImagePromptSettings && isFluxKleinModel(request.model) ? "standard" : latestConfig.imageResolutionPreference);
+                const rebuildFraming = selectSmartFramingRatio({
+                  globalAspectRatio: latestConfig.imageOutputAspectRatio,
+                  perPictureAspectRatio: options3?.aspectRatio,
+                  templateAspectRatio: nextCue.imageTemplate?.outputAspectRatio,
+                  templateCategory: nextCue.imageTemplate?.category,
+                  templateId: nextCue.imageTemplate?.id,
+                  shotIntent: nextCue.shotHint?.intent,
+                  subjectCount: nextCue.ensembleSubjects?.length ?? (nextCue.characterId ? 1 : 0),
+                  parameters: request.parameters,
+                  capabilities: request.promptProfile?.output,
+                  modelId: request.model
+                });
+                const rebuildTargetRatio = options3?.aspectRatio && options3.aspectRatio !== "default" ? rebuildFraming.requestedRatio ?? "default" : latestConfig.imageOutputAspectRatio === "smart" ? rebuildFraming.smartApplied ? rebuildFraming.requestedRatio ?? "default" : "default" : latestConfig.imageOutputAspectRatio;
+                request.parameters = modelOutputParameters(effectiveProvider, request.model, globalOutputParameters(rebuildTargetRatio, effectiveProvider, request.model, request.parameters ?? {}));
+                const preparedRequest = prepareCapabilityOutput(request, rebuildFraming.requestedRatio, latestConfig.automaticImagePromptSettings && isFluxKleinModel(request.model) ? "standard" : latestConfig.imageResolutionPreference);
+                const resolvedRebuildPlan = resolveImageOutputPlan({
+                  capabilities: request.promptProfile?.output,
+                  parameters: preparedRequest.parameters,
+                  requestedRatio: rebuildFraming.requestedRatio,
+                  resolutionPreference: latestConfig.automaticImagePromptSettings && isFluxKleinModel(request.model) ? "standard" : latestConfig.imageResolutionPreference,
+                  source: request.promptProfile?.outputSource === "live" ? "live" : request.promptProfile?.outputSource === "catalogue" ? "catalogue" : "fallback",
+                  modelId: request.model
+                });
+                preparedRequest.outputPlan = {
+                  ...resolvedRebuildPlan,
+                  framingMode: rebuildFraming.smartApplied ? "smart" : rebuildFraming.requestedRatio ? "manual" : "default",
+                  framingReason: rebuildFraming.reason,
+                  ...rebuildFraming.uncertain ? { uncertain: true } : {}
+                };
                 const nextMetadata = metadataFor(nextCue, relightScene);
                 if (latestConfig.imagePromptEngineVersion === 2) {
                   const profileV2 = await loadImagePromptProfileV2(spindle2, latestConfig, effectiveProvider, request.model, request.parameters);
@@ -60189,6 +60496,12 @@ init_presentation_rules2();
 
 // src/shared/preparation-preview.ts
 init_zod();
+var PreparationStageSchema = exports_external.object({
+  id: exports_external.string().min(1).max(40),
+  label: exports_external.string().min(1).max(120),
+  status: exports_external.enum(["pending", "active", "done"]),
+  detail: exports_external.string().max(240).optional()
+}).strict();
 var NarrativePreviewSchema = exports_external.object({
   type: exports_external.literal("vn_narrative_preview"),
   chatId: exports_external.string().min(1).max(256),
@@ -60196,7 +60509,10 @@ var NarrativePreviewSchema = exports_external.object({
   swipeId: exports_external.number().int().nonnegative(),
   sourceFingerprint: exports_external.string().min(1).max(256),
   sessionId: exports_external.string().min(1).max(256),
-  paragraphs: exports_external.array(exports_external.string().min(1).max(20000)).min(1).max(256)
+  paragraphs: exports_external.array(exports_external.string().min(1).max(20000)).min(1).max(256),
+  stageLabel: exports_external.string().min(1).max(160).optional(),
+  stages: exports_external.array(PreparationStageSchema).max(8).optional(),
+  reasoning: exports_external.string().max(40000).optional()
 }).strict().refine((value) => value.paragraphs.reduce((size, text3) => size + text3.length, 0) <= 200000);
 
 // src/backend/runtime/reference-history.ts
@@ -61593,6 +61909,7 @@ async function readBranchChronicle(api2, input2, userId, viewFor) {
 
 // src/backend/runtime/controller.ts
 init_reader_preferences();
+init_scene_art_index();
 init_system_one();
 init_audio_catalog();
 init_storage();
@@ -62965,7 +63282,7 @@ async function prepareSingleImageUnlocked(spindle2, request, userId, quick) {
   if (!isCurrent())
     return;
   spindle2.sendToFrontend({ type: "vn_turn", turn: view }, userId);
-  const rebuildOpts = request.type === "vn_prepare_image" && (request.reframe || request.relight || request.lockContinuity || request.manualLighting || request.styleId || request.fitToModel || request.model || request.connectionId || request.manualCamera) ? { ...request.reframe !== undefined ? { reframe: request.reframe } : {}, ...request.relight !== undefined ? { relight: request.relight } : {}, ...request.lockContinuity !== undefined ? { lockContinuity: request.lockContinuity } : {}, ...request.manualLighting !== undefined ? { manualLighting: request.manualLighting } : {}, ...request.styleId !== undefined ? { styleId: request.styleId } : {}, ...request.fitToModel !== undefined ? { fitToModel: request.fitToModel } : {}, ...request.model !== undefined ? { model: request.model } : {}, ...request.connectionId !== undefined ? { connectionId: request.connectionId } : {}, ...request.manualCamera !== undefined ? { manualCamera: request.manualCamera } : {} } : undefined;
+  const rebuildOpts = request.type === "vn_prepare_image" && (request.reframe || request.relight || request.lockContinuity || request.manualLighting || request.styleId || request.fitToModel || request.model || request.connectionId || request.aspectRatio || request.manualCamera) ? { ...request.reframe !== undefined ? { reframe: request.reframe } : {}, ...request.relight !== undefined ? { relight: request.relight } : {}, ...request.lockContinuity !== undefined ? { lockContinuity: request.lockContinuity } : {}, ...request.manualLighting !== undefined ? { manualLighting: request.manualLighting } : {}, ...request.styleId !== undefined ? { styleId: request.styleId } : {}, ...request.fitToModel !== undefined ? { fitToModel: request.fitToModel } : {}, ...request.model !== undefined ? { model: request.model } : {}, ...request.connectionId !== undefined ? { connectionId: request.connectionId } : {}, ...request.aspectRatio !== undefined ? { aspectRatio: request.aspectRatio } : {}, ...request.manualCamera !== undefined ? { manualCamera: request.manualCamera } : {} } : undefined;
   await startAssets(spindle2, next, path3, userId, { onlyJobId: job.jobId, bypassJobIds: [job.jobId], ...quick || request.type === "vn_prepare_image" && !directorScope && request.quickGenerate ? { quickGenerate: true } : {}, ...request.type === "vn_prepare_image" && request.edits ? { initialEdits: request.edits } : {}, ...request.type === "vn_prepare_image" && (request.regeneratePrompt === true || request.promptOperation) ? { regeneratePrompt: true, ...request.promptOperation ? { promptOperation: request.promptOperation } : {}, ...request.guidance ? { guidance: request.guidance } : {}, ...request.pinnedClauses?.length ? { pinnedClauses: request.pinnedClauses } : {} } : {}, ...rebuildOpts ? { rebuild: rebuildOpts } : {} });
 }
 async function processAssistantMessage(spindle2, chatId, message, content2, userId, options3) {
@@ -63107,16 +63424,63 @@ async function processAssistantMessage(spindle2, chatId, message, content2, user
     }
     if (operation.controller.signal.aborted || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch)
       return;
+    const storyReasoningMatches = [...resolved.matchAll(/<(think|reasoning)\b[^>]*>([\s\S]*?)<\/\1>/gi)].map((match) => match[2]?.trim() ?? "").filter(Boolean);
+    let latestReasoning = storyReasoningMatches.length ? storyReasoningMatches.join(`
+
+`).slice(0, 39000) : undefined;
+    let preparedParagraphs = null;
+    const preparationStages = [
+      { id: "narrative", label: "Parse reply & prose", status: "done" },
+      { id: "context", label: "Load cast, lore & context", status: "pending" },
+      { id: "planner", label: "Plan scenes, cast & camera", status: "pending" }
+    ];
+    const sendPreparationPreview = (stageLabel) => {
+      if (earlyPreviewSent || !preparedParagraphs?.length)
+        return;
+      const sessionId = preparationSessions.get(intakeKey) ?? "__open__";
+      if (operation.controller.signal.aborted || !views.isOpen(userId, chatId) || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch)
+        return;
+      const preview = NarrativePreviewSchema.safeParse({
+        type: "vn_narrative_preview",
+        chatId,
+        messageId: message.id,
+        swipeId: message.swipe_id ?? 0,
+        sourceFingerprint: fingerprint,
+        sessionId,
+        paragraphs: [...preparedParagraphs],
+        ...stageLabel ? { stageLabel } : {},
+        stages: preparationStages.map((stage) => ({ ...stage })),
+        ...latestReasoning ? { reasoning: latestReasoning } : {}
+      });
+      if (preview.success)
+        spindle2.sendToFrontend(preview.data, userId);
+    };
     const result = await planTurn(spindle2, {
       onNarrativePrepared: (paragraphs) => {
-        if (earlyPreviewSent)
-          return;
-        const sessionId = preparationSessions.get(intakeKey) ?? "__open__";
-        if (operation.controller.signal.aborted || !views.isOpen(userId, chatId) || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch)
-          return;
-        const preview = NarrativePreviewSchema.safeParse({ type: "vn_narrative_preview", chatId, messageId: message.id, swipeId: message.swipe_id ?? 0, sourceFingerprint: fingerprint, sessionId, paragraphs });
-        if (preview.success)
-          spindle2.sendToFrontend(preview.data, userId);
+        preparedParagraphs = paragraphs;
+        sendPreparationPreview("Reply ready \xB7 preparing scene");
+      },
+      onPreparationProgress: (event) => {
+        if (event.reasoning) {
+          latestReasoning = latestReasoning && !latestReasoning.includes(event.reasoning) ? `${latestReasoning}
+
+[Planner]
+${event.reasoning}`.slice(0, 39000) : event.reasoning.slice(0, 39000);
+        }
+        const activeIndex = preparationStages.findIndex((stage) => stage.id === event.stageId);
+        if (activeIndex >= 0) {
+          for (let i = 0;i < preparationStages.length; i += 1) {
+            const stage = preparationStages[i];
+            if (i < activeIndex)
+              stage.status = "done";
+            else if (i === activeIndex) {
+              stage.status = "active";
+              if (event.detail)
+                stage.detail = event.detail.slice(0, 240);
+            }
+          }
+        }
+        sendPreparationPreview(event.stageLabel);
       },
       signal: operation.controller.signal,
       chatId,
@@ -64182,6 +64546,47 @@ async function handleFrontendMessage(spindle2, request, userId) {
         chatId: request.chatId,
         requestId: request.requestId,
         preferences: config2.readerPreferences
+      }, userId);
+      return;
+    }
+    case "vn_set_location_art": {
+      if (!await spindle2.chats.get(request.chatId, userId))
+        throw new Error("This chat is unavailable.");
+      const config2 = await loadConfig(spindle2, userId);
+      let note;
+      if (request.mode === "clear") {
+        await clearApprovedLocationArt(spindle2, request.chatId, request.location, userId);
+        note = `Cleared approved look for ${request.location}.`;
+      } else {
+        const storedImage = await spindle2.images.get(request.imageId, userId).catch(() => null);
+        if (!storedImage) {
+          throw new Error("This saved image is no longer available in storage.");
+        }
+        const saved = await approveLocationArt(spindle2, request.chatId, {
+          location: request.location,
+          imageId: request.imageId,
+          mode: request.mode
+        }, userId);
+        if (!saved)
+          throw new Error("Could not save the approved look for this place.");
+        if (request.mode === "reference") {
+          const connId = config2.imageConnectionId?.split("::")[0];
+          const conn = connId && typeof spindle2.imageGen?.getConnection === "function" ? await spindle2.imageGen.getConnection(connId, userId).catch(() => null) : null;
+          const provider = conn?.provider?.trim().toLowerCase() ?? "";
+          const supportsRef = provider === "gemini" || provider === "google" || provider === "nanogpt" || provider === "openai" || provider === "novelai" || provider === "comfyui";
+          note = supportsRef ? `Saved as reference look for ${request.location}.` : `Saved for ${request.location}. Note: the active image provider (${provider || "unconfigured"}) may not carry reference images; new shots will fall back to prompt wording.`;
+        } else {
+          note = `Saved to reuse for ${request.location} when output and scene placement match.`;
+        }
+      }
+      spindle2.sendToFrontend({
+        type: "vn_location_look",
+        chatId: request.chatId,
+        requestId: request.requestId,
+        location: request.location,
+        imageId: request.imageId,
+        mode: request.mode,
+        ...note ? { note } : {}
       }, userId);
       return;
     }
