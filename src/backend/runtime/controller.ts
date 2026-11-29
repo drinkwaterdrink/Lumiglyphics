@@ -89,6 +89,7 @@ import {changeRehearsalPreset} from '../../shared/reader-preferences.js';
 import {approveLocationArt,clearApprovedLocationArt} from './scene-art-index.js';
 import { deriveSidecarReceipt } from "../../shared/sidecar-receipt.js";
 import { previewTextFiltering } from "./filter-preview.js";
+import { detectChoiceEchoes, extractConfirmedChoices } from "../../shared/choice-echoes.js";
 import {
   isUnselectedGreeting,
   needsResolution,
@@ -857,6 +858,14 @@ export async function turnViewWithAudio(spindle: SpindleAPI, record: StoredTurnR
     const imagesGenerated=record.jobs.filter(j=>(j.status==='generated'||j.status==='browser_ready')&&j.provider!=='cache').length;
     view.replyCost={usage:record.plan.replyUsage,imagesGenerated};
   }
+  try{
+    if(effectiveConfig?.mode==='cyoa'&&typeof spindle.chat?.getMessages==='function'){
+      const messages=await spindle.chat.getMessages(record.plan.key.chatId).catch(()=>[]) as NormalizedChatMessage[];
+      const confirmed=extractConfirmedChoices(messages,record.plan.key.assistantMessageId);
+      const echoes=detectChoiceEchoes(record.plan.paragraphs,confirmed);
+      if(echoes.length)view.choiceEchoes=echoes;
+    }
+  }catch{/* Optional choice echoes never block primary reading. */}
   try{if(record.plan.storyDocuments?.length){const docAssets=await listTurnDocumentAssets(spindle,record.plan.key.chatId,record.plan,Math.max(0,record.plan.paragraphs.length-1),userId);if(Object.keys(docAssets).length)view.documentAssets=docAssets;}}catch{/* Optional document prop cache lookup never blocks reading. */}
   try{if(config?.tooltips.enabled&&config.tooltips.rememberReferences){const history=await readReferenceHistory(spindle,record,userId);if(history)view.referenceHistory=history;}}catch{/* Optional references never block primary reading. */}
   try{
@@ -2194,7 +2203,17 @@ async function submitScopedChoice(spindle: SpindleAPI, request: Extract<Frontend
     try {
       await spindle.chat.appendMessage(request.chatId, {
         role: "user", content: request.content,
-        metadata: { visualNovelPreview: { requestId: request.requestId, choiceScope: turnScope } },
+        metadata: {
+          visualNovelPreview: {
+            requestId: request.requestId,
+            choiceScope: turnScope,
+            choiceId: choice.id,
+            choiceLabel: choice.label,
+            choiceSourceMessageId: scope.key.assistantMessageId,
+            choiceSourceSwipeId: Number(scope.key.swipeId ?? 0) || 0,
+            choiceSourceFingerprint: scope.key.sourceFingerprint,
+          },
+        },
       }, { triggerGeneration: true });
     } catch (error) {
       if (!wasSaved(await spindle.chat.getMessages(request.chatId) as NormalizedChatMessage[])) throw error;

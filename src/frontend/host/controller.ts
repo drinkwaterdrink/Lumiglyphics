@@ -1703,6 +1703,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     stage.clearPreparationPreview();
     stage.showReaderText();
     stage.loadTurn({ ...stageTurnInput(next, mode, preserveImage, configRef.current?.effectIntensity ?? "full"), initialParagraphIndex: cursor });
+    stage.setChoiceEchoes(next.choiceEchoes);
     // Loading a turn resets store progress. Restore it after the new stage exists.
     stage.setAssetProgress(computeAssetProgress(next,retryQueue,localPictureOperations));
     stage.setParagraphArtStates?.(paragraphArtStatesForTurn(next));

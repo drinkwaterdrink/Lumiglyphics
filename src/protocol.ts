@@ -269,6 +269,7 @@ export type TurnView = {
   /** Per-paragraph persistent ambient effect ids; null entries mean no ambient. */
   ambients?: Array<string | null>;
   choices: Array<{ id: string; label: string; value: string; source?: "authored" | "generated"; disabled?: boolean; lockedReason?: string; check?: import("./shared/rpg-state.js").SkillCheck; setsFlags?: Record<string, boolean> }>;
+  choiceEchoes?: import("./shared/choice-echoes.js").ChoiceEcho[];
   rpgState?: import("./shared/rpg-state.js").RpgState;
   assets: AssetView[];
   imageRequests?: ImageRequestRecord[];

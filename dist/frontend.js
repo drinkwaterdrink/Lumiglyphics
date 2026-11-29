@@ -47885,6 +47885,7 @@ class VnStage {
   ambientOverlay;
   speechReadAlong;
   speechTag;
+  choiceEchoes = [];
   chapterCard;
   chapterCardTimer = null;
   typewriterAudio = new TypewriterAudioSynthesizer;
@@ -48614,6 +48615,25 @@ class VnStage {
   setSpeechTag(marker) {
     this.speechTag = marker;
     this.renderSpeechTag();
+  }
+  setChoiceEchoes(echoes) {
+    this.choiceEchoes = echoes ?? [];
+    this.renderChoiceEcho();
+  }
+  renderChoiceEcho() {
+    const existing = this.themeRoot.querySelector("[data-vn-choice-echo]");
+    const match = this.state.mode === "cyoa" && !this.isReadingUserParagraph() ? this.choiceEchoes.find((e) => e.paragraphIndex === this.state.currentParagraphIndex) : undefined;
+    if (!match) {
+      existing?.remove();
+      return;
+    }
+    const badge = existing ?? document.createElement("div");
+    badge.dataset.vnChoiceEcho = "";
+    badge.style.cssText = "font-size:12px;opacity:.88;margin:4px 0 6px;color:var(--vn-shell-accent,#85d9fa);";
+    badge.textContent = `Echoed here · Choice: ${match.choiceLabel}`;
+    if (!existing) {
+      this.dialogueText.parentElement?.insertBefore(badge, this.dialogueText);
+    }
   }
   renderSpeechTag() {
     const previous = this.dialogueText.querySelector("[data-vn-speech-tag]");
@@ -50836,6 +50856,7 @@ class VnStage {
     this.emptyState.hidden = view.paragraph !== null || this.state.phase !== "idle";
     this.dossiers.cursor(this.state.currentParagraphIndex);
     this.renderDialogueContent();
+    this.renderChoiceEcho();
     this.dialogueText.dataset.vnParagraphId = view.paragraph?.id ?? "";
     this.speechReadAlong.setParagraph(view.paragraph?.id ?? "", view.paragraph ? this.state.currentParagraphIndex : -1);
     this.dialogueText.dataset.vnParagraphIndex = String(view.paragraph ? this.state.currentParagraphIndex : -1);
@@ -65889,7 +65910,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.32-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.33-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -79826,6 +79847,7 @@ function setupVisualNovelFrontend(baseContext) {
     stage.clearPreparationPreview();
     stage.showReaderText();
     stage.loadTurn({ ...stageTurnInput(next, mode, preserveImage, configRef.current?.effectIntensity ?? "full"), initialParagraphIndex: cursor });
+    stage.setChoiceEchoes(next.choiceEchoes);
     stage.setAssetProgress(computeAssetProgress(next, retryQueue, localPictureOperations));
     stage.setParagraphArtStates?.(paragraphArtStatesForTurn(next));
     stage.workspace.setAttention(computeReviewAttention(next, localPictureOperations));

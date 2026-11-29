@@ -5,12 +5,12 @@ Test counts here are file counts. The live test count appears in the `bun test` 
 
 | Measure | Value |
 |---|---|
-| Extension version | 0.2.32-beta.185 |
+| Extension version | 0.2.33-beta.185 |
 | Theme presets | 10 |
 | Image prompt families | 12 |
-| Source files (non-test, src/) | 309 |
-| Source lines (non-test, src/) | 96,796 |
-| Unit test files (src/) | 244 |
+| Source files (non-test, src/) | 310 |
+| Source lines (non-test, src/) | 96,982 |
+| Unit test files (src/) | 245 |
 | Browser suite scripts (test:*) | 51 |
 | Declared Spindle permissions | 10 |
 

@@ -62175,6 +62175,246 @@ function previewTextFiltering(rawContent, current, draft) {
   };
 }
 
+// src/shared/choice-echoes.ts
+init_zod();
+var ConfirmedChoiceRecordSchema = exports_external.object({
+  choiceId: exports_external.string().min(1).max(200),
+  choiceLabel: exports_external.string().min(1).max(240),
+  choiceSubmission: exports_external.string().max(400),
+  sourceMessageId: exports_external.string().min(1).max(256),
+  sourceSwipeId: exports_external.number().int().nonnegative(),
+  sourceFingerprint: exports_external.string().min(1).max(256),
+  playerMessageId: exports_external.string().min(1).max(256)
+}).strict();
+var ChoiceEchoSchema = exports_external.object({
+  paragraphIndex: exports_external.number().int().nonnegative(),
+  choiceId: exports_external.string().min(1).max(200),
+  choiceLabel: exports_external.string().min(1).max(240),
+  playerMessageId: exports_external.string().min(1).max(256),
+  sourceMessageId: exports_external.string().min(1).max(256),
+  matchedTerms: exports_external.array(exports_external.string().min(1).max(80)).max(8)
+}).strict();
+var ECHO_STOPWORDS = new Set([
+  "about",
+  "after",
+  "again",
+  "against",
+  "almost",
+  "alone",
+  "along",
+  "already",
+  "always",
+  "another",
+  "around",
+  "asked",
+  "away",
+  "back",
+  "because",
+  "before",
+  "behind",
+  "being",
+  "below",
+  "beside",
+  "between",
+  "both",
+  "could",
+  "doing",
+  "down",
+  "during",
+  "each",
+  "either",
+  "else",
+  "even",
+  "ever",
+  "every",
+  "first",
+  "from",
+  "further",
+  "going",
+  "have",
+  "having",
+  "here",
+  "hers",
+  "herself",
+  "himself",
+  "into",
+  "just",
+  "keep",
+  "kept",
+  "know",
+  "later",
+  "least",
+  "left",
+  "like",
+  "little",
+  "look",
+  "made",
+  "make",
+  "many",
+  "maybe",
+  "might",
+  "more",
+  "most",
+  "much",
+  "must",
+  "myself",
+  "near",
+  "never",
+  "next",
+  "none",
+  "nothing",
+  "once",
+  "only",
+  "other",
+  "others",
+  "ours",
+  "ourselves",
+  "over",
+  "own",
+  "perhaps",
+  "quite",
+  "rather",
+  "really",
+  "right",
+  "said",
+  "same",
+  "saying",
+  "says",
+  "should",
+  "since",
+  "some",
+  "someone",
+  "something",
+  "still",
+  "such",
+  "take",
+  "taken",
+  "taking",
+  "tell",
+  "than",
+  "that",
+  "their",
+  "theirs",
+  "them",
+  "themselves",
+  "then",
+  "there",
+  "these",
+  "they",
+  "thing",
+  "things",
+  "think",
+  "this",
+  "those",
+  "though",
+  "through",
+  "thus",
+  "told",
+  "toward",
+  "towards",
+  "under",
+  "until",
+  "upon",
+  "very",
+  "want",
+  "wanted",
+  "well",
+  "went",
+  "were",
+  "what",
+  "whatever",
+  "when",
+  "where",
+  "whether",
+  "which",
+  "while",
+  "with",
+  "within",
+  "without",
+  "would",
+  "your",
+  "yours",
+  "yourself",
+  "yourselves"
+]);
+function extractContentTokens2(text4) {
+  const words2 = text4.toLowerCase().match(/[a-z0-9]{4,}/g) ?? [];
+  const unique2 = [];
+  const seen = new Set;
+  for (const w of words2) {
+    if (ECHO_STOPWORDS.has(w) || seen.has(w))
+      continue;
+    seen.add(w);
+    unique2.push(w);
+  }
+  return unique2;
+}
+function extractConfirmedChoices(messages, currentAssistantMessageId) {
+  const targetIndex = messages.findIndex((m) => m.id === currentAssistantMessageId);
+  const slice = targetIndex >= 0 ? messages.slice(0, targetIndex) : messages;
+  const seenScopes = new Set;
+  const out = [];
+  for (const msg of slice) {
+    const isUser = msg.is_user === true || msg.role === "user";
+    if (!isUser || !msg.id)
+      continue;
+    const meta3 = msg.metadata?.visualNovelPreview;
+    if (!meta3 || typeof meta3 !== "object")
+      continue;
+    const choiceId = typeof meta3.choiceId === "string" ? meta3.choiceId.trim() : "";
+    const choiceLabel = typeof meta3.choiceLabel === "string" ? meta3.choiceLabel.trim() : "";
+    const sourceMessageId = typeof meta3.choiceSourceMessageId === "string" ? meta3.choiceSourceMessageId.trim() : "";
+    const sourceFingerprint = typeof meta3.choiceSourceFingerprint === "string" ? meta3.choiceSourceFingerprint.trim() : "";
+    const sourceSwipeId = typeof meta3.choiceSourceSwipeId === "number" && Number.isInteger(meta3.choiceSourceSwipeId) && meta3.choiceSourceSwipeId >= 0 ? meta3.choiceSourceSwipeId : 0;
+    if (!choiceId || !choiceLabel || !sourceMessageId || !sourceFingerprint)
+      continue;
+    const scopeKey2 = typeof meta3.choiceScope === "string" ? meta3.choiceScope : `${sourceMessageId}:${sourceSwipeId}:${sourceFingerprint}:${choiceId}`;
+    if (seenScopes.has(scopeKey2))
+      continue;
+    seenScopes.add(scopeKey2);
+    out.push({
+      choiceId,
+      choiceLabel: choiceLabel.slice(0, 240),
+      choiceSubmission: (typeof msg.content === "string" ? msg.content : choiceLabel).slice(0, 400),
+      sourceMessageId,
+      sourceSwipeId,
+      sourceFingerprint,
+      playerMessageId: msg.id
+    });
+  }
+  return out;
+}
+function detectChoiceEchoes(paragraphs, confirmedChoices) {
+  if (!paragraphs.length || !confirmedChoices.length)
+    return [];
+  const echoes = [];
+  const recentChoices = [...confirmedChoices].reverse();
+  for (const p of paragraphs) {
+    const lower = p.text.toLowerCase();
+    const pTokens = new Set(extractContentTokens2(p.text));
+    for (const choice of recentChoices) {
+      const choiceTokens = extractContentTokens2(`${choice.choiceLabel} ${choice.choiceSubmission}`);
+      if (choiceTokens.length < 2)
+        continue;
+      const matched = choiceTokens.filter((tok) => pTokens.has(tok));
+      const cleanLabel = choice.choiceLabel.trim().toLowerCase();
+      const phraseMatch = cleanLabel.length >= 10 && lower.includes(cleanLabel);
+      if (phraseMatch || matched.length >= 2) {
+        echoes.push({
+          paragraphIndex: p.index,
+          choiceId: choice.choiceId,
+          choiceLabel: choice.choiceLabel,
+          playerMessageId: choice.playerMessageId,
+          sourceMessageId: choice.sourceMessageId,
+          matchedTerms: matched.slice(0, 8)
+        });
+        break;
+      }
+    }
+  }
+  return echoes;
+}
+
 // src/backend/runtime/controller.ts
 init_system_one();
 init_audio_catalog();
@@ -62802,6 +63042,15 @@ async function turnViewWithAudio(spindle2, record5, userId) {
     const imagesGenerated = record5.jobs.filter((j) => (j.status === "generated" || j.status === "browser_ready") && j.provider !== "cache").length;
     view.replyCost = { usage: record5.plan.replyUsage, imagesGenerated };
   }
+  try {
+    if (effectiveConfig?.mode === "cyoa" && typeof spindle2.chat?.getMessages === "function") {
+      const messages = await spindle2.chat.getMessages(record5.plan.key.chatId).catch(() => []);
+      const confirmed = extractConfirmedChoices(messages, record5.plan.key.assistantMessageId);
+      const echoes = detectChoiceEchoes(record5.plan.paragraphs, confirmed);
+      if (echoes.length)
+        view.choiceEchoes = echoes;
+    }
+  } catch {}
   try {
     if (record5.plan.storyDocuments?.length) {
       const docAssets = await listTurnDocumentAssets(spindle2, record5.plan.key.chatId, record5.plan, Math.max(0, record5.plan.paragraphs.length - 1), userId);
@@ -64131,7 +64380,17 @@ async function submitScopedChoice(spindle2, request, userId) {
       await spindle2.chat.appendMessage(request.chatId, {
         role: "user",
         content: request.content,
-        metadata: { visualNovelPreview: { requestId: request.requestId, choiceScope: turnScope } }
+        metadata: {
+          visualNovelPreview: {
+            requestId: request.requestId,
+            choiceScope: turnScope,
+            choiceId: choice.id,
+            choiceLabel: choice.label,
+            choiceSourceMessageId: scope5.key.assistantMessageId,
+            choiceSourceSwipeId: Number(scope5.key.swipeId ?? 0) || 0,
+            choiceSourceFingerprint: scope5.key.sourceFingerprint
+          }
+        }
       }, { triggerGeneration: true });
     } catch (error61) {
       if (!wasSaved(await spindle2.chat.getMessages(request.chatId)))

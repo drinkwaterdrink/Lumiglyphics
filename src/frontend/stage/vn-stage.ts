@@ -1,6 +1,7 @@
 import type { QuickDirectorOutfitOption } from "./quick-director.js";
 import {ParagraphReadAlong,type SpeechPlaybackProgress} from '../speech/read-along.js';
 import type {SpeechTagMarker} from '../speech/controller.js';
+import type {ChoiceEcho} from '../../shared/choice-echoes.js';
 import { createUiId } from '../request-id.js';
 import {DisplayRuleExecutor,type DisplayEvaluation} from './display-rule-executor.js';
 import {prepareDialogueSource} from './rich-text.js';
@@ -200,6 +201,7 @@ export class VnStage {
   private readonly ambientOverlay: HTMLElement;
   private readonly speechReadAlong:ParagraphReadAlong;
   private speechTag: SpeechTagMarker | undefined;
+  private choiceEchoes: readonly ChoiceEcho[] = [];
   private readonly chapterCard: HTMLElement;
   private chapterCardTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly typewriterAudio = new TypewriterAudioSynthesizer();
@@ -882,6 +884,27 @@ export class VnStage {
   setSpeechTag(marker:SpeechTagMarker|undefined):void {
     this.speechTag=marker;
     this.renderSpeechTag();
+  }
+  setChoiceEchoes(echoes: readonly ChoiceEcho[] | undefined): void {
+    this.choiceEchoes = echoes ?? [];
+    this.renderChoiceEcho();
+  }
+  private renderChoiceEcho(): void {
+    const existing = this.themeRoot.querySelector<HTMLElement>("[data-vn-choice-echo]");
+    const match = this.state.mode === "cyoa" && !this.isReadingUserParagraph()
+      ? this.choiceEchoes.find((e) => e.paragraphIndex === this.state.currentParagraphIndex)
+      : undefined;
+    if (!match) {
+      existing?.remove();
+      return;
+    }
+    const badge = existing ?? document.createElement("div");
+    badge.dataset.vnChoiceEcho = "";
+    badge.style.cssText = "font-size:12px;opacity:.88;margin:4px 0 6px;color:var(--vn-shell-accent,#85d9fa);";
+    badge.textContent = `Echoed here · Choice: ${match.choiceLabel}`;
+    if (!existing) {
+      this.dialogueText.parentElement?.insertBefore(badge, this.dialogueText);
+    }
   }
 
   private renderSpeechTag():void {
@@ -3089,6 +3112,7 @@ export class VnStage {
     this.emptyState.hidden = view.paragraph !== null || this.state.phase !== "idle";
     this.dossiers.cursor(this.state.currentParagraphIndex);
     this.renderDialogueContent();
+    this.renderChoiceEcho();
     this.dialogueText.dataset.vnParagraphId = view.paragraph?.id ?? "";
     this.speechReadAlong.setParagraph(view.paragraph?.id??"",view.paragraph?this.state.currentParagraphIndex:-1);
     this.dialogueText.dataset.vnParagraphIndex = String(

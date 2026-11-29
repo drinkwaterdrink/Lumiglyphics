@@ -157,6 +157,8 @@ In `0.2.31-beta.185`, the Sidecar prompt builder eliminates the references-only 
 
 In `0.2.32-beta.185`, the Voice player adds **Play plain** and **Play directed** audition buttons with distinct cache keys and an outgoing script readout, inline reference popovers add **Show source**, **Hide this mention**, and **Wrong entity** occurrence-anchored actions, and **World Lens** adds a branch-scoped **Changes since last visit** list that jumps directly to supporting passages.
 
+In `0.2.33-beta.185`, opt-in CYOA mode records confirmed choice selections and displays deterministic **Echoed here · Choice: …** badges when a later reached passage echoes an earlier choice (abstaining when uncertain, and hidden when CYOA is off).
+
 The build writes `dist/backend.js` and `dist/frontend.js`, referenced by `spindle.json`. Lumiglyphics has a separate installation identifier and storage from Cue. Run one visual novel extension at a time during host testing.
 
 ## Test in Lumiverse
