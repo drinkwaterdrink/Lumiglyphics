@@ -40694,6 +40694,7 @@ function normalizeConfigUncached(input2) {
     showPanelsMenu: bool(input2.showPanelsMenu, DEFAULT_CONFIG.showPanelsMenu),
     generateImages: bool(input2.generateImages, DEFAULT_CONFIG.generateImages),
     imageGenerationTrigger: input2.imageGenerationTrigger === "scene-change" ? "scene-change" : "per-beat",
+    fillImageTarget: input2.fillImageTarget === true,
     reviewImages: bool(input2.reviewImages, DEFAULT_CONFIG.reviewImages),
     dynamicImageTemplates: bool(input2.dynamicImageTemplates, false),
     defaultImageTemplateId: nullableString(input2.defaultImageTemplateId) ?? "portrait",
@@ -40827,6 +40828,7 @@ var init_config = __esm(() => {
     showPanelsMenu: false,
     generateImages: true,
     imageGenerationTrigger: "per-beat",
+    fillImageTarget: false,
     reviewImages: true,
     dynamicImageTemplates: false,
     defaultImageTemplateId: "portrait",
@@ -49346,6 +49348,28 @@ Card role: scenario/world/narrator. The card title is a wrapper, not a drawable 
   const classifierVisuals = input2.config.systemOneMode === "on" && Boolean(systemOne?.expressions.size) && input2.config.generateImages && !input2.config.useNativeCardImages;
   const peakSelection = !classifierVisuals && cueLimit > 0 ? selectDramaticPeakCues(distinctCues, cueLimit, promptParagraphs) : null;
   const selectedCues = peakSelection ? peakSelection.selected : distinctCues;
+  if (input2.config.fillImageTarget && cueLimit > 0 && !classifierVisuals && input2.config.generateImages && !input2.config.useNativeCardImages && input2.config.imageGenerationTrigger === "per-beat") {
+    const target2 = Math.min(cueLimit, promptParagraphs.length);
+    const occupied = new Set(selectedCues.map((cue) => cue.paragraphIndex));
+    while (selectedCues.length < target2) {
+      let candidate;
+      let bestDistance = -1;
+      for (const paragraph of promptParagraphs) {
+        if (occupied.has(paragraph.index))
+          continue;
+        const distance = occupied.size ? Math.min(...Array.from(occupied, (index) => Math.abs(index - paragraph.index))) : 0;
+        if (distance > bestDistance) {
+          candidate = paragraph;
+          bestDistance = distance;
+        }
+      }
+      if (!candidate)
+        break;
+      selectedCues.push({ paragraphIndex: candidate.index });
+      occupied.add(candidate.index);
+    }
+    selectedCues.sort((left, right) => left.paragraphIndex - right.paragraphIndex);
+  }
   const cacheCandidates = peakSelection ? peakSelection.overflow.slice(0, MAX_CACHE_CUES_PER_TURN) : [];
   const castRoster = [...Object.values(registry2), ...personaName ? [{ name: personaName, aliases: ["User", "Player", "Persona"] }] : []];
   const materializeCue = (cue, index) => {

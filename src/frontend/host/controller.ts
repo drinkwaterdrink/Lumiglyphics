@@ -934,6 +934,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     onPause: () => { stage.toggleAutoPlay(false); speech.pause(); },
     onStop: () => { stage.toggleAutoPlay(false); speech.stop("user-stop"); },
     onSpeedChange: (rate) => { speech.setPlaybackRate(rate); },
+    onSpeechTag: marker => stage.setSpeechTag(marker),
     onEnableAndPlay: () => {
       if (configRef.current && !configRef.current.speech.enabled) {
         const nextSpeech = { ...configRef.current.speech, enabled: true };

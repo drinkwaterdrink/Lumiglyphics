@@ -63,6 +63,15 @@ try{
  assert.equal(await settings.locator('[name="maxImagesPerTurn"]').count(),1);
  const saver=settings.locator('[name="dataSaverMode"]');assert.equal(await saver.isChecked(),false);await saver.check();assert.equal(await page.evaluate(()=>(window as any).settingsFixture.patches.at(-1).dataSaverMode),true);await saver.uncheck();assert.equal(await page.evaluate(()=>(window as any).settingsFixture.patches.at(-1).dataSaverMode),false);
  const review=settings.locator('[name="reviewImages"]');
+ const pictureTarget=settings.locator('[name="fillImageTarget"]');
+ assert.equal(await pictureTarget.isChecked(),false);
+ await pictureTarget.check();
+ assert.equal(await page.evaluate(()=>(window as any).settingsFixture.patches.at(-1).fillImageTarget),true);
+ await settings.locator('[name="imageGenerationTrigger"]').selectOption('scene-change');
+ assert.equal(await pictureTarget.isVisible(),false);
+ await settings.locator('[name="imageGenerationTrigger"]').selectOption('per-beat');
+ assert.equal(await pictureTarget.isChecked(),true);
+ await pictureTarget.uncheck();
  await review.uncheck();
  assert.match(await settings.locator('[data-image-review-state]').innerText(),/start automatically/);
  await saver.check();

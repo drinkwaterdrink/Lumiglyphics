@@ -1,6 +1,6 @@
 {
   "name": "lumiglyphics",
-  "version": "0.2.25-beta.185",
+  "version": "0.2.26-beta.185",
   "private": true,
   "type": "module",
   "packageManager": "bun@1.4.0",
@@ -47,7 +47,7 @@
     "test:dossiers": "bun run ./scripts/test-dossiers-browser.ts",
     "test:mobile-reader": "bun run ./scripts/test-mobile-reader-browser.ts",
     "test:speech": "bun run ./scripts/test-speech-browser.ts",
-    "test:speech:stage": "bun run ./scripts/test-speech-stage-browser.ts",
+    "test:speech:stage": "node --experimental-strip-types ./scripts/test-speech-stage-browser.ts",
     "test:text-effects": "bun run ./scripts/test-text-effects-browser.ts",
     "typecheck": "tsc --project tsconfig.json --noEmit",
     "typecheck:build": "tsc --project tsconfig.build.json --noEmit",

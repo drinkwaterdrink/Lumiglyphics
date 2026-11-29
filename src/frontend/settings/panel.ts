@@ -883,6 +883,7 @@ export class VisualNovelSettingsPanel {
                 <fieldset aria-label="Pictures per reply">
                   ${segments("budgetPreset", BUDGET_PRESETS.map((preset) => ({ label: preset.label, value: preset.id })), true)}
                   <small data-budget-help></small>
+                  <label data-check data-fill-image-target><input name="fillImageTarget" type="checkbox"><span>Aim for this picture count<small>Use more distinct passages when the planner suggests fewer. This can add image requests within your limit.</small></span></label>
                   <label data-field data-custom="maxImagesPerTurn" hidden><span>Maximum pictures per reply</span><input name="maxImagesPerTurn" type="number" min="0" max="12" step="1" /><small>0 removes the limit. Long replies can then cost more than you expect.</small></label>
                 </fieldset>
               `, { find: find("Pictures per reply", "budget limit images cost light balanced rich") })}
@@ -1925,6 +1926,7 @@ export class VisualNovelSettingsPanel {
       case "mode": return { mode: target.value === "cyoa" ? "cyoa" : "standard" };
       case "rpgMode": return { rpgMode: normalizeRpgMode(target.value) };
       case "imageGenerationTrigger": return { imageGenerationTrigger: target.value === "scene-change" ? "scene-change" : "per-beat" };
+      case "fillImageTarget": return { fillImageTarget: checked };
       case "skipMode": return { skipMode: target.value === "all" ? "all" : "read" };
       case "generateChoices": return { generateChoices: checked };
       case "showReplyCost": return { showReplyCost: checked };
@@ -2605,6 +2607,8 @@ export class VisualNovelSettingsPanel {
     this.control<HTMLSelectElement>("mode").value = config.mode;
     this.control<HTMLSelectElement>("rpgMode").value = config.rpgMode;
     this.control<HTMLSelectElement>("imageGenerationTrigger").value = config.imageGenerationTrigger;
+    this.control<HTMLInputElement>("fillImageTarget").checked = config.fillImageTarget;
+    this.root.querySelector<HTMLElement>("[data-fill-image-target]")!.hidden = config.imageGenerationTrigger !== "per-beat" || config.maxImagesPerTurn === 0;
     this.control<HTMLSelectElement>("skipMode").value = config.skipMode;
     this.control<HTMLInputElement>("generateChoices").checked = config.generateChoices;
     this.control<HTMLInputElement>("autoEnter").checked = config.autoEnter;
@@ -2706,7 +2710,9 @@ export class VisualNovelSettingsPanel {
     this.showCustomQuiet("maxImagesPerTurn", budget === "custom");
     this.root.querySelector<HTMLElement>("[data-budget-help]")!.textContent = config.systemOneMode === "on" && !config.useNativeCardImages
       ? `${config.maxImagesPerTurn > 0 ? `Up to ${config.maxImagesPerTurn} new pictures per reply.` : "No limit on new pictures."} With confident System One expressions, cached pictures can appear on additional paragraphs without using this allowance.`
-      : describeBudget(config.maxImagesPerTurn);
+      : describeBudget(config.maxImagesPerTurn) + (config.fillImageTarget && config.maxImagesPerTurn > 0 && config.imageGenerationTrigger === "per-beat"
+        ? " Every visual beat aims for this count when enough passages are available. Reused pictures need fewer new requests."
+        : "");
 
     this.control<HTMLInputElement>("bgmVolume").value = String(config.bgmVolume);
     this.control<HTMLInputElement>("sfxVolume").value = String(config.sfxVolume);

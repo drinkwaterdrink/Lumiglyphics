@@ -104,6 +104,7 @@ export type VisualNovelConfig = {
   showPanelsMenu: boolean;
   generateImages: boolean;
   imageGenerationTrigger: ImageGenerationTrigger;
+  fillImageTarget: boolean;
   reviewImages: boolean;
   dynamicImageTemplates: boolean;
   defaultImageTemplateId: string;
@@ -218,6 +219,7 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   showPanelsMenu: false,
   generateImages: true,
   imageGenerationTrigger: "per-beat",
+  fillImageTarget: false,
   reviewImages: true,
   dynamicImageTemplates: false,
   defaultImageTemplateId: "portrait",
@@ -474,6 +476,7 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     showPanelsMenu: bool(input.showPanelsMenu, DEFAULT_CONFIG.showPanelsMenu),
     generateImages: bool(input.generateImages, DEFAULT_CONFIG.generateImages),
     imageGenerationTrigger: input.imageGenerationTrigger === "scene-change" ? "scene-change" : "per-beat",
+    fillImageTarget: input.fillImageTarget === true,
     reviewImages: bool(input.reviewImages, DEFAULT_CONFIG.reviewImages),
     dynamicImageTemplates: bool(input.dynamicImageTemplates, false),
     defaultImageTemplateId: nullableString(input.defaultImageTemplateId) ?? "portrait",

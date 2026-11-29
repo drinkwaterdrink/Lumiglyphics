@@ -111,6 +111,22 @@ function plan(
   });
 }
 
+test("per-beat mode fills an underspecified planner result up to the picture target", async () => {
+  const content = ["Mira raises the lantern.", "The stairs curve below the observatory.", "A brass telescope catches the moonlight.", "The door clicks shut."].join("\n\n");
+  const input = {
+    chatId: "chat-1", message: {...message, content}, content, previousScene:null, previousContinuity:null,
+    recentMessages:[], singleCharacter:emptySingleCharacter(), characterAppearance:{},
+  };
+  for (const imageGenerationTrigger of ["per-beat", "scene-change"] as const) {
+    const config = {...DEFAULT_CONFIG, generateImages:true, useNativeCardImages:false, fillImageTarget:true, maxImagesPerTurn:4, imageGenerationTrigger};
+    const planned = await planTurn(spindleFor("success", {systemMessage:""}), {...input, config});
+    expect(planned.plan.visualCues.map(cue=>cue.paragraphIndex)).toEqual(imageGenerationTrigger==="per-beat"?[0,1,2,3]:[0]);
+  }
+  const config={...DEFAULT_CONFIG,generateImages:true,useNativeCardImages:false,maxImagesPerTurn:4};
+  const capped=await planTurn(spindleFor("success",{systemMessage:""}),{...input,config});
+  expect(capped.plan.visualCues.map(cue=>cue.paragraphIndex)).toEqual([0]);
+});
+
 describe("fresh single-character fallback", () => {
   test("repairs a scenario title selected instead of its described NPC", async () => {
     const result = await plan(spindleFor("success", { systemMessage: "" }, {

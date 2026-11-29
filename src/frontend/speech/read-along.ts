@@ -46,9 +46,14 @@ export class ParagraphReadAlong {
   constructor(private readonly target: HTMLElement) {}
 
   setParagraph(id: string, index: number): void {
-    if (id !== this.paragraphId || index !== this.index) this.clear();
+    if (id === this.paragraphId && index === this.index) return;
+    this.clear();
     this.paragraphId = id;
     this.index = index;
+    this.invalidateWords();
+  }
+
+  invalidateWords(): void {
     this.cachedText = '';
     this.words = [];
     this.totalWeight = 0;
@@ -111,6 +116,7 @@ export class ParagraphReadAlong {
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
       const dt = Math.max(0, (now - this.lastAnchorTime) / 1000);
       const interpolated = Math.min(1, (this.lastElapsed + dt) / this.lastDuration);
+      if (!this.words.length || !this.target.contains(this.words[0]!.node)) this.ensureWordsIndexed();
       this.applyWordFraction(interpolated);
       if (interpolated < 1) {
         this.rafId = requestAnimationFrame(tick);
@@ -128,10 +134,11 @@ export class ParagraphReadAlong {
 
   private ensureWordsIndexed(): void {
     const raw = this.target.textContent ?? '';
-    if (raw === this.cachedText && this.words.length > 0) return;
+    if (raw === this.cachedText && this.words.length > 0 && this.target.contains(this.words[0]!.node)) return;
     this.cachedText = raw;
     this.words = [];
     this.totalWeight = 0;
+    this.activeWordIndex = -1;
     const doc = this.target.ownerDocument;
     if (!doc || typeof doc.createTreeWalker !== 'function') return;
     const NodeFilterShowText = 4; // NodeFilter.SHOW_TEXT
@@ -188,6 +195,12 @@ export class ParagraphReadAlong {
         picked = w;
         break;
       }
+    }
+    if (!this.target.contains(picked.node)) {
+      this.invalidateWords();
+      this.ensureWordsIndexed();
+      picked = this.words.find(word => fraction <= word.cumEnd) ?? this.words.at(-1)!;
+      if (!picked) return;
     }
     if (picked.index === this.activeWordIndex) return;
     this.activeWordIndex = picked.index;

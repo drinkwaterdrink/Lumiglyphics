@@ -2504,6 +2504,29 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
     && input.config.generateImages && !input.config.useNativeCardImages;
   const peakSelection = !classifierVisuals && cueLimit > 0 ? selectDramaticPeakCues(distinctCues, cueLimit, promptParagraphs) : null;
   const selectedCues = peakSelection ? peakSelection.selected : distinctCues;
+  if (input.config.fillImageTarget && cueLimit > 0 && !classifierVisuals && input.config.generateImages && !input.config.useNativeCardImages
+    && input.config.imageGenerationTrigger === "per-beat") {
+    const target = Math.min(cueLimit, promptParagraphs.length);
+    // Preserve model-selected beats and use the largest gaps for additional
+    // passages. The paragraph itself supplies the added cue's grounding.
+    const occupied = new Set(selectedCues.map(cue => cue.paragraphIndex));
+    while (selectedCues.length < target) {
+      let candidate: typeof promptParagraphs[number] | undefined;
+      let bestDistance = -1;
+      for (const paragraph of promptParagraphs) {
+        if (occupied.has(paragraph.index)) continue;
+        const distance = occupied.size ? Math.min(...Array.from(occupied, index => Math.abs(index - paragraph.index))) : 0;
+        if (distance > bestDistance) {
+          candidate = paragraph;
+          bestDistance = distance;
+        }
+      }
+      if (!candidate) break;
+      selectedCues.push({paragraphIndex:candidate.index});
+      occupied.add(candidate.index);
+    }
+    selectedCues.sort((left,right)=>left.paragraphIndex-right.paragraphIndex);
+  }
   // Cues beyond the image cap are kept as reuse-only candidates. They never
   // add a provider request: only an exact-compatible cached image can turn one
   // into an extra swap (see runtime/images.ts resolveCacheCues).

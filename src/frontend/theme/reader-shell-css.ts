@@ -9,6 +9,8 @@ export const READER_SHELL_CSS = `
 [data-vn-reader-first="true"][data-vn-workspace] { --reader-workspace:clamp(370px,36%,560px); }
 [data-vn-navigation] { display:none!important;visibility:hidden!important;pointer-events:none!important;position:absolute!important;left:-9999px!important;opacity:0!important;width:1px!important;height:1px!important; }
 [data-vn-navigation-brand] { display:grid;place-items:center;min-height:48px;font:36px/1 Georgia,serif;color:var(--vn-shell-accent);margin-bottom:22px; }
+[data-vn-speech-tag] { margin-inline:.3em; padding:.08em .35em; border:1px solid currentColor; border-radius:.45em; color:var(--vn-shell-accent); font:600 .72em/1.4 var(--vn-shell-family,system-ui); overflow-wrap:anywhere; }
+[data-vn-speech-tag]::before { content:attr(data-vn-speech-tag); }
 [data-vn-navigation] button { position:relative;width:100%;min-height:64px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--vn-shell-muted);font:550 11px/1.25 var(--vn-shell-family);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:8px 2px; }
 [data-vn-navigation] svg { width:22px;height:22px;flex:none; }
 [data-vn-navigation] button:hover { background:color-mix(in srgb,var(--vn-shell-accent) 8%,transparent);color:var(--vn-shell-text); }

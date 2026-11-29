@@ -1,5 +1,6 @@
 import type { QuickDirectorOutfitOption } from "./quick-director.js";
 import {ParagraphReadAlong,type SpeechPlaybackProgress} from '../speech/read-along.js';
+import type {SpeechTagMarker} from '../speech/controller.js';
 import { createUiId } from '../request-id.js';
 import {DisplayRuleExecutor,type DisplayEvaluation} from './display-rule-executor.js';
 import {prepareDialogueSource} from './rich-text.js';
@@ -198,6 +199,7 @@ export class VnStage {
   private readonly fxOverlay: HTMLElement;
   private readonly ambientOverlay: HTMLElement;
   private readonly speechReadAlong:ParagraphReadAlong;
+  private speechTag: SpeechTagMarker | undefined;
   private readonly chapterCard: HTMLElement;
   private chapterCardTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly typewriterAudio = new TypewriterAudioSynthesizer();
@@ -874,6 +876,47 @@ export class VnStage {
   private closeMoveDraft():void {this.moveDraftSelection=null;this.moveDraftEditor.close();delete this.panelMount.dataset.vnMoveDraftOpen;}
 
   setSpeechProgress(progress:SpeechPlaybackProgress|null):void{if(this.speechReadAlong.update(progress))this.dismissChapterCard();}
+  setSpeechTag(marker:SpeechTagMarker|undefined):void {
+    this.speechTag=marker;
+    this.renderSpeechTag();
+  }
+
+  private renderSpeechTag():void {
+    const previous=this.dialogueText.querySelector('[data-vn-speech-tag]');
+    if(previous){previous.remove();this.dialogueText.normalize();this.speechReadAlong.invalidateWords();}
+    const marker=this.speechTag;
+    const paragraph=selectVnStageView(this.state).paragraph;
+    if(!marker || this.isTyping || paragraph?.id!==marker.paragraphId) return;
+    const badge=document.createElement('span');
+    badge.dataset.vnSpeechTag=marker.tag;
+    badge.setAttribute('role','img');
+    badge.setAttribute('aria-label',`Speech tag ${marker.tag}`);
+    if(!marker.after){
+      this.dialogueText.prepend(badge);
+    }else{
+      const text=this.dialogueText.textContent??'';
+      const start=text.indexOf(marker.after);
+      if(start<0 || text.indexOf(marker.after,start+1)>=0){
+        badge.dataset.vnSpeechTag=`${marker.tag} · after “${marker.after}” in speech`;
+        badge.setAttribute('aria-label',badge.dataset.vnSpeechTag);
+        this.dialogueText.append(badge);
+      }else{
+        let remaining=start+marker.after.length;
+        const walker=document.createTreeWalker(this.dialogueText,NodeFilter.SHOW_TEXT);
+        for(let node=walker.nextNode();node;node=walker.nextNode()){
+          const length=node.textContent?.length??0;
+          if(remaining<=length){
+            const range=document.createRange();
+            range.setStart(node,remaining);
+            range.insertNode(badge);
+            break;
+          }
+          remaining-=length;
+        }
+      }
+    }
+    this.speechReadAlong.invalidateWords();
+  }
 
   getState(): Readonly<VnStageState> {
     return this.state;
@@ -3246,6 +3289,8 @@ export class VnStage {
     this.dossiers.refresh(this.state.currentParagraphIndex);
     this.renderSceneHud();
     this.renderScrubber();
+    this.speechReadAlong.invalidateWords();
+    this.renderSpeechTag();
     this.flushBondCelebration();
     if (this.isSkipping) {
       this.scheduleSkipAdvance();

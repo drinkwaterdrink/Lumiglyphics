@@ -83,7 +83,9 @@ export type SpeechDeliveryReadout = {
   sceneAware: boolean;
   selected: SpeechDirection | undefined;
   last: { tag: string | null; source: "request" | "cache" } | null;
+  marker?: SpeechTagMarker;
 };
+export type SpeechTagMarker = { paragraphId: string; tag: string; after?: string };
 
 const DEFAULT_MAX_CACHE_ITEMS = 16;
 const DEFAULT_MAX_CACHE_BYTES = 32 * 1024 * 1024;
@@ -142,6 +144,7 @@ export class SpeechController {
   private readonly onStatus: (status: SpeechStatus) => void;
   private readonly onDelivery: NonNullable<SpeechControllerOptions["onDelivery"]>;
   private lastDelivery: SpeechDeliveryReadout["last"] = null;
+  private lastTagMarker: SpeechTagMarker | undefined;
   private readonly createAudio: () => SpeechAudioElement;
   private readonly createObjectUrl: (blob: Blob) => string;
   private readonly revokeObjectUrl: (url: string) => void;
@@ -377,6 +380,11 @@ export class SpeechController {
 
     const cached = this.cache.get(key);
     this.lastDelivery = { tag, source: cached ? "cache" : "request" };
+    this.lastTagMarker = tag ? {
+      paragraphId: `${cursor.sourceFingerprint}:${cursor.paragraphIndex}`,
+      tag,
+      ...(!outbound.startsWith(tag) && cursor.speechDirection ? { after: cursor.speechDirection.anchor } : {}),
+    } : undefined;
     this.publishDelivery();
     if (cached) {
       if (this.inflight === abort) this.inflight = null;
@@ -568,6 +576,7 @@ export class SpeechController {
       sceneAware,
       selected: sceneAware && eligible ? this.cursor?.speechDirection : undefined,
       last: eligible ? this.lastDelivery : null,
+      ...(eligible && this.lastDelivery?.tag && this.lastTagMarker ? {marker:this.lastTagMarker} : {}),
     });
   }
 

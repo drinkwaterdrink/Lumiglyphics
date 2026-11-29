@@ -27,6 +27,7 @@ class FakeAudio implements SpeechAudioElement {
   src = "";
   volume = 1;
   currentTime = 0;
+  duration = 10;
   private listeners = new Map<string, Array<() => void>>();
   async play(): Promise<void> { logs.push("audio:play"); }
   pause(): void { logs.push("audio:pause"); }
@@ -39,6 +40,10 @@ class FakeAudio implements SpeechAudioElement {
   emitEnded(): void {
     logs.push("audio:ended");
     for (const listener of this.listeners.get("ended") ?? []) listener();
+  }
+  emitTime(time: number): void {
+    this.currentTime = time;
+    for (const listener of this.listeners.get("timeupdate") ?? []) listener();
   }
 }
 
@@ -88,11 +93,14 @@ speechDock = new SpeechDock({
   onPlay: () => { logs.push("dock:play-click"); void speech.playCurrent(); },
   onPause: () => { logs.push("dock:pause-click"); speech.pause(); },
   onStop: () => { logs.push("dock:stop-click"); speech.stop("user-stop"); },
+  onSpeechTag: marker => stage.setSpeechTag(marker),
 });
 
 speech = new SpeechController({
   transport,
   createAudio: () => audio,
+  onDelivery: delivery => speechDock.setDelivery(delivery),
+  onProgress: progress => stage.setSpeechProgress(progress),
   onStatus: (status) => {
     logs.push(`speech:status:${status.kind}`);
     speechDock.setStatus(status);
@@ -178,5 +186,6 @@ settingsSection.setConfig(initialConfig);
   settingsSection,
   audio,
   syncCursor,
+  enableSceneTags: () => speech.setSettings(normalizeSpeechSettings({...initialConfig,deliveryMode:"gemini-audio-tags",sceneAwareDelivery:true})),
 };
 document.body.setAttribute("data-integration-ready", "1");

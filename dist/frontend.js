@@ -24412,10 +24412,14 @@ class ParagraphReadAlong {
     this.target = target;
   }
   setParagraph(id5, index) {
-    if (id5 !== this.paragraphId || index !== this.index)
-      this.clear();
+    if (id5 === this.paragraphId && index === this.index)
+      return;
+    this.clear();
     this.paragraphId = id5;
     this.index = index;
+    this.invalidateWords();
+  }
+  invalidateWords() {
     this.cachedText = "";
     this.words = [];
     this.totalWeight = 0;
@@ -24469,6 +24473,8 @@ class ParagraphReadAlong {
       const now = typeof performance !== "undefined" ? performance.now() : Date.now();
       const dt = Math.max(0, (now - this.lastAnchorTime) / 1000);
       const interpolated = Math.min(1, (this.lastElapsed + dt) / this.lastDuration);
+      if (!this.words.length || !this.target.contains(this.words[0].node))
+        this.ensureWordsIndexed();
       this.applyWordFraction(interpolated);
       if (interpolated < 1) {
         this.rafId = requestAnimationFrame(tick);
@@ -24484,11 +24490,12 @@ class ParagraphReadAlong {
   }
   ensureWordsIndexed() {
     const raw = this.target.textContent ?? "";
-    if (raw === this.cachedText && this.words.length > 0)
+    if (raw === this.cachedText && this.words.length > 0 && this.target.contains(this.words[0].node))
       return;
     this.cachedText = raw;
     this.words = [];
     this.totalWeight = 0;
+    this.activeWordIndex = -1;
     const doc2 = this.target.ownerDocument;
     if (!doc2 || typeof doc2.createTreeWalker !== "function")
       return;
@@ -24543,6 +24550,13 @@ class ParagraphReadAlong {
         picked = w;
         break;
       }
+    }
+    if (!this.target.contains(picked.node)) {
+      this.invalidateWords();
+      this.ensureWordsIndexed();
+      picked = this.words.find((word) => fraction <= word.cumEnd) ?? this.words.at(-1);
+      if (!picked)
+        return;
     }
     if (picked.index === this.activeWordIndex)
       return;
@@ -26038,6 +26052,7 @@ var SETTINGS_FIELD_PAGES = {
   imagePromptBudget: "images",
   generateImages: "images",
   imageGenerationTrigger: "images",
+  fillImageTarget: "images",
   useNativeCardImages: "images",
   reviewImages: "images",
   documentImageMode: "images",
@@ -42202,6 +42217,8 @@ var READER_SHELL_CSS = `
 [data-vn-reader-first="true"][data-vn-workspace] { --reader-workspace:clamp(370px,36%,560px); }
 [data-vn-navigation] { display:none!important;visibility:hidden!important;pointer-events:none!important;position:absolute!important;left:-9999px!important;opacity:0!important;width:1px!important;height:1px!important; }
 [data-vn-navigation-brand] { display:grid;place-items:center;min-height:48px;font:36px/1 Georgia,serif;color:var(--vn-shell-accent);margin-bottom:22px; }
+[data-vn-speech-tag] { margin-inline:.3em; padding:.08em .35em; border:1px solid currentColor; border-radius:.45em; color:var(--vn-shell-accent); font:600 .72em/1.4 var(--vn-shell-family,system-ui); overflow-wrap:anywhere; }
+[data-vn-speech-tag]::before { content:attr(data-vn-speech-tag); }
 [data-vn-navigation] button { position:relative;width:100%;min-height:64px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--vn-shell-muted);font:550 11px/1.25 var(--vn-shell-family);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:8px 2px; }
 [data-vn-navigation] svg { width:22px;height:22px;flex:none; }
 [data-vn-navigation] button:hover { background:color-mix(in srgb,var(--vn-shell-accent) 8%,transparent);color:var(--vn-shell-text); }
@@ -45521,6 +45538,7 @@ var DEFAULT_CONFIG = {
   showPanelsMenu: false,
   generateImages: true,
   imageGenerationTrigger: "per-beat",
+  fillImageTarget: false,
   reviewImages: true,
   dynamicImageTemplates: false,
   defaultImageTemplateId: "portrait",
@@ -47557,6 +47575,7 @@ class VnStage {
   fxOverlay;
   ambientOverlay;
   speechReadAlong;
+  speechTag;
   chapterCard;
   chapterCardTimer = null;
   typewriterAudio = new TypewriterAudioSynthesizer;
@@ -48276,6 +48295,51 @@ class VnStage {
   setSpeechProgress(progress) {
     if (this.speechReadAlong.update(progress))
       this.dismissChapterCard();
+  }
+  setSpeechTag(marker) {
+    this.speechTag = marker;
+    this.renderSpeechTag();
+  }
+  renderSpeechTag() {
+    const previous = this.dialogueText.querySelector("[data-vn-speech-tag]");
+    if (previous) {
+      previous.remove();
+      this.dialogueText.normalize();
+      this.speechReadAlong.invalidateWords();
+    }
+    const marker = this.speechTag;
+    const paragraph = selectVnStageView(this.state).paragraph;
+    if (!marker || this.isTyping || paragraph?.id !== marker.paragraphId)
+      return;
+    const badge = document.createElement("span");
+    badge.dataset.vnSpeechTag = marker.tag;
+    badge.setAttribute("role", "img");
+    badge.setAttribute("aria-label", `Speech tag ${marker.tag}`);
+    if (!marker.after) {
+      this.dialogueText.prepend(badge);
+    } else {
+      const text = this.dialogueText.textContent ?? "";
+      const start = text.indexOf(marker.after);
+      if (start < 0 || text.indexOf(marker.after, start + 1) >= 0) {
+        badge.dataset.vnSpeechTag = `${marker.tag} · after “${marker.after}” in speech`;
+        badge.setAttribute("aria-label", badge.dataset.vnSpeechTag);
+        this.dialogueText.append(badge);
+      } else {
+        let remaining = start + marker.after.length;
+        const walker = document.createTreeWalker(this.dialogueText, NodeFilter.SHOW_TEXT);
+        for (let node2 = walker.nextNode();node2; node2 = walker.nextNode()) {
+          const length = node2.textContent?.length ?? 0;
+          if (remaining <= length) {
+            const range = document.createRange();
+            range.setStart(node2, remaining);
+            range.insertNode(badge);
+            break;
+          }
+          remaining -= length;
+        }
+      }
+    }
+    this.speechReadAlong.invalidateWords();
   }
   getState() {
     return this.state;
@@ -50642,6 +50706,8 @@ class VnStage {
     this.dossiers.refresh(this.state.currentParagraphIndex);
     this.renderSceneHud();
     this.renderScrubber();
+    this.speechReadAlong.invalidateWords();
+    this.renderSpeechTag();
     this.flushBondCelebration();
     if (this.isSkipping) {
       this.scheduleSkipAdvance();
@@ -57964,6 +58030,7 @@ class VisualNovelSettingsPanel {
                 <fieldset aria-label="Pictures per reply">
                   ${segments("budgetPreset", BUDGET_PRESETS.map((preset) => ({ label: preset.label, value: preset.id })), true)}
                   <small data-budget-help></small>
+                  <label data-check data-fill-image-target><input name="fillImageTarget" type="checkbox"><span>Aim for this picture count<small>Use more distinct passages when the planner suggests fewer. This can add image requests within your limit.</small></span></label>
                   <label data-field data-custom="maxImagesPerTurn" hidden><span>Maximum pictures per reply</span><input name="maxImagesPerTurn" type="number" min="0" max="12" step="1" /><small>0 removes the limit. Long replies can then cost more than you expect.</small></label>
                 </fieldset>
               `, { find: find("Pictures per reply", "budget limit images cost light balanced rich") })}
@@ -59121,6 +59188,8 @@ class VisualNovelSettingsPanel {
         return { rpgMode: normalizeRpgMode(target2.value) };
       case "imageGenerationTrigger":
         return { imageGenerationTrigger: target2.value === "scene-change" ? "scene-change" : "per-beat" };
+      case "fillImageTarget":
+        return { fillImageTarget: checked };
       case "skipMode":
         return { skipMode: target2.value === "all" ? "all" : "read" };
       case "generateChoices":
@@ -59954,6 +60023,8 @@ More invalid rows follow.` : ""}` : result.rules.length ? `${result.rules.length
     this.control("mode").value = config2.mode;
     this.control("rpgMode").value = config2.rpgMode;
     this.control("imageGenerationTrigger").value = config2.imageGenerationTrigger;
+    this.control("fillImageTarget").checked = config2.fillImageTarget;
+    this.root.querySelector("[data-fill-image-target]").hidden = config2.imageGenerationTrigger !== "per-beat" || config2.maxImagesPerTurn === 0;
     this.control("skipMode").value = config2.skipMode;
     this.control("generateChoices").checked = config2.generateChoices;
     this.control("autoEnter").checked = config2.autoEnter;
@@ -60052,7 +60123,7 @@ More invalid rows follow.` : ""}` : result.rules.length ? `${result.rules.length
     this.setRadio("budgetPreset", budget);
     this.control("maxImagesPerTurn").value = String(config2.maxImagesPerTurn);
     this.showCustomQuiet("maxImagesPerTurn", budget === "custom");
-    this.root.querySelector("[data-budget-help]").textContent = config2.systemOneMode === "on" && !config2.useNativeCardImages ? `${config2.maxImagesPerTurn > 0 ? `Up to ${config2.maxImagesPerTurn} new pictures per reply.` : "No limit on new pictures."} With confident System One expressions, cached pictures can appear on additional paragraphs without using this allowance.` : describeBudget(config2.maxImagesPerTurn);
+    this.root.querySelector("[data-budget-help]").textContent = config2.systemOneMode === "on" && !config2.useNativeCardImages ? `${config2.maxImagesPerTurn > 0 ? `Up to ${config2.maxImagesPerTurn} new pictures per reply.` : "No limit on new pictures."} With confident System One expressions, cached pictures can appear on additional paragraphs without using this allowance.` : describeBudget(config2.maxImagesPerTurn) + (config2.fillImageTarget && config2.maxImagesPerTurn > 0 && config2.imageGenerationTrigger === "per-beat" ? " Every visual beat aims for this count when enough passages are available. Reused pictures need fewer new requests." : "");
     this.control("bgmVolume").value = String(config2.bgmVolume);
     this.control("sfxVolume").value = String(config2.sfxVolume);
     this.control("ambientVolume").value = String(config2.ambientVolume);
@@ -64851,7 +64922,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.25-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.26-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -74573,6 +74644,7 @@ class SpeechController {
   onStatus;
   onDelivery;
   lastDelivery = null;
+  lastTagMarker;
   createAudio;
   createObjectUrl;
   revokeObjectUrl;
@@ -74793,6 +74865,11 @@ class SpeechController {
     ].join("\x00");
     const cached2 = this.cache.get(key);
     this.lastDelivery = { tag, source: cached2 ? "cache" : "request" };
+    this.lastTagMarker = tag ? {
+      paragraphId: `${cursor.sourceFingerprint}:${cursor.paragraphIndex}`,
+      tag,
+      ...!outbound.startsWith(tag) && cursor.speechDirection ? { after: cursor.speechDirection.anchor } : {}
+    } : undefined;
     this.publishDelivery();
     if (cached2) {
       if (this.inflight === abort)
@@ -74969,7 +75046,8 @@ class SpeechController {
     this.onDelivery({
       sceneAware,
       selected: sceneAware && eligible ? this.cursor?.speechDirection : undefined,
-      last: eligible ? this.lastDelivery : null
+      last: eligible ? this.lastDelivery : null,
+      ...eligible && this.lastDelivery?.tag && this.lastTagMarker ? { marker: this.lastTagMarker } : {}
     });
   }
   publishBaseline() {
@@ -75328,6 +75406,8 @@ class SpeechDock {
   progressLabel;
   selectedCue;
   sentCue;
+  showTags;
+  marker;
   enabled = false;
   overlayActive = false;
   playing = false;
@@ -75443,16 +75523,23 @@ class SpeechDock {
     timing.textContent = "Paragraph tracking · word timing unavailable";
     timing.style.cssText = "display:block;margin-top:4px;opacity:.8";
     this.progressWrap.append(this.progressLabel, this.progressBar, timing);
-    const delivery = document.createElement("details");
+    const delivery = document.createElement("div");
     delivery.className = "tts-delivery";
-    const summary = document.createElement("summary");
-    summary.textContent = "Show speech tags";
+    const toggle = document.createElement("label");
+    this.showTags = document.createElement("input");
+    this.showTags.type = "checkbox";
+    toggle.append(this.showTags, " Show speech tags");
     const readout = document.createElement("div");
     readout.setAttribute("aria-live", "polite");
     this.selectedCue = document.createElement("p");
     this.sentCue = document.createElement("p");
     readout.append(this.selectedCue, this.sentCue);
-    delivery.append(summary, readout);
+    readout.hidden = true;
+    this.showTags.onchange = () => {
+      readout.hidden = !this.showTags.checked;
+      this.options.onSpeechTag?.(this.showTags.checked ? this.marker : undefined);
+    };
+    delivery.append(toggle, readout);
     this.setDelivery({ sceneAware: false, selected: undefined, last: null });
     dock.addEventListener("click", (event) => event.stopPropagation());
     dock.addEventListener("keydown", (event) => {
@@ -75529,7 +75616,12 @@ class SpeechDock {
     this.statusEl.textContent = desc || (this.enabled ? "Ready to read current passage" : "Tap Start to read aloud");
     this.sync();
   }
-  setDelivery({ sceneAware, selected, last }) {
+  setDelivery({ sceneAware, selected, last, marker }) {
+    if (marker !== this.marker) {
+      this.marker = marker;
+      if (this.showTags.checked)
+        this.options.onSpeechTag?.(marker);
+    }
     const picked = selected ? `Sidecar picked ${selected.event} after “${selected.anchor}”` : sceneAware ? "No Sidecar cue for this passage yet." : "Scene-aware delivery is off or overridden.";
     const sent = last ? `${last.source === "cache" ? "Cached take" : "Last TTS request"} · ${last.tag ?? "plain speech"}` : "Press Play to see what is sent.";
     if (this.selectedCue.textContent !== picked)
@@ -76988,6 +77080,7 @@ function setupVisualNovelFrontend(baseContext) {
     onSpeedChange: (rate) => {
       speech.setPlaybackRate(rate);
     },
+    onSpeechTag: (marker) => stage.setSpeechTag(marker),
     onEnableAndPlay: () => {
       if (configRef.current && !configRef.current.speech.enabled) {
         const nextSpeech = { ...configRef.current.speech, enabled: true };

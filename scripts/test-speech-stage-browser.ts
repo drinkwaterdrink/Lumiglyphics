@@ -1,19 +1,11 @@
 import { chromium, type Browser, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
+import { browserFixtureServer } from "./browser-fixture-server.ts";
 
 await mkdir(".cache/speech-integration", { recursive: true });
 
-const build = await Bun.build({ entrypoints: ["scripts/speech-stage-integration-fixture.ts"], target: "browser" });
-if (!build.success) throw new Error(String(build.logs));
-const bundle = await build.outputs[0]!.text();
-const server = Bun.serve({
-  hostname: "127.0.0.1",
-  port: 0,
-  fetch: (request) => new URL(request.url).pathname === "/fixture.js"
-    ? new Response(bundle, { headers: { "Content-Type": "application/javascript" } })
-    : new Response('<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0"><script type="module" src="/fixture.js"></script></body></html>', { headers: { "Content-Type": "text/html" } })
-});
+const server = await browserFixtureServer("scripts/speech-stage-integration-fixture.ts");
 
 const browser = await chromium.launch({ headless: true });
 try {
@@ -234,8 +226,46 @@ try {
   assert.equal(bossDraft, 2, "Character with quotes must create draft row without selector syntax crash");
 
 
+  const tagPage = await browser.newPage({viewport:{width:390,height:844}});
+  await tagPage.goto(`http://127.0.0.1:${server.port}/`);
+  await tagPage.locator("[data-integration-ready]").waitFor();
+  await tagPage.evaluate(async () => {
+    const {stage,speech,enableSceneTags}=(window as any).fixture;
+    const text="Mira turns away. The door clicks shut.";
+    stage.loadTurn({mode:"standard",paragraphs:[{id:"fp-tags:0",text}],choices:[]});
+    enableSceneTags();
+    speech.setCursor({chatId:"c-1",messageId:"tag-message",sourceFingerprint:"fp-tags",paragraphIndex:0,text,turnSpeaker:"Narrator",paragraphSpeaker:"",speechDirection:{paragraphIndex:0,anchor:"Mira turns away.",event:"short pause"}});
+    await speech.playCurrent();
+  });
+  const prose=tagPage.locator('[data-vn-dialogue-text]');
+  const badge=prose.locator('[data-vn-speech-tag]');
+  assert.equal(await badge.count(),0);
+  await tagPage.getByRole('button',{name:'Voice controls',exact:true}).click();
+  const showTags=tagPage.getByRole('checkbox',{name:'Show speech tags'});
+  await showTags.check();
+  assert.equal(await badge.getAttribute('data-vn-speech-tag'),'[short pause]');
+  assert.equal(await badge.evaluate(el=>el.previousSibling?.textContent?.slice(-16)),'Mira turns away.');
+  assert.equal(await prose.textContent(),'Mira turns away. The door clicks shut.');
+  await showTags.uncheck();
+  assert.equal(await badge.count(),0);
+  await prose.evaluate(el=>{el.textContent=el.textContent;(window as any).fixture.audio.emitTime(6);});
+  assert.equal(await prose.evaluate(el=>{
+    const highlight=(CSS as any).highlights.get("vn-tts-word");
+    return Boolean(highlight&&[...highlight].every((range:Range)=>el.contains(range.startContainer)));
+  }),true,'highlight is rebound when the DOM is replaced with the same text');
+  await tagPage.evaluate(async () => {
+    const {stage,speech,audio}=(window as any).fixture;
+    const text="The next reply begins here with four clear words.";
+    stage.loadTurn({mode:"standard",paragraphs:[{id:"fp-next:0",text}],choices:[]});
+    speech.setCursor({chatId:"c-1",messageId:"next-message",sourceFingerprint:"fp-next",paragraphIndex:0,text,turnSpeaker:"Narrator",paragraphSpeaker:""});
+    await speech.playCurrent();
+    audio.emitTime(5);
+  });
+  assert.equal(await prose.evaluate(el=>Number((el as HTMLElement).dataset.vnSpeechWordIndex)>0),true,'the highlight advances on a new reply');
+  assert.equal(await badge.count(),0,'the prior reply tag cannot carry forward');
+  await tagPage.close();
   console.log("ALL INTEGRATION CHECKS PASSED!");
 } finally {
   await browser.close();
-  server.stop();
+  await server.stop();
 }

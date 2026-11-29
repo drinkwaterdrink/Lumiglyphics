@@ -143,6 +143,10 @@ In `0.2.23-beta.185`, search Settings for **Delivery style** or **Scene-aware de
 
 In `0.2.24-beta.185`, Voice settings identify the next step for Sidecar-directed speech, including when a manual tag takes priority. The Settings save bar shows when staged changes will take effect. **Earlier passages** on the resume card expands up to two additional excerpts from the reply you were reading.
 
+In `0.2.26-beta.185`, open **Settings → Images → Pictures per reply** and turn on **Aim for this picture count** with **Every visual beat** selected. Lumiglyphics uses additional distinct passages when the image planner returns fewer cues than your target. Short replies can offer fewer eligible passages. **Scene change only** still favors location changes. Reuse, approval, and Data Saver can reduce or delay new provider requests.
+
+In the TTS menu, turn on **Show speech tags** and play a passage. The reader shows the exact tag used for the current request or cached take. The Sidecar can choose a cue after the reply appears. Voice Reader uses plain speech if you press Play before the cue is available and can use the cue when you play again. The displayed word highlight estimates position from media time.
+
 The build writes `dist/backend.js` and `dist/frontend.js`, referenced by `spindle.json`. Lumiglyphics has a separate installation identifier and storage from Cue. Run one visual novel extension at a time during host testing.
 
 ## Test in Lumiverse

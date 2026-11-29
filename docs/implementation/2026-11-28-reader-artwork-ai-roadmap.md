@@ -10,6 +10,8 @@ Phase 1 checkpoint: `0.2.24-beta.185` adds speech prerequisite guidance, an impa
 
 Phase 1 checkpoint: `0.2.25-beta.185` moves the saved cast and location artwork tools under Advanced and shows how review and Data Saver affect new pictures in Image Settings. The existing artwork route IDs and saved records remain compatible.
 
+Reliability checkpoint: `0.2.26-beta.185` adds an opt-in picture target for per-beat mode, exposes an inline TTS tag toggle, and reindexes read-along highlights after prose changes. Continue Phase 1 contextual links and build reader-side image review in Phase 2.
+
 **Surface consolidation.** For each phase, identify the main surface for the task. Before retiring a duplicate, compare its actions, prerequisites, saved-data owner, legacy links, and any users’ drafts. Move or link still-needed controls to the main surface, then remove extra navigation. For cast and place artwork, verify saved portrait assignment, preferred variants, context scans, and artwork-library reset and removal before retiring the Advanced route. Keep the default flows centered on Character Folio and World Lens.
 
 **Reader navigation audit.** The old reader navigation rail is rendered and wired even though the reader stylesheet permanently hides it. Reader-first CI still tries to click it. Compare the rail's shortcuts, focus handling, and artwork-attention indicator with the live header and APERTURE menu before retiring the hidden markup. Move any behavior still in use to the visible route and run mobile, keyboard, and reader-status tests through that route.
@@ -26,13 +28,13 @@ The GitHub Actions run for `9b05b97` passed unit tests, typecheck, build, and bu
 
 | Phase | Proposed version | Scope | Dependency |
 | --- | --- | --- | --- |
-| 1 | `0.2.26-beta.185` | Settings destinations, prerequisite guidance, save impact, and resume accuracy (#9, #10, #11, #13) | Baseline |
-| 2 | `0.2.27-beta.185` | Reader image approval and Studio triage (#2 plus inline review) | Shared Settings destinations |
-| 3 | `0.2.28-beta.185` | Per-person ensemble repair and image-version differences (#1, #3) | Shared draft and approval flow |
-| 4 | `0.2.29-beta.185` | Smart image framing, viewport preview, and approved location references (#4, revised #12) | Prepared request provenance |
-| 5 | `0.2.30-beta.185` | Reader filter workbench, per-reply Sidecar receipt, and AI prompt review (#5, #6 plus prompt audit) | Existing source anchors and reviewable fixtures |
-| 6 | `0.2.31-beta.185` | Reference correction, speech A/B, and World Lens changes (#7, #8, #14) | Source classification and Sidecar receipts |
-| 7 | `0.2.32-beta.185` | Optional choice echoes and end-to-end verification (#17) | Branch-aware change projection |
+| 1 | `0.2.27-beta.185` | Settings destinations, prerequisite guidance, save impact, and resume accuracy (#9, #10, #11, #13) | Baseline |
+| 2 | `0.2.28-beta.185` | Reader image approval and Studio triage (#2 plus inline review) | Shared Settings destinations |
+| 3 | `0.2.29-beta.185` | Per-person ensemble repair and image-version differences (#1, #3) | Shared draft and approval flow |
+| 4 | `0.2.30-beta.185` | Smart image framing, viewport preview, and approved location references (#4, revised #12) | Prepared request provenance |
+| 5 | `0.2.31-beta.185` | Reader filter workbench, per-reply Sidecar receipt, and AI prompt review (#5, #6 plus prompt audit) | Existing source anchors and reviewable fixtures |
+| 6 | `0.2.32-beta.185` | Reference correction, speech A/B, and World Lens changes (#7, #8, #14) | Source classification and Sidecar receipts |
+| 7 | `0.2.33-beta.185` | Optional choice echoes and end-to-end verification (#17) | Branch-aware change projection |
 
 #15, cinematic passage replay, is parked as a future History enhancement. #16, scene sound-mix audition, is parked. #7 is an A/B test of one voice line and remains in scope.
 
