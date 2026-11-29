@@ -7,6 +7,11 @@ import { serializeGrokImagine2 } from './grok-imagine-2.js';
 import { serializeQwenImage3 } from './qwen-image-3.js';
 import { serializeNanoBanana21 } from './nano-banana-21.js';
 import { serializeSeedream5 } from './seedream-5.js';
+import { serializeRecraftV4 } from './recraft-v4.js';
+import { serializeKrea2Turbo } from './krea-2-turbo.js';
+import { serializeMinimaxH3 } from './minimax-h3.js';
+import { serializeMuse } from './muse.js';
+import { serializeZImageTurbo } from './z-image-turbo.js';
 import { serializeAnima } from './anima.js';
 import { serializeGenericProse } from './generic-prose.js';
 import { serializeGenericTags } from './generic-tags.js';
@@ -21,6 +26,11 @@ export { serializeGrokImagine2 } from './grok-imagine-2.js';
 export { serializeQwenImage3 } from './qwen-image-3.js';
 export { serializeNanoBanana21 } from './nano-banana-21.js';
 export { serializeSeedream5 } from './seedream-5.js';
+export { serializeRecraftV4 } from './recraft-v4.js';
+export { serializeKrea2Turbo } from './krea-2-turbo.js';
+export { serializeMinimaxH3 } from './minimax-h3.js';
+export { serializeMuse } from './muse.js';
+export { serializeZImageTurbo } from './z-image-turbo.js';
 export { serializeAnima } from './anima.js';
 export { serializeGenericProse } from './generic-prose.js';
 export { serializeGenericTags } from './generic-tags.js';
@@ -34,6 +44,11 @@ const SERIALIZER_MAP: Record<PromptDialectId, PromptSerializer> = {
   'qwen-image-3': serializeQwenImage3,
   'nano-banana-2.1': serializeNanoBanana21,
   'seedream-5': serializeSeedream5,
+  'recraft-v4': serializeRecraftV4,
+  'krea-2-turbo': serializeKrea2Turbo,
+  'minimax-h3': serializeMinimaxH3,
+  'muse': serializeMuse,
+  'z-image-turbo': serializeZImageTurbo,
   'anima': serializeAnima,
   'novelai': serializeAnima,
   'generic-prose': serializeGenericProse,

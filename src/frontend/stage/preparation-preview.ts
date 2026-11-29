@@ -44,6 +44,28 @@ export class PreparationPreview {
   const details=this.host.querySelector<HTMLDetailsElement>('[data-preview-reasoning]');
   if(details){details.open=!details.open;if(details.open)details.scrollIntoView({block:'nearest'});}
  }
+ openInspector():void{
+  if(this.preview){
+   this.toggleDetails();
+   return;
+  }
+  this.collapsed=false;
+  if(this.startedAt===null){this.startedAt=Date.now();this.startTimer();}
+  this.updateTimerLabel();
+  this.host.querySelector<HTMLElement>('[data-preview-sheet]')!.hidden=false;
+  this.host.querySelector<HTMLElement>('[data-preview-restore]')!.hidden=true;
+  this.host.querySelector('small')!.textContent='Preparing scene & loading context…';
+  const stagesEl=this.host.querySelector<HTMLElement>('[data-preview-stages]')!;
+  const row=document.createElement('div');
+  row.dataset.previewStage='active';
+  row.textContent='⋯ Preparing scene & loading context';
+  stagesEl.replaceChildren(row);
+  this.host.querySelector<HTMLElement>('[data-preview-reasoning-summary]')!.textContent='Under the hood · Progress';
+  this.host.querySelector<HTMLElement>('[data-preview-reasoning-body]')!.textContent='Waiting for reply paragraphs and planner progress…';
+  const details=this.host.querySelector<HTMLDetailsElement>('[data-preview-reasoning]');
+  if(details)details.open=true;
+  this.host.hidden=false;
+ }
  cursorFor(turn:Pick<NarrativePreview,'chatId'|'messageId'|'swipeId'|'sourceFingerprint'|'paragraphs'>):number|null{return this.preview?previewCursorForTurn(this.preview,this.index,turn):null;}
  stopped():void{this.stopTimer();if(this.preview)this.host.querySelector('small')!.textContent='Preparation stopped. You can still read this reply.';}
   isActive(): boolean { return !this.host.hidden && this.preview !== null; }
@@ -76,7 +98,7 @@ export class PreparationPreview {
   const reasoningBody=this.host.querySelector<HTMLElement>('[data-preview-reasoning-body]')!;
   const hasReasoning=Boolean(this.preview.reasoning?.trim());
   summaryEl.textContent=hasReasoning?'Under the hood · Reasoning & progress (available)':'Under the hood · Progress';
-  reasoningBody.textContent=hasReasoning?this.preview.reasoning!:'No model reasoning was returned for this step.';
+  reasoningBody.textContent=hasReasoning?this.preview.reasoning!:'Live stage progress is shown above. The planner model did not return separate reasoning text for this step.';
   const body=this.host.querySelector<HTMLElement>('[data-preview-text]')!;
   // The same escaped Markdown renderer as the reader; preset tags are text, never executable HTML.
   body.innerHTML=formatDialogueText(this.preview.paragraphs[this.index]!);body.scrollTop=0;

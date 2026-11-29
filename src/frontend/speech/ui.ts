@@ -396,13 +396,16 @@ export class SpeechDock {
     const toggle = document.createElement("label");
     this.showTags = document.createElement("input");
     this.showTags.type = "checkbox";
+    try {
+      this.showTags.checked = globalThis.localStorage?.getItem("lumiglyphics.speech.showTags") === "true";
+    } catch {}
     toggle.append(this.showTags, " Show speech tags");
     const readout = document.createElement("div");
     readout.setAttribute("aria-live", "polite");
     this.selectedCue = document.createElement("p");
     this.sentCue = document.createElement("p");
     readout.append(this.selectedCue, this.sentCue);
-    readout.hidden = true;
+    readout.hidden = !this.showTags.checked;
     this.auditionWrap = document.createElement("div");
     this.auditionWrap.dataset.ttsAudition = "";
     this.auditionWrap.hidden = true;
@@ -427,6 +430,9 @@ export class SpeechDock {
     this.auditionNoteEl.style.cssText = "display:block;margin-top:2px;opacity:.8;";
     this.auditionWrap.append(auditionBtns, this.auditionScriptEl, this.auditionNoteEl);
     this.showTags.onchange = () => {
+      try {
+        globalThis.localStorage?.setItem("lumiglyphics.speech.showTags", String(this.showTags.checked));
+      } catch {}
       readout.hidden = !this.showTags.checked;
       this.options.onSpeechTag?.(this.showTags.checked ? this.marker : undefined);
     };
@@ -560,8 +566,13 @@ export class SpeechDock {
     }
     const picked = selected ? `Sidecar picked ${selected.event} after “${selected.anchor}”`
       : sceneAware ? "No Sidecar cue for this passage yet." : "Scene-aware delivery is off or overridden.";
-    const sent = last ? `${last.source === "cache" ? "Cached take" : "Last TTS request"} · ${last.tag ?? "plain speech"}`
-      : "Press Play to see what is sent.";
+    const sent = last
+      ? `${last.source === "cache" ? "Cached take" : "Last TTS request"} · ${last.tag ?? "plain speech"}`
+      : marker
+        ? `Ready to send · ${marker.tag}`
+        : audition && !audition.tagSupported
+          ? "Tags off — select Gemini audio tags in Voice settings."
+          : "Press Play to see what is sent.";
     if (this.selectedCue.textContent !== picked) this.selectedCue.textContent = picked;
     if (this.sentCue.textContent !== sent) this.sentCue.textContent = sent;
     if (!audition || !this.options.onAudition) {

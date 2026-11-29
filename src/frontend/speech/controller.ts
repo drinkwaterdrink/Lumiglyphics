@@ -591,6 +591,7 @@ export class SpeechController {
     const sceneAware = sceneSpeechEnabled(this.settings);
     const eligible = this.eligible();
     let audition: SpeechDeliveryReadout["audition"] | undefined;
+    let previewMarker: SpeechTagMarker | undefined;
     if (eligible && this.cursor) {
       const resolved = resolveVoiceForParagraph(this.settings, {
         chatId: this.cursor.chatId,
@@ -608,6 +609,13 @@ export class SpeechController {
         this.cursor.speechDirection,
         this.cursor.poseExpressionId,
       );
+      if (directed.tag) {
+        previewMarker = {
+          paragraphId: `${this.cursor.sourceFingerprint}:${this.cursor.paragraphIndex}`,
+          tag: directed.tag,
+          ...(!directed.text.startsWith(directed.tag) && this.cursor.speechDirection ? { after: this.cursor.speechDirection.anchor } : {}),
+        };
+      }
       const hasCached = (script: string): boolean => {
         for (const k of this.cache.keys()) {
           if (k.endsWith(`\u0000${script}`)) return true;
@@ -624,11 +632,15 @@ export class SpeechController {
         ...(this.lastAuditionMeta?.mode ? { lastMode: this.lastAuditionMeta.mode } : {}),
       };
     }
+    const currentParagraphId = this.cursor ? `${this.cursor.sourceFingerprint}:${this.cursor.paragraphIndex}` : "";
+    const activeMarker = eligible
+      ? (this.lastDelivery?.tag && this.lastTagMarker?.paragraphId === currentParagraphId ? this.lastTagMarker : previewMarker)
+      : undefined;
     this.onDelivery({
       sceneAware,
       selected: sceneAware && eligible ? this.cursor?.speechDirection : undefined,
       last: eligible ? this.lastDelivery : null,
-      ...(eligible && this.lastDelivery?.tag && this.lastTagMarker ? {marker:this.lastTagMarker} : {}),
+      ...(activeMarker ? { marker: activeMarker } : {}),
       ...(audition ? { audition } : {}),
     });
   }

@@ -166,13 +166,16 @@ aside[data-vn-workspace]:before,
   position: absolute;
   inset: 0;
   z-index: 500;
+  box-sizing: border-box;
+  max-width: 100%;
   background: var(--aperture-overlay-bg, #16241f) !important;
   color: var(--aperture-text, #edf3e8) !important;
   display: none !important;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.28s cubic-bezier(0.16, 1, 0.3, 1);
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   overscroll-behavior: contain;
 }
 
@@ -194,7 +197,10 @@ aside[data-vn-workspace]:before,
 
 .aperture-content {
   position: relative;
-  padding: calc(45px + env(safe-area-inset-top, 0px)) 24px calc(40px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  padding: calc(max(16px, env(safe-area-inset-top, 0px) + 16px)) max(16px, env(safe-area-inset-right, 0px) + 16px) calc(36px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px) + 16px);
   min-height: 100%;
   display: flex;
   flex-direction: column;
@@ -204,9 +210,15 @@ aside[data-vn-workspace]:before,
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
 }
 
 .aperture-word {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 11px;
   letter-spacing: 0.16em;
   font-weight: 750;
@@ -292,6 +304,10 @@ aside[data-vn-workspace]:before,
 }
 
 .aperture-close {
+  flex: 0 0 44px;
+  min-width: 44px;
+  min-height: 44px;
+  box-sizing: border-box;
   border: 1px solid var(--vn-shell-border-strong, var(--vn-shell-border, rgba(255, 255, 255, 0.28)));
   width: 44px;
   height: 44px;

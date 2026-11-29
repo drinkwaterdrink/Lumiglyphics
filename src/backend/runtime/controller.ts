@@ -1690,7 +1690,16 @@ async function processAssistantMessage(
       operation.controller.abort("The visual novel view closed before planning ran.");
     }
     if (operation.controller.signal.aborted || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch) return;
-    let earlyPreviewSent = false;
+    let preparedParagraphs: readonly string[] | null = null;
+    const storyReasoningMatches = [...resolved.matchAll(/<(think|reasoning)\b[^>]*>([\s\S]*?)<\/\1>/gi)]
+      .map((match) => match[2]?.trim() ?? "")
+      .filter(Boolean);
+    let latestReasoning = storyReasoningMatches.length ? storyReasoningMatches.join("\n\n").slice(0, 39000) : undefined;
+    const preparationStages: Array<{ id: string; label: string; status: "pending" | "active" | "done"; detail?: string }> = [
+      { id: "narrative", label: "Parse reply & prose", status: "done" },
+      { id: "context", label: "Load cast, lore & context", status: "active" },
+      { id: "planner", label: "Plan scenes, cast & camera", status: "pending" },
+    ];
     try {
       const earlyParagraphs = await prepareEarlyNarrativeParagraphs(spindle, {
         content: resolved,
@@ -1705,6 +1714,7 @@ async function processAssistantMessage(
         && views.isOpen(userId, chatId)
         && (intakeEpochs.get(intakeKey) ?? 0) === intakeEpoch
       ) {
+        preparedParagraphs = earlyParagraphs;
         const sessionId = preparationSessions.get(intakeKey) ?? "__open__";
         const preview = NarrativePreviewSchema.safeParse({
           type: "vn_narrative_preview",
@@ -1713,11 +1723,13 @@ async function processAssistantMessage(
           swipeId: message.swipe_id ?? 0,
           sourceFingerprint: fingerprint,
           sessionId,
-          paragraphs: earlyParagraphs
+          paragraphs: earlyParagraphs,
+          stageLabel: "Loading cast, lore & context",
+          stages: preparationStages.map((stage) => ({ ...stage })),
+          ...(latestReasoning ? { reasoning: latestReasoning } : {}),
         });
         if (preview.success) {
           spindle.sendToFrontend(preview.data, userId);
-          earlyPreviewSent = true;
         }
       }
     } catch {
@@ -1771,18 +1783,8 @@ async function processAssistantMessage(
       operation.controller.abort("The visual novel view closed before planning ran.");
     }
     if (operation.controller.signal.aborted || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch) return;
-    const storyReasoningMatches = [...resolved.matchAll(/<(think|reasoning)\b[^>]*>([\s\S]*?)<\/\1>/gi)]
-      .map((match) => match[2]?.trim() ?? "")
-      .filter(Boolean);
-    let latestReasoning = storyReasoningMatches.length ? storyReasoningMatches.join("\n\n").slice(0, 39000) : undefined;
-    let preparedParagraphs: readonly string[] | null = null;
-    const preparationStages: Array<{ id: string; label: string; status: "pending" | "active" | "done"; detail?: string }> = [
-      { id: "narrative", label: "Parse reply & prose", status: "done" },
-      { id: "context", label: "Load cast, lore & context", status: "pending" },
-      { id: "planner", label: "Plan scenes, cast & camera", status: "pending" },
-    ];
     const sendPreparationPreview = (stageLabel?: string): void => {
-      if (earlyPreviewSent || !preparedParagraphs?.length) return;
+      if (!preparedParagraphs?.length) return;
       const sessionId = preparationSessions.get(intakeKey) ?? "__open__";
       if (operation.controller.signal.aborted || !views.isOpen(userId, chatId) || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch) return;
       const preview = NarrativePreviewSchema.safeParse({
@@ -1799,6 +1801,9 @@ async function processAssistantMessage(
       });
       if (preview.success) spindle.sendToFrontend(preview.data, userId);
     };
+    preparationStages[1]!.status = "done";
+    preparationStages[2]!.status = "active";
+    sendPreparationPreview("Plan scenes, cast & camera");
     const result = await planTurn(spindle, {
       onNarrativePrepared: paragraphs => {
         preparedParagraphs = paragraphs;

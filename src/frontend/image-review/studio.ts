@@ -1205,10 +1205,25 @@ export class ImageStudio {
       const button=document.createElement('button');button.type='button';button.dataset.correctionGoal=goal;button.textContent=label;
       button.style.cssText='min-height:44px;white-space:normal;overflow-wrap:anywhere';button.onclick=()=>this.openCorrection(goal);correctionButtons.append(button);
     }
+    const fixEnsembleBtn = document.createElement('button');
+    fixEnsembleBtn.type = 'button';
+    fixEnsembleBtn.dataset.fixEnsemblePerson = '';
+    fixEnsembleBtn.textContent = 'Fix one person in group shot';
+    fixEnsembleBtn.hidden = true;
+    fixEnsembleBtn.style.cssText = 'width:100%;min-height:44px;margin:8px 0;padding:10px 12px;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--edge));border-radius:10px;background:color-mix(in srgb,var(--accent) 12%,var(--vn-shell-field,rgba(255,255,255,.04)));color:inherit;font-weight:600;cursor:pointer;text-align:left;';
+    fixEnsembleBtn.onclick = () => {
+      const recoveryEl = this.el<HTMLDetailsElement>('[data-recovery]');
+      recoveryEl.hidden = false;
+      recoveryEl.open = true;
+      this.el<HTMLSelectElement>('[data-subject-mode]').value = 'ensemble_member';
+      this.renderRecoveryMode();
+      recoveryEl.scrollIntoView?.({ block: 'nearest' });
+      this.el<HTMLSelectElement>('[data-subject-slot]').focus?.();
+    };
     const correctionHelp=document.createElement('small');correctionHelp.dataset.correctionHelp='';correctionHelp.setAttribute('role','status');
     correctionHelp.hidden=true;
     corrections.append(correctionButtons);
-    panelPicture.append(cardHeader('🏠', 'Director’s Command Hub', 'Tap any focus card below'), context, hubBox, versionsContainer, explanation, corrections, detail, prereq, this.brief.element, this.el('[data-recovery]').closest('details')!);
+    panelPicture.append(cardHeader('🏠', 'Director’s Command Hub', 'Tap any focus card below'), context, hubBox, fixEnsembleBtn, versionsContainer, explanation, corrections, detail, prereq, this.brief.element, this.el('[data-recovery]').closest('details')!);
 
     const panelModel = document.createElement('div');
     panelModel.className = 'studio-tab-panel';
@@ -2735,6 +2750,13 @@ export class ImageStudio {
     this.el<HTMLButtonElement>('[data-copy-diagnostic]').disabled = !asset?.diagnostic;
     const canRecoverHeld = Boolean(record?.state === 'review' && !this.submitted.has(record.requestId) && !this.rebuilding.has(record.requestId) && !this.rerolling.has(record.requestId));
     this.el<HTMLElement>('[data-recovery]').hidden=!asset || asset.source==='cache' || (!canRecoverHeld && Boolean(busy));
+    const recoveryVisible = !this.el<HTMLElement>('[data-recovery]').hidden;
+    const isEnsemblePicture = record?.imagePromptMetadata?.brief?.subjectMode === 'ensemble'
+      || Boolean(record?.imagePromptMetadata?.brief?.ensemblePreparation?.length)
+      || this.templates.find(t => t.id === templateSelect.value)?.subjectMode === 'ensemble';
+    this.el<HTMLButtonElement>('[data-fix-ensemble-person]').hidden = !(recoveryVisible && isEnsemblePicture);
+    const subjectGoalBtn = this.root.querySelector<HTMLButtonElement>('[data-correction-goal="subject"]');
+    if (subjectGoalBtn) subjectGoalBtn.textContent = isEnsemblePicture ? 'Fix one person in group shot' : 'Person or outfit';
     this.el<HTMLButtonElement>('[data-correct]').disabled=!asset || (!canRecoverHeld && Boolean(busy)) || this.replanning || !!this.recovering || this.preparing.has(this.selectedJob) || Boolean(record && this.rebuilding.has(record.requestId));
     this.el<HTMLElement>('[data-card-role]').hidden=!this.turn?.cardRoleAvailable;
     this.el<HTMLButtonElement>('[data-save-role]').disabled=Boolean(busy) || this.replanning || !!this.recovering;

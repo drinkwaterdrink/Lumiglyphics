@@ -48,3 +48,18 @@ test('known Flux routes get positive-only guidance without treating unrelated pr
  expect(resolveImagePromptProfile('nanogpt','flux-2-mystery').negativeMode).toBe('supported-or-unknown');
  expect(resolveImagePromptProfile('nanogpt','flux-2-dev',{automaticImagePromptSettings:false}).output).toBeUndefined();
 });
+
+test('user-requested image models resolve optimal budgets, families, and V2 dialects',async()=>{
+ const { resolveImagePromptProfileV2 } = await import('./image-prompt-profile-v2.js');
+ expect(resolveImagePromptProfile('nanogpt','recraft-v4.1-flash-v2')).toMatchObject({family:'recraft',maxCharacters:10000,negativeMode:'positive-only'});
+ expect(resolveImagePromptProfileV2('nanogpt','recraft-v4.1-flash-v2')).toMatchObject({dialect:'recraft-v4',hardMaxCharacters:10000,negativePolicy:'positive-only'});
+ expect(resolveImagePromptProfileV2('nanogpt','seedream-v5-flash')).toMatchObject({dialect:'seedream-5',hardMaxCharacters:5000,negativePolicy:'positive-only'});
+ expect(resolveImagePromptProfileV2('nanogpt','krea-2-turbo')).toMatchObject({dialect:'krea-2-turbo',hardMaxCharacters:5000,negativePolicy:'positive-only'});
+ expect(resolveImagePromptProfileV2('nanogpt','minimax-h3')).toMatchObject({dialect:'minimax-h3',hardMaxCharacters:6000,negativePolicy:'positive-only'});
+ expect(resolveImagePromptProfileV2('nanogpt','muse')).toMatchObject({dialect:'muse',hardMaxCharacters:10000,negativePolicy:'positive-only'});
+ expect(resolveImagePromptProfileV2('nanogpt','z-image-turbo')).toMatchObject({dialect:'z-image-turbo',hardMaxCharacters:1200,negativePolicy:'positive-only'});
+ expect(resolveImagePromptProfileV2('nanogpt','ideogram/v4/fast')).toMatchObject({dialect:'ideogram-v4',hardMaxCharacters:10000,negativePolicy:'positive-only'});
+ expect(resolveImagePromptProfileV2('nanogpt','xai/grok-imagine-image/v2.0/text-to-image')).toMatchObject({dialect:'grok-imagine-2',hardMaxCharacters:8000,negativePolicy:'positive-only'});
+ expect(resolveImagePromptProfileV2('nanogpt','qwen-image-3')).toMatchObject({dialect:'qwen-image-3',hardMaxCharacters:800,negativePolicy:'native'});
+ expect(resolveImagePromptProfileV2('nanogpt','blackforestlabs/flux-3/klein/text-to-image')).toMatchObject({dialect:'flux3-klein',hardMaxCharacters:10000,negativePolicy:'positive-only'});
+});

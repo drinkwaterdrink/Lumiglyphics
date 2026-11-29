@@ -534,4 +534,17 @@ describe("reading UX", () => {
     expect(card.querySelector("[data-vn-chapter-title]")!.textContent).toBe("Old Town - Library");
     expect(card.querySelector("[data-vn-chapter-eyebrow]")!.textContent).toBe("ALICE");
   });
+
+  test("clicking Preparing the scene badge opens progress inspector before paragraphs arrive", () => {
+    const s = create();
+    s.setPhase("planning");
+    const badge = q(s, "[data-vn-badge]");
+    expect(badge.textContent).toBe("Preparing the scene\u2026");
+    badge.click();
+    const preview = q(s, "[data-vn-preparation-preview]");
+    const details = preview.querySelector("[data-preview-reasoning]")!;
+    expect(preview.hidden).toBe(false);
+    expect((details as unknown as { open: boolean }).open).toBe(true);
+    expect(preview.textContent).toContain("Preparing scene & loading context");
+  });
 });

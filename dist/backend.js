@@ -34458,6 +34458,9 @@ var init_image_prompt_capabilities = __esm(() => {
     "blackforestlabs/flux-3/klein-base/edit-image": 1e4,
     "flux-3/klein": 1e4,
     "flux-3-klein": 1e4,
+    "flux-2-klein": 6000,
+    "flux-2-klein-4b": 6000,
+    "blackforestlabs/flux-2/klein": 6000,
     "nano-banana-2.1": 50000,
     "qwen-image-2.1-pro": 3000,
     "riverflow-2-fast": 3000,
@@ -34475,8 +34478,14 @@ var init_image_prompt_capabilities = __esm(() => {
     "runware:107@1": 3000,
     "recraft-v4.1-flash": 1e4,
     "recraft-v4.1-flash/text-to-image": 1e4,
+    "recraft-v4.1-flash-v2": 1e4,
+    "recraft-v4.1-flash-v2/text-to-image": 1e4,
     "recraft-ai/recraft-v4.1-flash": 1e4,
     "recraft-ai/recraft-v4.1-flash/text-to-image": 1e4,
+    "recraft-ai/recraft-v4.1-flash-v2": 1e4,
+    "recraft-ai/recraft-v4.1-flash-v2/text-to-image": 1e4,
+    "recraft-v4-flash": 1e4,
+    "recraft-v4-pro": 1e4,
     "recraft-ai/recraft-v4.1-pro/text-to-image": 1e4,
     "recraft-ai/recraft-v4.1-pro/text-to-vector": 1e4,
     "recraft-ai/recraft-v4.1/text-to-image": 1e4,
@@ -34485,6 +34494,23 @@ var init_image_prompt_capabilities = __esm(() => {
     "recraft-ai/recraft-v4.1/text-to-image-utility": 1e4,
     "xai/grok-imagine-image/v2.0/text-to-image": 8000,
     "xai/grok-imagine-image/v2.0/edit": 8000,
+    "seedream-v5-flash": 5000,
+    "seedream-5-flash": 5000,
+    "bytedance/seedream-v5-flash": 5000,
+    "bytedance/seedream-v5.0-flash": 5000,
+    "bytedance/seedream-v5.0-pro": 5000,
+    "bytedance/seedream-v5.0-pro/edit": 5000,
+    "seedream-5-alternative": 5000,
+    "seedream-5-alternative/edit": 5000,
+    "krea-2-turbo": 5000,
+    "krea/krea-2-turbo": 5000,
+    "krea-2-turbo/text-to-image": 5000,
+    "minimax-h3": 6000,
+    "minimax/minimax-h3": 6000,
+    "minimax/image-01": 6000,
+    muse: 1e4,
+    "meta/muse": 1e4,
+    "muse-image": 1e4,
     "flux-schnell": 3000,
     "hidream-i1-fast": 3000,
     "juggernaut-z": 3000,
@@ -34807,6 +34833,10 @@ function family(model, provider) {
     return "seedream";
   if (/minimax/.test(model))
     return "minimax";
+  if (/recraft/.test(model))
+    return "recraft";
+  if (/krea/.test(model))
+    return "krea";
   if (/muse/.test(model))
     return "muse";
   return "generic";
@@ -34814,15 +34844,17 @@ function family(model, provider) {
 function resolveImagePromptProfile(provider, model, settings = {}, live, liveOutputs) {
   const p = provider?.trim().toLowerCase() ?? "", id4 = model?.trim() ?? "", f = family(id4.toLowerCase(), p), auto = settings.automaticImagePromptSettings !== false;
   const isIdeogram = /ideogram/i.test(id4) || /ideogram/i.test(model ?? "");
+  const lowerId = id4.toLowerCase();
   const liveLimit = p === "nanogpt" ? live?.get(id4) : undefined;
   const catalogueLimit = p === "nanogpt" ? Object.hasOwn(NANOGPT_PROMPT_CAPABILITIES, id4) ? NANOGPT_PROMPT_CAPABILITIES[id4] : isIdeogram ? 1e4 : undefined : undefined;
   const providerLimit = liveLimit ?? catalogueLimit;
   const budget = typeof settings.imagePromptBudget === "number" && Number.isFinite(settings.imagePromptBudget) ? settings.imagePromptBudget : 3000;
   const manual = settings.imagePromptBudgetOverride ? Math.min(50000, Math.max(256, Math.trunc(budget))) : undefined;
-  const fallbackTarget = isIdeogram ? 1e4 : 3000;
+  const fallbackTarget = isIdeogram ? 1e4 : f === "recraft" ? /v3/i.test(lowerId) ? 1000 : 1e4 : f === "muse" ? 1e4 : f === "grok" ? 8000 : f === "minimax" ? 6000 : f === "flux" && /klein/i.test(lowerId) ? /flux[-_./]?3/.test(lowerId) ? 1e4 : 6000 : f === "seedream" ? /lite/i.test(lowerId) ? 3000 : 5000 : f === "krea" ? 5000 : f === "z-image" ? 1200 : 3000;
   const maximum = Math.min(manual ?? (auto ? providerLimit ?? fallbackTarget : fallbackTarget), providerLimit ?? 50000);
   const liveOutput = p === "nanogpt" ? liveOutputs?.get(id4) : undefined;
   const output2 = auto && p === "nanogpt" ? liveOutput ?? (Object.hasOwn(NANOGPT_OUTPUT_CAPABILITIES, id4) ? NANOGPT_OUTPUT_CAPABILITIES[id4] : undefined) : undefined;
+  const isKnownPositiveOnly = isIdeogram || f === "recraft" && !/v3/i.test(lowerId) || f === "krea" || f === "minimax" || f === "muse" || f === "seedream" || f === "grok" || p === "nanogpt" && (/^z-image-turbo(?:-lora|-image-to-image)?$/.test(id4) || Boolean(output2) && /^flux-2-/.test(id4) || /^blackforestlabs\/flux-3\/(?:klein|pro|dev)(?:\/|$)/.test(id4) || /^black-forest-labs\/flux-3\/(?:text-to-image|edit)$/.test(id4));
   return {
     version: 1,
     family: f,
@@ -34832,7 +34864,7 @@ function resolveImagePromptProfile(provider, model, settings = {}, live, liveOut
     ...manual !== undefined ? { manualBudget: manual } : {},
     format: !auto ? settings.imagePromptFormat ?? "description" : f === "novelai" ? "tags" : f === "anima" ? "hybrid" : "description",
     ...output2 ? { output: output2, outputSource: liveOutput ? "live" : "catalogue" } : {},
-    negativeMode: auto && (isIdeogram || p === "nanogpt" && (/^z-image-turbo(?:-lora|-image-to-image)?$/.test(id4) || Boolean(output2) && /^flux-2-/.test(id4) || /^blackforestlabs\/flux-3\/(?:klein|pro|dev)(?:\/|$)/.test(id4) || /^black-forest-labs\/flux-3\/(?:text-to-image|edit)$/.test(id4))) ? "positive-only" : "supported-or-unknown",
+    negativeMode: auto && isKnownPositiveOnly ? "positive-only" : "supported-or-unknown",
     guidance: auto ? guidance[f] : `Keep the user's ${settings.imagePromptFormat ?? "description"} prompt format and weighting syntax.`
   };
 }
@@ -34844,7 +34876,7 @@ var init_image_prompt_profile = __esm(() => {
   init_model_output_catalogue();
   ImagePromptProfileSchema = exports_external.object({
     version: exports_external.literal(1),
-    family: exports_external.enum(["flux", "qwen", "anima", "z-image", "grok", "gpt-image", "nano-banana", "seedream", "minimax", "muse", "novelai", "generic"]),
+    family: exports_external.enum(["flux", "qwen", "anima", "z-image", "grok", "gpt-image", "nano-banana", "seedream", "minimax", "muse", "recraft", "krea", "novelai", "generic"]),
     maxCharacters: exports_external.number().int().min(256).max(50000),
     source: exports_external.enum(["live", "catalogue", "fallback", "manual"]),
     providerLimit: exports_external.number().int().min(256).max(50000).optional(),
@@ -34858,16 +34890,18 @@ var init_image_prompt_profile = __esm(() => {
     outputManaged: exports_external.boolean().optional()
   }).strict();
   guidance = {
-    flux: "Use direct visual descriptions: medium, named subjects and action first, then explicit spatial relationships, setting, lighting and framing. Avoid repetitive quality tags and contradictory instructions. Adapt negative constraints into positive visual intent when the endpoint lacks negative prompting.",
-    qwen: "Use clear descriptive language. Associate each named subject with its own appearance and position. State count, spatial relationships, action and any approved exact lettering explicitly; keep scene and style instructions coherent.",
+    flux: "Use direct natural-language visual descriptions (sweet spot 40-120 words; front-load priority): medium, named subjects and action first, then style, spatial relationships, setting, lighting and framing. Wrap exact text in double quotes. Avoid repetitive quality tags and contradictory instructions; adapt negative constraints into positive visual intent.",
+    qwen: "Use clear descriptive language (English or Chinese). Associate each named subject with its own appearance and position. State count, spatial relationships, action and any approved exact lettering explicitly; use @Image1/@Image2 when referencing multiple inputs.",
     anima: "Use a hybrid of concise lowercase visual tags with spaces and descriptive English captions. Keep character/series name capitalization. Name each character then describe their own appearance, clothes and action; separate people spatially. Natural-language prompts should use at least two informative sentences when evidence permits. Do not invent score tags or add quality tags without knowing the exact variant; Aesthetic variants differ. This family favors illustration, not reliable photographic realism or long lettering. Preserve requested style intent without promising unsupported fidelity.",
-    "z-image": "Use focused natural-language visual direction: primary subject and action first, appearance and materials next, then composition and lighting. Avoid long repetitive quality/exclusion lists, unsupported weights and contradictory style adjectives.",
-    grok: "Use a coherent visual brief with explicit subject, action, composition, lighting and medium. Give spatial relationships and quoted exact lettering when supplied. Describe reference roles only when actual references are attached. Prefer concise meaningful detail over repeated aesthetic adjectives. Put essential identity and scene constraints early; avoid invented provider-specific weighting syntax.",
+    "z-image": 'Use focused, rich natural-language visual direction (optimal 80-250 words): shot framing first, then subject appearance, clothing/materials, environment, lighting, mood and medium. This S3-DiT endpoint ignores negative prompts; weave exclusions positively (e.g. "clean background, free of text"). Avoid quality-tag spam and arbitrary step overrides.',
+    grok: "Use a single cohesive, tightly-packed paragraph with semicolons separating subjects and sub-descriptions: primary character/pose/clothing first, then immediate setting, lighting and medium/style anchor. Wrap exact lettering in quotes. Express exclusions as positive visual intent; keep details coherent to prevent attribute bleeding.",
     "gpt-image": "Describe the desired image clearly, with subject identity, action, composition and rendering style separated conceptually. For ensemble or manga, explicitly associate appearances and actions and preserve only supplied exact lettering.",
     "nano-banana": "Describe a coherent scene in natural sentences rather than a keyword list. Include subject/action, shot framing, spatial relationships, light and surface texture. Name what each attached reference controls: identity, composition or style. Preserve each subject identity and wardrobe separately. For edits, state the intended change and what stays fixed. Use exact quoted text only when supplied. Express important exclusions as desired visual properties when possible; never claim an unattached reference exists.",
-    seedream: "Use descriptive visual direction with subjects and action first, followed by composition, medium, lighting and material detail. Keep each character appearance attached to that character; preserve supplied lettering exactly.",
-    minimax: "Describe a single evidenced scene with explicit subject, action, location, framing and style. Prefer useful visual facts over repeated quality terms. Do not assume unsupported sampler or weighting controls.",
-    muse: "Use clear, concise scene descriptions and preserve established appearances and spatial relationships. Exact Muse variant capabilities are unverified; do not invent special syntax or sampler settings.",
+    seedream: "Write a clear creative brief in natural language (medium & primary focal point first, then spatial relationships, lighting and textures) rather than keyword soup. Keep each character appearance attached to that character, wrap exact typography in double quotes, and name each reference image role if attached.",
+    minimax: 'Write a director-style scene blueprint: global scene and medium first, explicit spatial layout/positions ("on the left", "in the foreground") next, then subject details, lighting and any verbatim double-quoted text. State exclusions positively.',
+    muse: "Write an agentic, full natural-language photography or design brief detailing subject, layout hierarchy, lighting, materials, mood and exact double-quoted typography. Express exclusions explicitly in positive instructions.",
+    recraft: "Use structured architectural design direction (up to 10,000 chars on V4/V4.1): state format/medium first, main subject and visual hierarchy second, spatial placement next, and color palette/surface textures last. Wrap exact rendered text in double quotes and keep prompts cohesive without contradicting style cues.",
+    krea: "Write clean, flowing natural-language prose starting with the explicit medium/style (e.g. 35mm film photo, digital painting) followed by subject, setting, composition, lighting and texture detail.",
     novelai: "Use version-aware tag syntax and existing native weighting. Keep subject identities distinct. Native tokenizer limits are separate from this character ceiling; do not label character counts as tokens.",
     generic: "Use clear visual descriptions with principal subject and action first. Preserve identity, wardrobe, scene and composition. Model-specific syntax and tokenizer limits are unverified."
   };
@@ -34959,15 +34993,15 @@ function resolveRouteDialect(provider, modelId, parameters, settings) {
       features: { exactText: true, references: true }
     };
   }
-  if (!normModel.includes("animagine") && (normModel === "xai/grok-imagine-image/v2.0/text-to-image" || normModel === "xai/grok-imagine-image/v2.0/edit" || normModel === "grok-imagine-image/v2.0" || /(?:^|[\/._-])grok.*imagine.*(?:v?2|2\.0)/.test(normModel))) {
+  if (!normModel.includes("animagine") && (normModel === "xai/grok-imagine-image/v2.0/text-to-image" || normModel === "xai/grok-imagine-image/v2.0/edit" || normModel === "grok-imagine-image/v2.0" || /(?:^|[\/._-])grok.*imagine/.test(normModel))) {
     return {
       dialect: "grok-imagine-2",
       family: "grok",
       negativePolicy: "positive-only",
-      features: { references: true }
+      features: { references: true, exactText: true }
     };
   }
-  if (normModel === "qwen-image-3" || normModel === "qwen-image-3-pro" || /^qwen-image-3(?:-pro)?$/.test(normModel)) {
+  if (normModel === "qwen-image-3" || normModel === "qwen-image-3-pro" || /(?:^|\/)qwen-image-3(?:-pro)?(?:\/|$)/.test(normModel)) {
     const expansionEnabled = parameters?.prompt_expansion !== false;
     return {
       dialect: "qwen-image-3",
@@ -34996,12 +35030,60 @@ function resolveRouteDialect(provider, modelId, parameters, settings) {
       features: { references: true, thinking: true, exactText: true }
     };
   }
-  if (normModel === "bytedance/seedream-v5.0-pro" || normModel === "bytedance/seedream-v5.0-pro/edit" || normModel === "seedream-5-alternative" || normModel === "seedream-5-alternative/edit" || /seedream[-_]?(?:v?5(?:\.0)?(?:-pro)?)/.test(normModel)) {
+  if (/see[\s_-]?dream/.test(normModel)) {
     return {
       dialect: "seedream-5",
       family: "seedream",
       negativePolicy: "positive-only",
+      features: { references: true, exactText: true }
+    };
+  }
+  if (/recraft/.test(normModel)) {
+    if (/v3/i.test(normModel)) {
+      return {
+        dialect: "generic-prose",
+        family: "recraft",
+        negativePolicy: "positive-only",
+        features: { references: true, exactText: true }
+      };
+    }
+    return {
+      dialect: "recraft-v4",
+      family: "recraft",
+      negativePolicy: "positive-only",
+      features: { references: true, exactText: true }
+    };
+  }
+  if (/(?:^|[\/._-])krea(?:[\/._-]|$)/.test(normModel)) {
+    return {
+      dialect: "krea-2-turbo",
+      family: "krea",
+      negativePolicy: "positive-only",
       features: { references: true }
+    };
+  }
+  if (/minimax/.test(normModel)) {
+    return {
+      dialect: "minimax-h3",
+      family: "minimax",
+      negativePolicy: "positive-only",
+      features: { references: true, exactText: true }
+    };
+  }
+  if (/(?:^|[\/._-])muse(?:[\/._-]|$)/.test(normModel)) {
+    return {
+      dialect: "muse",
+      family: "muse",
+      negativePolicy: "positive-only",
+      features: { references: true, exactText: true, thinking: true }
+    };
+  }
+  if (/z[\s_-]?image/.test(normModel)) {
+    return {
+      dialect: "z-image-turbo",
+      family: "z-image",
+      negativePolicy: "positive-only",
+      features: { references: normModel.includes("image-to-image") }
     };
   }
   if (normModel === "anima/text-to-image" || normModel === "anima/text-to-image-lora" || /^anima(?:\/|$)/.test(normModel)) {
@@ -35018,14 +35100,6 @@ function resolveRouteDialect(provider, modelId, parameters, settings) {
       family: normModel.includes("pony") ? "pony" : normModel.includes("illustrious") ? "illustrious" : "anime-generic",
       negativePolicy: "unknown",
       features: {}
-    };
-  }
-  if (/recraft/.test(normModel)) {
-    return {
-      dialect: "generic-prose",
-      family: "recraft",
-      negativePolicy: "positive-only",
-      features: { references: true, exactText: true }
     };
   }
   return {
@@ -35052,13 +35126,18 @@ function resolveImagePromptProfileV2(provider, model, settings = {}, liveLimits,
     capabilitySource = "catalogue";
   }
   const dialectFallbackCeiling = {
-    "flux3-klein": 3000,
-    flux3: 3000,
+    "flux3-klein": 1e4,
+    flux3: 6000,
     "gpt-image-2.5": 32000,
     "grok-imagine-2": 8000,
     "qwen-image-3": 800,
     "nano-banana-2.1": 50000,
-    "seedream-5": 3000,
+    "seedream-5": /lite/i.test(rawModel) ? 3000 : 5000,
+    "recraft-v4": 1e4,
+    "krea-2-turbo": 5000,
+    "minimax-h3": 6000,
+    muse: 1e4,
+    "z-image-turbo": 1200,
     anima: 3000,
     novelai: 3000,
     "generic-prose": 3000,
@@ -35109,6 +35188,11 @@ var init_image_prompt_profile_v2 = __esm(() => {
     "qwen-image-3",
     "nano-banana-2.1",
     "seedream-5",
+    "recraft-v4",
+    "krea-2-turbo",
+    "minimax-h3",
+    "muse",
+    "z-image-turbo",
     "anima",
     "novelai",
     "generic-prose",
@@ -35190,9 +35274,39 @@ var init_image_prompt_profile_v2 = __esm(() => {
     },
     "seedream-5": {
       simple: [850, 2200],
-      standard: [1200, 2800],
-      complex: [1500, 3300],
-      dense: [1850, 3800]
+      standard: [1200, 3000],
+      complex: [1600, 4000],
+      dense: [2000, 4800]
+    },
+    "recraft-v4": {
+      simple: [900, 2600],
+      standard: [1500, 4800],
+      complex: [2400, 7000],
+      dense: [3400, 9500]
+    },
+    "krea-2-turbo": {
+      simple: [700, 1800],
+      standard: [1100, 2800],
+      complex: [1500, 3800],
+      dense: [2000, 4800]
+    },
+    "minimax-h3": {
+      simple: [800, 2000],
+      standard: [1200, 3200],
+      complex: [1700, 4400],
+      dense: [2200, 5600]
+    },
+    muse: {
+      simple: [900, 2600],
+      standard: [1500, 4500],
+      complex: [2400, 7000],
+      dense: [3400, 9500]
+    },
+    "z-image-turbo": {
+      simple: [400, 850],
+      standard: [550, 1000],
+      complex: [700, 1120],
+      dense: [850, 1180]
     },
     anima: {
       simple: [350, 1000],
@@ -53139,6 +53253,413 @@ var init_seedream_5 = __esm(() => {
   init_helpers();
 });
 
+// src/backend/runtime/prompt-serializers/recraft-v4.ts
+function serializeRecraftV4(input2) {
+  const { brief, shotSpec, styleDNA, profile, referencePlan, cue } = input2;
+  const warnings = [];
+  const sections = [];
+  const subjects = parseSubjectsFromBrief(brief, cue);
+  const styleText = formatStyleDNAProse(styleDNA);
+  if (styleText) {
+    sections.push({
+      id: "format-style",
+      priority: 0,
+      required: false,
+      compressible: true,
+      text: `Medium & style: ${styleText}.`
+    });
+  }
+  let subjectText = "";
+  if (brief.subjectMode === "none") {
+    subjectText = `Primary focus: ${cue?.visualFocus || brief.action || "the scene"}, no people visible.`;
+  } else if (brief.subjectMode === "ensemble") {
+    const list = subjects.map((s) => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""})`).join("; ");
+    subjectText = `Primary subjects: ${list}. Action: ${brief.action || "together in the scene"}.`;
+  } else {
+    const main = subjects[0];
+    const attire = main?.attire ? `, wearing ${main.attire}` : "";
+    subjectText = `Primary subject: ${main?.name || "Character"} (${main?.appearance || "distinct visual features"}${attire}), ${main?.action || brief.action || "present in the scene"}.`;
+  }
+  sections.push({
+    id: "subject-hierarchy",
+    priority: 0,
+    required: true,
+    compressible: false,
+    text: subjectText
+  });
+  const spatialText = formatSpatialPlacements(shotSpec);
+  const cameraText = formatCameraFraming(shotSpec, styleDNA);
+  const composition = [spatialText ? `Spatial placement: ${spatialText}.` : "", cameraText ? `Composition: ${cameraText}.` : ""].filter(Boolean).join(" ");
+  if (composition) {
+    sections.push({
+      id: "hierarchy-layout",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: composition
+    });
+  }
+  if (brief.scene) {
+    sections.push({
+      id: "environment",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: `Environment: ${brief.scene.trim()}.`
+    });
+  }
+  if (brief.lighting) {
+    sections.push({
+      id: "lighting-materials",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: `Lighting & palette: ${brief.lighting.trim()}.`
+    });
+  }
+  const safeArea = formatDialogueSafeArea(shotSpec);
+  const refs = formatReferenceDirectives(referencePlan);
+  const extras = [...safeArea ? [safeArea] : [], ...refs];
+  if (extras.length > 0) {
+    sections.push({
+      id: "constraints",
+      priority: 2,
+      required: false,
+      compressible: true,
+      text: extras.join(" ")
+    });
+  }
+  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
+  const document = createPromptDocument(profile.dialect, sections, [], undefined, warnings);
+  return { document, prompt, negativePrompt: undefined, warnings };
+}
+var init_recraft_v4 = __esm(() => {
+  init_prompt_document();
+  init_helpers();
+});
+
+// src/backend/runtime/prompt-serializers/krea-2-turbo.ts
+function serializeKrea2Turbo(input2) {
+  const { brief, shotSpec, styleDNA, profile, referencePlan, cue } = input2;
+  const warnings = [];
+  const sections = [];
+  const subjects = parseSubjectsFromBrief(brief, cue);
+  const styleText = formatStyleDNAProse(styleDNA);
+  if (styleText) {
+    sections.push({
+      id: "medium-first",
+      priority: 0,
+      required: false,
+      compressible: true,
+      text: `${styleText}.`
+    });
+  }
+  let subjectText = "";
+  if (brief.subjectMode === "none") {
+    subjectText = `A scene showing ${cue?.visualFocus || brief.action || "the setting"} with no people.`;
+  } else if (brief.subjectMode === "ensemble") {
+    const list = subjects.map((s) => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""})`).join("; ");
+    subjectText = `${list}, ${brief.action || "interacting in the scene"}.`;
+  } else {
+    const main = subjects[0];
+    const attire = main?.attire ? `, wearing ${main.attire}` : "";
+    subjectText = `${main?.name || "The subject"}, ${main?.appearance || "distinct features"}${attire}, ${main?.action || brief.action || "in the scene"}.`;
+  }
+  sections.push({
+    id: "subject-action",
+    priority: 0,
+    required: true,
+    compressible: false,
+    text: subjectText
+  });
+  if (brief.scene) {
+    sections.push({
+      id: "setting",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: `Setting: ${brief.scene.trim()}.`
+    });
+  }
+  const cameraText = formatCameraFraming(shotSpec, styleDNA);
+  const spatialText = formatSpatialPlacements(shotSpec);
+  const framing = [cameraText ? `Composition: ${cameraText}.` : "", spatialText ? `Placement: ${spatialText}.` : ""].filter(Boolean).join(" ");
+  if (framing) {
+    sections.push({
+      id: "composition",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: framing
+    });
+  }
+  if (brief.lighting) {
+    sections.push({
+      id: "lighting",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: `Lighting: ${brief.lighting.trim()}.`
+    });
+  }
+  const safeArea = formatDialogueSafeArea(shotSpec);
+  const refs = formatReferenceDirectives(referencePlan);
+  const extras = [...safeArea ? [safeArea] : [], ...refs];
+  if (extras.length > 0) {
+    sections.push({
+      id: "references-constraints",
+      priority: 2,
+      required: false,
+      compressible: true,
+      text: extras.join(" ")
+    });
+  }
+  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
+  const document = createPromptDocument(profile.dialect, sections, [], undefined, warnings);
+  return { document, prompt, negativePrompt: undefined, warnings };
+}
+var init_krea_2_turbo = __esm(() => {
+  init_prompt_document();
+  init_helpers();
+});
+
+// src/backend/runtime/prompt-serializers/minimax-h3.ts
+function serializeMinimaxH3(input2) {
+  const { brief, shotSpec, styleDNA, profile, referencePlan, cue } = input2;
+  const warnings = [];
+  const sections = [];
+  const subjects = parseSubjectsFromBrief(brief, cue);
+  const styleText = formatStyleDNAProse(styleDNA);
+  const globalScene = [brief.scene?.trim(), styleText].filter(Boolean).join(". ");
+  if (globalScene) {
+    sections.push({
+      id: "global-scene",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: `Scene blueprint: ${globalScene}.`
+    });
+  }
+  const spatialText = formatSpatialPlacements(shotSpec);
+  if (spatialText) {
+    sections.push({
+      id: "spatial-layout",
+      priority: 0,
+      required: false,
+      compressible: true,
+      text: `Spatial positions: ${spatialText}.`
+    });
+  }
+  let subjectText = "";
+  if (brief.subjectMode === "none") {
+    subjectText = `Focal element: ${cue?.visualFocus || brief.action || "environment details"}, no characters in frame.`;
+  } else if (brief.subjectMode === "ensemble") {
+    const list = subjects.map((s) => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""})`).join("; ");
+    subjectText = `Subjects: ${list}. Action: ${brief.action || "standing together"}.`;
+  } else {
+    const main = subjects[0];
+    const attire = main?.attire ? `, wearing ${main.attire}` : "";
+    subjectText = `Subject: ${main?.name || "Character"} (${main?.appearance || "distinct features"}${attire}), ${main?.action || brief.action || "in the scene"}.`;
+  }
+  sections.push({
+    id: "subject-elements",
+    priority: 0,
+    required: true,
+    compressible: false,
+    text: subjectText
+  });
+  const cameraText = formatCameraFraming(shotSpec, styleDNA);
+  const tech = [cameraText ? `Camera: ${cameraText}.` : "", brief.lighting ? `Lighting: ${brief.lighting.trim()}.` : ""].filter(Boolean).join(" ");
+  if (tech) {
+    sections.push({
+      id: "camera-lighting",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: tech
+    });
+  }
+  const safeArea = formatDialogueSafeArea(shotSpec);
+  const refs = formatReferenceDirectives(referencePlan);
+  const extras = [...safeArea ? [safeArea] : [], ...refs];
+  if (extras.length > 0) {
+    sections.push({
+      id: "constraints",
+      priority: 2,
+      required: false,
+      compressible: true,
+      text: extras.join(" ")
+    });
+  }
+  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
+  const document = createPromptDocument(profile.dialect, sections, [], undefined, warnings);
+  return { document, prompt, negativePrompt: undefined, warnings };
+}
+var init_minimax_h3 = __esm(() => {
+  init_prompt_document();
+  init_helpers();
+});
+
+// src/backend/runtime/prompt-serializers/muse.ts
+function serializeMuse(input2) {
+  const { brief, shotSpec, styleDNA, profile, referencePlan, cue } = input2;
+  const warnings = [];
+  const sections = [];
+  const subjects = parseSubjectsFromBrief(brief, cue);
+  const styleText = formatStyleDNAProse(styleDNA);
+  const cameraText = formatCameraFraming(shotSpec, styleDNA);
+  const briefHead = [styleText ? `Medium: ${styleText}.` : "", cameraText ? `Framing: ${cameraText}.` : ""].filter(Boolean).join(" ");
+  if (briefHead) {
+    sections.push({
+      id: "brief-header",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: briefHead
+    });
+  }
+  let subjectText = "";
+  if (brief.subjectMode === "none") {
+    subjectText = `Show ${cue?.visualFocus || brief.action || "the setting"} clearly, with no people in the frame.`;
+  } else if (brief.subjectMode === "ensemble") {
+    const list = subjects.map((s) => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""})`).join("; ");
+    subjectText = `Feature ${list} together: ${brief.action || "conversing in the scene"}.`;
+  } else {
+    const main = subjects[0];
+    const attire = main?.attire ? `, wearing ${main.attire}` : "";
+    subjectText = `Feature ${main?.name || "the character"}, ${main?.appearance || "distinct features"}${attire}, ${main?.action || brief.action || "in the scene"}.`;
+  }
+  sections.push({
+    id: "subject-action",
+    priority: 0,
+    required: true,
+    compressible: false,
+    text: subjectText
+  });
+  const spatialText = formatSpatialPlacements(shotSpec);
+  const environment = [brief.scene ? `Environment: ${brief.scene.trim()}.` : "", spatialText ? `Layout: ${spatialText}.` : ""].filter(Boolean).join(" ");
+  if (environment) {
+    sections.push({
+      id: "environment-layout",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: environment
+    });
+  }
+  if (brief.lighting) {
+    sections.push({
+      id: "lighting",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: `Lighting & mood: ${brief.lighting.trim()}.`
+    });
+  }
+  const safeArea = formatDialogueSafeArea(shotSpec);
+  const refs = formatReferenceDirectives(referencePlan);
+  const extras = [...safeArea ? [safeArea] : [], ...refs];
+  if (extras.length > 0) {
+    sections.push({
+      id: "constraints",
+      priority: 2,
+      required: false,
+      compressible: true,
+      text: extras.join(" ")
+    });
+  }
+  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
+  const document = createPromptDocument(profile.dialect, sections, [], undefined, warnings);
+  return { document, prompt, negativePrompt: undefined, warnings };
+}
+var init_muse = __esm(() => {
+  init_prompt_document();
+  init_helpers();
+});
+
+// src/backend/runtime/prompt-serializers/z-image-turbo.ts
+function serializeZImageTurbo(input2) {
+  const { brief, shotSpec, styleDNA, profile, referencePlan, cue } = input2;
+  const warnings = [];
+  const sections = [];
+  const subjects = parseSubjectsFromBrief(brief, cue);
+  const cameraText = formatCameraFraming(shotSpec, styleDNA);
+  if (cameraText) {
+    sections.push({
+      id: "shot-framing",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: `${cameraText}.`
+    });
+  }
+  let subjectText = "";
+  if (brief.subjectMode === "none") {
+    subjectText = `A detailed view of ${cue?.visualFocus || brief.action || "the scene"}, free of people.`;
+  } else if (brief.subjectMode === "ensemble") {
+    const list = subjects.map((s) => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""})`).join("; ");
+    subjectText = `${list}, ${brief.action || "together in the scene"}.`;
+  } else {
+    const main = subjects[0];
+    const attire = main?.attire ? `, wearing ${main.attire}` : "";
+    subjectText = `${main?.name || "Subject"} (${main?.appearance || "distinct features"}${attire}), ${main?.action || brief.action || "in the scene"}.`;
+  }
+  sections.push({
+    id: "subject-appearance",
+    priority: 0,
+    required: true,
+    compressible: false,
+    text: subjectText
+  });
+  const spatialText = formatSpatialPlacements(shotSpec);
+  const envParts = [brief.scene?.trim(), spatialText].filter(Boolean).join(". ");
+  if (envParts) {
+    sections.push({
+      id: "environment",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: `${envParts}.`
+    });
+  }
+  if (brief.lighting) {
+    sections.push({
+      id: "lighting",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: `Lighting: ${brief.lighting.trim()}.`
+    });
+  }
+  const styleText = formatStyleDNAProse(styleDNA);
+  if (styleText) {
+    sections.push({
+      id: "medium-style",
+      priority: 2,
+      required: false,
+      compressible: true,
+      text: `Style: ${styleText}.`
+    });
+  }
+  const safeArea = formatDialogueSafeArea(shotSpec);
+  const refs = formatReferenceDirectives(referencePlan);
+  const extras = [...safeArea ? [safeArea] : [], ...refs, "Clean composition, free of watermarks or text artifacts."];
+  sections.push({
+    id: "positive-constraints",
+    priority: 2,
+    required: false,
+    compressible: true,
+    text: extras.join(" ")
+  });
+  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
+  const document = createPromptDocument(profile.dialect, sections, [], undefined, warnings);
+  return { document, prompt, negativePrompt: undefined, warnings };
+}
+var init_z_image_turbo = __esm(() => {
+  init_prompt_document();
+  init_helpers();
+});
+
 // src/backend/runtime/prompt-serializers/anima.ts
 function serializeAnima(input2) {
   const { brief, shotSpec, styleDNA, profile, cue } = input2;
@@ -53880,6 +54401,11 @@ var init_prompt_serializers = __esm(() => {
   init_qwen_image_3();
   init_nano_banana_21();
   init_seedream_5();
+  init_recraft_v4();
+  init_krea_2_turbo();
+  init_minimax_h3();
+  init_muse();
+  init_z_image_turbo();
   init_anima();
   init_generic_prose();
   init_generic_tags();
@@ -53891,6 +54417,11 @@ var init_prompt_serializers = __esm(() => {
   init_qwen_image_3();
   init_nano_banana_21();
   init_seedream_5();
+  init_recraft_v4();
+  init_krea_2_turbo();
+  init_minimax_h3();
+  init_muse();
+  init_z_image_turbo();
   init_anima();
   init_generic_prose();
   init_generic_tags();
@@ -53904,6 +54435,11 @@ var init_prompt_serializers = __esm(() => {
     "qwen-image-3": serializeQwenImage3,
     "nano-banana-2.1": serializeNanoBanana21,
     "seedream-5": serializeSeedream5,
+    "recraft-v4": serializeRecraftV4,
+    "krea-2-turbo": serializeKrea2Turbo,
+    "minimax-h3": serializeMinimaxH3,
+    muse: serializeMuse,
+    "z-image-turbo": serializeZImageTurbo,
     anima: serializeAnima,
     novelai: serializeAnima,
     "generic-prose": serializeGenericProse,
@@ -63896,7 +64432,16 @@ async function processAssistantMessage(spindle2, chatId, message, content2, user
     }
     if (operation.controller.signal.aborted || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch)
       return;
-    let earlyPreviewSent = false;
+    let preparedParagraphs = null;
+    const storyReasoningMatches = [...resolved.matchAll(/<(think|reasoning)\b[^>]*>([\s\S]*?)<\/\1>/gi)].map((match) => match[2]?.trim() ?? "").filter(Boolean);
+    let latestReasoning = storyReasoningMatches.length ? storyReasoningMatches.join(`
+
+`).slice(0, 39000) : undefined;
+    const preparationStages = [
+      { id: "narrative", label: "Parse reply & prose", status: "done" },
+      { id: "context", label: "Load cast, lore & context", status: "active" },
+      { id: "planner", label: "Plan scenes, cast & camera", status: "pending" }
+    ];
     try {
       const earlyParagraphs = await prepareEarlyNarrativeParagraphs(spindle2, {
         content: resolved,
@@ -63906,6 +64451,7 @@ async function processAssistantMessage(spindle2, chatId, message, content2, user
         ...userId ? { userId } : {}
       });
       if (earlyParagraphs.length > 0 && !operation.controller.signal.aborted && views.isOpen(userId, chatId) && (intakeEpochs.get(intakeKey) ?? 0) === intakeEpoch) {
+        preparedParagraphs = earlyParagraphs;
         const sessionId = preparationSessions.get(intakeKey) ?? "__open__";
         const preview = NarrativePreviewSchema.safeParse({
           type: "vn_narrative_preview",
@@ -63914,11 +64460,13 @@ async function processAssistantMessage(spindle2, chatId, message, content2, user
           swipeId: message.swipe_id ?? 0,
           sourceFingerprint: fingerprint,
           sessionId,
-          paragraphs: earlyParagraphs
+          paragraphs: earlyParagraphs,
+          stageLabel: "Loading cast, lore & context",
+          stages: preparationStages.map((stage) => ({ ...stage })),
+          ...latestReasoning ? { reasoning: latestReasoning } : {}
         });
         if (preview.success) {
           spindle2.sendToFrontend(preview.data, userId);
-          earlyPreviewSent = true;
         }
       }
     } catch {}
@@ -63950,18 +64498,8 @@ async function processAssistantMessage(spindle2, chatId, message, content2, user
     }
     if (operation.controller.signal.aborted || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch)
       return;
-    const storyReasoningMatches = [...resolved.matchAll(/<(think|reasoning)\b[^>]*>([\s\S]*?)<\/\1>/gi)].map((match) => match[2]?.trim() ?? "").filter(Boolean);
-    let latestReasoning = storyReasoningMatches.length ? storyReasoningMatches.join(`
-
-`).slice(0, 39000) : undefined;
-    let preparedParagraphs = null;
-    const preparationStages = [
-      { id: "narrative", label: "Parse reply & prose", status: "done" },
-      { id: "context", label: "Load cast, lore & context", status: "pending" },
-      { id: "planner", label: "Plan scenes, cast & camera", status: "pending" }
-    ];
     const sendPreparationPreview = (stageLabel) => {
-      if (earlyPreviewSent || !preparedParagraphs?.length)
+      if (!preparedParagraphs?.length)
         return;
       const sessionId = preparationSessions.get(intakeKey) ?? "__open__";
       if (operation.controller.signal.aborted || !views.isOpen(userId, chatId) || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch)
@@ -63981,6 +64519,9 @@ async function processAssistantMessage(spindle2, chatId, message, content2, user
       if (preview.success)
         spindle2.sendToFrontend(preview.data, userId);
     };
+    preparationStages[1].status = "done";
+    preparationStages[2].status = "active";
+    sendPreparationPreview("Plan scenes, cast & camera");
     const result = await planTurn(spindle2, {
       onNarrativePrepared: (paragraphs) => {
         preparedParagraphs = paragraphs;

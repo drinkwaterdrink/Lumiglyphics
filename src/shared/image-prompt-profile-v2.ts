@@ -12,6 +12,11 @@ export const PromptDialectIdSchema = z.enum([
   'qwen-image-3',
   'nano-banana-2.1',
   'seedream-5',
+  'recraft-v4',
+  'krea-2-turbo',
+  'minimax-h3',
+  'muse',
+  'z-image-turbo',
   'anima',
   'novelai',
   'generic-prose',
@@ -105,9 +110,39 @@ const DIALECT_BUDGETS: Record<PromptDialectId, SoftBudgets> = {
   },
   'seedream-5': {
     simple: [850, 2200],
-    standard: [1200, 2800],
-    complex: [1500, 3300],
-    dense: [1850, 3800]
+    standard: [1200, 3000],
+    complex: [1600, 4000],
+    dense: [2000, 4800]
+  },
+  'recraft-v4': {
+    simple: [900, 2600],
+    standard: [1500, 4800],
+    complex: [2400, 7000],
+    dense: [3400, 9500]
+  },
+  'krea-2-turbo': {
+    simple: [700, 1800],
+    standard: [1100, 2800],
+    complex: [1500, 3800],
+    dense: [2000, 4800]
+  },
+  'minimax-h3': {
+    simple: [800, 2000],
+    standard: [1200, 3200],
+    complex: [1700, 4400],
+    dense: [2200, 5600]
+  },
+  muse: {
+    simple: [900, 2600],
+    standard: [1500, 4500],
+    complex: [2400, 7000],
+    dense: [3400, 9500]
+  },
+  'z-image-turbo': {
+    simple: [400, 850],
+    standard: [550, 1000],
+    complex: [700, 1120],
+    dense: [850, 1180]
   },
   anima: {
     simple: [350, 1000],
@@ -295,19 +330,19 @@ export function resolveRouteDialect(
     };
   }
 
-  // 3. xAI Grok Imagine 2.0 (Animagine MUST NOT match Grok!)
+  // 3. xAI Grok Imagine (Animagine MUST NOT match Grok!)
   if (
     !normModel.includes('animagine') &&
     (normModel === 'xai/grok-imagine-image/v2.0/text-to-image' ||
       normModel === 'xai/grok-imagine-image/v2.0/edit' ||
       normModel === 'grok-imagine-image/v2.0' ||
-      /(?:^|[\/._-])grok.*imagine.*(?:v?2|2\.0)/.test(normModel))
+      /(?:^|[\/._-])grok.*imagine/.test(normModel))
   ) {
     return {
       dialect: 'grok-imagine-2',
       family: 'grok',
       negativePolicy: 'positive-only',
-      features: { references: true }
+      features: { references: true, exactText: true }
     };
   }
 
@@ -316,7 +351,7 @@ export function resolveRouteDialect(
   if (
     normModel === 'qwen-image-3' ||
     normModel === 'qwen-image-3-pro' ||
-    /^qwen-image-3(?:-pro)?$/.test(normModel)
+    /(?:^|\/)qwen-image-3(?:-pro)?(?:\/|$)/.test(normModel)
   ) {
     const expansionEnabled = parameters?.prompt_expansion !== false;
     return {
@@ -357,23 +392,75 @@ export function resolveRouteDialect(
     };
   }
 
-  // 6. ByteDance Seedream 5.0 Pro
-  if (
-    normModel === 'bytedance/seedream-v5.0-pro' ||
-    normModel === 'bytedance/seedream-v5.0-pro/edit' ||
-    normModel === 'seedream-5-alternative' ||
-    normModel === 'seedream-5-alternative/edit' ||
-    /seedream[-_]?(?:v?5(?:\.0)?(?:-pro)?)/.test(normModel)
-  ) {
+  // 6. ByteDance Seedream (v5 Flash/Pro/Lite & v4.x)
+  if (/see[\s_-]?dream/.test(normModel)) {
     return {
       dialect: 'seedream-5',
       family: 'seedream',
+      negativePolicy: 'positive-only',
+      features: { references: true, exactText: true }
+    };
+  }
+
+  // 7. Recraft (v4 / v4.1 Flash v2 / Pro vs v3)
+  if (/recraft/.test(normModel)) {
+    if (/v3/i.test(normModel)) {
+      return {
+        dialect: 'generic-prose',
+        family: 'recraft',
+        negativePolicy: 'positive-only',
+        features: { references: true, exactText: true }
+      };
+    }
+    return {
+      dialect: 'recraft-v4',
+      family: 'recraft',
+      negativePolicy: 'positive-only',
+      features: { references: true, exactText: true }
+    };
+  }
+
+  // 8. Krea (Krea 2 / 3 Turbo)
+  if (/(?:^|[\/._-])krea(?:[\/._-]|$)/.test(normModel)) {
+    return {
+      dialect: 'krea-2-turbo',
+      family: 'krea',
       negativePolicy: 'positive-only',
       features: { references: true }
     };
   }
 
-  // 7. Anima (explicit tag-driven anime model)
+  // 9. MiniMax (H3 / Image-01)
+  if (/minimax/.test(normModel)) {
+    return {
+      dialect: 'minimax-h3',
+      family: 'minimax',
+      negativePolicy: 'positive-only',
+      features: { references: true, exactText: true }
+    };
+  }
+
+  // 10. Meta Muse Image
+  if (/(?:^|[\/._-])muse(?:[\/._-]|$)/.test(normModel)) {
+    return {
+      dialect: 'muse',
+      family: 'muse',
+      negativePolicy: 'positive-only',
+      features: { references: true, exactText: true, thinking: true }
+    };
+  }
+
+  // 11. Z-Image Turbo (S3-DiT, positive-only)
+  if (/z[\s_-]?image/.test(normModel)) {
+    return {
+      dialect: 'z-image-turbo',
+      family: 'z-image',
+      negativePolicy: 'positive-only',
+      features: { references: normModel.includes('image-to-image') }
+    };
+  }
+
+  // 12. Anima (explicit tag-driven anime model)
   if (
     normModel === 'anima/text-to-image' ||
     normModel === 'anima/text-to-image-lora' ||
@@ -387,7 +474,7 @@ export function resolveRouteDialect(
     };
   }
 
-  // 8. Tag-driven community models
+  // 13. Tag-driven community models
   if (
     /(?:danbooru|pony|illustrious|animagine|aniflatmix|artiwaifu|wai-illustrious|hentai|anime|tags)/.test(normModel)
   ) {
@@ -399,17 +486,7 @@ export function resolveRouteDialect(
     };
   }
 
-  // 9. Recraft (v3, v4, v4.1, flash/pro)
-  if (/recraft/.test(normModel)) {
-    return {
-      dialect: 'generic-prose',
-      family: 'recraft',
-      negativePolicy: 'positive-only',
-      features: { references: true, exactText: true }
-    };
-  }
-
-  // 10. Generic prose fallback
+  // 14. Generic prose fallback
   return {
     dialect: 'generic-prose',
     family: 'generic',
@@ -453,13 +530,18 @@ export function resolveImagePromptProfileV2(
 
   // Fallback defaults per dialect when provider ceiling is unknown
   const dialectFallbackCeiling: Record<PromptDialectId, number> = {
-    'flux3-klein': 3000,
-    flux3: 3000,
+    'flux3-klein': 10000,
+    flux3: 6000,
     'gpt-image-2.5': 32000,
     'grok-imagine-2': 8000,
     'qwen-image-3': 800,
     'nano-banana-2.1': 50000,
-    'seedream-5': 3000,
+    'seedream-5': /lite/i.test(rawModel) ? 3000 : 5000,
+    'recraft-v4': 10000,
+    'krea-2-turbo': 5000,
+    'minimax-h3': 6000,
+    muse: 10000,
+    'z-image-turbo': 1200,
     anima: 3000,
     novelai: 3000,
     'generic-prose': 3000,

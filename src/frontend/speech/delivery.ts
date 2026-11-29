@@ -113,13 +113,14 @@ export function formatSpeechDelivery(
   }
   if (sceneSpeechEnabled(settings)) {
     const validated = SpeechDirectionSchema.safeParse(direction);
-    if (!validated.success || !/(?:^|[/:])gemini-[\w.-]*tts(?:-preview)?$/i.test(model.trim())) return plain;
-    const cue = validated.data;
-    const legacyEvent = { laugh: "laughs", chuckle: "laughs", sigh: "sighs" } as const;
-    const event = modern ? cue.event : (legacyEvent[cue.event as keyof typeof legacyEvent] ?? cue.event);
-    const tag = modern ? `<${event}>` : `[${event}]`;
-    const text = insertSpeechEvent(spoken, cue, tag);
-    return text === spoken ? plain : { text, tag };
+    if (validated.success) {
+      const cue = validated.data;
+      const legacyEvent = { laugh: "laughs", chuckle: "laughs", sigh: "sighs" } as const;
+      const event = modern ? cue.event : (legacyEvent[cue.event as keyof typeof legacyEvent] ?? cue.event);
+      const tag = modern ? `<${event}>` : `[${event}]`;
+      const text = insertSpeechEvent(spoken, cue, tag);
+      return text === spoken ? plain : { text, tag };
+    }
   }
   return modern ? plain : prefix(inferAutoDeliveryTag(original, pose));
 }

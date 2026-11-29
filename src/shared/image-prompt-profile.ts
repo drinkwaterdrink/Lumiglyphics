@@ -5,7 +5,7 @@ import {NANOGPT_OUTPUT_CAPABILITIES} from './model-output-catalogue.js';
 
 export const PROMPT_STORAGE_MAX = 65000;
 export const ImagePromptProfileSchema = z.object({
- version:z.literal(1), family:z.enum(['flux','qwen','anima','z-image','grok','gpt-image','nano-banana','seedream','minimax','muse','novelai','generic']),
+ version:z.literal(1), family:z.enum(['flux','qwen','anima','z-image','grok','gpt-image','nano-banana','seedream','minimax','muse','recraft','krea','novelai','generic']),
  maxCharacters:z.number().int().min(256).max(50000),
  source:z.enum(['live','catalogue','fallback','manual']),
  providerLimit:z.number().int().min(256).max(50000).optional(),
@@ -39,39 +39,56 @@ function family(model:string,provider:string):ImagePromptProfile['family']{
  if(/gpt[\s_-]?image|chat[\s_-]?gpt|dall[\s_-]?e/.test(model))return 'gpt-image';
  if(/nano[\s_-]?banana|gemini.*image/.test(model))return 'nano-banana';
  if(/see[\s_-]?dream/.test(model))return 'seedream';if(/minimax/.test(model))return 'minimax';
+ if(/recraft/.test(model))return 'recraft';if(/krea/.test(model))return 'krea';
  if(/muse/.test(model))return 'muse';return 'generic';
 }
 const guidance:Record<ImagePromptProfile['family'],string>={
- flux:'Use direct visual descriptions: medium, named subjects and action first, then explicit spatial relationships, setting, lighting and framing. Avoid repetitive quality tags and contradictory instructions. Adapt negative constraints into positive visual intent when the endpoint lacks negative prompting.',
- qwen:'Use clear descriptive language. Associate each named subject with its own appearance and position. State count, spatial relationships, action and any approved exact lettering explicitly; keep scene and style instructions coherent.',
+ flux:'Use direct natural-language visual descriptions (sweet spot 40-120 words; front-load priority): medium, named subjects and action first, then style, spatial relationships, setting, lighting and framing. Wrap exact text in double quotes. Avoid repetitive quality tags and contradictory instructions; adapt negative constraints into positive visual intent.',
+ qwen:'Use clear descriptive language (English or Chinese). Associate each named subject with its own appearance and position. State count, spatial relationships, action and any approved exact lettering explicitly; use @Image1/@Image2 when referencing multiple inputs.',
  anima:'Use a hybrid of concise lowercase visual tags with spaces and descriptive English captions. Keep character/series name capitalization. Name each character then describe their own appearance, clothes and action; separate people spatially. Natural-language prompts should use at least two informative sentences when evidence permits. Do not invent score tags or add quality tags without knowing the exact variant; Aesthetic variants differ. This family favors illustration, not reliable photographic realism or long lettering. Preserve requested style intent without promising unsupported fidelity.',
- 'z-image':'Use focused natural-language visual direction: primary subject and action first, appearance and materials next, then composition and lighting. Avoid long repetitive quality/exclusion lists, unsupported weights and contradictory style adjectives.',
- grok:'Use a coherent visual brief with explicit subject, action, composition, lighting and medium. Give spatial relationships and quoted exact lettering when supplied. Describe reference roles only when actual references are attached. Prefer concise meaningful detail over repeated aesthetic adjectives. Put essential identity and scene constraints early; avoid invented provider-specific weighting syntax.',
+ 'z-image':'Use focused, rich natural-language visual direction (optimal 80-250 words): shot framing first, then subject appearance, clothing/materials, environment, lighting, mood and medium. This S3-DiT endpoint ignores negative prompts; weave exclusions positively (e.g. "clean background, free of text"). Avoid quality-tag spam and arbitrary step overrides.',
+ grok:'Use a single cohesive, tightly-packed paragraph with semicolons separating subjects and sub-descriptions: primary character/pose/clothing first, then immediate setting, lighting and medium/style anchor. Wrap exact lettering in quotes. Express exclusions as positive visual intent; keep details coherent to prevent attribute bleeding.',
  'gpt-image':'Describe the desired image clearly, with subject identity, action, composition and rendering style separated conceptually. For ensemble or manga, explicitly associate appearances and actions and preserve only supplied exact lettering.',
  'nano-banana':'Describe a coherent scene in natural sentences rather than a keyword list. Include subject/action, shot framing, spatial relationships, light and surface texture. Name what each attached reference controls: identity, composition or style. Preserve each subject identity and wardrobe separately. For edits, state the intended change and what stays fixed. Use exact quoted text only when supplied. Express important exclusions as desired visual properties when possible; never claim an unattached reference exists.',
- seedream:'Use descriptive visual direction with subjects and action first, followed by composition, medium, lighting and material detail. Keep each character appearance attached to that character; preserve supplied lettering exactly.',
- minimax:'Describe a single evidenced scene with explicit subject, action, location, framing and style. Prefer useful visual facts over repeated quality terms. Do not assume unsupported sampler or weighting controls.',
- muse:'Use clear, concise scene descriptions and preserve established appearances and spatial relationships. Exact Muse variant capabilities are unverified; do not invent special syntax or sampler settings.',
+ seedream:'Write a clear creative brief in natural language (medium & primary focal point first, then spatial relationships, lighting and textures) rather than keyword soup. Keep each character appearance attached to that character, wrap exact typography in double quotes, and name each reference image role if attached.',
+ minimax:'Write a director-style scene blueprint: global scene and medium first, explicit spatial layout/positions ("on the left", "in the foreground") next, then subject details, lighting and any verbatim double-quoted text. State exclusions positively.',
+ muse:'Write an agentic, full natural-language photography or design brief detailing subject, layout hierarchy, lighting, materials, mood and exact double-quoted typography. Express exclusions explicitly in positive instructions.',
+ recraft:'Use structured architectural design direction (up to 10,000 chars on V4/V4.1): state format/medium first, main subject and visual hierarchy second, spatial placement next, and color palette/surface textures last. Wrap exact rendered text in double quotes and keep prompts cohesive without contradicting style cues.',
+ krea:'Write clean, flowing natural-language prose starting with the explicit medium/style (e.g. 35mm film photo, digital painting) followed by subject, setting, composition, lighting and texture detail.',
  novelai:'Use version-aware tag syntax and existing native weighting. Keep subject identities distinct. Native tokenizer limits are separate from this character ceiling; do not label character counts as tokens.',
  generic:'Use clear visual descriptions with principal subject and action first. Preserve identity, wardrobe, scene and composition. Model-specific syntax and tokenizer limits are unverified.',
 };
 export function resolveImagePromptProfile(provider:string|null|undefined,model:string|null|undefined,settings:PromptProfileSettings={},live?:ReadonlyMap<string,number>,liveOutputs?:ReadonlyMap<string,ModelOutputCapabilities>):ImagePromptProfile{
  const p=provider?.trim().toLowerCase()??'',id=model?.trim()??'',f=family(id.toLowerCase(),p),auto=settings.automaticImagePromptSettings!==false;
  const isIdeogram=/ideogram/i.test(id)||/ideogram/i.test(model??'');
+ const lowerId=id.toLowerCase();
  const liveLimit=p==='nanogpt'?live?.get(id):undefined;
  const catalogueLimit=p==='nanogpt'?(Object.hasOwn(NANOGPT_PROMPT_CAPABILITIES,id)?NANOGPT_PROMPT_CAPABILITIES[id]:(isIdeogram?10000:undefined)):undefined;
  const providerLimit=liveLimit??catalogueLimit;
  const budget=typeof settings.imagePromptBudget==='number'&&Number.isFinite(settings.imagePromptBudget)?settings.imagePromptBudget:3000;
  const manual=settings.imagePromptBudgetOverride?Math.min(50000,Math.max(256,Math.trunc(budget))):undefined;
- const fallbackTarget=isIdeogram?10000:3000;
+ const fallbackTarget=isIdeogram?10000
+  :f==='recraft'?(/v3/i.test(lowerId)?1000:10000)
+  :f==='muse'?10000
+  :f==='grok'?8000
+  :f==='minimax'?6000
+  :f==='flux'&&/klein/i.test(lowerId)?(/flux[-_./]?3/.test(lowerId)?10000:6000)
+  :f==='seedream'?(/lite/i.test(lowerId)?3000:5000)
+  :f==='krea'?5000
+  :f==='z-image'?1200
+  :3000;
  const maximum=Math.min(manual??(auto?providerLimit??fallbackTarget:fallbackTarget),providerLimit??50000);
  const liveOutput=p==='nanogpt'?liveOutputs?.get(id):undefined;
  const output=auto&&p==='nanogpt'?(liveOutput??(Object.hasOwn(NANOGPT_OUTPUT_CAPABILITIES,id)?NANOGPT_OUTPUT_CAPABILITIES[id]:undefined)):undefined;
+ const isKnownPositiveOnly=isIdeogram
+  ||(f==='recraft'&&!/v3/i.test(lowerId))
+  ||f==='krea'||f==='minimax'||f==='muse'||f==='seedream'||f==='grok'
+  ||(p==='nanogpt'&&(/^z-image-turbo(?:-lora|-image-to-image)?$/.test(id)||(Boolean(output)&&/^flux-2-/.test(id))||/^blackforestlabs\/flux-3\/(?:klein|pro|dev)(?:\/|$)/.test(id)||/^black-forest-labs\/flux-3\/(?:text-to-image|edit)$/.test(id)));
  return {version:1,family:f,maxCharacters:maximum,source:manual!==undefined?'manual':auto&&providerLimit!==undefined?liveLimit!==undefined?'live':'catalogue':'fallback',
   ...(providerLimit!==undefined?{providerLimit}:{}),...(manual!==undefined?{manualBudget:manual}:{}),
   format:!auto?settings.imagePromptFormat??'description':f==='novelai'?'tags':f==='anima'?'hybrid':'description',
   ...(output?{output,outputSource:liveOutput?'live' as const:'catalogue' as const}:{}),
-  negativeMode:(auto&&(isIdeogram||(p==='nanogpt'&&(/^z-image-turbo(?:-lora|-image-to-image)?$/.test(id)||(Boolean(output)&&/^flux-2-/.test(id))||/^blackforestlabs\/flux-3\/(?:klein|pro|dev)(?:\/|$)/.test(id)||/^black-forest-labs\/flux-3\/(?:text-to-image|edit)$/.test(id)))))?'positive-only':'supported-or-unknown',
+  negativeMode:auto&&isKnownPositiveOnly?'positive-only':'supported-or-unknown',
   guidance:auto?guidance[f]:`Keep the user's ${settings.imagePromptFormat??'description'} prompt format and weighting syntax.`,};
 }
 export function promptProfileSummary(profile:ImagePromptProfile):string{

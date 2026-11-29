@@ -26401,13 +26401,16 @@ aside[data-vn-workspace]:before,
   position: absolute;
   inset: 0;
   z-index: 500;
+  box-sizing: border-box;
+  max-width: 100%;
   background: var(--aperture-overlay-bg, #16241f) !important;
   color: var(--aperture-text, #edf3e8) !important;
   display: none !important;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.28s cubic-bezier(0.16, 1, 0.3, 1);
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   overscroll-behavior: contain;
 }
 
@@ -26429,7 +26432,10 @@ aside[data-vn-workspace]:before,
 
 .aperture-content {
   position: relative;
-  padding: calc(45px + env(safe-area-inset-top, 0px)) 24px calc(40px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  padding: calc(max(16px, env(safe-area-inset-top, 0px) + 16px)) max(16px, env(safe-area-inset-right, 0px) + 16px) calc(36px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px) + 16px);
   min-height: 100%;
   display: flex;
   flex-direction: column;
@@ -26439,9 +26445,15 @@ aside[data-vn-workspace]:before,
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
 }
 
 .aperture-word {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 11px;
   letter-spacing: 0.16em;
   font-weight: 750;
@@ -26527,6 +26539,10 @@ aside[data-vn-workspace]:before,
 }
 
 .aperture-close {
+  flex: 0 0 44px;
+  min-width: 44px;
+  min-height: 44px;
+  box-sizing: border-box;
   border: 1px solid var(--vn-shell-border-strong, var(--vn-shell-border, rgba(255, 255, 255, 0.28)));
   width: 44px;
   height: 44px;
@@ -31972,6 +31988,32 @@ class PreparationPreview {
         details.scrollIntoView({ block: "nearest" });
     }
   }
+  openInspector() {
+    if (this.preview) {
+      this.toggleDetails();
+      return;
+    }
+    this.collapsed = false;
+    if (this.startedAt === null) {
+      this.startedAt = Date.now();
+      this.startTimer();
+    }
+    this.updateTimerLabel();
+    this.host.querySelector("[data-preview-sheet]").hidden = false;
+    this.host.querySelector("[data-preview-restore]").hidden = true;
+    this.host.querySelector("small").textContent = "Preparing scene & loading context…";
+    const stagesEl = this.host.querySelector("[data-preview-stages]");
+    const row = document.createElement("div");
+    row.dataset.previewStage = "active";
+    row.textContent = "⋯ Preparing scene & loading context";
+    stagesEl.replaceChildren(row);
+    this.host.querySelector("[data-preview-reasoning-summary]").textContent = "Under the hood · Progress";
+    this.host.querySelector("[data-preview-reasoning-body]").textContent = "Waiting for reply paragraphs and planner progress…";
+    const details = this.host.querySelector("[data-preview-reasoning]");
+    if (details)
+      details.open = true;
+    this.host.hidden = false;
+  }
   cursorFor(turn) {
     return this.preview ? previewCursorForTurn(this.preview, this.index, turn) : null;
   }
@@ -32036,7 +32078,7 @@ class PreparationPreview {
     const reasoningBody = this.host.querySelector("[data-preview-reasoning-body]");
     const hasReasoning = Boolean(this.preview.reasoning?.trim());
     summaryEl.textContent = hasReasoning ? "Under the hood · Reasoning & progress (available)" : "Under the hood · Progress";
-    reasoningBody.textContent = hasReasoning ? this.preview.reasoning : "No model reasoning was returned for this step.";
+    reasoningBody.textContent = hasReasoning ? this.preview.reasoning : "Live stage progress is shown above. The planner model did not return separate reasoning text for this step.";
     const body2 = this.host.querySelector("[data-preview-text]");
     body2.innerHTML = formatDialogueText(this.preview.paragraphs[this.index]);
     body2.scrollTop = 0;
@@ -42564,8 +42606,9 @@ var READER_SHELL_CSS = `
 [data-vn-reader-first="true"] [data-vn-exit]::before { width:8px;height:8px;margin:0 0 4px; }
 [data-vn-workspace] { --vn-panel-solid:var(--vn-shell-panel);--vn-panel-border:var(--vn-shell-border);--vn-text:var(--vn-shell-text);--vn-muted-text:var(--vn-shell-muted);--vn-accent:var(--vn-shell-accent);--vn-chrome-text:var(--vn-shell-text);--vn-button-bg:var(--vn-shell-button); }
 aside[data-vn-workspace] { position:absolute;right:var(--reader-gap);top:calc(var(--reader-header) + var(--reader-gap));bottom:calc(var(--reader-bottom) + var(--reader-gap) + var(--reader-keyboard-inset,0px));width:calc(var(--reader-workspace) - var(--reader-gap));display:flex;flex-direction:column;box-sizing:border-box;overflow:hidden;background:var(--vn-shell-panel);color:var(--vn-shell-text);border:1px solid var(--vn-shell-border);border-radius:min(var(--vn-shell-radius),12px);z-index:10; }
-[data-workspace-heading] { flex:none;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:20px 20px 15px;border-bottom:1px solid var(--vn-shell-border); }
-[data-workspace-heading]>div { min-width:0; }
+[data-workspace-heading] { flex:none;display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;min-width:0;box-sizing:border-box;padding:calc(max(14px,env(safe-area-inset-top,0px) + 10px)) max(16px,env(safe-area-inset-right,0px) + 12px) 15px max(16px,env(safe-area-inset-left,0px) + 12px);border-bottom:1px solid var(--vn-shell-border); }
+[data-workspace-heading]>div { flex:1 1 auto;min-width:0; }
+[data-workspace-heading] button { flex:0 0 44px;box-sizing:border-box; }
 [data-workspace-title] { font:500 28px/1.2 var(--vn-shell-family);margin:5px 0 0;overflow-wrap:anywhere; }
 [data-workspace-subtitle] { font-size:11px;line-height:1.5;color:var(--vn-shell-muted);margin:0; }
 [data-workspace-content] { position:relative;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--vn-shell-border) transparent; }
@@ -42617,7 +42660,7 @@ aside[data-vn-workspace] { position:absolute;right:var(--reader-gap);top:calc(va
  [data-vn-reader-first="true"] [data-vn-theme-host] { position:absolute!important;inset:0!important;width:100%!important;height:100%!important;border-radius:0; }
  [data-vn-reader-first="true"][data-vn-workspace] { --reader-workspace:0px; }
  aside[data-vn-workspace] { left:0;right:0;width:auto;border:0;border-radius:0; }
- [data-workspace-heading] { padding:16px 18px 13px; }
+ [data-workspace-heading] { padding:calc(max(14px,env(safe-area-inset-top,0px) + 10px)) max(18px,env(safe-area-inset-right,0px) + 12px) 13px max(18px,env(safe-area-inset-left,0px) + 12px); }
  [data-workspace-title] { font-size:26px; }
  [data-vn-reading-focus="true"] [data-vn-reader-header] { left:auto;right:8px;width:auto; }
  [data-vn-reading-focus="true"] [data-vn-reader-header] [data-reader-header-actions] { margin-right:0; }
@@ -51410,12 +51453,12 @@ class VnStage {
       const elapsedMs = this.state.phase === "planning" && this.phaseStartedAt !== null ? Date.now() - this.phaseStartedAt : 0;
       const elapsed = elapsedMs >= 1000 ? ` (${formatPreparationElapsed(elapsedMs)})` : "";
       const stageDetail = this.state.phase === "planning" ? this.preparationPreview.getStageLabel() : undefined;
-      const canInspect = this.state.phase === "planning" && this.preparationPreview.isActive();
+      const isPlanning = this.state.phase === "planning";
       badges.push({
         kind: "loading",
         label: `${stageDetail ? `${phaseLabel} · ${stageDetail}` : phaseLabel}${elapsed}`,
         icon: "spinner",
-        ...canInspect ? { interactive: true, action: () => this.preparationPreview.toggleDetails() } : {}
+        ...isPlanning ? { interactive: true, action: () => this.preparationPreview.openInspector() } : {}
       });
     }
     if (this.state.assetProgress && this.state.assetProgress.total > 0) {
@@ -53809,6 +53852,9 @@ var NANOGPT_PROMPT_CAPABILITIES = {
   "blackforestlabs/flux-3/klein-base/edit-image": 1e4,
   "flux-3/klein": 1e4,
   "flux-3-klein": 1e4,
+  "flux-2-klein": 6000,
+  "flux-2-klein-4b": 6000,
+  "blackforestlabs/flux-2/klein": 6000,
   "nano-banana-2.1": 50000,
   "qwen-image-2.1-pro": 3000,
   "riverflow-2-fast": 3000,
@@ -53826,8 +53872,14 @@ var NANOGPT_PROMPT_CAPABILITIES = {
   "runware:107@1": 3000,
   "recraft-v4.1-flash": 1e4,
   "recraft-v4.1-flash/text-to-image": 1e4,
+  "recraft-v4.1-flash-v2": 1e4,
+  "recraft-v4.1-flash-v2/text-to-image": 1e4,
   "recraft-ai/recraft-v4.1-flash": 1e4,
   "recraft-ai/recraft-v4.1-flash/text-to-image": 1e4,
+  "recraft-ai/recraft-v4.1-flash-v2": 1e4,
+  "recraft-ai/recraft-v4.1-flash-v2/text-to-image": 1e4,
+  "recraft-v4-flash": 1e4,
+  "recraft-v4-pro": 1e4,
   "recraft-ai/recraft-v4.1-pro/text-to-image": 1e4,
   "recraft-ai/recraft-v4.1-pro/text-to-vector": 1e4,
   "recraft-ai/recraft-v4.1/text-to-image": 1e4,
@@ -53836,6 +53888,23 @@ var NANOGPT_PROMPT_CAPABILITIES = {
   "recraft-ai/recraft-v4.1/text-to-image-utility": 1e4,
   "xai/grok-imagine-image/v2.0/text-to-image": 8000,
   "xai/grok-imagine-image/v2.0/edit": 8000,
+  "seedream-v5-flash": 5000,
+  "seedream-5-flash": 5000,
+  "bytedance/seedream-v5-flash": 5000,
+  "bytedance/seedream-v5.0-flash": 5000,
+  "bytedance/seedream-v5.0-pro": 5000,
+  "bytedance/seedream-v5.0-pro/edit": 5000,
+  "seedream-5-alternative": 5000,
+  "seedream-5-alternative/edit": 5000,
+  "krea-2-turbo": 5000,
+  "krea/krea-2-turbo": 5000,
+  "krea-2-turbo/text-to-image": 5000,
+  "minimax-h3": 6000,
+  "minimax/minimax-h3": 6000,
+  "minimax/image-01": 6000,
+  muse: 1e4,
+  "meta/muse": 1e4,
+  "muse-image": 1e4,
   "flux-schnell": 3000,
   "hidream-i1-fast": 3000,
   "juggernaut-z": 3000,
@@ -54119,7 +54188,7 @@ var NANOGPT_OUTPUT_CAPABILITIES = {
 // src/shared/image-prompt-profile.ts
 var ImagePromptProfileSchema = exports_external.object({
   version: exports_external.literal(1),
-  family: exports_external.enum(["flux", "qwen", "anima", "z-image", "grok", "gpt-image", "nano-banana", "seedream", "minimax", "muse", "novelai", "generic"]),
+  family: exports_external.enum(["flux", "qwen", "anima", "z-image", "grok", "gpt-image", "nano-banana", "seedream", "minimax", "muse", "recraft", "krea", "novelai", "generic"]),
   maxCharacters: exports_external.number().int().min(256).max(50000),
   source: exports_external.enum(["live", "catalogue", "fallback", "manual"]),
   providerLimit: exports_external.number().int().min(256).max(50000).optional(),
@@ -54153,36 +54222,44 @@ function family(model, provider) {
     return "seedream";
   if (/minimax/.test(model))
     return "minimax";
+  if (/recraft/.test(model))
+    return "recraft";
+  if (/krea/.test(model))
+    return "krea";
   if (/muse/.test(model))
     return "muse";
   return "generic";
 }
 var guidance = {
-  flux: "Use direct visual descriptions: medium, named subjects and action first, then explicit spatial relationships, setting, lighting and framing. Avoid repetitive quality tags and contradictory instructions. Adapt negative constraints into positive visual intent when the endpoint lacks negative prompting.",
-  qwen: "Use clear descriptive language. Associate each named subject with its own appearance and position. State count, spatial relationships, action and any approved exact lettering explicitly; keep scene and style instructions coherent.",
+  flux: "Use direct natural-language visual descriptions (sweet spot 40-120 words; front-load priority): medium, named subjects and action first, then style, spatial relationships, setting, lighting and framing. Wrap exact text in double quotes. Avoid repetitive quality tags and contradictory instructions; adapt negative constraints into positive visual intent.",
+  qwen: "Use clear descriptive language (English or Chinese). Associate each named subject with its own appearance and position. State count, spatial relationships, action and any approved exact lettering explicitly; use @Image1/@Image2 when referencing multiple inputs.",
   anima: "Use a hybrid of concise lowercase visual tags with spaces and descriptive English captions. Keep character/series name capitalization. Name each character then describe their own appearance, clothes and action; separate people spatially. Natural-language prompts should use at least two informative sentences when evidence permits. Do not invent score tags or add quality tags without knowing the exact variant; Aesthetic variants differ. This family favors illustration, not reliable photographic realism or long lettering. Preserve requested style intent without promising unsupported fidelity.",
-  "z-image": "Use focused natural-language visual direction: primary subject and action first, appearance and materials next, then composition and lighting. Avoid long repetitive quality/exclusion lists, unsupported weights and contradictory style adjectives.",
-  grok: "Use a coherent visual brief with explicit subject, action, composition, lighting and medium. Give spatial relationships and quoted exact lettering when supplied. Describe reference roles only when actual references are attached. Prefer concise meaningful detail over repeated aesthetic adjectives. Put essential identity and scene constraints early; avoid invented provider-specific weighting syntax.",
+  "z-image": 'Use focused, rich natural-language visual direction (optimal 80-250 words): shot framing first, then subject appearance, clothing/materials, environment, lighting, mood and medium. This S3-DiT endpoint ignores negative prompts; weave exclusions positively (e.g. "clean background, free of text"). Avoid quality-tag spam and arbitrary step overrides.',
+  grok: "Use a single cohesive, tightly-packed paragraph with semicolons separating subjects and sub-descriptions: primary character/pose/clothing first, then immediate setting, lighting and medium/style anchor. Wrap exact lettering in quotes. Express exclusions as positive visual intent; keep details coherent to prevent attribute bleeding.",
   "gpt-image": "Describe the desired image clearly, with subject identity, action, composition and rendering style separated conceptually. For ensemble or manga, explicitly associate appearances and actions and preserve only supplied exact lettering.",
   "nano-banana": "Describe a coherent scene in natural sentences rather than a keyword list. Include subject/action, shot framing, spatial relationships, light and surface texture. Name what each attached reference controls: identity, composition or style. Preserve each subject identity and wardrobe separately. For edits, state the intended change and what stays fixed. Use exact quoted text only when supplied. Express important exclusions as desired visual properties when possible; never claim an unattached reference exists.",
-  seedream: "Use descriptive visual direction with subjects and action first, followed by composition, medium, lighting and material detail. Keep each character appearance attached to that character; preserve supplied lettering exactly.",
-  minimax: "Describe a single evidenced scene with explicit subject, action, location, framing and style. Prefer useful visual facts over repeated quality terms. Do not assume unsupported sampler or weighting controls.",
-  muse: "Use clear, concise scene descriptions and preserve established appearances and spatial relationships. Exact Muse variant capabilities are unverified; do not invent special syntax or sampler settings.",
+  seedream: "Write a clear creative brief in natural language (medium & primary focal point first, then spatial relationships, lighting and textures) rather than keyword soup. Keep each character appearance attached to that character, wrap exact typography in double quotes, and name each reference image role if attached.",
+  minimax: 'Write a director-style scene blueprint: global scene and medium first, explicit spatial layout/positions ("on the left", "in the foreground") next, then subject details, lighting and any verbatim double-quoted text. State exclusions positively.',
+  muse: "Write an agentic, full natural-language photography or design brief detailing subject, layout hierarchy, lighting, materials, mood and exact double-quoted typography. Express exclusions explicitly in positive instructions.",
+  recraft: "Use structured architectural design direction (up to 10,000 chars on V4/V4.1): state format/medium first, main subject and visual hierarchy second, spatial placement next, and color palette/surface textures last. Wrap exact rendered text in double quotes and keep prompts cohesive without contradicting style cues.",
+  krea: "Write clean, flowing natural-language prose starting with the explicit medium/style (e.g. 35mm film photo, digital painting) followed by subject, setting, composition, lighting and texture detail.",
   novelai: "Use version-aware tag syntax and existing native weighting. Keep subject identities distinct. Native tokenizer limits are separate from this character ceiling; do not label character counts as tokens.",
   generic: "Use clear visual descriptions with principal subject and action first. Preserve identity, wardrobe, scene and composition. Model-specific syntax and tokenizer limits are unverified."
 };
 function resolveImagePromptProfile(provider, model, settings = {}, live, liveOutputs) {
   const p = provider?.trim().toLowerCase() ?? "", id8 = model?.trim() ?? "", f = family(id8.toLowerCase(), p), auto = settings.automaticImagePromptSettings !== false;
   const isIdeogram = /ideogram/i.test(id8) || /ideogram/i.test(model ?? "");
+  const lowerId = id8.toLowerCase();
   const liveLimit = p === "nanogpt" ? live?.get(id8) : undefined;
   const catalogueLimit = p === "nanogpt" ? Object.hasOwn(NANOGPT_PROMPT_CAPABILITIES, id8) ? NANOGPT_PROMPT_CAPABILITIES[id8] : isIdeogram ? 1e4 : undefined : undefined;
   const providerLimit = liveLimit ?? catalogueLimit;
   const budget = typeof settings.imagePromptBudget === "number" && Number.isFinite(settings.imagePromptBudget) ? settings.imagePromptBudget : 3000;
   const manual = settings.imagePromptBudgetOverride ? Math.min(50000, Math.max(256, Math.trunc(budget))) : undefined;
-  const fallbackTarget = isIdeogram ? 1e4 : 3000;
+  const fallbackTarget = isIdeogram ? 1e4 : f === "recraft" ? /v3/i.test(lowerId) ? 1000 : 1e4 : f === "muse" ? 1e4 : f === "grok" ? 8000 : f === "minimax" ? 6000 : f === "flux" && /klein/i.test(lowerId) ? /flux[-_./]?3/.test(lowerId) ? 1e4 : 6000 : f === "seedream" ? /lite/i.test(lowerId) ? 3000 : 5000 : f === "krea" ? 5000 : f === "z-image" ? 1200 : 3000;
   const maximum = Math.min(manual ?? (auto ? providerLimit ?? fallbackTarget : fallbackTarget), providerLimit ?? 50000);
   const liveOutput = p === "nanogpt" ? liveOutputs?.get(id8) : undefined;
   const output2 = auto && p === "nanogpt" ? liveOutput ?? (Object.hasOwn(NANOGPT_OUTPUT_CAPABILITIES, id8) ? NANOGPT_OUTPUT_CAPABILITIES[id8] : undefined) : undefined;
+  const isKnownPositiveOnly = isIdeogram || f === "recraft" && !/v3/i.test(lowerId) || f === "krea" || f === "minimax" || f === "muse" || f === "seedream" || f === "grok" || p === "nanogpt" && (/^z-image-turbo(?:-lora|-image-to-image)?$/.test(id8) || Boolean(output2) && /^flux-2-/.test(id8) || /^blackforestlabs\/flux-3\/(?:klein|pro|dev)(?:\/|$)/.test(id8) || /^black-forest-labs\/flux-3\/(?:text-to-image|edit)$/.test(id8));
   return {
     version: 1,
     family: f,
@@ -54192,7 +54269,7 @@ function resolveImagePromptProfile(provider, model, settings = {}, live, liveOut
     ...manual !== undefined ? { manualBudget: manual } : {},
     format: !auto ? settings.imagePromptFormat ?? "description" : f === "novelai" ? "tags" : f === "anima" ? "hybrid" : "description",
     ...output2 ? { output: output2, outputSource: liveOutput ? "live" : "catalogue" } : {},
-    negativeMode: auto && (isIdeogram || p === "nanogpt" && (/^z-image-turbo(?:-lora|-image-to-image)?$/.test(id8) || Boolean(output2) && /^flux-2-/.test(id8) || /^blackforestlabs\/flux-3\/(?:klein|pro|dev)(?:\/|$)/.test(id8) || /^black-forest-labs\/flux-3\/(?:text-to-image|edit)$/.test(id8))) ? "positive-only" : "supported-or-unknown",
+    negativeMode: auto && isKnownPositiveOnly ? "positive-only" : "supported-or-unknown",
     guidance: auto ? guidance[f] : `Keep the user's ${settings.imagePromptFormat ?? "description"} prompt format and weighting syntax.`
   };
 }
@@ -61199,6 +61276,11 @@ var PromptDialectIdSchema = exports_external.enum([
   "qwen-image-3",
   "nano-banana-2.1",
   "seedream-5",
+  "recraft-v4",
+  "krea-2-turbo",
+  "minimax-h3",
+  "muse",
+  "z-image-turbo",
   "anima",
   "novelai",
   "generic-prose",
@@ -61281,9 +61363,39 @@ var DIALECT_BUDGETS = {
   },
   "seedream-5": {
     simple: [850, 2200],
-    standard: [1200, 2800],
-    complex: [1500, 3300],
-    dense: [1850, 3800]
+    standard: [1200, 3000],
+    complex: [1600, 4000],
+    dense: [2000, 4800]
+  },
+  "recraft-v4": {
+    simple: [900, 2600],
+    standard: [1500, 4800],
+    complex: [2400, 7000],
+    dense: [3400, 9500]
+  },
+  "krea-2-turbo": {
+    simple: [700, 1800],
+    standard: [1100, 2800],
+    complex: [1500, 3800],
+    dense: [2000, 4800]
+  },
+  "minimax-h3": {
+    simple: [800, 2000],
+    standard: [1200, 3200],
+    complex: [1700, 4400],
+    dense: [2200, 5600]
+  },
+  muse: {
+    simple: [900, 2600],
+    standard: [1500, 4500],
+    complex: [2400, 7000],
+    dense: [3400, 9500]
+  },
+  "z-image-turbo": {
+    simple: [400, 850],
+    standard: [550, 1000],
+    complex: [700, 1120],
+    dense: [850, 1180]
   },
   anima: {
     simple: [350, 1000],
@@ -61407,15 +61519,15 @@ function resolveRouteDialect(provider, modelId, parameters, settings) {
       features: { exactText: true, references: true }
     };
   }
-  if (!normModel.includes("animagine") && (normModel === "xai/grok-imagine-image/v2.0/text-to-image" || normModel === "xai/grok-imagine-image/v2.0/edit" || normModel === "grok-imagine-image/v2.0" || /(?:^|[\/._-])grok.*imagine.*(?:v?2|2\.0)/.test(normModel))) {
+  if (!normModel.includes("animagine") && (normModel === "xai/grok-imagine-image/v2.0/text-to-image" || normModel === "xai/grok-imagine-image/v2.0/edit" || normModel === "grok-imagine-image/v2.0" || /(?:^|[\/._-])grok.*imagine/.test(normModel))) {
     return {
       dialect: "grok-imagine-2",
       family: "grok",
       negativePolicy: "positive-only",
-      features: { references: true }
+      features: { references: true, exactText: true }
     };
   }
-  if (normModel === "qwen-image-3" || normModel === "qwen-image-3-pro" || /^qwen-image-3(?:-pro)?$/.test(normModel)) {
+  if (normModel === "qwen-image-3" || normModel === "qwen-image-3-pro" || /(?:^|\/)qwen-image-3(?:-pro)?(?:\/|$)/.test(normModel)) {
     const expansionEnabled = parameters?.prompt_expansion !== false;
     return {
       dialect: "qwen-image-3",
@@ -61444,12 +61556,60 @@ function resolveRouteDialect(provider, modelId, parameters, settings) {
       features: { references: true, thinking: true, exactText: true }
     };
   }
-  if (normModel === "bytedance/seedream-v5.0-pro" || normModel === "bytedance/seedream-v5.0-pro/edit" || normModel === "seedream-5-alternative" || normModel === "seedream-5-alternative/edit" || /seedream[-_]?(?:v?5(?:\.0)?(?:-pro)?)/.test(normModel)) {
+  if (/see[\s_-]?dream/.test(normModel)) {
     return {
       dialect: "seedream-5",
       family: "seedream",
       negativePolicy: "positive-only",
+      features: { references: true, exactText: true }
+    };
+  }
+  if (/recraft/.test(normModel)) {
+    if (/v3/i.test(normModel)) {
+      return {
+        dialect: "generic-prose",
+        family: "recraft",
+        negativePolicy: "positive-only",
+        features: { references: true, exactText: true }
+      };
+    }
+    return {
+      dialect: "recraft-v4",
+      family: "recraft",
+      negativePolicy: "positive-only",
+      features: { references: true, exactText: true }
+    };
+  }
+  if (/(?:^|[\/._-])krea(?:[\/._-]|$)/.test(normModel)) {
+    return {
+      dialect: "krea-2-turbo",
+      family: "krea",
+      negativePolicy: "positive-only",
       features: { references: true }
+    };
+  }
+  if (/minimax/.test(normModel)) {
+    return {
+      dialect: "minimax-h3",
+      family: "minimax",
+      negativePolicy: "positive-only",
+      features: { references: true, exactText: true }
+    };
+  }
+  if (/(?:^|[\/._-])muse(?:[\/._-]|$)/.test(normModel)) {
+    return {
+      dialect: "muse",
+      family: "muse",
+      negativePolicy: "positive-only",
+      features: { references: true, exactText: true, thinking: true }
+    };
+  }
+  if (/z[\s_-]?image/.test(normModel)) {
+    return {
+      dialect: "z-image-turbo",
+      family: "z-image",
+      negativePolicy: "positive-only",
+      features: { references: normModel.includes("image-to-image") }
     };
   }
   if (normModel === "anima/text-to-image" || normModel === "anima/text-to-image-lora" || /^anima(?:\/|$)/.test(normModel)) {
@@ -61466,14 +61626,6 @@ function resolveRouteDialect(provider, modelId, parameters, settings) {
       family: normModel.includes("pony") ? "pony" : normModel.includes("illustrious") ? "illustrious" : "anime-generic",
       negativePolicy: "unknown",
       features: {}
-    };
-  }
-  if (/recraft/.test(normModel)) {
-    return {
-      dialect: "generic-prose",
-      family: "recraft",
-      negativePolicy: "positive-only",
-      features: { references: true, exactText: true }
     };
   }
   return {
@@ -61500,13 +61652,18 @@ function resolveImagePromptProfileV2(provider, model, settings = {}, liveLimits,
     capabilitySource = "catalogue";
   }
   const dialectFallbackCeiling = {
-    "flux3-klein": 3000,
-    flux3: 3000,
+    "flux3-klein": 1e4,
+    flux3: 6000,
     "gpt-image-2.5": 32000,
     "grok-imagine-2": 8000,
     "qwen-image-3": 800,
     "nano-banana-2.1": 50000,
-    "seedream-5": 3000,
+    "seedream-5": /lite/i.test(rawModel) ? 3000 : 5000,
+    "recraft-v4": 1e4,
+    "krea-2-turbo": 5000,
+    "minimax-h3": 6000,
+    muse: 1e4,
+    "z-image-turbo": 1200,
     anima: 3000,
     novelai: 3000,
     "generic-prose": 3000,
@@ -63428,6 +63585,393 @@ function serializeSeedream5(input2) {
   };
 }
 
+// src/backend/runtime/prompt-serializers/recraft-v4.ts
+function serializeRecraftV4(input2) {
+  const { brief, shotSpec, styleDNA, profile, referencePlan, cue } = input2;
+  const warnings = [];
+  const sections = [];
+  const subjects = parseSubjectsFromBrief(brief, cue);
+  const styleText = formatStyleDNAProse(styleDNA);
+  if (styleText) {
+    sections.push({
+      id: "format-style",
+      priority: 0,
+      required: false,
+      compressible: true,
+      text: `Medium & style: ${styleText}.`
+    });
+  }
+  let subjectText = "";
+  if (brief.subjectMode === "none") {
+    subjectText = `Primary focus: ${cue?.visualFocus || brief.action || "the scene"}, no people visible.`;
+  } else if (brief.subjectMode === "ensemble") {
+    const list = subjects.map((s) => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""})`).join("; ");
+    subjectText = `Primary subjects: ${list}. Action: ${brief.action || "together in the scene"}.`;
+  } else {
+    const main = subjects[0];
+    const attire = main?.attire ? `, wearing ${main.attire}` : "";
+    subjectText = `Primary subject: ${main?.name || "Character"} (${main?.appearance || "distinct visual features"}${attire}), ${main?.action || brief.action || "present in the scene"}.`;
+  }
+  sections.push({
+    id: "subject-hierarchy",
+    priority: 0,
+    required: true,
+    compressible: false,
+    text: subjectText
+  });
+  const spatialText = formatSpatialPlacements(shotSpec);
+  const cameraText = formatCameraFraming(shotSpec, styleDNA);
+  const composition = [spatialText ? `Spatial placement: ${spatialText}.` : "", cameraText ? `Composition: ${cameraText}.` : ""].filter(Boolean).join(" ");
+  if (composition) {
+    sections.push({
+      id: "hierarchy-layout",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: composition
+    });
+  }
+  if (brief.scene) {
+    sections.push({
+      id: "environment",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: `Environment: ${brief.scene.trim()}.`
+    });
+  }
+  if (brief.lighting) {
+    sections.push({
+      id: "lighting-materials",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: `Lighting & palette: ${brief.lighting.trim()}.`
+    });
+  }
+  const safeArea = formatDialogueSafeArea(shotSpec);
+  const refs = formatReferenceDirectives(referencePlan);
+  const extras = [...safeArea ? [safeArea] : [], ...refs];
+  if (extras.length > 0) {
+    sections.push({
+      id: "constraints",
+      priority: 2,
+      required: false,
+      compressible: true,
+      text: extras.join(" ")
+    });
+  }
+  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
+  const document2 = createPromptDocument(profile.dialect, sections, [], undefined, warnings);
+  return { document: document2, prompt, negativePrompt: undefined, warnings };
+}
+
+// src/backend/runtime/prompt-serializers/krea-2-turbo.ts
+function serializeKrea2Turbo(input2) {
+  const { brief, shotSpec, styleDNA, profile, referencePlan, cue } = input2;
+  const warnings = [];
+  const sections = [];
+  const subjects = parseSubjectsFromBrief(brief, cue);
+  const styleText = formatStyleDNAProse(styleDNA);
+  if (styleText) {
+    sections.push({
+      id: "medium-first",
+      priority: 0,
+      required: false,
+      compressible: true,
+      text: `${styleText}.`
+    });
+  }
+  let subjectText = "";
+  if (brief.subjectMode === "none") {
+    subjectText = `A scene showing ${cue?.visualFocus || brief.action || "the setting"} with no people.`;
+  } else if (brief.subjectMode === "ensemble") {
+    const list = subjects.map((s) => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""})`).join("; ");
+    subjectText = `${list}, ${brief.action || "interacting in the scene"}.`;
+  } else {
+    const main = subjects[0];
+    const attire = main?.attire ? `, wearing ${main.attire}` : "";
+    subjectText = `${main?.name || "The subject"}, ${main?.appearance || "distinct features"}${attire}, ${main?.action || brief.action || "in the scene"}.`;
+  }
+  sections.push({
+    id: "subject-action",
+    priority: 0,
+    required: true,
+    compressible: false,
+    text: subjectText
+  });
+  if (brief.scene) {
+    sections.push({
+      id: "setting",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: `Setting: ${brief.scene.trim()}.`
+    });
+  }
+  const cameraText = formatCameraFraming(shotSpec, styleDNA);
+  const spatialText = formatSpatialPlacements(shotSpec);
+  const framing = [cameraText ? `Composition: ${cameraText}.` : "", spatialText ? `Placement: ${spatialText}.` : ""].filter(Boolean).join(" ");
+  if (framing) {
+    sections.push({
+      id: "composition",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: framing
+    });
+  }
+  if (brief.lighting) {
+    sections.push({
+      id: "lighting",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: `Lighting: ${brief.lighting.trim()}.`
+    });
+  }
+  const safeArea = formatDialogueSafeArea(shotSpec);
+  const refs = formatReferenceDirectives(referencePlan);
+  const extras = [...safeArea ? [safeArea] : [], ...refs];
+  if (extras.length > 0) {
+    sections.push({
+      id: "references-constraints",
+      priority: 2,
+      required: false,
+      compressible: true,
+      text: extras.join(" ")
+    });
+  }
+  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
+  const document2 = createPromptDocument(profile.dialect, sections, [], undefined, warnings);
+  return { document: document2, prompt, negativePrompt: undefined, warnings };
+}
+
+// src/backend/runtime/prompt-serializers/minimax-h3.ts
+function serializeMinimaxH3(input2) {
+  const { brief, shotSpec, styleDNA, profile, referencePlan, cue } = input2;
+  const warnings = [];
+  const sections = [];
+  const subjects = parseSubjectsFromBrief(brief, cue);
+  const styleText = formatStyleDNAProse(styleDNA);
+  const globalScene = [brief.scene?.trim(), styleText].filter(Boolean).join(". ");
+  if (globalScene) {
+    sections.push({
+      id: "global-scene",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: `Scene blueprint: ${globalScene}.`
+    });
+  }
+  const spatialText = formatSpatialPlacements(shotSpec);
+  if (spatialText) {
+    sections.push({
+      id: "spatial-layout",
+      priority: 0,
+      required: false,
+      compressible: true,
+      text: `Spatial positions: ${spatialText}.`
+    });
+  }
+  let subjectText = "";
+  if (brief.subjectMode === "none") {
+    subjectText = `Focal element: ${cue?.visualFocus || brief.action || "environment details"}, no characters in frame.`;
+  } else if (brief.subjectMode === "ensemble") {
+    const list = subjects.map((s) => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""})`).join("; ");
+    subjectText = `Subjects: ${list}. Action: ${brief.action || "standing together"}.`;
+  } else {
+    const main = subjects[0];
+    const attire = main?.attire ? `, wearing ${main.attire}` : "";
+    subjectText = `Subject: ${main?.name || "Character"} (${main?.appearance || "distinct features"}${attire}), ${main?.action || brief.action || "in the scene"}.`;
+  }
+  sections.push({
+    id: "subject-elements",
+    priority: 0,
+    required: true,
+    compressible: false,
+    text: subjectText
+  });
+  const cameraText = formatCameraFraming(shotSpec, styleDNA);
+  const tech = [cameraText ? `Camera: ${cameraText}.` : "", brief.lighting ? `Lighting: ${brief.lighting.trim()}.` : ""].filter(Boolean).join(" ");
+  if (tech) {
+    sections.push({
+      id: "camera-lighting",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: tech
+    });
+  }
+  const safeArea = formatDialogueSafeArea(shotSpec);
+  const refs = formatReferenceDirectives(referencePlan);
+  const extras = [...safeArea ? [safeArea] : [], ...refs];
+  if (extras.length > 0) {
+    sections.push({
+      id: "constraints",
+      priority: 2,
+      required: false,
+      compressible: true,
+      text: extras.join(" ")
+    });
+  }
+  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
+  const document2 = createPromptDocument(profile.dialect, sections, [], undefined, warnings);
+  return { document: document2, prompt, negativePrompt: undefined, warnings };
+}
+
+// src/backend/runtime/prompt-serializers/muse.ts
+function serializeMuse(input2) {
+  const { brief, shotSpec, styleDNA, profile, referencePlan, cue } = input2;
+  const warnings = [];
+  const sections = [];
+  const subjects = parseSubjectsFromBrief(brief, cue);
+  const styleText = formatStyleDNAProse(styleDNA);
+  const cameraText = formatCameraFraming(shotSpec, styleDNA);
+  const briefHead = [styleText ? `Medium: ${styleText}.` : "", cameraText ? `Framing: ${cameraText}.` : ""].filter(Boolean).join(" ");
+  if (briefHead) {
+    sections.push({
+      id: "brief-header",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: briefHead
+    });
+  }
+  let subjectText = "";
+  if (brief.subjectMode === "none") {
+    subjectText = `Show ${cue?.visualFocus || brief.action || "the setting"} clearly, with no people in the frame.`;
+  } else if (brief.subjectMode === "ensemble") {
+    const list = subjects.map((s) => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""})`).join("; ");
+    subjectText = `Feature ${list} together: ${brief.action || "conversing in the scene"}.`;
+  } else {
+    const main = subjects[0];
+    const attire = main?.attire ? `, wearing ${main.attire}` : "";
+    subjectText = `Feature ${main?.name || "the character"}, ${main?.appearance || "distinct features"}${attire}, ${main?.action || brief.action || "in the scene"}.`;
+  }
+  sections.push({
+    id: "subject-action",
+    priority: 0,
+    required: true,
+    compressible: false,
+    text: subjectText
+  });
+  const spatialText = formatSpatialPlacements(shotSpec);
+  const environment = [brief.scene ? `Environment: ${brief.scene.trim()}.` : "", spatialText ? `Layout: ${spatialText}.` : ""].filter(Boolean).join(" ");
+  if (environment) {
+    sections.push({
+      id: "environment-layout",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: environment
+    });
+  }
+  if (brief.lighting) {
+    sections.push({
+      id: "lighting",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: `Lighting & mood: ${brief.lighting.trim()}.`
+    });
+  }
+  const safeArea = formatDialogueSafeArea(shotSpec);
+  const refs = formatReferenceDirectives(referencePlan);
+  const extras = [...safeArea ? [safeArea] : [], ...refs];
+  if (extras.length > 0) {
+    sections.push({
+      id: "constraints",
+      priority: 2,
+      required: false,
+      compressible: true,
+      text: extras.join(" ")
+    });
+  }
+  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
+  const document2 = createPromptDocument(profile.dialect, sections, [], undefined, warnings);
+  return { document: document2, prompt, negativePrompt: undefined, warnings };
+}
+
+// src/backend/runtime/prompt-serializers/z-image-turbo.ts
+function serializeZImageTurbo(input2) {
+  const { brief, shotSpec, styleDNA, profile, referencePlan, cue } = input2;
+  const warnings = [];
+  const sections = [];
+  const subjects = parseSubjectsFromBrief(brief, cue);
+  const cameraText = formatCameraFraming(shotSpec, styleDNA);
+  if (cameraText) {
+    sections.push({
+      id: "shot-framing",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: `${cameraText}.`
+    });
+  }
+  let subjectText = "";
+  if (brief.subjectMode === "none") {
+    subjectText = `A detailed view of ${cue?.visualFocus || brief.action || "the scene"}, free of people.`;
+  } else if (brief.subjectMode === "ensemble") {
+    const list = subjects.map((s) => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""})`).join("; ");
+    subjectText = `${list}, ${brief.action || "together in the scene"}.`;
+  } else {
+    const main = subjects[0];
+    const attire = main?.attire ? `, wearing ${main.attire}` : "";
+    subjectText = `${main?.name || "Subject"} (${main?.appearance || "distinct features"}${attire}), ${main?.action || brief.action || "in the scene"}.`;
+  }
+  sections.push({
+    id: "subject-appearance",
+    priority: 0,
+    required: true,
+    compressible: false,
+    text: subjectText
+  });
+  const spatialText = formatSpatialPlacements(shotSpec);
+  const envParts = [brief.scene?.trim(), spatialText].filter(Boolean).join(". ");
+  if (envParts) {
+    sections.push({
+      id: "environment",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: `${envParts}.`
+    });
+  }
+  if (brief.lighting) {
+    sections.push({
+      id: "lighting",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: `Lighting: ${brief.lighting.trim()}.`
+    });
+  }
+  const styleText = formatStyleDNAProse(styleDNA);
+  if (styleText) {
+    sections.push({
+      id: "medium-style",
+      priority: 2,
+      required: false,
+      compressible: true,
+      text: `Style: ${styleText}.`
+    });
+  }
+  const safeArea = formatDialogueSafeArea(shotSpec);
+  const refs = formatReferenceDirectives(referencePlan);
+  const extras = [...safeArea ? [safeArea] : [], ...refs, "Clean composition, free of watermarks or text artifacts."];
+  sections.push({
+    id: "positive-constraints",
+    priority: 2,
+    required: false,
+    compressible: true,
+    text: extras.join(" ")
+  });
+  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
+  const document2 = createPromptDocument(profile.dialect, sections, [], undefined, warnings);
+  return { document: document2, prompt, negativePrompt: undefined, warnings };
+}
+
 // src/backend/runtime/prompt-serializers/anima.ts
 function serializeAnima(input2) {
   const { brief, shotSpec, styleDNA, profile, cue } = input2;
@@ -64149,6 +64693,11 @@ var SERIALIZER_MAP = {
   "qwen-image-3": serializeQwenImage3,
   "nano-banana-2.1": serializeNanoBanana21,
   "seedream-5": serializeSeedream5,
+  "recraft-v4": serializeRecraftV4,
+  "krea-2-turbo": serializeKrea2Turbo,
+  "minimax-h3": serializeMinimaxH3,
+  muse: serializeMuse,
+  "z-image-turbo": serializeZImageTurbo,
   anima: serializeAnima,
   novelai: serializeAnima,
   "generic-prose": serializeGenericProse,
@@ -65910,7 +66459,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.33-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.34-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -67458,12 +68007,27 @@ class ImageStudio {
       button2.onclick = () => this.openCorrection(goal);
       correctionButtons.append(button2);
     }
+    const fixEnsembleBtn = document.createElement("button");
+    fixEnsembleBtn.type = "button";
+    fixEnsembleBtn.dataset.fixEnsemblePerson = "";
+    fixEnsembleBtn.textContent = "Fix one person in group shot";
+    fixEnsembleBtn.hidden = true;
+    fixEnsembleBtn.style.cssText = "width:100%;min-height:44px;margin:8px 0;padding:10px 12px;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--edge));border-radius:10px;background:color-mix(in srgb,var(--accent) 12%,var(--vn-shell-field,rgba(255,255,255,.04)));color:inherit;font-weight:600;cursor:pointer;text-align:left;";
+    fixEnsembleBtn.onclick = () => {
+      const recoveryEl = this.el("[data-recovery]");
+      recoveryEl.hidden = false;
+      recoveryEl.open = true;
+      this.el("[data-subject-mode]").value = "ensemble_member";
+      this.renderRecoveryMode();
+      recoveryEl.scrollIntoView?.({ block: "nearest" });
+      this.el("[data-subject-slot]").focus?.();
+    };
     const correctionHelp = document.createElement("small");
     correctionHelp.dataset.correctionHelp = "";
     correctionHelp.setAttribute("role", "status");
     correctionHelp.hidden = true;
     corrections.append(correctionButtons);
-    panelPicture.append(cardHeader("\uD83C\uDFE0", "Director’s Command Hub", "Tap any focus card below"), context, hubBox, versionsContainer, explanation, corrections, detail, prereq, this.brief.element, this.el("[data-recovery]").closest("details"));
+    panelPicture.append(cardHeader("\uD83C\uDFE0", "Director’s Command Hub", "Tap any focus card below"), context, hubBox, fixEnsembleBtn, versionsContainer, explanation, corrections, detail, prereq, this.brief.element, this.el("[data-recovery]").closest("details"));
     const panelModel = document.createElement("div");
     panelModel.className = "studio-tab-panel";
     panelModel.dataset.tabPanel = "model";
@@ -69280,6 +69844,12 @@ ${metadata.presentationRuleTrace.summary}`;
     this.el("[data-copy-diagnostic]").disabled = !asset?.diagnostic;
     const canRecoverHeld = Boolean(record2?.state === "review" && !this.submitted.has(record2.requestId) && !this.rebuilding.has(record2.requestId) && !this.rerolling.has(record2.requestId));
     this.el("[data-recovery]").hidden = !asset || asset.source === "cache" || !canRecoverHeld && Boolean(busy);
+    const recoveryVisible = !this.el("[data-recovery]").hidden;
+    const isEnsemblePicture = record2?.imagePromptMetadata?.brief?.subjectMode === "ensemble" || Boolean(record2?.imagePromptMetadata?.brief?.ensemblePreparation?.length) || this.templates.find((t) => t.id === templateSelect.value)?.subjectMode === "ensemble";
+    this.el("[data-fix-ensemble-person]").hidden = !(recoveryVisible && isEnsemblePicture);
+    const subjectGoalBtn = this.root.querySelector('[data-correction-goal="subject"]');
+    if (subjectGoalBtn)
+      subjectGoalBtn.textContent = isEnsemblePicture ? "Fix one person in group shot" : "Person or outfit";
     this.el("[data-correct]").disabled = !asset || !canRecoverHeld && Boolean(busy) || this.replanning || !!this.recovering || this.preparing.has(this.selectedJob) || Boolean(record2 && this.rebuilding.has(record2.requestId));
     this.el("[data-card-role]").hidden = !this.turn?.cardRoleAvailable;
     this.el("[data-save-role]").disabled = Boolean(busy) || this.replanning || !!this.recovering;
@@ -76114,14 +76684,14 @@ function formatSpeechDelivery(spoken, original, settings, model, direction, pose
   }
   if (sceneSpeechEnabled(settings)) {
     const validated = SpeechDirectionSchema.safeParse(direction);
-    if (!validated.success || !/(?:^|[/:])gemini-[\w.-]*tts(?:-preview)?$/i.test(model.trim()))
-      return plain;
-    const cue = validated.data;
-    const legacyEvent = { laugh: "laughs", chuckle: "laughs", sigh: "sighs" };
-    const event = modern ? cue.event : legacyEvent[cue.event] ?? cue.event;
-    const tag = modern ? `<${event}>` : `[${event}]`;
-    const text3 = insertSpeechEvent(spoken, cue, tag);
-    return text3 === spoken ? plain : { text: text3, tag };
+    if (validated.success) {
+      const cue = validated.data;
+      const legacyEvent = { laugh: "laughs", chuckle: "laughs", sigh: "sighs" };
+      const event = modern ? cue.event : legacyEvent[cue.event] ?? cue.event;
+      const tag = modern ? `<${event}>` : `[${event}]`;
+      const text3 = insertSpeechEvent(spoken, cue, tag);
+      return text3 === spoken ? plain : { text: text3, tag };
+    }
   }
   return modern ? plain : prefix(inferAutoDeliveryTag(original, pose));
 }
@@ -76677,6 +77247,7 @@ class SpeechController {
     const sceneAware = sceneSpeechEnabled(this.settings);
     const eligible = this.eligible();
     let audition;
+    let previewMarker;
     if (eligible && this.cursor) {
       const resolved = resolveVoiceForParagraph(this.settings, {
         chatId: this.cursor.chatId,
@@ -76687,6 +77258,13 @@ class SpeechController {
       const snapshot = resolved.ref ? this.profileMemo.get(resolved.ref.connectionId)?.snapshot : undefined;
       const plainScript = prepareSpeechText(this.cursor.text);
       const directed = formatSpeechDelivery(plainScript, this.cursor.text, this.settings, snapshot?.model ?? "", this.cursor.speechDirection, this.cursor.poseExpressionId);
+      if (directed.tag) {
+        previewMarker = {
+          paragraphId: `${this.cursor.sourceFingerprint}:${this.cursor.paragraphIndex}`,
+          tag: directed.tag,
+          ...!directed.text.startsWith(directed.tag) && this.cursor.speechDirection ? { after: this.cursor.speechDirection.anchor } : {}
+        };
+      }
       const hasCached = (script) => {
         for (const k of this.cache.keys()) {
           if (k.endsWith(`\x00${script}`))
@@ -76704,11 +77282,13 @@ class SpeechController {
         ...this.lastAuditionMeta?.mode ? { lastMode: this.lastAuditionMeta.mode } : {}
       };
     }
+    const currentParagraphId = this.cursor ? `${this.cursor.sourceFingerprint}:${this.cursor.paragraphIndex}` : "";
+    const activeMarker = eligible ? this.lastDelivery?.tag && this.lastTagMarker?.paragraphId === currentParagraphId ? this.lastTagMarker : previewMarker : undefined;
     this.onDelivery({
       sceneAware,
       selected: sceneAware && eligible ? this.cursor?.speechDirection : undefined,
       last: eligible ? this.lastDelivery : null,
-      ...eligible && this.lastDelivery?.tag && this.lastTagMarker ? { marker: this.lastTagMarker } : {},
+      ...activeMarker ? { marker: activeMarker } : {},
       ...audition ? { audition } : {}
     });
   }
@@ -77260,13 +77840,16 @@ class SpeechDock {
     const toggle = document.createElement("label");
     this.showTags = document.createElement("input");
     this.showTags.type = "checkbox";
+    try {
+      this.showTags.checked = globalThis.localStorage?.getItem("lumiglyphics.speech.showTags") === "true";
+    } catch {}
     toggle.append(this.showTags, " Show speech tags");
     const readout = document.createElement("div");
     readout.setAttribute("aria-live", "polite");
     this.selectedCue = document.createElement("p");
     this.sentCue = document.createElement("p");
     readout.append(this.selectedCue, this.sentCue);
-    readout.hidden = true;
+    readout.hidden = !this.showTags.checked;
     this.auditionWrap = document.createElement("div");
     this.auditionWrap.dataset.ttsAudition = "";
     this.auditionWrap.hidden = true;
@@ -77291,6 +77874,9 @@ class SpeechDock {
     this.auditionNoteEl.style.cssText = "display:block;margin-top:2px;opacity:.8;";
     this.auditionWrap.append(auditionBtns, this.auditionScriptEl, this.auditionNoteEl);
     this.showTags.onchange = () => {
+      try {
+        globalThis.localStorage?.setItem("lumiglyphics.speech.showTags", String(this.showTags.checked));
+      } catch {}
       readout.hidden = !this.showTags.checked;
       this.options.onSpeechTag?.(this.showTags.checked ? this.marker : undefined);
     };
@@ -77426,7 +78012,7 @@ class SpeechDock {
         this.options.onSpeechTag?.(marker);
     }
     const picked = selected ? `Sidecar picked ${selected.event} after “${selected.anchor}”` : sceneAware ? "No Sidecar cue for this passage yet." : "Scene-aware delivery is off or overridden.";
-    const sent = last ? `${last.source === "cache" ? "Cached take" : "Last TTS request"} · ${last.tag ?? "plain speech"}` : "Press Play to see what is sent.";
+    const sent = last ? `${last.source === "cache" ? "Cached take" : "Last TTS request"} · ${last.tag ?? "plain speech"}` : marker ? `Ready to send · ${marker.tag}` : audition && !audition.tagSupported ? "Tags off — select Gemini audio tags in Voice settings." : "Press Play to see what is sent.";
     if (this.selectedCue.textContent !== picked)
       this.selectedCue.textContent = picked;
     if (this.sentCue.textContent !== sent)

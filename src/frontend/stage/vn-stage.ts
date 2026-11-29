@@ -3665,12 +3665,12 @@ export class VnStage {
       const elapsedMs = this.state.phase === "planning" && this.phaseStartedAt !== null ? Date.now() - this.phaseStartedAt : 0;
       const elapsed = elapsedMs >= 1000 ? ` (${formatPreparationElapsed(elapsedMs)})` : "";
       const stageDetail = this.state.phase === "planning" ? this.preparationPreview.getStageLabel() : undefined;
-      const canInspect = this.state.phase === "planning" && this.preparationPreview.isActive();
+      const isPlanning = this.state.phase === "planning";
       badges.push({
         kind: "loading",
         label: `${stageDetail ? `${phaseLabel} · ${stageDetail}` : phaseLabel}${elapsed}`,
         icon: "spinner",
-        ...(canInspect ? { interactive: true, action: () => this.preparationPreview.toggleDetails() } : {}),
+        ...(isPlanning ? { interactive: true, action: () => this.preparationPreview.openInspector() } : {}),
       });
     }
 

@@ -58,4 +58,19 @@ describe("delivery tag sanitizing (audit remediation)", () => {
     expect(formatOutboundText("Hello.", "gemini-audio-tags", "very slow")).toBe("[very slow] Hello.");
     expect(formatOutboundText("Hello.", "gemini-audio-tags", "[laughs]")).toBe("[laughs] Hello.");
   });
+
+  test("scene-aware delivery applies Sidecar cues when allowed by model or deliveryAllProviders and falls back to pose tags", async () => {
+    const { formatSpeechDelivery } = await import("./delivery.js");
+    const { normalizeSpeechSettings } = await import("../../speech-config.js");
+    const settings = { ...normalizeSpeechSettings(undefined), enabled: true, deliveryMode: "gemini-audio-tags" as const, sceneAwareDelivery: true };
+    const sidecarDirected = formatSpeechDelivery("Wait there.", "Wait there.", settings, "gemini-2.5-flash-preview", { paragraphIndex: 0, anchor: "Wait", event: "gasp" });
+    expect(sidecarDirected).toEqual({ text: "Wait [gasp] there.", tag: "[gasp]" });
+
+    const allProviders = { ...settings, deliveryAllProviders: true };
+    const customDirected = formatSpeechDelivery("Wait there.", "Wait there.", allProviders, "custom-tts-model", { paragraphIndex: 0, anchor: "Wait", event: "sigh" });
+    expect(customDirected).toEqual({ text: "Wait [sighs] there.", tag: "[sighs]" });
+
+    const poseFallback = formatSpeechDelivery("Look out!", "<whisper>Look out!</whisper>", settings, "google/gemini-2.5-flash-tts", undefined, "nervous");
+    expect(poseFallback).toEqual({ text: "[whispers] Look out!", tag: "[whispers]" });
+  });
 });

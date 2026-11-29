@@ -14,6 +14,8 @@ The `0.2.27-beta.185` Phase 2 checkpoint adds reader-side review and individual 
 
 The `0.2.28-beta.185` checkpoint (on `Testing-(Antigravity)`) completes Phase 1 contextual Settings links and image/voice prerequisite guidance, consolidates reader navigation onto the visible header and APERTURE menu (retiring the hidden rail and fixing Focus Reading), and completes Phase 2 **Approve & show next** and Art Studio **Needs attention** + **Approve selected** batch review.
 
+The `0.2.34-beta.185` device-polish & model-upgrade checkpoint (`Testing-(Antigravity)`) fixes live scene-preparation progress/reasoning updates so tapping **Preparing the scene…** opens **Under the hood** immediately, fixes mobile top-right APERTURE/workspace close-button clipping, surfaces a direct **Fix one person in group shot** button in Art Studio, fixes **Show speech tags** & Sidecar/opt-in TTS tag delivery + persistence, and adds verified prompt budgets and V2 serializers for Recraft v4.1 Flash v2, FLUX Klein, Ideogram v4, Grok Imagine, Qwen, Muse, MiniMax-H3, Krea 2 Turbo, Seedream v5 Flash, and Z-Image Turbo.
+
 1. Shipped in `0.2.12-beta.185`: Story DNA, autofill saves, speech consent, host lifecycle, and Director artwork targeting.
 2. Shipped in `0.2.13-beta.185`: source-grounded Sidecar and branch-aware story data.
 3. Shipped in `0.2.14-beta.185`: embedded Settings navigation, artwork lightbox focus, passage timeline and picker, camera intensity, presentation presets, and branch-aware bond banners.
