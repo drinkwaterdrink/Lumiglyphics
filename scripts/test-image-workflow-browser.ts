@@ -10,6 +10,7 @@ try{
   await page.goto(`http://127.0.0.1:${server.port}`);
   await page.evaluate(()=>{const f=(window as any).imageFixture;f.studio.setConfig(f.config);f.turn.assets[0].status='failed';f.turn.imageRequests[0].state='cancelled';f.studio.setTurn(f.turn);f.studio.open();});
   const studio=page.locator('[data-image-studio]');
+  await studio.getByRole('tab',{name:/Words$/}).click();
   await studio.getByLabel('Positive prompt',{exact:true}).fill('x'.repeat(3001));
   assert.equal(await studio.locator('[data-status]').innerText(),'Prompt needs attention');
   await studio.getByLabel('Positive prompt',{exact:true}).fill('A carefully edited portrait in a quiet library.');

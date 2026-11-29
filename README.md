@@ -135,6 +135,10 @@ bun run test:image-review
 bun run test:image-templates
 ```
 
+After changing source, tests, or the version, run `bun run status:generate` and commit the generated table with your changes. Both `bun run verify` and GitHub Actions check that the table is current.
+
+In `0.2.22-beta.185`, character summaries offer **View reference details** for story evidence and a separate link to Character Folio. Art Studio keeps correction guidance visible when it opens another tab and takes you to the relevant controls when a picture is missing usable character appearance.
+
 The build writes `dist/backend.js` and `dist/frontend.js`, referenced by `spindle.json`. Lumiglyphics has a separate installation identifier and storage from Cue. Run one visual novel extension at a time during host testing.
 
 ## Test in Lumiverse

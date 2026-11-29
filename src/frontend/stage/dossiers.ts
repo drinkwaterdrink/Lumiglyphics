@@ -671,7 +671,7 @@ export class StageDossiers {
   }
 
   const cta=document.createElement('button');cta.type='button';cta.className='vn-inline-tooltip-cta';
-  cta.textContent=matchedDoc?'Inspect / Read Document →':entity.kind==='npc'?'Open in Character Folio →':'Inspect & Edit DNA in World Lens →';
+  cta.textContent=matchedDoc?'Inspect / Read Document →':entity.kind==='npc'?'View reference details':'Inspect & Edit DNA in World Lens →';
   cta.onclick=()=>{
    this.dismissTooltipPopover();
    if(matchedDoc){
@@ -680,15 +680,18 @@ export class StageDossiers {
     this.card.openDocument(matchedDoc,()=>this.open(id,trigger),trigger);
     return;
    }
-   if(entity.kind==='npc'&&this.folioOpener){
-    this.npcActionToolsHandler?.(this.buildNpcActionTools(entity.name), entity.name);
-    this.folioOpener(entity.name);
-    this.workspace?.open('character');
-   }
-   else this.open(id,trigger);
+   this.open(id,trigger,true);
   };
   if(microRow.childElementCount>0)pop.append(head,body,microRow,cta);
   else pop.append(head,body,cta);
+   if(entity.kind==='npc'&&this.folioOpener){
+    const folio=document.createElement('button');
+    folio.type='button';
+    folio.className='vn-inline-tooltip-cta';
+    folio.textContent='Open in Character Folio →';
+    folio.onclick=()=>this.open(id,trigger);
+    pop.append(folio);
+   }
   this.root.append(pop);
   const rect=typeof trigger.getBoundingClientRect==='function'?trigger.getBoundingClientRect():null;
   const stageRect=typeof this.root.getBoundingClientRect==='function'?this.root.getBoundingClientRect():null;
@@ -781,7 +784,7 @@ export class StageDossiers {
    onSelectEntity:(targetId,trigger)=>this.open(targetId,trigger),
   };
  }
- private open(id:string,trigger:HTMLElement):void {
+ private open(id:string,trigger:HTMLElement,showDossier=false):void {
   this.dismissTooltipPopover();this.dismissTrackPill();
   const snapshot=this.snapshot();
   if(id.startsWith('dna:loc:')||id.startsWith('dna:item:')){
@@ -816,7 +819,7 @@ export class StageDossiers {
   const current=eligibleEntities(snapshot.entities,this.prefs,snapshot.at.key.chatId).some(e=>e.id===id);
   const selected=current?selectReaderDossier(id,snapshot,this.prefs.detail,this.prefs.fieldGroups,this.prefs.maxFactsPerEntity):selectEarlierDossier(id,snapshot,this.prefs,this.history);
   if(!selected)return;
-  if(selected.entity.kind==='npc'&&this.folioOpener){
+  if(selected.entity.kind==='npc'&&this.folioOpener&&!showDossier){
    this.npcActionToolsHandler?.(this.buildNpcActionTools(selected.entity.name), selected.entity.name);
    this.folioOpener(selected.entity.name);
    this.workspace?.open('character');

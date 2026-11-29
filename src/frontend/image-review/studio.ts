@@ -1078,8 +1078,8 @@ export class ImageStudio {
       button.style.cssText='min-height:44px;white-space:normal;overflow-wrap:anywhere';button.onclick=()=>this.openCorrection(goal);correctionButtons.append(button);
     }
     const correctionHelp=document.createElement('small');correctionHelp.dataset.correctionHelp='';correctionHelp.setAttribute('role','status');
-    correctionHelp.textContent='Open the controls you need, review your changes, then choose the explicit preview or generation action.';
-    corrections.append(correctionButtons, correctionHelp);
+    correctionHelp.hidden=true;
+    corrections.append(correctionButtons);
     panelPicture.append(cardHeader('🏠', 'Director’s Command Hub', 'Tap any focus card below'), context, hubBox, versionsContainer, explanation, corrections, detail, this.brief.element, this.el('[data-recovery]').closest('details')!);
 
     const panelModel = document.createElement('div');
@@ -1124,7 +1124,7 @@ export class ImageStudio {
     );
 
     const overview=document.createElement('p');overview.dataset.pictureOverview='';overview.setAttribute('role','status');overview.setAttribute('aria-atomic','true');overview.style.cssText='font-size:12px;margin:0 0 10px;overflow-wrap:anywhere';
-    tools.replaceChildren(tabs, editTools, panelPicture, panelModel, panelStyle, panelCamera, panelPrompt, panelHistory);
+    tools.replaceChildren(tabs, correctionHelp, editTools, panelPicture, panelModel, panelStyle, panelCamera, panelPrompt, panelHistory);
     body.replaceChildren(overview,navigation,tools,notice);
     for(const field of ['positive','negative','parameters']){const note=document.createElement('small');note.dataset.promptLint=field;note.setAttribute('role','status');this.el(`[data-${field}]`).after(note);}
     const actionHelp=document.createElement('small');actionHelp.dataset.actionHelp='';this.el('[data-studio-footer]').append(actionHelp);
@@ -1616,6 +1616,7 @@ export class ImageStudio {
   /** Navigation only: the selected request's existing actions retain approval and dispatch. */
   private openCorrection(goal:'subject'|'camera'|'prompt'|'replacement'):void {
     const help=this.el('[data-correction-help]');
+    help.hidden=false;
     if(goal==='replacement'){
       const action=this.replacementAction();if(!action)return;
       help.textContent='Review the selected picture and prompt. The action below states whether it prepares a preview or starts an image request.';
@@ -1985,7 +1986,11 @@ export class ImageStudio {
       this.el<HTMLDetailsElement>('[data-reply-settings]').open=true;
       this.el<HTMLDetailsElement>('[data-turn-recovery]').open=true;
       const target=this.turn?.cardRoleAvailable?this.el<HTMLDetailsElement>('[data-card-role]'):this.el<HTMLDetailsElement>('[data-recovery]');
-      if(!target.hidden){target.open=true;target.scrollIntoView({block:'nearest'});}
+      if(!target.hidden){
+        this.switchTab(this.turn?.cardRoleAvailable?'history':'picture');
+        target.open=true;
+        target.scrollIntoView({block:'nearest'});
+      }
     }
   }
   private noticeKey(text:string):string {return JSON.stringify([this.turn?.chatId,this.turn?.messageId,this.turn?.swipeId,this.turn?.sourceFingerprint,this.turn?.revision,this.selectedJob,this.selectedRequest,this.records().at(-1)?.requestId,text]);}

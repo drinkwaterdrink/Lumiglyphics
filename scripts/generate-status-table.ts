@@ -1,6 +1,6 @@
 // Generates docs/STATUS-TABLE.md from the repository itself so that counts in
-// documentation cannot drift from the code. CI regenerates it and fails when the
-// committed file is stale. Run with: bun run status:generate
+// documentation cannot drift from the code. Regenerate with bun run status:generate
+// or verify the committed content with bun run status:check.
 import {readFileSync, readdirSync, statSync, writeFileSync} from 'node:fs';
 import {join, relative} from 'node:path';
 
@@ -69,5 +69,15 @@ const body = [
 ].join('\n');
 
 const outPath = join(root, 'docs/STATUS-TABLE.md');
-writeFileSync(outPath, body);
-console.log(`Wrote ${relative(root, outPath)}`);
+if (process.argv.includes('--check')) {
+  const current = read('docs/STATUS-TABLE.md').replaceAll('\r\n', '\n');
+  if (current !== body) {
+    console.error('docs/STATUS-TABLE.md is stale. Run bun run status:generate and include the updated table in your commit.');
+    process.exitCode = 1;
+  } else {
+    console.log('docs/STATUS-TABLE.md is up to date.');
+  }
+} else {
+  writeFileSync(outPath, body);
+  console.log(`Wrote ${relative(root, outPath)}`);
+}

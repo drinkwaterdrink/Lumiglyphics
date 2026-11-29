@@ -11,15 +11,17 @@ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const por
 const browser=await chromium.launch({headless:true});
 try{
   const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  page.setDefaultTimeout(8000);
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
   await page.goto(`http://127.0.0.1:${port}`);assert.equal(await page.title(),'Image inspector QA');
   const studio=page.locator('[data-image-studio]'),section=studio.locator('section');
-  await page.locator('[data-vn-navigation] [data-reader-destination="artwork"]').click();
+  await page.getByRole('button',{name:'Open Art Studio',exact:true}).click();
   assert.equal(await section.getAttribute('data-state'),'held');
   assert.equal(await studio.locator('[data-studio-footer] button:visible').count(),1);
   assert.equal(await studio.getByRole('button',{name:'Generate picture',exact:true}).isEnabled(),true);
   assert.match(await studio.locator('[data-scene]').innerText(),/quiet library/);
   assert.deepEqual(await page.evaluate(()=>(window as any).imageFixture.actions),[],'opening and browsing cause no paid calls');
+  await studio.getByRole('tab',{name:/Words$/}).click();
   const positive=studio.getByLabel('Positive prompt',{exact:true});
   await positive.tap();assert.equal(await positive.evaluate(el=>(el.getRootNode() as ShadowRoot).activeElement===el),true);
   await positive.fill('x'.repeat(3001));assert.equal(await studio.locator('[data-generate]').isDisabled(),true);
@@ -29,8 +31,9 @@ try{
   await studio.getByRole('button',{name:'Picture 1, paragraph 1',exact:true}).click();assert.equal(await positive.inputValue(),'A revised portrait');
   await studio.getByRole('button',{name:'Picture 2, paragraph 2',exact:true}).click();assert.equal(await positive.inputValue(),'Picture two draft');
   await page.evaluate(()=>{const f=(window as any).imageFixture;const t=structuredClone(f.multi);t.assets.push({...t.assets[0],jobId:'four',paragraphIndex:0});t.imageRequests.push({...t.imageRequests[0],requestId:'four',jobId:'four'});f.studio.setTurn(t);});
-  assert.equal(await studio.getByLabel('Picture',{exact:true}).isVisible(),true,'four pictures use compact accessible selector');
-  assert.equal(await studio.locator('[data-picture-strip]').isVisible(),false);
+  const pictures=studio.getByRole('group',{name:'Pictures in this reply',exact:true});
+  assert.equal(await pictures.getByRole('button',{name:/^Picture [1-4], paragraph /}).count(),4,'four pictures stay accessible in the strip');
+  assert.equal(await pictures.getByRole('button',{pressed:true}).count(),1,'the selected picture is exposed to assistive technology');
   await studio.locator('[data-prompt-actions] summary').click();
   await page.evaluate(()=>{const f=(window as any).imageFixture;const t=structuredClone(f.multi);t.imageRequests[1].imagePromptMetadata={...f.metadata,brief:{...f.metadata.brief,action:'Picture two draft'}};f.studio.setTurn(t);});
   await studio.getByRole('button',{name:'Rewrite prompt',exact:true}).click();
@@ -73,13 +76,13 @@ try{
   await page.evaluate(()=>{const f=(window as any).imageFixture;const t=structuredClone(f.turn);t.assets[0].status='failed';t.imageRequests[0].state='approved';f.studio.setTurn(t);});
   await positive.fill('x'.repeat(3001));assert.equal(await studio.locator('[data-retry-image]').isDisabled(),true);
   assert.equal((await positive.inputValue()).length,3001,'oversize paste remains intact');
-  await positive.fill('An edited failed portrait');await studio.getByRole('button',{name:'Edit before retry',exact:true}).click();
+  await positive.fill('An edited failed portrait');await studio.getByRole('button',{name:'Prepare edited preview',exact:true}).click();
   const editedRetry=await page.evaluate(()=>(window as any).imageFixture.actions.at(-1));
   assert.equal(editedRetry.type,'vn_prepare_image');assert.equal(editedRetry.edits.prompt,'An edited failed portrait');
   await page.evaluate(()=>(window as any).imageFixture.studio.showError('Fixture preparation complete'));
   const recoveryCount=await page.evaluate(()=>(window as any).imageFixture.actions.length);
   await page.evaluate(()=>{const f=(window as any).imageFixture;const t=structuredClone(f.turn);t.assets[0].source='cache';t.assets[0].status='generated';t.imageRequests=[];f.studio.setTurn(t);});
-  assert.equal(await section.getAttribute('data-state'),'reused');assert.equal(await studio.locator('[data-prompt-editor]').isVisible(),false);
+  assert.equal(await section.getAttribute('data-state'),'reused');assert.equal(await positive.isEditable(),false,'a reused picture has no editable saved request');
   await page.evaluate(()=>{const f=(window as any).imageFixture;const t=structuredClone(f.turn);t.assets[0].status='generated';t.imageRequests=[];f.studio.setTurn(t);});
   assert.equal(await section.getAttribute('data-state'),'historical');
   await page.evaluate(()=>{const f=(window as any).imageFixture;const t=structuredClone(f.turn);t.assets=[];t.imageRequests=[];f.empty=t;f.studio.setTurn(t);});
@@ -96,19 +99,21 @@ try{
   await page.evaluate(()=>{const f=(window as any).imageFixture;f.studio.setPlanning('chat',false);f.studio.setTurn(structuredClone(f.turn));});
   for(const viewport of [{width:320,height:720},{width:390,height:844},{width:1280,height:800}]){
     await page.setViewportSize(viewport);
-    const exit=await page.getByRole('button',{name:'Back to chat',exact:true}).boundingBox(),close=await page.locator('[data-workspace-close]').boundingBox(),panel=await section.boundingBox();
-    assert.ok(exit&&close&&(close.y>=exit.y+exit.height||close.x>=exit.x+exit.width),'workspace close clears Back to chat');assert.ok(panel&&panel.width<=viewport.width&&panel.x>=0,'panel stays in viewport');
+    const exit=await page.locator('[data-vn-reader-header] [data-action="chat-exit"]').boundingBox(),close=await page.locator('[data-workspace-close]').boundingBox(),panel=await section.boundingBox();
+    assert.ok(close&&close.x>=0&&close.x+close.width<=viewport.width,'workspace close is reachable');
+    if(exit)assert.ok(close.y>=exit.y+exit.height||close.x>=exit.x+exit.width,'workspace close clears Back to chat');
+    assert.ok(panel&&panel.width<=viewport.width&&panel.x>=0,'panel stays in viewport');
     assert.equal(await page.locator('[data-workspace-close]').evaluate(el=>el.getBoundingClientRect().height>=44),true);
     await page.screenshot({path:`.cache/image-inspector-${viewport.width}.png`});
   }
   await page.evaluate(()=>{const f=(window as any).imageFixture;const t=structuredClone(f.turn);t.assets=Array.from({length:4},(_,i)=>({...t.assets[0],jobId:`cast-${i}`,cueId:`cast-${i}`,paragraphIndex:0,stageAsset:{role:i===0?'background':'portrait',sceneId:'same',...(i>0?{character:i===1?'Mira':'Rin'}:{})}}));t.imageRequests=t.assets.map((a:any,i:number)=>({...t.imageRequests[0],jobId:a.jobId,requestId:`cast-request-${i}`}));f.studio.setTurn(t);});
-  const options=await studio.getByLabel('Picture',{exact:true}).locator('option').allTextContents();
-  assert.match(options[0]!,/Background/);assert.match(options[1]!,/Portrait.*Mira/);
-  await studio.getByLabel('Picture',{exact:true}).selectOption('cast-1');assert.match(await studio.locator('[data-paragraph]').innerText(),/Portrait.*Paragraph 1/);
+  await pictures.getByRole('button',{name:'Picture 1, paragraph 1',exact:true}).click();
+  assert.match(await studio.locator('[data-paragraph]').innerText(),/Background/);
+  await pictures.getByRole('button',{name:'Picture 2, paragraph 1',exact:true}).click();assert.match(await studio.locator('[data-paragraph]').innerText(),/Portrait.*Paragraph 1/);
   await page.locator('[data-workspace-close]').click();
   await page.evaluate(()=>{const f=(window as any).imageFixture;const t=structuredClone(f.turn);t.assets[0].status='failed';t.assets[0].error='No usable appearance was resolved for "Made in Abyss RPG".';t.imageRequests=[];t.cardRoleAvailable=true;t.cardRole='auto';f.studio.setTurn(t);});
   const beforeRecovery=await page.evaluate(()=>(window as any).imageFixture.actions.length);
-  await page.locator('[data-vn-navigation] [data-reader-destination="artwork"]').click();
+  await page.getByRole('button',{name:'Open Art Studio',exact:true}).click();
   assert.equal(await studio.locator('[data-card-role]').getAttribute('open'),'');
   assert.equal(await studio.getByLabel('Card role',{exact:true}).isVisible(),true);
   assert.equal(await page.evaluate(()=>(window as any).imageFixture.actions.length),beforeRecovery,'opening subject recovery is local');

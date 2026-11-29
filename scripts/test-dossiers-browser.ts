@@ -50,7 +50,7 @@ try {
   await page.screenshot({path:`.cache/dossiers/header-${viewport.width}.png`});
   const openMira=async()=>{
    await text.getByRole('button',{name:'About Mira',exact:true}).click();
-   await page.getByRole('dialog',{name:'Mira quick summary',exact:true}).getByRole('button',{name:/Open in Character Folio/}).click();
+   await page.getByRole('dialog',{name:'Mira quick summary',exact:true}).getByRole('button',{name:'View reference details',exact:true}).click();
   };
   await openMira();
   const card=page.getByRole('dialog',{name:'About Mira',exact:true});

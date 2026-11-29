@@ -393,11 +393,6 @@ export class DossierCard {
     visual?: DossierVisualContext
   ): void {
     const kind = dossier.entity.kind;
-    if (kind === 'npc' && this.folioOpener) {
-      if (!this.host.dataset.vnWorkspaceTool) this.close();
-      this.folioOpener(dossier.entity.name);
-      return;
-    }
     this.documentState(false);
     this.returnFocus = trigger;
     this.activeDossierContext = { dossier, prefs, chatId, trigger, actions, storyDocument, visual };

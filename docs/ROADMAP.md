@@ -2,6 +2,8 @@
 
 ## Testing-(Codex) delivery
 
+The [reader, artwork, and AI roadmap](implementation/2026-11-28-reader-artwork-ai-roadmap.md) tracks the next seven phases. The `0.2.22-beta.185` maintenance checkpoint adds status-table verification, direct character reference details, and Artwork Studio navigation and recovery fixes while browser CI triage continues.
+
 1. Shipped in `0.2.12-beta.185`: Story DNA, autofill saves, speech consent, host lifecycle, and Director artwork targeting.
 2. Shipped in `0.2.13-beta.185`: source-grounded Sidecar and branch-aware story data.
 3. Shipped in `0.2.14-beta.185`: embedded Settings navigation, artwork lightbox focus, passage timeline and picker, camera intensity, presentation presets, and branch-aware bond banners.

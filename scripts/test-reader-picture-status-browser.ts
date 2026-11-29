@@ -22,6 +22,7 @@ try{
  assert.ok(await page.locator('[data-image-studio] section').isVisible(),'badge opens inspector');
  assert.equal(await page.evaluate(()=>(window as any).hostFixture.sent.length),before,'opening inspector sends no paid request');
  const studio=page.locator('[data-image-studio]');
+ await studio.getByRole('tab',{name:/Words$/}).click();
  await studio.getByLabel('Positive prompt',{exact:true}).fill('My edited portrait');
  await studio.locator('[data-prompt-actions] summary').click();
  await studio.getByRole('button',{name:'Rewrite prompt',exact:true}).click();
@@ -33,7 +34,7 @@ try{
  for(const width of [320,390,1280]){
   await page.setViewportSize({width,height:844});
   const bounds=await badge.boundingBox();assert.ok(bounds&&bounds.x>=0&&bounds.x+bounds.width<=width+1,'operation badge stays within the viewport');
-  const launcher=await page.locator('[data-reader-destination="artwork"]').boundingBox();
+  const launcher=await page.getByRole('button',{name:'Open Art Studio',exact:true}).boundingBox();
   assert.ok(bounds&&launcher&&(bounds.x+bounds.width<=launcher.x||bounds.y>=launcher.y+launcher.height||bounds.y+bounds.height<=launcher.y),'progress never covers the prompt launcher');
   if(width===320)await page.screenshot({path:'.cache/browser-fixtures/reader-rewriting-narrow.png'});
  }
@@ -45,6 +46,7 @@ try{
  assert.match(await badge.innerText(),/1 needs review/);
  assert.equal(await page.evaluate(()=>(window as any).hostFixture.stage().getState().assetProgress.busy),false,'writer failure clears local activity');
  assert.equal(await studio.getByLabel('Positive prompt',{exact:true}).inputValue(),'My edited portrait','failed rewrite keeps the local draft');
+ await studio.getByRole('tab',{name:/Camera$/}).click();
  await studio.locator('[data-template-tools] > summary').click();
  await studio.getByLabel('Picture template',{exact:true}).selectOption('environment');
  await studio.getByRole('button',{name:'Use template',exact:true}).click();
@@ -62,7 +64,8 @@ try{
  assert.match(await badge.innerText(),/1 retry queued/,'stale queue cannot override current reader');
  await page.screenshot({path:'.cache/browser-fixtures/reader-picture-status.png'});
  await page.evaluate(()=>{const f=(window as any).hostFixture;const t=f.turn('A',1);t.assets=[{jobId:'job',cueId:'cue',paragraphIndex:0,status:'failed'}];t.imageRequests=[{...f.current.imageRequests.at(-1),requestId:'failed-request',state:'approved'}];f.current=t;f.state(t);});
- await page.locator('[data-vn-navigation] [data-reader-destination="artwork"]').click();
+ await page.getByRole('button',{name:'Open Art Studio',exact:true}).click();
+ await studio.getByRole('tab',{name:/Words$/}).click();
  await studio.getByLabel('Positive prompt',{exact:true}).fill('An edited recovery portrait');
  await studio.getByRole('button',{name:'Prepare edited preview',exact:true}).click();
  assert.match(await badge.innerText(),/1 preparing/);

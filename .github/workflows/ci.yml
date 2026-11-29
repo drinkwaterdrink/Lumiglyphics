@@ -33,9 +33,7 @@ jobs:
       - name: Bundle verification
         run: bun run verify:bundle
       - name: Status table is up to date
-        run: |
-          bun run status:generate
-          git diff --exit-code docs/STATUS-TABLE.md
+        run: bun run status:check
 
   browser:
     name: Browser suites (${{ matrix.shard }})

@@ -16,10 +16,16 @@ try{
    const fact=(field:string,value:string)=>({id:field,entityId:'m',field,value,visibility:'observed',source:{provider:'story',recordId:'message',chatId:'chat',messageId:'message',sourceFingerprint:'12345678',observedAt:'2026-10-18'},revealedAt:{key,paragraphIndex:0}});
    const mira={id:'m',kind:'npc',name:'Mira',aliases:['Lamplighter'],firstParagraph:0,facts:[fact('role','Keeper of the harbor lamps.'),fact('appearance','Silver hair and a narrow scar.'),fact('relationships','Rowan is her brother.'),fact('statedGoals','Repair the eastern beacon.'),fact('history','Worked at the harbor for six years.')]};
    f.prefs={enabled:true,actionsEnabled:false,categories:{npcs:true,locations:true,objects:true},detail:'expanded',linking:'all-known',maxLinksPerParagraph:3,overrides:[]};
-   f.dossierTurn={mode:'standard',paragraphs:[{id:'a',speaker:'Mira',text:'Mira watches the harbor.'}],presentation:{version:1,snapshots:[{at:{key,paragraphIndex:0},entities:[mira],stateByEntity:{m:{outfit:'A rain-soaked coat.',condition:'Favoring her left ankle.'}},presentEntityIds:['m'],locationId:null,speakerEntityId:'m',drawableEntityId:'m'}]}};
+   const harbor={id:'harbor',kind:'place',name:'Harbor',aliases:['Old Port'],firstParagraph:0,facts:[]};
+   f.dossierTurn={mode:'standard',paragraphs:[{id:'a',speaker:'Mira',text:'Mira watches the Harbor.'}],presentation:{version:1,snapshots:[{at:{key,paragraphIndex:0},entities:[mira,harbor],stateByEntity:{m:{outfit:'A rain-soaked coat.',condition:'Favoring her left ankle.'}},presentEntityIds:['m'],locationId:'harbor',speakerEntityId:'m',drawableEntityId:'m'}]}};
+   f.stage.setFolioOpener(()=>{throw new Error('Reference details should open the dossier directly');});
    f.stage.setTooltipPreferences(f.prefs);f.stage.loadTurn(f.dossierTurn);
   });
-  await page.getByRole('button',{name:'About Mira',exact:true}).click();
+  const openMira=async()=>{
+   await page.getByRole('button',{name:'About Mira',exact:true}).click();
+   await page.getByRole('dialog',{name:'Mira quick summary',exact:true}).getByRole('button',{name:'View reference details',exact:true}).click();
+  };
+  await openMira();
   const card=page.getByRole('dialog',{name:'About Mira',exact:true});
   // Removing grouping or collapsing the identity summary must fail this reader-visible contract.
   assert.match(await card.locator('[data-reference-overview]').innerText(),/Keeper of the harbor lamps/);
@@ -35,15 +41,16 @@ try{
   await page.screenshot({path:`.cache/reader-reference-workspace/card-${viewport.width}.png`});
   await page.keyboard.press('Escape');assert.equal(await page.getByRole('button',{name:'About Mira',exact:true}).evaluate(e=>(e.getRootNode() as ShadowRoot).activeElement===e),true);
   await page.evaluate(()=>{const f=(window as any).readingFixture,snapshot=f.dossierTurn.presentation.snapshots[0],entity=snapshot.entities[0];entity.facts.push({...entity.facts[0],id:'observed-outfit',field:'outfit',value:'A red silk coat.'});f.stage.loadTurn(f.dossierTurn);});
-  await page.getByRole('button',{name:'About Mira',exact:true}).click();
+  await openMira();
   assert.match(await card.locator('[data-reference-observations]').innerText(),/red silk coat/,'supported outfit observations are not overwritten by a different tracked scene outfit');
   assert.match(await card.locator('[data-reference-current]').innerText(),/rain-soaked coat/,'tracked state stays available with a distinct label');
   await page.keyboard.press('Escape');
   await page.evaluate(()=>{const f=(window as any).readingFixture;f.stage.setTooltipPreferences({...f.prefs,fieldGroups:{relationships:false}});});
-  await page.getByRole('button',{name:'About Mira',exact:true}).click();assert.doesNotMatch(await card.innerText(),/Rowan is her brother/,'disabled field groups remove their information locally');await page.keyboard.press('Escape');
-  await page.getByRole('button',{name:'Open APERTURE navigation',exact:true}).click();await page.locator('[data-aperture-route="world"]').click();const sheet=page.getByRole('dialog',{name:'World Lens',exact:true});
-  await sheet.getByLabel('Search references').fill('Lamplighter');await sheet.getByRole('button',{name:'Mira',exact:true}).click();await sheet.getByRole('button',{name:'Read story reference',exact:true}).click();
-  await card.getByRole('button',{name:'Back to references',exact:true}).click();assert.equal(await sheet.getByLabel('Search references').inputValue(),'Lamplighter');assert.match(await sheet.innerText(),/known in this scene/i);
+  await openMira();assert.doesNotMatch(await card.innerText(),/Rowan is her brother/,'disabled field groups remove their information locally');await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'Open Lumiglyphics APERTURE navigation',exact:true}).click();await page.locator('[data-aperture-route="world"]').click();const sheet=page.getByRole('dialog',{name:'World Lens',exact:true});
+  await sheet.getByLabel('Search references').fill('Old Port');await sheet.getByRole('button',{name:'Harbor',exact:true}).click();
+  await page.getByRole('dialog',{name:'About Harbor',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Go back to previous screen',exact:true}).click();assert.equal(await sheet.getByLabel('Search references').inputValue(),'Old Port');
   await page.keyboard.press('Escape');
   await page.evaluate(()=>{const f=(window as any).referenceSettings;f.settings.host.hidden=false;f.settings.setConfig({enabled:true});(document.querySelector('[data-app-root]') as HTMLElement).hidden=true;});
   await page.getByText('Information shown in reference cards',{exact:true}).click();

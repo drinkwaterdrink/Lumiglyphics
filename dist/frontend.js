@@ -30583,7 +30583,7 @@ class ReaderWorkspace {
         <small data-reader-caption-small data-reader-caption>Visual novel</small>
       </div>
       <div data-reader-header-actions class="topbar-actions" style="display:flex;align-items:center;gap:6px;margin-left:auto">
-        <button type="button" class="round-ghost" data-action="cast-toggle" title="Cast portraits" aria-label="Show cast portraits">${APERTURE_ICONS.cast}</button>
+        <button type="button" class="round-ghost" data-action="cast-toggle" title="Toggle cast portraits" aria-label="Toggle cast portraits">${APERTURE_ICONS.cast}</button>
         <button type="button" class="round-ghost" data-action="panels-toggle" title="Pin a card from this reply" aria-label="Open Panels" hidden>${APERTURE_ICONS.panel}</button>
         <button type="button" class="round-ghost" data-action="voice-toggle" title="Voice controls" aria-label="Voice controls">${APERTURE_ICONS.speaker}</button>
         <button type="button" class="round-ghost" data-action="studio-toggle" title="Art Studio" aria-label="Open Art Studio">${APERTURE_ICONS.image}</button>
@@ -34075,12 +34075,6 @@ class DossierCard {
   }
   open(dossier, prefs, chatId, trigger, actions, storyDocument, visual) {
     const kind = dossier.entity.kind;
-    if (kind === "npc" && this.folioOpener) {
-      if (!this.host.dataset.vnWorkspaceTool)
-        this.close();
-      this.folioOpener(dossier.entity.name);
-      return;
-    }
     this.documentState(false);
     this.returnFocus = trigger;
     this.activeDossierContext = { dossier, prefs, chatId, trigger, actions, storyDocument, visual };
@@ -37288,7 +37282,7 @@ class StageDossiers {
     const cta = document.createElement("button");
     cta.type = "button";
     cta.className = "vn-inline-tooltip-cta";
-    cta.textContent = matchedDoc ? "Inspect / Read Document →" : entity.kind === "npc" ? "Open in Character Folio →" : "Inspect & Edit DNA in World Lens →";
+    cta.textContent = matchedDoc ? "Inspect / Read Document →" : entity.kind === "npc" ? "View reference details" : "Inspect & Edit DNA in World Lens →";
     cta.onclick = () => {
       this.dismissTooltipPopover();
       if (matchedDoc) {
@@ -37301,17 +37295,20 @@ class StageDossiers {
         this.card.openDocument(matchedDoc, () => this.open(id8, trigger), trigger);
         return;
       }
-      if (entity.kind === "npc" && this.folioOpener) {
-        this.npcActionToolsHandler?.(this.buildNpcActionTools(entity.name), entity.name);
-        this.folioOpener(entity.name);
-        this.workspace?.open("character");
-      } else
-        this.open(id8, trigger);
+      this.open(id8, trigger, true);
     };
     if (microRow.childElementCount > 0)
       pop.append(head, body2, microRow, cta);
     else
       pop.append(head, body2, cta);
+    if (entity.kind === "npc" && this.folioOpener) {
+      const folio = document.createElement("button");
+      folio.type = "button";
+      folio.className = "vn-inline-tooltip-cta";
+      folio.textContent = "Open in Character Folio →";
+      folio.onclick = () => this.open(id8, trigger);
+      pop.append(folio);
+    }
     this.root.append(pop);
     const rect = typeof trigger.getBoundingClientRect === "function" ? trigger.getBoundingClientRect() : null;
     const stageRect = typeof this.root.getBoundingClientRect === "function" ? this.root.getBoundingClientRect() : null;
@@ -37438,7 +37435,7 @@ class StageDossiers {
       onSelectEntity: (targetId, trigger) => this.open(targetId, trigger)
     };
   }
-  open(id8, trigger) {
+  open(id8, trigger, showDossier = false) {
     this.dismissTooltipPopover();
     this.dismissTrackPill();
     const snapshot = this.snapshot();
@@ -37480,7 +37477,7 @@ class StageDossiers {
     const selected = current ? selectReaderDossier(id8, snapshot, this.prefs.detail, this.prefs.fieldGroups, this.prefs.maxFactsPerEntity) : selectEarlierDossier(id8, snapshot, this.prefs, this.history);
     if (!selected)
       return;
-    if (selected.entity.kind === "npc" && this.folioOpener) {
+    if (selected.entity.kind === "npc" && this.folioOpener && !showDossier) {
       this.npcActionToolsHandler?.(this.buildNpcActionTools(selected.entity.name), selected.entity.name);
       this.folioOpener(selected.entity.name);
       this.workspace?.open("character");
@@ -64820,7 +64817,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.21-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.22-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -66222,8 +66219,8 @@ class ImageStudio {
     const correctionHelp = document.createElement("small");
     correctionHelp.dataset.correctionHelp = "";
     correctionHelp.setAttribute("role", "status");
-    correctionHelp.textContent = "Open the controls you need, review your changes, then choose the explicit preview or generation action.";
-    corrections.append(correctionButtons, correctionHelp);
+    correctionHelp.hidden = true;
+    corrections.append(correctionButtons);
     panelPicture.append(cardHeader("\uD83C\uDFE0", "Director’s Command Hub", "Tap any focus card below"), context, hubBox, versionsContainer, explanation, corrections, detail, this.brief.element, this.el("[data-recovery]").closest("details"));
     const panelModel = document.createElement("div");
     panelModel.className = "studio-tab-panel";
@@ -66262,7 +66259,7 @@ class ImageStudio {
     overview.setAttribute("role", "status");
     overview.setAttribute("aria-atomic", "true");
     overview.style.cssText = "font-size:12px;margin:0 0 10px;overflow-wrap:anywhere";
-    tools.replaceChildren(tabs, editTools, panelPicture, panelModel, panelStyle, panelCamera, panelPrompt, panelHistory);
+    tools.replaceChildren(tabs, correctionHelp, editTools, panelPicture, panelModel, panelStyle, panelCamera, panelPrompt, panelHistory);
     body2.replaceChildren(overview, navigation, tools, notice);
     for (const field of ["positive", "negative", "parameters"]) {
       const note = document.createElement("small");
@@ -66762,6 +66759,7 @@ class ImageStudio {
   }
   openCorrection(goal) {
     const help = this.el("[data-correction-help]");
+    help.hidden = false;
     if (goal === "replacement") {
       const action = this.replacementAction();
       if (!action)
@@ -67353,6 +67351,7 @@ Negative prompt
       this.el("[data-turn-recovery]").open = true;
       const target2 = this.turn?.cardRoleAvailable ? this.el("[data-card-role]") : this.el("[data-recovery]");
       if (!target2.hidden) {
+        this.switchTab(this.turn?.cardRoleAvailable ? "history" : "picture");
         target2.open = true;
         target2.scrollIntoView({ block: "nearest" });
       }
