@@ -215,6 +215,7 @@ export class ImageStudio {
       approve: () => this.submitQuickReview('generate'),
       approveNext: () => this.submitQuickReviewNext(),
       skip: () => this.submitQuickReview('skip'),
+      switchSubjectMode: () => this.switchQuickSubjectMode(),
       visibility: open => onQuickReviewVisibility?.(open),
       studio: () => {
         const record = this.quickRecord();
@@ -1223,7 +1224,12 @@ export class ImageStudio {
     const correctionHelp=document.createElement('small');correctionHelp.dataset.correctionHelp='';correctionHelp.setAttribute('role','status');
     correctionHelp.hidden=true;
     corrections.append(correctionButtons);
-    panelPicture.append(cardHeader('🏠', 'Director’s Command Hub', 'Tap any focus card below'), context, hubBox, fixEnsembleBtn, versionsContainer, explanation, corrections, detail, prereq, this.brief.element, this.el('[data-recovery]').closest('details')!);
+    const budgetBreakdown = document.createElement('small');
+    budgetBreakdown.dataset.budgetBreakdown = '';
+    budgetBreakdown.setAttribute('role', 'status');
+    budgetBreakdown.style.cssText = 'display:block;margin:6px 0;padding:6px 10px;border-radius:8px;background:var(--vn-shell-field,rgba(255,255,255,.04));border:1px solid color-mix(in srgb,var(--edge) 60%,transparent);';
+    budgetBreakdown.hidden = true;
+    panelPicture.append(cardHeader('🏠', 'Director’s Command Hub', 'Tap any focus card below'), context, hubBox, budgetBreakdown, fixEnsembleBtn, versionsContainer, explanation, corrections, detail, prereq, this.brief.element, this.el('[data-recovery]').closest('details')!);
 
     const panelModel = document.createElement('div');
     panelModel.className = 'studio-tab-panel';
@@ -2208,13 +2214,45 @@ export class ImageStudio {
     this.renderQuickReview();
   }
 
+  private quickOppositeTemplate(record: ImageRequestRecord | undefined): { id: string; label: string } | null {
+    const currentId = record?.imagePromptMetadata?.template.id;
+    const current = currentId ? this.templates.find(template => template.id === currentId) : undefined;
+    if (!current || (current.subjectMode !== 'one' && current.subjectMode !== 'ensemble')) return null;
+    const desired = current.subjectMode === 'ensemble' ? 'one' : 'ensemble';
+    const match = this.templates.find(template => template.category === current.category && template.subjectMode === desired)
+      ?? this.templates.find(template => template.subjectMode === desired);
+    if (!match) return null;
+    return { id: match.id, label: desired === 'one' ? 'Switch to Solo' : 'Switch to Group shot' };
+  }
+
+  private switchQuickSubjectMode(): void {
+    const record = this.quickRecord();
+    const turn = this.turn;
+    const target = this.quickOppositeTemplate(record);
+    if (!record || !turn || !target || this.quickPending || this.rebuilding.has(record.requestId) || this.submitted.has(record.requestId)) return;
+    this.rebuilding.add(record.requestId);
+    this.quickNotice = `${target.label}…`;
+    this.renderQuickReview();
+    this.send({
+      type: 'vn_reprepare_image_template',
+      chatId: turn.chatId,
+      messageId: turn.messageId,
+      sourceFingerprint: turn.sourceFingerprint,
+      requestId: record.requestId,
+      templateId: target.id,
+      lockContinuity: true,
+    });
+  }
+
   private renderQuickReview(): void {
     if (!this.quickReview.open) return;
     const records = this.quickRecords();
     const record = records.find(entry => entry.jobId === this.quickJob) ?? records[0];
     this.quickJob = record?.jobId ?? '';
+    const busy = Boolean(this.quickPending) || Boolean(record && this.rebuilding.has(record.requestId));
     this.quickReview.render(records, record, record && this.drafts.get(record.requestId),
-      Boolean(record && this.quickEdited(record)), Boolean(this.quickPending), this.quickNotice);
+      Boolean(record && this.quickEdited(record)), busy, this.quickNotice,
+      this.quickOppositeTemplate(record)?.label);
   }
 
   setTurn(turn: TurnView | null): void {
@@ -2241,7 +2279,10 @@ export class ImageStudio {
     for(const pending of [this.rerolling,this.rebuilding])for(const id of pending){
       const record=turn?.imageRequests?.find(record=>record.requestId===id);
       const latest=turn?.imageRequests?.filter(candidate=>candidate.jobId===record?.jobId).at(-1);
-      if(!record||latest?.requestId!==id||record.state!=='review')pending.delete(id);
+      if(!record||latest?.requestId!==id||record.state!=='review'){
+        pending.delete(id);
+        if(pending===this.rebuilding&&this.quickReview.open)this.quickNotice='';
+      }
     }
     for (const record of turn?.imageRequests ?? []) if (record.state !== "review") {
       const draft=this.drafts.get(record.requestId);
@@ -2585,8 +2626,45 @@ export class ImageStudio {
     this.el<HTMLElement>('[data-edit-help]').textContent=localEditable ? 'Edit a local replacement draft below, then Prepare replacement. The recorded request stays unchanged; generation still needs approval.' : record?.state==='review' ? 'Editable preview. Positive and negative share the prepared budget shown below.' : !record ? 'No editable request is saved for this picture. Choose Prepare new preview first; generation still needs approval.' : 'Recorded request — read-only while this picture is running. Finish or skip waiting pictures to prepare a replacement.';
     this.el<HTMLElement>("[data-reference]").textContent = record?.referenceSummary ?? "";
     const modelHelp = this.el<HTMLElement>('[data-model-help]');
-    modelHelp.textContent = [modelOutputHelp(record?.provider, record?.model, record?.parameters ?? {}),record?.promptProfile?.outputSummary].filter(Boolean).join(' ');
+    const dialect = record?.promptProfileV2?.dialect;
+    const dialectHint = dialect === 'z-image-turbo'
+      ? 'Z-Image Turbo tip: 8 steps, CFG 1.0, positive-only (no negative prompt).'
+      : dialect === 'ideogram-v4'
+        ? 'Ideogram v4 tip: Direct JSON mode works best with Magic Prompt off and short quoted text.'
+        : dialect === 'recraft-v4'
+          ? 'Recraft V4 tip: front-loaded style & cast layout; positive-only up to 10,000 chars.'
+          : dialect === 'seedream-5'
+            ? 'Seedream 5 tip: natural creative brief with quoted lettering (5,000 chars, up to 10 refs).'
+            : dialect === 'flux3-klein'
+              ? 'FLUX.3 Klein tip: medium-first BFL prose + layout boxes; positive-only.'
+              : '';
+    modelHelp.textContent = [modelOutputHelp(record?.provider, record?.model, record?.parameters ?? {}), record?.promptProfile?.outputSummary, dialectHint].filter(Boolean).join(' ');
     modelHelp.hidden = !modelHelp.textContent;
+    const breakdownEl = this.root.querySelector<HTMLElement>('[data-budget-breakdown]');
+    if (breakdownEl) {
+      const assets = this.turn?.assets ?? [];
+      if (assets.length > 0 && (this.maxImagesPerTurn ?? 0) > 0) {
+        let cached = 0, held = 0, generated = 0, skipped = 0;
+        const latestReq = new Map(this.turn?.imageRequests?.map(r => [r.jobId, r]));
+        for (const a of assets) {
+          const r = latestReq.get(a.jobId);
+          if (a.source === 'cache') cached += 1;
+          else if (a.status === 'generated' || a.status === 'browser_ready') generated += 1;
+          else if (r?.state === 'review') held += 1;
+          else if (r?.state === 'skipped') skipped += 1;
+        }
+        const parts = [`Budget ${this.maxImagesPerTurn}`];
+        if (cached) parts.push(`${cached} cached`);
+        if (held) parts.push(`${held} waiting review`);
+        if (generated) parts.push(`${generated} generated`);
+        if (skipped) parts.push(`${skipped} skipped`);
+        if (this.config?.dataSaverMode) parts.push('Data Saver active');
+        breakdownEl.textContent = parts.join(' · ');
+        breakdownEl.hidden = false;
+      } else {
+        breakdownEl.hidden = true;
+      }
+    }
     for (const selector of ["[data-generate]", "[data-skip]", "[data-reset]"]) { this.el<HTMLButtonElement>(selector).disabled = !editable; this.el<HTMLButtonElement>(selector).hidden = record?.state !== "review"; }
     const enrich=this.el<HTMLButtonElement>('[data-enrich-submit]');enrich.disabled=!editable||record?.canRegeneratePrompt===false||!!record&&this.rerolling.has(record.requestId)||this.preparing.has(this.selectedJob);
     enrich.textContent=!!record&&(this.rerolling.has(record.requestId)||this.preparing.has(this.selectedJob))?'Enriching…':'Enrich wording';

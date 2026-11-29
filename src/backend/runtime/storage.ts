@@ -1,5 +1,5 @@
 import {loadCharacterDNALibrary} from './character-dna-store.js';
-import {formatCharacterDNAToPromptClause, type CharacterDNA} from '../../shared/character-dna.js';
+import {formatCharacterDNAToPromptClause, isCharacterActiveOnBranch, type CharacterDNA} from '../../shared/character-dna.js';
 import { ReplyUsageSchema, type ReplyUsage } from "../../shared/reply-usage.js";
 import { projectTurnPresentation } from "./entity-projection.js";
 import {PresentationRuleDocumentSchema,type PresentationRuleDocument} from '../../shared/presentation-rules.js';
@@ -348,7 +348,8 @@ function normalizeAppearanceMap(raw: unknown): CharacterAppearanceMap {
 export async function loadCharacterAppearance(
   spindle: SpindleAPI,
   userId?: string,
-  chatId?: string
+  chatId?: string,
+  activeBranchTags?: ReadonlySet<string>
 ): Promise<CharacterAppearanceMap> {
   if (chatId) {
     const map = normalizeAppearanceMap(await spindle.userStorage.getJson<unknown>(`chats/${safeSegment(chatId)}/characters.json`, { fallback: {}, ...(userOptions(userId) ?? {}) }));
@@ -358,6 +359,7 @@ export async function loadCharacterAppearance(
       const library = await loadCharacterDNALibrary(spindle, chatId, userId);
       for (const dna of Object.values(library.characters)) {
         if (!dna || !dna.name) continue;
+        if (activeBranchTags && activeBranchTags.size > 0 && !isCharacterActiveOnBranch(dna, activeBranchTags)) continue;
         if (dna.locked || !dna.autoDiscovered) {
           curatedDna.push(dna);
         } else {

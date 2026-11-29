@@ -30,10 +30,12 @@ export function renderAdvancedRoutes({group,find,more,pageLink}:AdvancedRouteMar
             `, { id: "storage", apply: true, find: "" })}</section>
             <section data-workspace-page="reset">${group("Reset and setup", `
               <div data-actions>
+                <button type="button" data-cleanup-lore>Rescan &amp; clean up dangling lore</button>
                 <button type="button" data-reset>Reset defaults</button>
                 <button type="button" data-quiet data-show-setup>Show setup guide</button>
               </div>
-              <small>Reset returns every setting to its default and saves at once. Your saved prompt presets and music folder are kept.</small>
+              <small data-cleanup-lore-status role="status"></small>
+              <small>Rescan removes auto-discovered characters, locations, items, and documents that no longer appear on the active chat branch (for example after deleting messages or swiping), while keeping locked/manual entries. Reset returns every setting to its default and saves at once. Your saved prompt presets and music folder are kept.</small>
             `, { id: "maintenance", find: find("Reset defaults", "reset defaults setup guide onboarding start over") })}</section>
           `;
 }

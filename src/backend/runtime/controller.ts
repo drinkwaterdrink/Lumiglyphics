@@ -5,8 +5,9 @@ import {ImageUsageLedger} from './image-usage.js';
 import {ImageDispatchPolicy} from './image-dispatch-policy.js';
 import type {ImageActivityInput} from '../../shared/image-usage.js';
 import {resolveSceneAmbient} from '../../shared/scene-atmosphere.js';
-import { createEmptyCharacterDNA, findCharacterDNA, formatCharacterDNAForImagePrompt, scrubCharacterDNASwipes, swipeTurnTag } from '../../shared/character-dna.js';
+import { createEmptyCharacterDNA, findCharacterDNA, formatCharacterDNAForImagePrompt, isCharacterActiveOnBranch, scrubCharacterDNASwipes, swipeTurnTag } from '../../shared/character-dna.js';
 import { scrubStoryDNASwipes } from '../../shared/story-dna.js';
+import { purgeDeletedCharacterFromStorage } from './storage.js';
 import { filterStrictStoryDocuments, mergeStoryDocuments, validateStoryDocuments } from '../../shared/story-documents.js';
 import { stripTextEffectTags } from '../../shared/text-effects.js';
 import { characterAppearanceKey } from '../../shared/identity.js';
@@ -228,7 +229,7 @@ export function scheduleSplitHorizonLore(
           const scopedDna = filterStoryDnaForActiveBranch(existingDna, activeBranchSwipeTags(params.messages), {
             version: 1, key: params.turnKey, paragraphIndex: Math.max(0, paragraphs.length - 1),
           });
-          const titles = Object.values(scopedDna.documents ?? {}).map((d) => d.name).filter(Boolean);
+          const titles = Object.values(scopedDna.documents ?? {}).map((d) => (d as { name?: string }).name ?? '').filter(Boolean);
           if (titles.length > 0) openDocumentTitles = titles.slice(-16);
         } catch {}
       }
@@ -1771,8 +1772,9 @@ async function processAssistantMessage(
       : null;
     const setupToken = castArtToken(spindle, chatId, userId);
     const identityCurrent = () => !operation.controller.signal.aborted && setupToken === castArtToken(spindle, chatId, userId);
+    const activeBranchTags = activeBranchSwipeTags(messages);
     const singleCharacter = await loadSingleCharacterState(spindle, chatId, userId);
-    const characterAppearance = await loadCharacterAppearance(spindle, userId, chatId);
+    const characterAppearance = await loadCharacterAppearance(spindle, userId, chatId, activeBranchTags);
     const characterRegistry = await loadCharacterRegistry(spindle, chatId, userId);
     const recentMessages = config.includeRecentMessages > 0
       ? await resolveContextMessages(spindle, chatId, messages.slice(-config.includeRecentMessages), resolutionCache, userId)
@@ -2630,7 +2632,7 @@ async function replanCurrentTurn(spindle: SpindleAPI, request: Extract<FrontendR
     activeTurnKeys.set(key,old.plan.key);
     const config = await loadConfig(spindle, userId);
     const singleCharacter = await loadSingleCharacterState(spindle, action.chatId, userId);
-    const characterAppearance = await loadCharacterAppearance(spindle, userId, action.chatId);
+    const characterAppearance = await loadCharacterAppearance(spindle, userId, action.chatId, activeBranchSwipeTags(messages));
     const characterRegistry = await loadCharacterRegistry(spindle, action.chatId, userId);
     const replanAssistantTurns = messages.filter(m => !m.is_user && m.content.trim());
     const replanIndex = replanAssistantTurns.findIndex(m => m.id === latest.id);
@@ -2856,6 +2858,100 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
         imageId: request.imageId,
         mode: request.mode,
         ...(note ? { note } : {}),
+      }, userId);
+      return;
+    }
+    case 'vn_cleanup_chat_lore': {
+      const messages = (await spindle.chat.getMessages(request.chatId).catch(() => [])) as NormalizedChatMessage[];
+      const activeTags = activeBranchSwipeTags(messages);
+      const liveCorpus = messages.map((m) => (typeof m.content === 'string' ? m.content : '')).join('\n').toLowerCase();
+      let removedCharacters = 0;
+      let removedLocations = 0;
+      let removedItems = 0;
+      let removedDocuments = 0;
+      let removedRegistry = 0;
+
+      const survivingCharNames = new Set<string>();
+      const cleanedLibrary = await mutateCharacterDnaLibrary(spindle, request.chatId, userId, undefined, (library) => {
+        for (const [id, dna] of Object.entries(library.characters)) {
+          if (!dna) continue;
+          const keep = dna.locked || !dna.autoDiscovered || isCharacterActiveOnBranch(dna, activeTags);
+          if (!keep) {
+            delete library.characters[id];
+            removedCharacters += 1;
+          } else {
+            survivingCharNames.add(dna.name.trim().toLowerCase());
+            for (const alias of dna.aliases ?? []) survivingCharNames.add(alias.trim().toLowerCase());
+          }
+        }
+      });
+
+      const cleanedStory = await mutateStoryDNASet(spindle, request.chatId, userId, undefined, (set) => {
+        const filtered = filterStoryDnaForActiveBranch(set, activeTags);
+        for (const [id, loc] of Object.entries(set.locations)) {
+          if (!loc.locked && loc.autoDiscovered && !filtered.locations[id]) {
+            delete set.locations[id];
+            removedLocations += 1;
+          }
+        }
+        for (const [id, item] of Object.entries(set.items)) {
+          if (!item.locked && item.autoDiscovered && !filtered.items[id]) {
+            delete set.items[id];
+            removedItems += 1;
+          }
+        }
+        if (set.documents) {
+          for (const [id, doc] of Object.entries(set.documents)) {
+            if (!filtered.documents?.[id]) {
+              delete set.documents[id];
+              removedDocuments += 1;
+            }
+          }
+        }
+      });
+
+      const registry = await loadCharacterRegistry(spindle, request.chatId, userId);
+      const deadEntries: Array<{ name: string; aliases: string[] }> = [];
+      for (const entry of Object.values(registry)) {
+        const names = [entry.name, ...entry.aliases].map((n) => n.trim().toLowerCase()).filter(Boolean);
+        const inSurvivingDna = names.some((n) => survivingCharNames.has(n));
+        const inLiveMessages = names.some((n) => n.length >= 2 && liveCorpus.includes(n));
+        if (!inSurvivingDna && !inLiveMessages) {
+          deadEntries.push({ name: entry.name, aliases: entry.aliases });
+        }
+      }
+      for (const entry of deadEntries) {
+        await purgeDeletedCharacterFromStorage(spindle, request.chatId, entry.name, entry.aliases, userId).catch(() => {});
+        removedRegistry += 1;
+      }
+
+      const totalRemoved = removedCharacters + removedLocations + removedItems + removedDocuments + removedRegistry;
+      const summary = totalRemoved === 0
+        ? 'No dangling lore found; active branch is already clean.'
+        : `Cleaned ${removedCharacters} character(s), ${removedLocations} location(s), ${removedItems} item(s), ${removedDocuments} document(s), and ${removedRegistry} registry entry(s).`;
+
+      spindle.sendToFrontend({
+        type: 'vn_chat_lore_cleaned',
+        chatId: request.chatId,
+        requestId: request.requestId,
+        removedCharacters,
+        removedLocations,
+        removedItems,
+        removedDocuments,
+        removedRegistry,
+        summary,
+      }, userId);
+      spindle.sendToFrontend({
+        type: 'vn_character_dna',
+        chatId: request.chatId,
+        requestId: request.requestId,
+        library: cleanedLibrary,
+      }, userId);
+      spindle.sendToFrontend({
+        type: 'vn_story_dna',
+        chatId: request.chatId,
+        requestId: request.requestId,
+        storyDna: filterStoryDnaForActiveBranch(cleanedStory, activeTags),
       }, userId);
       return;
     }

@@ -132,6 +132,7 @@ export type SettingsPanelOptions = {
   onLocationArt?: (chatId:string,requestId:string,action:LocationArtAction)=>void;
   onRetrySidecarChannel?: (receipt: import("../../shared/sidecar-receipt.js").SidecarReceipt, channel: "speechDirections") => void;
   onPreviewTextFilter?: (draft: { ignoredTags: string; displayRegexRules: string }) => void;
+  onCleanupChatLore?: () => void;
   onRefreshContextSources?: (chatId:string,requestId:string)=>void;
   getChatId?: ()=>string;
   onSaveSystemOneKey?: (key: string) => void;
@@ -665,8 +666,8 @@ export class VisualNovelSettingsPanel {
               <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);margin-bottom:0.5rem;">
                 <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">📖 Story Reference & Lore Extraction Brain</summary>
                 <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
-                  <small style="color:var(--set-muted);">Strict grounding instructions for extracting NPCs, places, and unique artifacts for World Lens, Location DNA, and Item DNA:</small>
-                  <pre style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${esc(MASTER_LORE_REFERENCE_PROMPT)}</pre>
+                  <small style="color:var(--set-muted);">Live composed Sidecar prompt for your active Background Collection channels (references, documents, perspectives, threads, wardrobe, speech):</small>
+                  <pre data-sidecar-prompt-preview style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${esc(MASTER_LORE_REFERENCE_PROMPT)}</pre>
                   <label data-field ${find("Reference extraction prompt", "story references extraction prompt override")}><span>Custom reference extraction instructions</span><textarea name="referencePromptOverride" placeholder="Override or customize reference extraction instructions..."></textarea></label>
                 </div>
               </details>
@@ -1776,6 +1777,14 @@ export class VisualNovelSettingsPanel {
       });
     }
 
+    const cleanupLoreBtn = this.root.querySelector<HTMLButtonElement>("[data-cleanup-lore]");
+    cleanupLoreBtn?.addEventListener("click", () => {
+      const status = this.root.querySelector<HTMLElement>("[data-cleanup-lore-status]");
+      if (status) status.textContent = "Scanning active chat branch for dangling lore…";
+      cleanupLoreBtn.disabled = true;
+      this.options.onCleanupChatLore?.();
+    });
+
     // Reset is destructive, so it needs a second confirming click within four seconds.
     const resetButton = this.root.querySelector<HTMLButtonElement>("[data-reset]")!;
     resetButton.addEventListener("click", () => {
@@ -2793,6 +2802,27 @@ export class VisualNovelSettingsPanel {
     this.syncNovelAiControls(config, source);
     this.updateSummaries(config);
     this.updateSample(config);
+    this.updateSidecarPromptPreview(config);
+  }
+
+  private updateSidecarPromptPreview(config: VisualNovelConfig): void {
+    const pre = this.root.querySelector<HTMLElement>("[data-sidecar-prompt-preview]");
+    if (!pre) return;
+    const selected = config.sidecarCollection.selected;
+    const loreEnabled = config.collectEntityReferences || config.tooltips.enabled;
+    const active: string[] = [];
+    if (loreEnabled) active.push(...selected);
+    if (config.speech.enabled && config.speech.deliveryMode === "gemini-audio-tags" && config.speech.sceneAwareDelivery && !active.includes("speechDirections")) {
+      active.push("speechDirections");
+    }
+    const header = active.length > 0
+      ? `Active Sidecar channels: ${JSON.stringify(active)}`
+      : "Active Sidecar channels: none (Sidecar background call skipped)";
+    const override = (config.referencePromptOverride ?? "").trim();
+    const conflict = override && !active.includes("storyDocuments") && /storyDocuments/i.test(override)
+      ? "\n⚠ Override mentions storyDocuments while Documents is off; the runtime wraps your override with a strict unselected-key guard.\n"
+      : "";
+    pre.textContent = `${header}${conflict}\n\n${override || MASTER_LORE_REFERENCE_PROMPT}`;
   }
 
   private showCustomQuiet(name: string, visible: boolean): void {
@@ -2960,6 +2990,13 @@ export class VisualNovelSettingsPanel {
       receiptEl.append(row);
     }
     receiptEl.hidden = receiptEl.childElementCount === 0;
+  }
+
+  setCleanupLoreStatus(summary: string): void {
+    const btn = this.root.querySelector<HTMLButtonElement>("[data-cleanup-lore]");
+    if (btn) btn.disabled = false;
+    const status = this.root.querySelector<HTMLElement>("[data-cleanup-lore-status]");
+    if (status) status.textContent = summary;
   }
 
   setTextFilterPreview(preview: {

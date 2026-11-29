@@ -55,6 +55,7 @@ export type SpeechSettings = {
    * providers may read the bracket text aloud. Clearly labeled in settings.
    */
   deliveryAllProviders: boolean;
+  deliveryTagSyntax?: "auto" | "brackets" | "angle";
 };
 
 export const DEFAULT_SPEECH_SETTINGS: SpeechSettings = {
@@ -123,5 +124,6 @@ export function normalizeSpeechSettings(value: unknown): SpeechSettings {
     deliveryTag: typeof raw.deliveryTag === "string" ? raw.deliveryTag.trim() : "",
     sceneAwareDelivery: raw.sceneAwareDelivery === true,
     deliveryAllProviders: raw.deliveryAllProviders === true,
+    ...(raw.deliveryTagSyntax === "angle" || raw.deliveryTagSyntax === "brackets" ? { deliveryTagSyntax: raw.deliveryTagSyntax } : {}),
   };
 }

@@ -742,3 +742,11 @@ test('Otis and Aleister spatial placement disambiguation never assigns Aleister 
   expect(filtered).not.toContain('Unretouched skin');
   expect(filtered).toBe('taken with casual framing. Natural lighting.');
 });
+
+test('formatSceneProse strips non-visual auditory clauses', async () => {
+  const { formatSceneProse } = await import('./prompt-serializers/helpers.js');
+  const cleaned = formatSceneProse('Rain streaks the window, radiators tick along the wall, and the lantern glows.');
+  expect(cleaned).not.toContain('radiators tick along the wall');
+  expect(cleaned).toContain('Rain streaks the window');
+  expect(cleaned).toContain('lantern glows');
+});

@@ -86,11 +86,14 @@ export function sanitizeQuoteAndUnitNotation(text: string): string {
     .trim();
 }
 
+const NON_VISUAL_AUDIO_CLAUSE_RE = /\b(?:radiators?\s+tick(?:ing)?|distant\s+sirens?\s+wail(?:ing)?|floorboards?\s+creak(?:ing)?|wind\s+howl(?:ing|s)|rain\s+patter(?:ing|s)|humming\s+quietly|echoing\s+footsteps)\b[^,.;]*/gi;
+
 export function formatSceneProse(sceneText: string): string {
   if (!sceneText) return '';
   return sanitizeQuoteAndUnitNotation(sceneText)
+    .replace(NON_VISUAL_AUDIO_CLAUSE_RE, '')
     .split(/\s*;\s*/)
-    .map(part => part.trim().replace(/\.+$/, ''))
+    .map(part => part.trim().replace(/^[,\s]+|[.\s]+$/g, ''))
     .filter(Boolean)
     .join(', ')
     .replace(/,\s*\./g, '.')

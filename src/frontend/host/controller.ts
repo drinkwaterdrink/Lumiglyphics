@@ -1079,6 +1079,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     imageStudio.openPicture(target.jobId, { ...(target.versionId ? { versionId: target.versionId } : {}), imageId: target.imageId });
   });
   imageStudio.setLibraryOpener(()=>imageLibrary.open('images'));
+  imageLibrary.setCastMaintenanceOpener(()=>{stage.workspace.open('settings');settingsPanel.openPage('characters',{focus:true});});
   const dnaRequests=new Map<string,{chatId:string;action:DnaRequest['action'];turnToken:string;saved?:{id:string;updatedAt:number}}>();
   let dnaTurnToken='',dnaChangedThisTurn=false,dnaRevision=0;
   const dnaTurnScoped=(action:DnaRequest['action'])=>['list','propose','autofill','harvest'].includes(action);
@@ -1284,6 +1285,11 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       requestId: createUiId(),
       ignoredTags: draft.ignoredTags,
       displayRegexRules: draft.displayRegexRules,
+    }),
+    onCleanupChatLore: () => ctx.sendToBackend({
+      type: "vn_cleanup_chat_lore",
+      chatId: chatId(),
+      requestId: createUiId(),
     }),
     onRefreshContextSources:(chatId,requestId)=>ctx.sendToBackend({type:"vn_get_context_sources",chatId,requestId}),
     mount: settingsHandle?.root ?? stage.panelMount,
@@ -1971,6 +1977,12 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     if (type === "vn_text_filter_preview" && message.type === "vn_text_filter_preview") {
       if (message.chatId === chatId()) {
         settingsPanel?.setTextFilterPreview(message);
+      }
+      return;
+    }
+    if (type === "vn_chat_lore_cleaned" && message.type === "vn_chat_lore_cleaned") {
+      if (message.chatId === chatId()) {
+        settingsPanel?.setCleanupLoreStatus(message.summary);
       }
       return;
     }

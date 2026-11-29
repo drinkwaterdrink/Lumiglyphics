@@ -63,6 +63,11 @@ export const RetrySidecarChannelRequestSchema = z.object({
   revision: z.number().int().nonnegative(),
   channel: z.literal("speechDirections"),
 }).strict();
+export const CleanupChatLoreRequestSchema = z.object({
+  type: z.literal("vn_cleanup_chat_lore"),
+  chatId: z.string().min(1).max(256),
+  requestId: z.string().min(1).max(160),
+}).strict();
 export const PreviewTextFilterRequestSchema = z.object({
   type: z.literal("vn_preview_text_filter"),
   chatId: z.string().min(1).max(256),
@@ -92,6 +97,7 @@ export type FrontendRequest =
   | z.infer<typeof DeleteImageRequestSchema>
   | z.infer<typeof SetLocationArtRequestSchema>
   | z.infer<typeof RetrySidecarChannelRequestSchema>
+  | z.infer<typeof CleanupChatLoreRequestSchema>
   | z.infer<typeof PreviewTextFilterRequestSchema>
   | GenerateDocumentImageRequest
   | z.infer<typeof CastGalleryRequestSchema>
@@ -321,6 +327,7 @@ export type BackendResponse =
   | { type: "vn_turn"; turn: TurnView }
   | { type: "vn_choice_saved"; chatId: string; requestId: string; generationError?: string }
   | { type: "vn_sidecar_status"; chatId: string; messageId: string; swipeId: number; sourceFingerprint: string; revision: number; notice: string; receipt?: import("./shared/sidecar-receipt.js").SidecarReceipt }
+  | { type: "vn_chat_lore_cleaned"; chatId: string; requestId: string; removedCharacters: number; removedLocations: number; removedItems: number; removedDocuments: number; removedRegistry: number; summary: string }
   | { type: "vn_text_filter_preview"; chatId: string; requestId: string; summary: string; currentCounts: { prose: number; panels: number; metadata: number; hidden: number }; draftCounts: { prose: number; panels: number; metadata: number; hidden: number }; blocks: Array<{ sourceIndex: number; kind: "prose" | "metadata" | "panel" | "hidden"; reason: string; excerpt: string }>; ruleIssues: string[] }
   | { type: "vn_turn_lore_patch"; chatId: string; messageId: string; swipeId: number; sourceFingerprint: string; revision: number; presentation?: ReaderPresentation; referenceHistory?: ReferenceHistory; speechDirections?: TurnView["speechDirections"] }
   | { type: "vn_turn_snapshot"; chatId: string; messageId: string; swipeId: number; turn: TurnView | null; requestId?: string }
@@ -393,6 +400,7 @@ export function isFrontendRequest(value: unknown): value is FrontendRequest {
   if ((value as {type?:unknown}).type === "vn_delete_image") return DeleteImageRequestSchema.safeParse(value).success;
   if ((value as {type?:unknown}).type === "vn_set_location_art") return SetLocationArtRequestSchema.safeParse(value).success;
   if ((value as {type?:unknown}).type === "vn_retry_sidecar_channel") return RetrySidecarChannelRequestSchema.safeParse(value).success;
+  if ((value as {type?:unknown}).type === "vn_cleanup_chat_lore") return CleanupChatLoreRequestSchema.safeParse(value).success;
   if ((value as {type?:unknown}).type === "vn_preview_text_filter") return PreviewTextFilterRequestSchema.safeParse(value).success;
   if ((value as {type?:unknown}).type === "vn_generate_document_image") return GenerateDocumentImageRequestSchema.safeParse(value).success;
   if ((value as { type?: unknown }).type === "vn_get_turn_snapshot") return z.object({ type: z.literal("vn_get_turn_snapshot"), chatId: z.string().min(1).max(128), messageId: z.string().min(1).max(128), swipeId: z.number().int().min(0).optional(), requestId: z.string().min(1).max(128).optional() }).strict().safeParse(value).success;

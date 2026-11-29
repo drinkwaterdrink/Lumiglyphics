@@ -103,7 +103,12 @@ export function formatSpeechDelivery(
     const text = formatOutboundText(spoken, settings.deliveryMode, hint);
     return text === spoken ? plain : { text, tag: text.slice(0, text.indexOf("]") + 1) };
   };
-  const modern = /(?:^|[/:])gemini-3\.8-flash(?:-lite)?-tts$/i.test(model.trim());
+  const syntax = settings.deliveryTagSyntax ?? "auto";
+  const modern = syntax === "angle"
+    ? true
+    : syntax === "brackets"
+      ? false
+      : /(?:^|[/:])gemini-3\.\d+[\w.-]*tts/i.test(model.trim());
   const manual = settings.deliveryTag.trim();
   if (manual) {
     if (!modern) return prefix(manual);

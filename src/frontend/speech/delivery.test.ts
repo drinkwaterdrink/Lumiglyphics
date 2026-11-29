@@ -73,4 +73,18 @@ describe("delivery tag sanitizing (audit remediation)", () => {
     const poseFallback = formatSpeechDelivery("Look out!", "<whisper>Look out!</whisper>", settings, "google/gemini-2.5-flash-tts", undefined, "nervous");
     expect(poseFallback).toEqual({ text: "[whispers] Look out!", tag: "[whispers]" });
   });
+
+  test("deliveryTagSyntax supports auto, angle, and brackets overrides", async () => {
+    const { formatSpeechDelivery } = await import("./delivery.js");
+    const { normalizeSpeechSettings } = await import("../../speech-config.js");
+    const base = { ...normalizeSpeechSettings(undefined), enabled: true, deliveryMode: "gemini-audio-tags" as const, sceneAwareDelivery: true };
+    const cue = { paragraphIndex: 0, anchor: "Wait", event: "gasp" as const };
+
+    expect(formatSpeechDelivery("Wait there.", "Wait there.", { ...base, deliveryTagSyntax: "auto" }, "google/gemini-2.5-flash-tts", cue))
+      .toEqual({ text: "Wait [gasp] there.", tag: "[gasp]" });
+    expect(formatSpeechDelivery("Wait there.", "Wait there.", { ...base, deliveryTagSyntax: "angle" }, "google/gemini-2.5-flash-tts", cue))
+      .toEqual({ text: "Wait <gasp> there.", tag: "<gasp>" });
+    expect(formatSpeechDelivery("Wait there.", "Wait there.", { ...base, deliveryTagSyntax: "brackets" }, "google/gemini-2.5-flash-tts", cue))
+      .toEqual({ text: "Wait [gasp] there.", tag: "[gasp]" });
+  });
 });

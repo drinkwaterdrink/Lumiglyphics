@@ -13,6 +13,7 @@ export class ReaderPictureReview {
   private readonly approve: HTMLButtonElement;
   private readonly approveNext: HTMLButtonElement;
   private readonly skip: HTMLButtonElement;
+  private readonly switchSubject: HTMLButtonElement;
   private readonly studio: HTMLButtonElement;
 
   constructor(mount: HTMLElement, private readonly actions: {
@@ -21,6 +22,7 @@ export class ReaderPictureReview {
     approve: () => void;
     approveNext: () => void;
     skip: () => void;
+    switchSubjectMode?: () => void;
     studio: () => void;
     visibility: (open: boolean) => void;
   }) {
@@ -58,6 +60,7 @@ export class ReaderPictureReview {
         <button type="button" data-approve>Approve &amp; generate</button>
         <button type="button" data-approve-next hidden>Approve &amp; show next</button>
         <button type="button" data-skip>Skip picture</button>
+        <button type="button" data-switch-subject hidden></button>
         <button type="button" data-studio>Open in Art Studio</button>
       </footer>`;
     root.append(this.dialog);
@@ -69,6 +72,7 @@ export class ReaderPictureReview {
     this.approve = this.dialog.querySelector('[data-approve]')!;
     this.approveNext = this.dialog.querySelector('[data-approve-next]')!;
     this.skip = this.dialog.querySelector('[data-skip]')!;
+    this.switchSubject = this.dialog.querySelector('[data-switch-subject]')!;
     this.studio = this.dialog.querySelector('[data-studio]')!;
     this.dialog.querySelector<HTMLButtonElement>('[data-close]')!.onclick = () => this.close();
     this.dialog.onclose = () => { if (!this.open) actions.visibility(false); };
@@ -77,6 +81,7 @@ export class ReaderPictureReview {
     this.approve.onclick = actions.approve;
     this.approveNext.onclick = actions.approveNext;
     this.skip.onclick = actions.skip;
+    this.switchSubject.onclick = () => actions.switchSubjectMode?.();
     this.studio.onclick = actions.studio;
     mount.append(host);
   }
@@ -87,7 +92,7 @@ export class ReaderPictureReview {
   destroy(): void { this.close(); this.host.remove(); }
 
   render(records: readonly ImageRequestRecord[], record: ImageRequestRecord | undefined,
-    draft: PromptDraft | undefined, changed: boolean, pending: boolean, notice: string): void {
+    draft: PromptDraft | undefined, changed: boolean, pending: boolean, notice: string, switchSubjectLabel?: string): void {
     const options = records.map((entry, index) => new Option(
       `Picture ${index + 1} · Passage ${entry.paragraphIndex + 1}`, entry.jobId));
     this.picture.replaceChildren(...options);
@@ -111,6 +116,9 @@ export class ReaderPictureReview {
     if (this.negative.value !== negative) this.negative.value = negative;
     this.picture.disabled = pending || records.length < 2;
     this.prompt.disabled = this.negative.disabled = this.skip.disabled = this.studio.disabled = pending || !record;
+    this.switchSubject.hidden = !switchSubjectLabel || !record;
+    this.switchSubject.textContent = switchSubjectLabel ?? '';
+    this.switchSubject.disabled = pending || !record || !switchSubjectLabel;
     this.updateApproval(changed, pending, Boolean(record), notice, records.length > 1);
   }
 

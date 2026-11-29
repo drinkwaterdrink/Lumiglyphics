@@ -669,7 +669,30 @@ export class SpeechSettingsSection {
     compatText.innerHTML = "Compatibility: also send the tag to non-Gemini profiles<small>Off by default. Cue checks the selected profile’s model before each Play and only adds the tag for Gemini-family models. On sends the tag to any provider, which may read it aloud.</small>";
     compat.append(compatInput, compatText);
     compat.hidden = settings.deliveryMode !== "gemini-audio-tags";
-    delivery.append(deliveryLegend, deliveryHelp, setupHint, deliveryMore, modeSelect, tagLabel, sceneAware, compat);
+    const syntaxLabel = document.createElement("label");
+    syntaxLabel.hidden = settings.deliveryMode !== "gemini-audio-tags";
+    const syntaxTitle = document.createElement("span");
+    syntaxTitle.textContent = "Audio tag syntax";
+    const syntaxSelect = document.createElement("select");
+    syntaxSelect.setAttribute("data-speech-field", "delivery-tag-syntax");
+    for (const [val, label] of [
+      ["auto", "Auto (Gemini 2.5/3.x <tag> · Legacy [tag])"],
+      ["angle", "Angle brackets (<sigh>, <short pause>)"],
+      ["brackets", "Square brackets ([sighs], [whispers])"],
+    ] as const) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = label;
+      syntaxSelect.appendChild(opt);
+    }
+    syntaxSelect.value = settings.deliveryTagSyntax ?? "auto";
+    syntaxSelect.addEventListener("change", () => this.save((next) => {
+      const v = syntaxSelect.value;
+      if (v === "angle" || v === "brackets") next.deliveryTagSyntax = v;
+      else delete next.deliveryTagSyntax;
+    }));
+    syntaxLabel.append(syntaxTitle, syntaxSelect);
+    delivery.append(deliveryLegend, deliveryHelp, setupHint, deliveryMore, modeSelect, tagLabel, sceneAware, compat, syntaxLabel);
 
     // Autoplay + volume
     const autoplay = document.createElement("label");

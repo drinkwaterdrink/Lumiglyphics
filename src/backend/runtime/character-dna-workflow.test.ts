@@ -130,3 +130,28 @@ it('handles scrub_swipes action by removing discarded auto-discovered characters
   expect(Object.keys(after.characters)).toEqual(['keeper']);
   expect(data.size).toBeGreaterThan(0);
 });
+
+it('isolates loadCharacterAppearance by activeBranchTags so Swipe 1 NPCs do not bleed into Swipe 2', async () => {
+  const { loadCharacterAppearance } = await import('./storage.js');
+  const { spindle } = fixture();
+  const swipe0 = swipeTurnTag('m5', 0);
+  const swipe1 = swipeTurnTag('m5', 1);
+  await mutateCharacterDnaLibrary(spindle, 'chat-branch-appear', 'u', undefined, l => {
+    const jeff = createEmptyCharacterDNA('Jeff', 'jeff');
+    jeff.autoDiscovered = true;
+    jeff.seenInSwipes = [swipe0];
+    jeff.hair = { color: 'ginger', style: 'spiky' };
+    l.characters.jeff = jeff;
+
+    const keeper = createEmptyCharacterDNA('Keeper', 'keeper');
+    keeper.autoDiscovered = false;
+    keeper.hair = { color: 'silver', style: 'braid' };
+    l.characters.keeper = keeper;
+  });
+
+  const onSwipe2 = await loadCharacterAppearance(spindle, 'u', 'chat-branch-appear', new Set([swipe1]));
+  expect(Object.keys(onSwipe2)).toEqual(['Keeper']);
+
+  const backToSwipe1 = await loadCharacterAppearance(spindle, 'u', 'chat-branch-appear', new Set([swipe0]));
+  expect(Object.keys(backToSwipe1).sort()).toEqual(['Jeff', 'Keeper']);
+});

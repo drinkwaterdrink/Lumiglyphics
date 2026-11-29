@@ -24798,7 +24798,16 @@ class ResumeCard {
     this.element.querySelector("[data-resume-place]").textContent = [model.location, model.speaker, `Passage ${model.paragraphIndex + 1}`].filter(Boolean).join(" · ");
     this.element.querySelector("[data-resume-excerpt]").textContent = model.excerpt ? `Previously: ${model.excerpt}` : "Your saved place is ready.";
     const earlier = this.element.querySelector("[data-resume-earlier]");
-    earlier.open = false;
+    let longHiatus = false;
+    try {
+      const key = `lumiglyphics.lastVisit.${model.key.chatId}`;
+      const prev = Number(globalThis.localStorage?.getItem(key) ?? 0);
+      const now = Date.now();
+      if (prev > 0 && now - prev > 24 * 60 * 60 * 1000)
+        longHiatus = true;
+      globalThis.localStorage?.setItem(key, String(now));
+    } catch {}
+    earlier.open = longHiatus && Boolean(model.earlierPassages?.length);
     earlier.hidden = !model.earlierPassages?.length;
     earlier.querySelector("ul").replaceChildren(...(model.earlierPassages ?? []).map((passage) => {
       const item = document.createElement("li");
@@ -25768,6 +25777,11 @@ var RetrySidecarChannelRequestSchema = exports_external.object({
   sourceFingerprint: exports_external.string().min(1).max(256),
   revision: exports_external.number().int().nonnegative(),
   channel: exports_external.literal("speechDirections")
+}).strict();
+var CleanupChatLoreRequestSchema = exports_external.object({
+  type: exports_external.literal("vn_cleanup_chat_lore"),
+  chatId: exports_external.string().min(1).max(256),
+  requestId: exports_external.string().min(1).max(160)
 }).strict();
 var PreviewTextFilterRequestSchema = exports_external.object({
   type: exports_external.literal("vn_preview_text_filter"),
@@ -53889,10 +53903,12 @@ function renderAdvancedRoutes({ group, find, more, pageLink }) {
             `, { id: "storage", apply: true, find: "" })}</section>
             <section data-workspace-page="reset">${group("Reset and setup", `
               <div data-actions>
+                <button type="button" data-cleanup-lore>Rescan &amp; clean up dangling lore</button>
                 <button type="button" data-reset>Reset defaults</button>
                 <button type="button" data-quiet data-show-setup>Show setup guide</button>
               </div>
-              <small>Reset returns every setting to its default and saves at once. Your saved prompt presets and music folder are kept.</small>
+              <small data-cleanup-lore-status role="status"></small>
+              <small>Rescan removes auto-discovered characters, locations, items, and documents that no longer appear on the active chat branch (for example after deleting messages or swiping), while keeping locked/manual entries. Reset returns every setting to its default and saves at once. Your saved prompt presets and music folder are kept.</small>
             `, { id: "maintenance", find: find("Reset defaults", "reset defaults setup guide onboarding start over") })}</section>
           `;
 }
@@ -58394,8 +58410,8 @@ class VisualNovelSettingsPanel {
               <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);margin-bottom:0.5rem;">
                 <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">\uD83D\uDCD6 Story Reference & Lore Extraction Brain</summary>
                 <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
-                  <small style="color:var(--set-muted);">Strict grounding instructions for extracting NPCs, places, and unique artifacts for World Lens, Location DNA, and Item DNA:</small>
-                  <pre style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${escapeHtml2(MASTER_LORE_REFERENCE_PROMPT)}</pre>
+                  <small style="color:var(--set-muted);">Live composed Sidecar prompt for your active Background Collection channels (references, documents, perspectives, threads, wardrobe, speech):</small>
+                  <pre data-sidecar-prompt-preview style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${escapeHtml2(MASTER_LORE_REFERENCE_PROMPT)}</pre>
                   <label data-field ${find("Reference extraction prompt", "story references extraction prompt override")}><span>Custom reference extraction instructions</span><textarea name="referencePromptOverride" placeholder="Override or customize reference extraction instructions..."></textarea></label>
                 </div>
               </details>
@@ -59627,6 +59643,14 @@ class VisualNovelSettingsPanel {
         picker.click();
       });
     }
+    const cleanupLoreBtn = this.root.querySelector("[data-cleanup-lore]");
+    cleanupLoreBtn?.addEventListener("click", () => {
+      const status = this.root.querySelector("[data-cleanup-lore-status]");
+      if (status)
+        status.textContent = "Scanning active chat branch for dangling lore…";
+      cleanupLoreBtn.disabled = true;
+      this.options.onCleanupChatLore?.();
+    });
     const resetButton = this.root.querySelector("[data-reset]");
     resetButton.addEventListener("click", () => {
       if (!resetButton.hasAttribute("data-confirming")) {
@@ -60787,6 +60811,28 @@ More invalid rows follow.` : ""}` : result.rules.length ? `${result.rules.length
     this.syncNovelAiControls(config2, source);
     this.updateSummaries(config2);
     this.updateSample(config2);
+    this.updateSidecarPromptPreview(config2);
+  }
+  updateSidecarPromptPreview(config2) {
+    const pre = this.root.querySelector("[data-sidecar-prompt-preview]");
+    if (!pre)
+      return;
+    const selected = config2.sidecarCollection.selected;
+    const loreEnabled = config2.collectEntityReferences || config2.tooltips.enabled;
+    const active = [];
+    if (loreEnabled)
+      active.push(...selected);
+    if (config2.speech.enabled && config2.speech.deliveryMode === "gemini-audio-tags" && config2.speech.sceneAwareDelivery && !active.includes("speechDirections")) {
+      active.push("speechDirections");
+    }
+    const header = active.length > 0 ? `Active Sidecar channels: ${JSON.stringify(active)}` : "Active Sidecar channels: none (Sidecar background call skipped)";
+    const override = (config2.referencePromptOverride ?? "").trim();
+    const conflict = override && !active.includes("storyDocuments") && /storyDocuments/i.test(override) ? `
+⚠ Override mentions storyDocuments while Documents is off; the runtime wraps your override with a strict unselected-key guard.
+` : "";
+    pre.textContent = `${header}${conflict}
+
+${override || MASTER_LORE_REFERENCE_PROMPT}`;
   }
   showCustomQuiet(name2, visible) {
     const field = this.root.querySelector(`[data-custom="${name2}"]`);
@@ -60949,6 +60995,14 @@ More invalid rows follow.` : ""}` : result.rules.length ? `${result.rules.length
       receiptEl.append(row);
     }
     receiptEl.hidden = receiptEl.childElementCount === 0;
+  }
+  setCleanupLoreStatus(summary) {
+    const btn = this.root.querySelector("[data-cleanup-lore]");
+    if (btn)
+      btn.disabled = false;
+    const status = this.root.querySelector("[data-cleanup-lore-status]");
+    if (status)
+      status.textContent = summary;
   }
   setTextFilterPreview(preview) {
     const el = this.root.querySelector("[data-text-filter-preview]");
@@ -62257,10 +62311,11 @@ function sanitizeQuoteAndUnitNotation(text) {
     return "";
   return text.replace(/\b(\d+)'\s*(\d+)(?:"|''|’’)?\b/g, "$1 ft $2 in").replace(/\b(\d+)'\b/g, "$1 ft").replace(/\b(\d+)"\b/g, "$1 inches").replace(/"/g, "'").replace(/,\s*\./g, ".").replace(/;\s*\./g, ".").replace(/,\s*,/g, ",").replace(/;\s*;/g, ";").trim();
 }
+var NON_VISUAL_AUDIO_CLAUSE_RE = /\b(?:radiators?\s+tick(?:ing)?|distant\s+sirens?\s+wail(?:ing)?|floorboards?\s+creak(?:ing)?|wind\s+howl(?:ing|s)|rain\s+patter(?:ing|s)|humming\s+quietly|echoing\s+footsteps)\b[^,.;]*/gi;
 function formatSceneProse(sceneText) {
   if (!sceneText)
     return "";
-  return sanitizeQuoteAndUnitNotation(sceneText).split(/\s*;\s*/).map((part) => part.trim().replace(/\.+$/, "")).filter(Boolean).join(", ").replace(/,\s*\./g, ".").replace(/\s+/g, " ").trim();
+  return sanitizeQuoteAndUnitNotation(sceneText).replace(NON_VISUAL_AUDIO_CLAUSE_RE, "").split(/\s*;\s*/).map((part) => part.trim().replace(/^[,\s]+|[.\s]+$/g, "")).filter(Boolean).join(", ").replace(/,\s*\./g, ".").replace(/\s+/g, " ").trim();
 }
 function parseSubjectsFromBrief(brief, cue) {
   if (brief.subjectMode === "none")
@@ -65459,6 +65514,7 @@ class ReaderPictureReview {
   approve;
   approveNext;
   skip;
+  switchSubject;
   studio;
   constructor(mount, actions) {
     this.actions = actions;
@@ -65496,6 +65552,7 @@ class ReaderPictureReview {
         <button type="button" data-approve>Approve &amp; generate</button>
         <button type="button" data-approve-next hidden>Approve &amp; show next</button>
         <button type="button" data-skip>Skip picture</button>
+        <button type="button" data-switch-subject hidden></button>
         <button type="button" data-studio>Open in Art Studio</button>
       </footer>`;
     root.append(this.dialog);
@@ -65507,6 +65564,7 @@ class ReaderPictureReview {
     this.approve = this.dialog.querySelector("[data-approve]");
     this.approveNext = this.dialog.querySelector("[data-approve-next]");
     this.skip = this.dialog.querySelector("[data-skip]");
+    this.switchSubject = this.dialog.querySelector("[data-switch-subject]");
     this.studio = this.dialog.querySelector("[data-studio]");
     this.dialog.querySelector("[data-close]").onclick = () => this.close();
     this.dialog.onclose = () => {
@@ -65518,6 +65576,7 @@ class ReaderPictureReview {
     this.approve.onclick = actions.approve;
     this.approveNext.onclick = actions.approveNext;
     this.skip.onclick = actions.skip;
+    this.switchSubject.onclick = () => actions.switchSubjectMode?.();
     this.studio.onclick = actions.studio;
     mount.append(host);
   }
@@ -65536,7 +65595,7 @@ class ReaderPictureReview {
     this.close();
     this.host.remove();
   }
-  render(records, record2, draft, changed, pending, notice) {
+  render(records, record2, draft, changed, pending, notice, switchSubjectLabel) {
     const options = records.map((entry, index) => new Option(`Picture ${index + 1} · Passage ${entry.paragraphIndex + 1}`, entry.jobId));
     this.picture.replaceChildren(...options);
     this.picture.value = record2?.jobId ?? "";
@@ -65559,6 +65618,9 @@ class ReaderPictureReview {
       this.negative.value = negative;
     this.picture.disabled = pending || records.length < 2;
     this.prompt.disabled = this.negative.disabled = this.skip.disabled = this.studio.disabled = pending || !record2;
+    this.switchSubject.hidden = !switchSubjectLabel || !record2;
+    this.switchSubject.textContent = switchSubjectLabel ?? "";
+    this.switchSubject.disabled = pending || !record2 || !switchSubjectLabel;
     this.updateApproval(changed, pending, Boolean(record2), notice, records.length > 1);
   }
   updateApproval(changed, pending, available, notice, hasNext = !this.approveNext.hidden) {
@@ -66539,7 +66601,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.35-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.36-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -66905,6 +66967,7 @@ class ImageStudio {
       approve: () => this.submitQuickReview("generate"),
       approveNext: () => this.submitQuickReviewNext(),
       skip: () => this.submitQuickReview("skip"),
+      switchSubjectMode: () => this.switchQuickSubjectMode(),
       visibility: (open2) => onQuickReviewVisibility?.(open2),
       studio: () => {
         const record2 = this.quickRecord();
@@ -68107,7 +68170,12 @@ class ImageStudio {
     correctionHelp.setAttribute("role", "status");
     correctionHelp.hidden = true;
     corrections.append(correctionButtons);
-    panelPicture.append(cardHeader("\uD83C\uDFE0", "Director’s Command Hub", "Tap any focus card below"), context, hubBox, fixEnsembleBtn, versionsContainer, explanation, corrections, detail, prereq, this.brief.element, this.el("[data-recovery]").closest("details"));
+    const budgetBreakdown = document.createElement("small");
+    budgetBreakdown.dataset.budgetBreakdown = "";
+    budgetBreakdown.setAttribute("role", "status");
+    budgetBreakdown.style.cssText = "display:block;margin:6px 0;padding:6px 10px;border-radius:8px;background:var(--vn-shell-field,rgba(255,255,255,.04));border:1px solid color-mix(in srgb,var(--edge) 60%,transparent);";
+    budgetBreakdown.hidden = true;
+    panelPicture.append(cardHeader("\uD83C\uDFE0", "Director’s Command Hub", "Tap any focus card below"), context, hubBox, budgetBreakdown, fixEnsembleBtn, versionsContainer, explanation, corrections, detail, prereq, this.brief.element, this.el("[data-recovery]").closest("details"));
     const panelModel = document.createElement("div");
     panelModel.className = "studio-tab-panel";
     panelModel.dataset.tabPanel = "model";
@@ -69255,13 +69323,44 @@ Negative prompt
     this.render();
     this.renderQuickReview();
   }
+  quickOppositeTemplate(record2) {
+    const currentId = record2?.imagePromptMetadata?.template.id;
+    const current = currentId ? this.templates.find((template) => template.id === currentId) : undefined;
+    if (!current || current.subjectMode !== "one" && current.subjectMode !== "ensemble")
+      return null;
+    const desired = current.subjectMode === "ensemble" ? "one" : "ensemble";
+    const match = this.templates.find((template) => template.category === current.category && template.subjectMode === desired) ?? this.templates.find((template) => template.subjectMode === desired);
+    if (!match)
+      return null;
+    return { id: match.id, label: desired === "one" ? "Switch to Solo" : "Switch to Group shot" };
+  }
+  switchQuickSubjectMode() {
+    const record2 = this.quickRecord();
+    const turn = this.turn;
+    const target2 = this.quickOppositeTemplate(record2);
+    if (!record2 || !turn || !target2 || this.quickPending || this.rebuilding.has(record2.requestId) || this.submitted.has(record2.requestId))
+      return;
+    this.rebuilding.add(record2.requestId);
+    this.quickNotice = `${target2.label}…`;
+    this.renderQuickReview();
+    this.send({
+      type: "vn_reprepare_image_template",
+      chatId: turn.chatId,
+      messageId: turn.messageId,
+      sourceFingerprint: turn.sourceFingerprint,
+      requestId: record2.requestId,
+      templateId: target2.id,
+      lockContinuity: true
+    });
+  }
   renderQuickReview() {
     if (!this.quickReview.open)
       return;
     const records = this.quickRecords();
     const record2 = records.find((entry) => entry.jobId === this.quickJob) ?? records[0];
     this.quickJob = record2?.jobId ?? "";
-    this.quickReview.render(records, record2, record2 && this.drafts.get(record2.requestId), Boolean(record2 && this.quickEdited(record2)), Boolean(this.quickPending), this.quickNotice);
+    const busy = Boolean(this.quickPending) || Boolean(record2 && this.rebuilding.has(record2.requestId));
+    this.quickReview.render(records, record2, record2 && this.drafts.get(record2.requestId), Boolean(record2 && this.quickEdited(record2)), busy, this.quickNotice, this.quickOppositeTemplate(record2)?.label);
   }
   setTurn(turn) {
     if (!turn || this.planningChat && turn.chatId !== this.planningChat)
@@ -69314,8 +69413,11 @@ Negative prompt
       for (const id10 of pending) {
         const record2 = turn?.imageRequests?.find((record3) => record3.requestId === id10);
         const latest = turn?.imageRequests?.filter((candidate) => candidate.jobId === record2?.jobId).at(-1);
-        if (!record2 || latest?.requestId !== id10 || record2.state !== "review")
+        if (!record2 || latest?.requestId !== id10 || record2.state !== "review") {
           pending.delete(id10);
+          if (pending === this.rebuilding && this.quickReview.open)
+            this.quickNotice = "";
+        }
       }
     for (const record2 of turn?.imageRequests ?? [])
       if (record2.state !== "review") {
@@ -69770,8 +69872,44 @@ ${metadata.presentationRuleTrace.summary}`;
     this.el("[data-edit-help]").textContent = localEditable ? "Edit a local replacement draft below, then Prepare replacement. The recorded request stays unchanged; generation still needs approval." : record2?.state === "review" ? "Editable preview. Positive and negative share the prepared budget shown below." : !record2 ? "No editable request is saved for this picture. Choose Prepare new preview first; generation still needs approval." : "Recorded request — read-only while this picture is running. Finish or skip waiting pictures to prepare a replacement.";
     this.el("[data-reference]").textContent = record2?.referenceSummary ?? "";
     const modelHelp = this.el("[data-model-help]");
-    modelHelp.textContent = [modelOutputHelp(record2?.provider, record2?.model, record2?.parameters ?? {}), record2?.promptProfile?.outputSummary].filter(Boolean).join(" ");
+    const dialect = record2?.promptProfileV2?.dialect;
+    const dialectHint = dialect === "z-image-turbo" ? "Z-Image Turbo tip: 8 steps, CFG 1.0, positive-only (no negative prompt)." : dialect === "ideogram-v4" ? "Ideogram v4 tip: Direct JSON mode works best with Magic Prompt off and short quoted text." : dialect === "recraft-v4" ? "Recraft V4 tip: front-loaded style & cast layout; positive-only up to 10,000 chars." : dialect === "seedream-5" ? "Seedream 5 tip: natural creative brief with quoted lettering (5,000 chars, up to 10 refs)." : dialect === "flux3-klein" ? "FLUX.3 Klein tip: medium-first BFL prose + layout boxes; positive-only." : "";
+    modelHelp.textContent = [modelOutputHelp(record2?.provider, record2?.model, record2?.parameters ?? {}), record2?.promptProfile?.outputSummary, dialectHint].filter(Boolean).join(" ");
     modelHelp.hidden = !modelHelp.textContent;
+    const breakdownEl = this.root.querySelector("[data-budget-breakdown]");
+    if (breakdownEl) {
+      const assets = this.turn?.assets ?? [];
+      if (assets.length > 0 && (this.maxImagesPerTurn ?? 0) > 0) {
+        let cached2 = 0, held2 = 0, generated = 0, skipped = 0;
+        const latestReq = new Map(this.turn?.imageRequests?.map((r) => [r.jobId, r]));
+        for (const a of assets) {
+          const r = latestReq.get(a.jobId);
+          if (a.source === "cache")
+            cached2 += 1;
+          else if (a.status === "generated" || a.status === "browser_ready")
+            generated += 1;
+          else if (r?.state === "review")
+            held2 += 1;
+          else if (r?.state === "skipped")
+            skipped += 1;
+        }
+        const parts = [`Budget ${this.maxImagesPerTurn}`];
+        if (cached2)
+          parts.push(`${cached2} cached`);
+        if (held2)
+          parts.push(`${held2} waiting review`);
+        if (generated)
+          parts.push(`${generated} generated`);
+        if (skipped)
+          parts.push(`${skipped} skipped`);
+        if (this.config?.dataSaverMode)
+          parts.push("Data Saver active");
+        breakdownEl.textContent = parts.join(" · ");
+        breakdownEl.hidden = false;
+      } else {
+        breakdownEl.hidden = true;
+      }
+    }
     for (const selector of ["[data-generate]", "[data-skip]", "[data-reset]"]) {
       this.el(selector).disabled = !editable;
       this.el(selector).hidden = record2?.state !== "review";
@@ -70787,6 +70925,7 @@ class ImageLibrary {
   pageLimit;
   appendPending = false;
   studioOpener;
+  castMaintenanceOpener;
   onReadingHistoryRefresh;
   onReadingHistoryHidden;
   readingHistorySlot = document.createElement("div");
@@ -70801,7 +70940,7 @@ class ImageLibrary {
     this.host.dataset.imageLibrary = "";
     this.host.hidden = true;
     this.root = this.host.attachShadow({ mode: "open" });
-    this.root.innerHTML = `<style>${css}</style><button type="button" data-library-launch title="Image library" aria-label="Open image library" aria-expanded="false" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m4 18 5-5 4 3 3-5 5 7"/></svg></button><section hidden role="dialog" aria-modal="true" aria-labelledby="library-title"><header><button type="button" data-detail-back hidden aria-label="Back to library" title="Back to library">‹</button><h2 id="library-title">Image library</h2><button type="button" data-library-close aria-label="Close image library" title="Close image library">×</button></header><div class="body"><div data-browse><div class="filters"><label>Story range<select data-range aria-label="Story range"><option value="read">Read so far</option><option value="all">All story images</option></select></label><label>Message versions<select data-versions aria-label="Message versions"><option value="active">Active story</option><option value="all">Include alternate versions</option></select></label><label>Sort<select data-order aria-label="Sort images"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label></div><label class="check"><input type="checkbox" data-replaced>Include replaced pictures</label><p class="note">Saved pictures from this chat. Viewing never generates an image. Older missing references cannot always be recovered.</p><div data-grid></div></div><div data-detail hidden><div class="viewer-tools"><button type="button" data-zoom-out aria-label="Zoom out" title="Zoom out">−</button><button type="button" data-fit>Fit</button><button type="button" data-zoom-in aria-label="Zoom in" title="Zoom in">+</button><span data-zoom-label>100%</span><button type="button" data-fullscreen style="margin-left:8px;font-weight:700">⛶ Fullscreen</button><button type="button" data-open-studio hidden style="margin-left:8px;font-weight:700">Open in Studio</button><button type="button" data-delete-picture style="margin-left:8px;background:rgba(239,68,68,0.2);color:var(--vn-shell-danger-ink,#fca5a5);border:1px solid rgba(239,68,68,0.35);padding:8px 12px;min-height:44px;min-width:44px;border-radius:6px;font-size:12px;cursor:pointer;">\uD83D\uDDD1️ Delete</button></div><div data-image-viewport><img data-full-image alt="Selected story image" data-zoom="1" style="cursor:pointer" title="Click to view fullscreen"></div><p data-description></p><details data-location-look hidden><summary>Use as the look for this place</summary><label class="prompt-label">Place name<input type="text" data-location-name aria-label="Place name" maxlength="200" placeholder="Enter place name"></label><div class="viewer-tools" style="justify-content:flex-start;margin-top:8px"><button type="button" data-location-reuse>Reuse this image</button><button type="button" data-location-reference>Reference for a new shot</button></div><p class="note" data-location-look-status role="status"></p></details><p data-excerpt></p><details data-prompts><summary>Prompt details</summary><p class="note">Read-only saved wording. Older pictures may have no recorded request.</p><label class="prompt-label">Saved positive prompt<textarea data-positive aria-label="Saved positive prompt" readonly></textarea></label><label class="prompt-label">Saved negative prompt<textarea data-negative aria-label="Saved negative prompt" readonly></textarea></label><button type="button" data-copy>Copy prompt</button></details></div><p data-library-status role="status"></p><button type="button" data-retry hidden>Retry loading</button></div><footer data-library-footer><button type="button" data-page-prev>Previous page</button><span data-page-label>Page 1</span><button type="button" data-page-next>Next page</button></footer></section>`;
+    this.root.innerHTML = `<style>${css}</style><button type="button" data-library-launch title="Image library" aria-label="Open image library" aria-expanded="false" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m4 18 5-5 4 3 3-5 5 7"/></svg></button><section hidden role="dialog" aria-modal="true" aria-labelledby="library-title"><header><button type="button" data-detail-back hidden aria-label="Back to library" title="Back to library">‹</button><h2 id="library-title">Image library</h2><button type="button" data-library-close aria-label="Close image library" title="Close image library">×</button></header><div class="body"><div data-browse><div class="filters"><label>Story range<select data-range aria-label="Story range"><option value="read">Read so far</option><option value="all">All story images</option></select></label><label>Message versions<select data-versions aria-label="Message versions"><option value="active">Active story</option><option value="all">Include alternate versions</option></select></label><label>Sort<select data-order aria-label="Sort images"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label></div><label class="check"><input type="checkbox" data-replaced>Include replaced pictures</label><p class="note">Saved pictures from this chat. Viewing never generates an image. Older missing references cannot always be recovered.</p><button type="button" data-open-cast-maintenance hidden style="text-align:left;background:transparent;border:none;color:var(--vn-accent,#97c9fa);padding:4px 0;min-height:44px;cursor:pointer;text-decoration:underline;font-size:12px;width:fit-content;">Manage saved portraits &amp; bulk scan →</button><div data-grid></div></div><div data-detail hidden><div class="viewer-tools"><button type="button" data-zoom-out aria-label="Zoom out" title="Zoom out">−</button><button type="button" data-fit>Fit</button><button type="button" data-zoom-in aria-label="Zoom in" title="Zoom in">+</button><span data-zoom-label>100%</span><button type="button" data-fullscreen style="margin-left:8px;font-weight:700">⛶ Fullscreen</button><button type="button" data-open-studio hidden style="margin-left:8px;font-weight:700">Open in Studio</button><button type="button" data-delete-picture style="margin-left:8px;background:rgba(239,68,68,0.2);color:var(--vn-shell-danger-ink,#fca5a5);border:1px solid rgba(239,68,68,0.35);padding:8px 12px;min-height:44px;min-width:44px;border-radius:6px;font-size:12px;cursor:pointer;">\uD83D\uDDD1️ Delete</button></div><div data-image-viewport><img data-full-image alt="Selected story image" data-zoom="1" style="cursor:pointer" title="Click to view fullscreen"></div><p data-description></p><details data-location-look hidden><summary>Use as the look for this place</summary><label class="prompt-label">Place name<input type="text" data-location-name aria-label="Place name" maxlength="200" placeholder="Enter place name"></label><div class="viewer-tools" style="justify-content:flex-start;margin-top:8px"><button type="button" data-location-reuse>Reuse this image</button><button type="button" data-location-reference>Reference for a new shot</button></div><p class="note" data-location-look-status role="status"></p></details><p data-excerpt></p><details data-prompts><summary>Prompt details</summary><p class="note">Read-only saved wording. Older pictures may have no recorded request.</p><label class="prompt-label">Saved positive prompt<textarea data-positive aria-label="Saved positive prompt" readonly></textarea></label><label class="prompt-label">Saved negative prompt<textarea data-negative aria-label="Saved negative prompt" readonly></textarea></label><button type="button" data-copy>Copy prompt</button></details></div><p data-library-status role="status"></p><button type="button" data-retry hidden>Retry loading</button></div><footer data-library-footer><button type="button" data-page-prev>Previous page</button><span data-page-label>Page 1</span><button type="button" data-page-next>Next page</button></footer></section>`;
     this.undoToast.dataset.libraryToast = "";
     this.undoToast.hidden = true;
     this.undoToast.setAttribute("role", "status");
@@ -70926,6 +71065,10 @@ class ImageLibrary {
     this.root.append(dockStyle);
     mount.append(this.host);
     this.el("[data-library-launch]").onclick = () => this.open();
+    this.el("[data-open-cast-maintenance]").onclick = () => {
+      this.close();
+      this.castMaintenanceOpener?.();
+    };
     this.el("[data-library-close]").onclick = () => this.close();
     this.el("[data-detail-back]").onclick = () => this.back();
     for (const selector of ["[data-range]", "[data-versions]", "[data-order]", "[data-replaced]", "[data-role]"])
@@ -71141,6 +71284,10 @@ Negative prompt:
   }
   setStudioOpener(open2) {
     this.studioOpener = open2;
+  }
+  setCastMaintenanceOpener(open2) {
+    this.castMaintenanceOpener = open2;
+    this.el("[data-open-cast-maintenance]").hidden = false;
   }
   setCurrentScenePassages(entries, onJump) {
     this.currentSceneEntries = entries;
@@ -76753,7 +76900,8 @@ function formatSpeechDelivery(spoken, original, settings, model, direction, pose
     const text3 = formatOutboundText(spoken, settings.deliveryMode, hint);
     return text3 === spoken ? plain : { text: text3, tag: text3.slice(0, text3.indexOf("]") + 1) };
   };
-  const modern = /(?:^|[/:])gemini-3\.8-flash(?:-lite)?-tts$/i.test(model.trim());
+  const syntax = settings.deliveryTagSyntax ?? "auto";
+  const modern = syntax === "angle" ? true : syntax === "brackets" ? false : /(?:^|[/:])gemini-3\.\d+[\w.-]*tts/i.test(model.trim());
   const manual = settings.deliveryTag.trim();
   if (manual) {
     if (!modern)
@@ -78768,7 +78916,32 @@ class SpeechSettingsSection {
     compatText.innerHTML = "Compatibility: also send the tag to non-Gemini profiles<small>Off by default. Cue checks the selected profile’s model before each Play and only adds the tag for Gemini-family models. On sends the tag to any provider, which may read it aloud.</small>";
     compat2.append(compatInput, compatText);
     compat2.hidden = settings.deliveryMode !== "gemini-audio-tags";
-    delivery.append(deliveryLegend, deliveryHelp, setupHint, deliveryMore, modeSelect, tagLabel, sceneAware, compat2);
+    const syntaxLabel = document.createElement("label");
+    syntaxLabel.hidden = settings.deliveryMode !== "gemini-audio-tags";
+    const syntaxTitle = document.createElement("span");
+    syntaxTitle.textContent = "Audio tag syntax";
+    const syntaxSelect = document.createElement("select");
+    syntaxSelect.setAttribute("data-speech-field", "delivery-tag-syntax");
+    for (const [val, label] of [
+      ["auto", "Auto (Gemini 2.5/3.x <tag> · Legacy [tag])"],
+      ["angle", "Angle brackets (<sigh>, <short pause>)"],
+      ["brackets", "Square brackets ([sighs], [whispers])"]
+    ]) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = label;
+      syntaxSelect.appendChild(opt);
+    }
+    syntaxSelect.value = settings.deliveryTagSyntax ?? "auto";
+    syntaxSelect.addEventListener("change", () => this.save((next) => {
+      const v = syntaxSelect.value;
+      if (v === "angle" || v === "brackets")
+        next.deliveryTagSyntax = v;
+      else
+        delete next.deliveryTagSyntax;
+    }));
+    syntaxLabel.append(syntaxTitle, syntaxSelect);
+    delivery.append(deliveryLegend, deliveryHelp, setupHint, deliveryMore, modeSelect, tagLabel, sceneAware, compat2, syntaxLabel);
     const autoplay = document.createElement("label");
     autoplay.className = "check";
     const autoplayInput = document.createElement("input");
@@ -79845,6 +80018,10 @@ function setupVisualNovelFrontend(baseContext) {
     imageStudio.openPicture(target2.jobId, { ...target2.versionId ? { versionId: target2.versionId } : {}, imageId: target2.imageId });
   });
   imageStudio.setLibraryOpener(() => imageLibrary.open("images"));
+  imageLibrary.setCastMaintenanceOpener(() => {
+    stage.workspace.open("settings");
+    settingsPanel.openPage("characters", { focus: true });
+  });
   const dnaRequests = new Map;
   let dnaTurnToken = "", dnaChangedThisTurn = false, dnaRevision = 0;
   const dnaTurnScoped = (action2) => ["list", "propose", "autofill", "harvest"].includes(action2);
@@ -80088,6 +80265,11 @@ function setupVisualNovelFrontend(baseContext) {
       requestId: createUiId(),
       ignoredTags: draft.ignoredTags,
       displayRegexRules: draft.displayRegexRules
+    }),
+    onCleanupChatLore: () => ctx.sendToBackend({
+      type: "vn_cleanup_chat_lore",
+      chatId: chatId(),
+      requestId: createUiId()
     }),
     onRefreshContextSources: (chatId2, requestId) => ctx.sendToBackend({ type: "vn_get_context_sources", chatId: chatId2, requestId }),
     mount: settingsHandle?.root ?? stage.panelMount,
@@ -80941,6 +81123,12 @@ function setupVisualNovelFrontend(baseContext) {
     if (type === "vn_text_filter_preview" && message.type === "vn_text_filter_preview") {
       if (message.chatId === chatId()) {
         settingsPanel?.setTextFilterPreview(message);
+      }
+      return;
+    }
+    if (type === "vn_chat_lore_cleaned" && message.type === "vn_chat_lore_cleaned") {
+      if (message.chatId === chatId()) {
+        settingsPanel?.setCleanupLoreStatus(message.summary);
       }
       return;
     }

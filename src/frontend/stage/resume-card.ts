@@ -34,7 +34,15 @@ export class ResumeCard {
   this.element.querySelector('[data-resume-place]')!.textContent=[model.location,model.speaker,`Passage ${model.paragraphIndex+1}`].filter(Boolean).join(' · ');
   this.element.querySelector('[data-resume-excerpt]')!.textContent=model.excerpt?`Previously: ${model.excerpt}`:'Your saved place is ready.';
   const earlier=this.element.querySelector<HTMLDetailsElement>('[data-resume-earlier]')!;
-  earlier.open=false;
+  let longHiatus=false;
+  try{
+   const key=`lumiglyphics.lastVisit.${model.key.chatId}`;
+   const prev=Number(globalThis.localStorage?.getItem(key)??0);
+   const now=Date.now();
+   if(prev>0 && now-prev>24*60*60*1000) longHiatus=true;
+   globalThis.localStorage?.setItem(key,String(now));
+  }catch{}
+  earlier.open=longHiatus && Boolean(model.earlierPassages?.length);
   earlier.hidden=!model.earlierPassages?.length;
   earlier.querySelector('ul')!.replaceChildren(...(model.earlierPassages??[]).map(passage=>{
    const item=document.createElement('li');
