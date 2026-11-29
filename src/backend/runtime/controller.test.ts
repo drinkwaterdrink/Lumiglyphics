@@ -887,6 +887,12 @@ describe("image review controller lifecycle", () => {
   });
   test("rejects cross-user and duplicate approval; retains old art after replacement failure", async () => {
     const f = generationFixture();
+    const dispatchedPrompts: string[] = [];
+    const generate = f.spindle.imageGen.generate.bind(f.spindle.imageGen);
+    f.spindle.imageGen.generate = input => {
+      dispatchedPrompts.push(input.prompt);
+      return generate(input);
+    };
     f.data.set("config.json", { generateImages: true, reviewImages: true, referenceAnchoring: false, maxImagesPerTurn: 1, includeCharacterContext: false, includePersonaContext: false });
     registerVisualNovelBackend(f.spindle);
     await sendState(f.spindle, "chat", "review-user", { viewOpen: true });
@@ -898,9 +904,21 @@ describe("image review controller lifecycle", () => {
     f.request(action, "other-user");
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect(f.gates).toHaveLength(0);
+    f.request({...action, action: "preview"});
+    await waitFor(() => latestRequest()?.state === "review" && latestRequest()?.requestId !== first.requestId);
+    const revision = latestRequest()!;
+    expect(revision.prompt).toBe("my exact portrait");
+    const records = (f.data.get(turnPath("chat", "assistant-1", 0)) as StoredTurnRecord).imageRequests;
+    expect(records?.find(entry => entry.requestId === first.requestId)?.state).toBe("cancelled");
     f.request(action);
-    f.request(action);
+    await waitFor(() => f.sent.some((entry: any) => entry.type === "vn_error"
+      && entry.requestId === first.requestId && /already been handled/.test(entry.error)));
+    expect(dispatchedPrompts).toEqual([]);
+    const approve = {...action, requestId: revision.requestId, edits: undefined};
+    f.request(approve);
+    f.request(approve);
     await waitFor(() => f.gates.length === 1);
+    expect(dispatchedPrompts).toEqual(["my exact portrait"]);
     f.gates[0]!.resolve({ imageId: "original", imageUrl: "/original" });
     await waitFor(() => (f.data.get(turnPath("chat", "assistant-1", 0)) as StoredTurnRecord).jobs[0]?.status === "generated");
     expect(latestRequest()?.prompt).toBe("my exact portrait");

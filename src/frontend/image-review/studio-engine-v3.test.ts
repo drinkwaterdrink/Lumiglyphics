@@ -206,6 +206,28 @@ describe("ImageStudio Engine V3 Features (Phase 2)", () => {
     studio.destroy();
   });
 
+  test("bulk approval leaves edited prompts held for individual review", () => {
+    const sent: FrontendRequest[] = [];
+    const studio = new ImageStudio(new FakeNode("div") as unknown as HTMLElement, req => sent.push(req), () => {});
+    studio.setTurn(createMockTurn());
+    studio.open();
+    const root = (studio as any).root;
+    const picker = root.querySelector("[data-picture]");
+    picker.value = "job-1";
+    picker.onchange();
+    const field = root.querySelector("[data-positive]");
+    field.value = "A revised garden";
+    field.oninput();
+    const batch = root.querySelector("[data-batch-approve]");
+    expect(batch.textContent).toBe("Approve unedited (1)");
+    batch.click();
+    expect(sent.filter(request => request.type === "vn_image_review")).toEqual([
+      {type: "vn_image_review", chatId: "test-chat", messageId: "msg-1", sourceFingerprint: "fp-1", requestId: "req-2", action: "generate"},
+    ]);
+    expect(field.value).toBe("A revised garden");
+    studio.destroy();
+  });
+
   test("supports unified all-in-one artwork studio layout with quick navigation", () => {
     const sent: FrontendRequest[] = [];
     const mount = new FakeNode("div") as unknown as HTMLElement;

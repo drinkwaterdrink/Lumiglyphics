@@ -1236,14 +1236,18 @@ async function startAssets(
   };
   const dispatch=imageRuntime(spindle).policy;dispatch.observe(userId,config);
   const manualJobs=new Set<string>(options.quickGenerate&&options.onlyJobId?[options.onlyJobId]:[]),requestIds=new Map<string,string>(),heldJobs=new Set<string>();
-  const recordRequest=async (request:import('../../shared/image-review.js').ImageRequestRecord):Promise<void> => {
+  const recordRequest=async (request:import('../../shared/image-review.js').ImageRequestRecord, replaces?:string):Promise<void> => {
     if(operations.overrides.has(request.jobId))return;
     if (assetControllers.get(key) !== controller) return;
     if (controller.signal.aborted && request.state !== "cancelled" && request.state !== "skipped") return;
     if (!compareTurnKeys(activeTurnKeys.get(key) ?? null, record.plan.key).accepted) return;
     requestIds.set(request.jobId,request.requestId);
     if(request.state==='review'||request.state==='skipped')publishImageActivity(spindle,userId,record.plan.key.chatId,{key:record.plan.key,jobId:request.jobId,requestId:request.requestId,kind:request.state==='review'?'held':'skipped'});
-    const requests = safeImageHistory([...(current.imageRequests ?? []).filter((entry) => entry.requestId !== request.requestId), request]);
+    const history = (current.imageRequests ?? []).filter((entry) => entry.requestId !== request.requestId);
+    const requests = safeImageHistory([
+      ...history.map(entry => entry.requestId === replaces ? {...entry, state:'cancelled' as const} : entry),
+      request,
+    ]);
     current = { ...current, imageRequests: requests, updatedAt: new Date().toISOString() };
     await saveBatch();
     if (!ownsBatch())return;

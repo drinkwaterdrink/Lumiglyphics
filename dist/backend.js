@@ -38960,9 +38960,44 @@ class ImageReviewGate {
       throw error61;
     }
   }
+  validateEdit(item, edits) {
+    const edited = applyImageEdits(item.request, edits);
+    assertPromptLengths(edited.prompt, edited.negativePrompt, edited.promptProfile);
+    assertEnsembleAppearance(edited.ensembleCast, edited.prompt, edited.parameters?.characterTags);
+    if (edited.promptProfile?.output)
+      assertCapabilityOutput(edited.promptProfile.output, edited.parameters ?? {});
+    return edited;
+  }
+  async revise(requestId, edits) {
+    const item = this.pending.get(requestId);
+    if (!item || item.signal.aborted)
+      return false;
+    const request = this.validateEdit(item, edits);
+    const { promptAdaptationError: _previousError, ...metadata } = item.metadata;
+    const record2 = reviewRecord(item.record.jobId, item.record.paragraphIndex, request, metadata, true);
+    this.pending.delete(requestId);
+    try {
+      await this.onRecord(record2, requestId);
+      if (item.signal.aborted) {
+        await this.onRecord({ ...record2, state: "cancelled" });
+        return false;
+      }
+      item.request = request;
+      item.record = record2;
+      item.metadata = metadata;
+      this.pending.set(record2.requestId, item);
+      return true;
+    } catch (error61) {
+      if (!item.signal.aborted) {
+        this.pending.set(requestId, item);
+        await this.onRecord(item.record, record2.requestId).catch(() => {});
+      }
+      throw error61;
+    }
+  }
   decide(requestId, action, edits) {
     const item = this.pending.get(requestId);
-    if (!item)
+    if (!item || item.signal.aborted)
       return false;
     if (action === "skip") {
       this.pending.delete(requestId);
@@ -38970,11 +39005,7 @@ class ImageReviewGate {
       item.reject(aborted3("Image skipped."));
       return true;
     }
-    const edited = applyImageEdits(item.request, edits);
-    assertPromptLengths(edited.prompt, edited.negativePrompt, edited.promptProfile);
-    assertEnsembleAppearance(edited.ensembleCast, edited.prompt, edited.parameters?.characterTags);
-    if (edited.promptProfile?.output)
-      assertCapabilityOutput(edited.promptProfile.output, edited.parameters ?? {});
+    const edited = this.validateEdit(item, edits);
     this.pending.delete(requestId);
     item.resolve(edited);
     return true;
@@ -58368,11 +58399,18 @@ async function handleImageReviewRpc(request, context) {
       return;
     }
     case "vn_image_review": {
-      if (typeof request.chatId !== "string" || typeof request.requestId !== "string" || request.requestId.length > 100 || request.action !== "generate" && request.action !== "skip")
+      if (typeof request.chatId !== "string" || typeof request.requestId !== "string" || request.requestId.length > 100 || request.action !== "generate" && request.action !== "skip" && request.action !== "preview")
         throw new Error("Invalid image review action.");
       const { open: open2, turn, gate } = context.current();
       if (!open2 || !turn || turn.assistantMessageId !== request.messageId || turn.sourceFingerprint !== request.sourceFingerprint)
         throw new Error("This review belongs to an older or closed turn.");
+      if (request.action === "preview") {
+        if (!request.edits)
+          throw new Error("Enter an edit before updating the preview.");
+        if (!await gate?.revise(request.requestId, request.edits))
+          throw new Error("This request has already been handled or cancelled.");
+        return;
+      }
       if (!gate?.decide(request.requestId, request.action, request.edits ?? {}) && !(request.action === "generate" && !request.edits && await context.approveHeld?.(request.requestId)))
         throw new Error("This request has already been handled or cancelled. Prepare it again if needed.");
       return;
@@ -62271,7 +62309,7 @@ async function startAssets(spindle2, record5, path3, userId, options3 = {}) {
   const dispatch = imageRuntime(spindle2).policy;
   dispatch.observe(userId, config2);
   const manualJobs = new Set(options3.quickGenerate && options3.onlyJobId ? [options3.onlyJobId] : []), requestIds = new Map, heldJobs = new Set;
-  const recordRequest = async (request) => {
+  const recordRequest = async (request, replaces) => {
     if (operations.overrides.has(request.jobId))
       return;
     if (assetControllers.get(key) !== controller)
@@ -62283,7 +62321,11 @@ async function startAssets(spindle2, record5, path3, userId, options3 = {}) {
     requestIds.set(request.jobId, request.requestId);
     if (request.state === "review" || request.state === "skipped")
       publishImageActivity(spindle2, userId, record5.plan.key.chatId, { key: record5.plan.key, jobId: request.jobId, requestId: request.requestId, kind: request.state === "review" ? "held" : "skipped" });
-    const requests = safeImageHistory([...(current.imageRequests ?? []).filter((entry) => entry.requestId !== request.requestId), request]);
+    const history = (current.imageRequests ?? []).filter((entry) => entry.requestId !== request.requestId);
+    const requests = safeImageHistory([
+      ...history.map((entry) => entry.requestId === replaces ? { ...entry, state: "cancelled" } : entry),
+      request
+    ]);
     current = { ...current, imageRequests: requests, updatedAt: new Date().toISOString() };
     await saveBatch();
     if (!ownsBatch())

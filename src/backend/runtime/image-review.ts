@@ -184,7 +184,7 @@ function aborted(message: string): Error { const error = new Error(message); err
 
 export class ImageReviewGate {
   private pending = new Map<string, Pending>();
-  constructor(private readonly onRecord: (record: ImageRequestRecord) => Promise<void>) {}
+  constructor(private readonly onRecord: (record: ImageRequestRecord, replaces?: string) => Promise<void>) {}
 
   async prepare(jobId: string, paragraphIndex: number, input: ImageGenerationRequest, metadata: Metadata, review: boolean, signal: AbortSignal): Promise<ImageGenerationRequest> {
     if (signal.aborted) throw aborted("Image request cancelled.");
@@ -300,14 +300,46 @@ export class ImageReviewGate {
     }
   }
 
-  decide(requestId: string, action: "generate" | "skip", edits: ImageRequestEdits): boolean {
-    const item = this.pending.get(requestId);
-    if (!item) return false;
-    if (action === "skip") { this.pending.delete(requestId); item.skipped = true; item.reject(aborted("Image skipped.")); return true; }
+  private validateEdit(item: Pending, edits: ImageRequestEdits): ImageGenerationRequest {
     const edited = applyImageEdits(item.request, edits);
     assertPromptLengths(edited.prompt,edited.negativePrompt,edited.promptProfile);
     assertEnsembleAppearance(edited.ensembleCast, edited.prompt, edited.parameters?.characterTags);
     if(edited.promptProfile?.output)assertCapabilityOutput(edited.promptProfile.output,edited.parameters??{});
+    return edited;
+  }
+
+  async revise(requestId: string, edits: ImageRequestEdits): Promise<boolean> {
+    const item = this.pending.get(requestId);
+    if (!item || item.signal.aborted) return false;
+    const request = this.validateEdit(item, edits);
+    const {promptAdaptationError: _previousError, ...metadata} = item.metadata;
+    const record = reviewRecord(item.record.jobId, item.record.paragraphIndex, request, metadata, true);
+    this.pending.delete(requestId);
+    try {
+      await this.onRecord(record, requestId);
+      if (item.signal.aborted) {
+        await this.onRecord({...record, state: "cancelled"});
+        return false;
+      }
+      item.request = request;
+      item.record = record;
+      item.metadata = metadata;
+      this.pending.set(record.requestId, item);
+      return true;
+    } catch (error) {
+      if (!item.signal.aborted) {
+        this.pending.set(requestId, item);
+        await this.onRecord(item.record, record.requestId).catch(() => {});
+      }
+      throw error;
+    }
+  }
+
+  decide(requestId: string, action: "generate" | "skip", edits: ImageRequestEdits): boolean {
+    const item = this.pending.get(requestId);
+    if (!item || item.signal.aborted) return false;
+    if (action === "skip") { this.pending.delete(requestId); item.skipped = true; item.reject(aborted("Image skipped.")); return true; }
+    const edited = this.validateEdit(item, edits);
     this.pending.delete(requestId);
     item.resolve(edited);
     return true;

@@ -5,7 +5,7 @@ import type {ImageReviewGate} from './image-review.js';
 export type ImageReviewRpcRequest=Extract<FrontendRequest,{type:'vn_regenerate_image_prompt'|'vn_enrich_image_prompt'|'vn_reprepare_image_template'|'vn_image_review'}>;
 export interface ReviewRpcContext {
  /** Resolve current state from the controller's operator/chat scope after input validation. */
- current:()=>{open:boolean;turn:Pick<TurnKey,'assistantMessageId'|'sourceFingerprint'>|undefined;gate:Pick<ImageReviewGate,'regenerate'|'enrich'|'reprepare'|'decide'>|undefined};
+ current:()=>{open:boolean;turn:Pick<TurnKey,'assistantMessageId'|'sourceFingerprint'>|undefined;gate:Pick<ImageReviewGate,'regenerate'|'enrich'|'reprepare'|'decide'|'revise'>|undefined};
  approveHeld?:((requestId:string)=>Promise<boolean>|undefined)|undefined;
 }
 /** Dispatch only. Gate/batch owners retain cancellation, persistence and generation. */
@@ -44,9 +44,14 @@ export async function handleImageReviewRpc(request:ImageReviewRpcRequest,context
       return;
     }
     case "vn_image_review": {
-      if (typeof request.chatId !== "string" || typeof request.requestId !== "string" || request.requestId.length > 100 || (request.action !== "generate" && request.action !== "skip")) throw new Error("Invalid image review action.");
+      if (typeof request.chatId !== "string" || typeof request.requestId !== "string" || request.requestId.length > 100 || (request.action !== "generate" && request.action !== "skip" && request.action !== "preview")) throw new Error("Invalid image review action.");
       const {open,turn,gate}=context.current();
       if (!open || !turn || turn.assistantMessageId !== request.messageId || turn.sourceFingerprint !== request.sourceFingerprint) throw new Error("This review belongs to an older or closed turn.");
+      if (request.action === "preview") {
+        if (!request.edits) throw new Error("Enter an edit before updating the preview.");
+        if (!await gate?.revise(request.requestId, request.edits)) throw new Error("This request has already been handled or cancelled.");
+        return;
+      }
       if (!gate?.decide(request.requestId, request.action, request.edits ?? {}) && !(request.action==='generate'&&!request.edits&&await context.approveHeld?.(request.requestId))) throw new Error("This request has already been handled or cancelled. Prepare it again if needed.");
       return;
     }

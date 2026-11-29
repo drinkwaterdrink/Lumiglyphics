@@ -64232,6 +64232,122 @@ class ImageActivityPanel {
   }
 }
 
+// src/frontend/image-review/reader-picture-review.ts
+class ReaderPictureReview {
+  actions;
+  host = document.createElement("div");
+  dialog = document.createElement("dialog");
+  picture;
+  context;
+  prompt;
+  negative;
+  status;
+  approve;
+  skip;
+  studio;
+  constructor(mount, actions) {
+    this.actions = actions;
+    const host = this.host;
+    host.dataset.readerPictureReview = "";
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = `<style>
+      dialog{box-sizing:border-box;width:min(34rem,calc(100% - 1rem));max-height:calc(100dvh - max(1rem,env(safe-area-inset-top)) - max(1rem,env(safe-area-inset-bottom)));padding:0;color:var(--vn-text,#f2f4fc);background:var(--vn-shell-panel,#151924);border:1px solid var(--vn-shell-border,#45526a);border-radius:16px;color-scheme:dark;font:inherit}
+      dialog::backdrop{background:rgb(0 0 0 / .55)}
+      header,footer{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;padding:.65rem .85rem;background:var(--vn-shell-panel,#151924)}
+      header{justify-content:space-between;position:sticky;top:0;z-index:1}
+      h2{margin:0;font-size:1rem}
+      main{display:grid;gap:.7rem;padding:.25rem .85rem .65rem}
+      label{display:grid;gap:.25rem;min-width:0;font-size:.875rem}
+      button,select,textarea{box-sizing:border-box;min-height:44px;max-width:100%;border:1px solid var(--vn-shell-border,#45526a);border-radius:8px;background:var(--vn-shell-button,#242b3a);color:inherit;font:inherit;padding:.4rem .55rem}
+      textarea{width:100%;resize:vertical;min-height:5rem;font-size:max(1rem,16px)}
+      button{cursor:pointer}
+      button:disabled{opacity:.6;cursor:default}
+      [data-approve]{background:var(--vn-accent,#97c9fa);color:#101720;font-weight:600}
+      :focus-visible{outline:2px solid var(--vn-accent,#97c9fa);outline-offset:2px}
+      p{margin:0;overflow-wrap:anywhere;font-size:.875rem}
+      [data-status]:empty,[hidden]{display:none}
+    </style>`;
+    this.dialog.setAttribute("aria-labelledby", "picture-review-title");
+    this.dialog.innerHTML = `
+      <header><h2 id="picture-review-title">Review pictures</h2><button type="button" data-close autofocus>Close</button></header>
+      <main>
+        <label>Held picture<select></select></label>
+        <p data-context></p>
+        <label>Positive prompt<textarea data-prompt rows="6" spellcheck="false" maxlength="65000"></textarea></label>
+        <label data-negative-field>Negative prompt<textarea data-negative rows="2" spellcheck="false" maxlength="65000"></textarea></label>
+        <p data-status role="status"></p>
+      </main>
+      <footer>
+        <button type="button" data-approve>Approve &amp; generate</button>
+        <button type="button" data-skip>Skip picture</button>
+        <button type="button" data-studio>Open in Art Studio</button>
+      </footer>`;
+    root.append(this.dialog);
+    this.picture = this.dialog.querySelector("select");
+    this.context = this.dialog.querySelector("[data-context]");
+    this.prompt = this.dialog.querySelector("[data-prompt]");
+    this.negative = this.dialog.querySelector("[data-negative]");
+    this.status = this.dialog.querySelector("[data-status]");
+    this.approve = this.dialog.querySelector("[data-approve]");
+    this.skip = this.dialog.querySelector("[data-skip]");
+    this.studio = this.dialog.querySelector("[data-studio]");
+    this.dialog.querySelector("[data-close]").onclick = () => this.close();
+    this.dialog.onclose = () => {
+      if (!this.open)
+        actions.visibility(false);
+    };
+    this.picture.onchange = () => actions.pick(this.picture.value);
+    this.prompt.oninput = this.negative.oninput = () => actions.edit({ prompt: this.prompt.value, negative: this.negative.value });
+    this.approve.onclick = actions.approve;
+    this.skip.onclick = actions.skip;
+    this.studio.onclick = actions.studio;
+    mount.append(host);
+  }
+  get open() {
+    return this.dialog.open;
+  }
+  show() {
+    this.dialog.showModal();
+    this.actions.visibility(true);
+  }
+  close() {
+    if (this.dialog.open)
+      this.dialog.close();
+  }
+  destroy() {
+    this.close();
+    this.host.remove();
+  }
+  render(records, record2, draft, changed, pending, notice) {
+    const options = records.map((entry, index) => new Option(`Picture ${index + 1} · Passage ${entry.paragraphIndex + 1}`, entry.jobId));
+    this.picture.replaceChildren(...options);
+    this.picture.value = record2?.jobId ?? "";
+    const plan = record2?.outputPlan ?? record2?.imagePromptMetadata?.outputPlan;
+    const parameters = record2?.parameters;
+    const dimensions = typeof parameters?.width === "number" && typeof parameters.height === "number" ? `${parameters.width}×${parameters.height}` : undefined;
+    const explicitFraming = [parameters?.size, dimensions, parameters?.aspectRatio, parameters?.aspect_ratio].filter((value) => typeof value === "string" && Boolean(value));
+    const framing = explicitFraming[0] ?? plan?.size ?? plan?.actualRatio;
+    this.context.textContent = record2 ? [record2.model, framing ?? "Model default framing"].join(" · ") : "No pictures are waiting for review.";
+    const negativeVisible = record2?.promptProfile?.negativeMode !== "positive-only" && record2?.promptProfileV2?.negativePolicy !== "positive-only";
+    this.prompt.parentElement.hidden = !record2;
+    this.negative.parentElement.hidden = !record2 || !negativeVisible;
+    const prompt = draft?.prompt ?? record2?.prompt ?? "";
+    const negative = draft?.negative ?? record2?.negativePrompt ?? "";
+    if (this.prompt.value !== prompt)
+      this.prompt.value = prompt;
+    if (this.negative.value !== negative)
+      this.negative.value = negative;
+    this.picture.disabled = pending || records.length < 2;
+    this.prompt.disabled = this.negative.disabled = this.skip.disabled = this.studio.disabled = pending || !record2;
+    this.updateApproval(changed, pending, Boolean(record2), notice);
+  }
+  updateApproval(changed, pending, available, notice) {
+    this.status.textContent = notice;
+    this.approve.textContent = changed ? "Preview edits" : "Approve & generate";
+    this.approve.disabled = pending || !available;
+  }
+}
+
 // src/shared/image-version-history.ts
 var id9 = exports_external.string().min(1).max(256);
 var ImageVersionProvenanceSchema = exports_external.object({ version: exports_external.literal(1), job: AssetJobSchema, cue: VisualCueSchema, requestId: id9 }).strict().refine((value) => JSON.stringify(value).length <= 200000);
@@ -64922,7 +65038,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.26-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.27-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -65141,6 +65257,10 @@ class ImageStudio {
   brief = new PreparedBriefView((destination) => this.navigateBrief(destination));
   host;
   root;
+  quickReview;
+  quickJob = "";
+  quickPending;
+  quickNotice = "";
   preferences;
   turn = null;
   config = null;
@@ -65179,7 +65299,7 @@ class ImageStudio {
   dismissedNotices = new Set;
   renderHeavyTimeout = null;
   tabObserver = null;
-  constructor(mount, send, saveReview, onVisibility, onOperations) {
+  constructor(mount, send, saveReview, onVisibility, onOperations, onQuickReviewVisibility) {
     this.send = send;
     this.saveReview = saveReview;
     this.onVisibility = onVisibility;
@@ -65219,7 +65339,7 @@ class ImageStudio {
       if (!quick.disabled)
         this.queuePictures([this.selectedJob]);
     };
-    batchApprove.onclick = () => this.decideAll("generate");
+    batchApprove.onclick = () => this.approveUnedited();
     this.el("[data-artwork-connection]").onchange = () => {
       this.updateCostEstimate();
     };
@@ -65268,6 +65388,28 @@ class ImageStudio {
       this.render();
     };
     mount.append(this.host);
+    this.quickReview = new ReaderPictureReview(mount, {
+      pick: (jobId) => {
+        this.quickJob = jobId;
+        this.quickNotice = "";
+        this.renderQuickReview();
+      },
+      edit: (draft) => this.editQuickReview(draft),
+      approve: () => this.submitQuickReview("generate"),
+      skip: () => this.submitQuickReview("skip"),
+      visibility: (open2) => onQuickReviewVisibility?.(open2),
+      studio: () => {
+        const record2 = this.quickRecord();
+        if (!record2)
+          return;
+        this.quickReview.close();
+        this.open();
+        this.selectedJob = record2.jobId;
+        this.selectedRequest = record2.requestId;
+        this.render();
+        this.switchTab("prompt");
+      }
+    });
     this.el("[data-launch]").onclick = () => {
       if (this.el("section").hidden)
         this.open();
@@ -66173,7 +66315,7 @@ class ImageStudio {
       b.onclick = onClick;
       return b;
     };
-    const hubBatchApprove = mkHubBatchBtn("data-hub-batch-approve", "Approve all held", () => this.decideAll("generate"));
+    const hubBatchApprove = mkHubBatchBtn("data-hub-batch-approve", "Approve all held", () => this.approveUnedited());
     const hubRetryUnfinished = mkHubBatchBtn("data-hub-retry-unfinished", "Retry unfinished", () => this.el("[data-queue-unfinished]").click());
     const hubStopPending = mkHubBatchBtn("data-hub-stop-pending", "Stop pending", () => this.el("[data-stop-images]").click());
     const hubClearQueue = mkHubBatchBtn("data-hub-clear-queue", "Clear queued retries", () => this.el("[data-clear-retries]").click());
@@ -67207,14 +67349,16 @@ Negative prompt
       retry.disabled = retry.dataset.available !== "true" || Boolean(error61 && record2 && this.drafts.has(this.draftKey(record2)));
     this.updateCorrectionNavigation();
     const planning = !this.turn || Boolean(this.planningChat) || this.turn.status === "planning";
-    const reviewable = (this.turn?.imageRequests ?? []).filter((r) => r.state === "review");
-    const reviewJobIds = new Set(reviewable.map((r) => r.jobId));
+    const reviewable = this.quickRecords();
+    const unedited = this.uneditedReviewRecords(reviewable);
+    const batchLabel = `${unedited.length === reviewable.length ? "Approve all held" : "Approve unedited"} (${unedited.length})`;
+    const reviewJobIds = new Set(this.turn?.imageRequests?.filter((record3) => record3.state === "review").map((record3) => record3.jobId));
     const batchBtn = this.root.querySelector("[data-batch-approve]");
     if (batchBtn) {
-      batchBtn.hidden = reviewable.length <= 1;
-      batchBtn.textContent = `Approve all held (${reviewable.length})`;
+      batchBtn.hidden = reviewable.length <= 1 || !unedited.length;
+      batchBtn.textContent = batchLabel;
       if (batchBtn.dataset.available !== undefined)
-        batchBtn.disabled = Boolean(error61);
+        batchBtn.disabled = planning;
     }
     const ctxEl = this.root.querySelector("[data-context]");
     if (ctxEl)
@@ -67229,9 +67373,9 @@ Negative prompt
       const hubStop = hubBatch.querySelector("[data-hub-stop-pending]");
       const hubClear = hubBatch.querySelector("[data-hub-clear-queue]");
       if (hubApprove) {
-        hubApprove.hidden = planning || reviewable.length <= 1;
-        hubApprove.textContent = `Approve all held (${reviewable.length}) · Image`;
-        hubApprove.disabled = Boolean(error61);
+        hubApprove.hidden = planning || reviewable.length <= 1 || !unedited.length;
+        hubApprove.textContent = `${batchLabel} · Image`;
+        hubApprove.disabled = planning;
       }
       if (hubRetry) {
         hubRetry.hidden = retryableUnfinished.length === 0;
@@ -67293,6 +67437,99 @@ Negative prompt
   record() {
     return this.records().find((record2) => record2.requestId === this.selectedRequest) ?? this.records().at(-1);
   }
+  quickRecords() {
+    const latest = new Map(this.turn?.imageRequests?.map((record2) => [record2.jobId, record2]));
+    return (this.turn?.assets ?? []).flatMap((asset) => {
+      const record2 = latest.get(asset.jobId);
+      return record2?.state === "review" && !this.rebuilding.has(record2.requestId) && !this.rerolling.has(record2.requestId) && (!this.submitted.has(record2.requestId) || this.quickPending?.requestId === record2.requestId) ? [record2] : [];
+    });
+  }
+  quickRecord() {
+    return this.quickRecords().find((record2) => record2.jobId === this.quickJob);
+  }
+  openQuickReview() {
+    if (this.quickReview.open)
+      return true;
+    const records = this.quickRecords();
+    const record2 = records.find((entry) => entry.paragraphIndex === this.cursor) ?? records[0];
+    if (!record2 || this.planningChat === this.turn?.chatId)
+      return false;
+    this.quickJob = record2.jobId;
+    this.quickNotice = "";
+    this.quickReview.show();
+    this.renderQuickReview();
+    return true;
+  }
+  closeQuickReview() {
+    this.quickReview.close();
+  }
+  quickEdits(record2) {
+    const draft = this.drafts.get(record2.requestId);
+    if (!draft)
+      return {};
+    const edits = {};
+    if (draft.prompt !== record2.prompt)
+      edits.prompt = draft.prompt;
+    if (draft.negative !== record2.negativePrompt)
+      edits.negativePrompt = draft.negative;
+    if (draft.parameters !== JSON.stringify(record2.parameters, null, 2)) {
+      const parameters = JSON.parse(draft.parameters);
+      if (!parameters || typeof parameters !== "object" || Array.isArray(parameters))
+        throw new Error("Parameters must be a JSON object. Edit them in Art Studio.");
+      if (JSON.stringify(parameters) !== JSON.stringify(record2.parameters))
+        edits.parameters = parameters;
+    }
+    return edits;
+  }
+  quickEdited(record2) {
+    try {
+      return Object.keys(this.quickEdits(record2)).length > 0;
+    } catch {
+      return true;
+    }
+  }
+  editQuickReview(draft) {
+    const record2 = this.quickRecord();
+    if (!record2 || this.quickPending)
+      return;
+    const parameters = this.drafts.get(record2.requestId)?.parameters ?? JSON.stringify(record2.parameters, null, 2);
+    this.drafts.set(record2.requestId, { ...draft, parameters });
+    this.quickNotice = "";
+    this.quickReview.updateApproval(this.quickEdited(record2), false, true, "");
+  }
+  submitQuickReview(decision) {
+    const record2 = this.quickRecord();
+    const turn = this.turn;
+    if (!record2 || !turn || this.quickPending || this.submitted.has(record2.requestId))
+      return;
+    try {
+      const edits = decision === "generate" ? this.quickEdits(record2) : {};
+      const action = Object.keys(edits).length ? "preview" : decision;
+      this.quickPending = { requestId: record2.requestId, action };
+      this.quickNotice = action === "preview" ? "Checking your edits…" : action === "skip" ? "Skipping picture…" : "Approving picture…";
+      this.submitted.add(record2.requestId);
+      this.renderQuickReview();
+      this.send({
+        type: "vn_image_review",
+        chatId: turn.chatId,
+        messageId: turn.messageId,
+        sourceFingerprint: turn.sourceFingerprint,
+        requestId: record2.requestId,
+        action,
+        ...action === "preview" ? { edits } : {}
+      });
+    } catch (error61) {
+      this.showReviewError(error61 instanceof Error ? error61.message : String(error61), record2.requestId);
+    }
+  }
+  renderQuickReview() {
+    if (!this.quickReview.open)
+      return;
+    const records = this.quickRecords();
+    const record2 = records.find((entry) => entry.jobId === this.quickJob) ?? records[0];
+    this.quickJob = record2?.jobId ?? "";
+    this.quickReview.render(records, record2, record2 && this.drafts.get(record2.requestId), Boolean(record2 && this.quickEdited(record2)), Boolean(this.quickPending), this.quickNotice);
+  }
   setTurn(turn) {
     if (!turn || this.planningChat && turn.chatId !== this.planningChat)
       this.planningChat = "";
@@ -67301,6 +67538,9 @@ Negative prompt
     if (this.turn?.chatId !== turn?.chatId)
       this.preferences.clear();
     if (this.turn?.chatId !== turn?.chatId || this.turn?.sourceFingerprint !== turn?.sourceFingerprint || this.turn?.messageId !== turn?.messageId || this.turn?.swipeId !== turn?.swipeId || this.turn?.revision !== turn?.revision) {
+      this.quickReview.close();
+      this.quickPending = undefined;
+      this.quickNotice = "";
       this.workspaceScroll = 0;
       this.lastOpenCursor = null;
       this.editHistories.clear();
@@ -67321,6 +67561,19 @@ Negative prompt
     this.replanning = false;
     this.recovering = null;
     this.turn = turn;
+    if (this.quickPending) {
+      const { requestId, action } = this.quickPending;
+      const previous = turn?.imageRequests?.find((record2) => record2.requestId === requestId);
+      if (previous?.state !== "review") {
+        const replacement = previous && turn?.imageRequests?.filter((record2) => record2.jobId === previous.jobId).at(-1);
+        const revised = action === "preview" && replacement?.state === "review";
+        if (revised)
+          this.drafts.delete(requestId);
+        this.submitted.delete(requestId);
+        this.quickPending = undefined;
+        this.quickNotice = revised ? "Edits validated. Review this prompt before generating." : previous?.state === "approved" ? "Picture approved." : previous?.state === "skipped" ? "Picture skipped." : "This review is no longer available.";
+      }
+    }
     for (const pending of [this.rerolling, this.rebuilding])
       for (const id10 of pending) {
         const record2 = turn?.imageRequests?.find((record3) => record3.requestId === id10);
@@ -67505,10 +67758,22 @@ Negative prompt
       el.textContent = text;
     }
   }
+  showReviewError(error61, requestId) {
+    if (this.quickPending && (!requestId || this.quickPending.requestId === requestId)) {
+      this.submitted.delete(this.quickPending.requestId);
+      this.quickPending = undefined;
+      this.quickNotice = error61;
+      this.render();
+      return;
+    }
+    this.showError(error61);
+  }
   showError(error61) {
     this.replanning = false;
     this.recovering = null;
     this.submitted.clear();
+    if (this.quickPending)
+      this.submitted.add(this.quickPending.requestId);
     this.preparing.clear();
     this.preparationStarts.clear();
     this.rerolling.clear();
@@ -67672,6 +67937,7 @@ Negative prompt
     }
   }
   render() {
+    this.renderQuickReview();
     this.el("[data-template-confirm]").hidden = true;
     const waiting = (this.turn?.assets ?? []).filter((asset2) => this.stateForJob(asset2.jobId, this.turn?.imageRequests?.filter((record3) => record3.jobId === asset2.jobId).at(-1)).kind === "held").length;
     const launcher = this.el("[data-launch]");
@@ -68268,36 +68534,30 @@ ${metadata.presentationRuleTrace.summary}`;
     if (costEl)
       costEl.textContent = "Price unavailable · The provider has not reported verified pricing. Check your provider before generating.";
   }
-  decideAll(action) {
-    if (!this.turn)
+  uneditedReviewRecords(records) {
+    return records.filter((record2) => !this.submitted.has(record2.requestId) && !this.quickEdited(record2));
+  }
+  approveUnedited() {
+    const turn = this.turn;
+    if (!turn || this.planningChat || turn.status === "planning")
       return;
-    const reviewable = (this.turn.imageRequests ?? []).filter((r) => r.state === "review" && !this.submitted.has(r.requestId) && !this.rebuilding.has(r.requestId) && !this.rerolling.has(r.requestId));
-    if (reviewable.length === 0)
-      return;
-    for (const record2 of reviewable) {
+    for (const record2 of this.uneditedReviewRecords(this.quickRecords())) {
       try {
-        const draft = this.drafts.get(this.draftKey(record2));
-        const parameters = action === "generate" && draft ? JSON.parse(draft.parameters) : {};
-        const prompt = draft?.prompt ?? record2.prompt;
-        const negativePrompt = draft?.negative ?? record2.negativePrompt;
-        if (action === "generate") {
-          assertPromptLengths(prompt, negativePrompt, record2.promptProfile);
-          if (!prompt.trim())
-            continue;
-        }
-        const request = {
-          type: "vn_image_review",
-          chatId: this.turn.chatId,
-          messageId: this.turn.messageId,
-          sourceFingerprint: this.turn.sourceFingerprint,
-          requestId: record2.requestId,
-          action,
-          ...action === "generate" ? { edits: { prompt, negativePrompt, parameters: parameters ?? {} } } : {}
-        };
+        assertPromptLengths(record2.prompt, record2.negativePrompt, record2.promptProfile);
+        if (!record2.prompt.trim())
+          continue;
         this.submitted.add(record2.requestId);
-        this.send(request);
+        this.send({
+          type: "vn_image_review",
+          chatId: turn.chatId,
+          messageId: turn.messageId,
+          sourceFingerprint: turn.sourceFingerprint,
+          requestId: record2.requestId,
+          action: "generate"
+        });
       } catch (error61) {
-        this.showError(error61 instanceof Error ? error61.message : String(error61));
+        this.submitted.delete(record2.requestId);
+        this.showReviewError(error61 instanceof Error ? error61.message : String(error61), record2.requestId);
       }
     }
     this.render();
@@ -68309,6 +68569,7 @@ ${metadata.presentationRuleTrace.summary}`;
     this.preferences.error(error61, id10);
   }
   destroy() {
+    this.quickReview.destroy();
     this.tabObserver?.disconnect();
     this.tabObserver = null;
     this.comparison.destroy();
@@ -76798,6 +77059,7 @@ function setupVisualNovelFrontend(baseContext) {
   };
   let imageLibraryOpen = false;
   let imageStudioOpen = false;
+  let readerPictureReviewOpen = false;
   let preparationActive = false;
   let invalidatedReferenceTurn = null;
   const referenceTurnToken = (value) => JSON.stringify([value.chatId, value.messageId, value.swipeId, value.sourceFingerprint, value.revision]);
@@ -76808,7 +77070,7 @@ function setupVisualNovelFrontend(baseContext) {
   const stage = new VnStage({
     mount: app.root,
     themePreset: configRef.current?.themePreset ?? "lumiverse",
-    isAutoAdvanceHeld: () => isSpeechHoldingAuto() || imageLibraryOpen || imageStudioOpen || externalReviewOpen || quickDirector?.isOpen() === true,
+    isAutoAdvanceHeld: () => isSpeechHoldingAuto() || imageLibraryOpen || imageStudioOpen || readerPictureReviewOpen || externalReviewOpen || quickDirector?.isOpen() === true,
     isTypewriterAudioMuted: () => {
       const kind = speech?.getStatus().kind;
       return kind === "loading" || kind === "playing";
@@ -76894,7 +77156,10 @@ function setupVisualNovelFrontend(baseContext) {
       if (activeChatId)
         gameBridge?.cancelBusy(activeChatId, provider);
     },
-    onReviewImages: () => imageStudio.open(),
+    onReviewImages: () => {
+      if (!imageStudio.openQuickReview())
+        imageStudio.open();
+    },
     onReroll: () => {
       const activeChatId = chatId();
       if (!activeChatId)
@@ -77242,6 +77507,13 @@ function setupVisualNovelFrontend(baseContext) {
     localPictureOperations = operations;
     stage.setAssetProgress(computeAssetProgress(turn, retryQueue, operations));
     stage.workspace.setAttention(computeReviewAttention(turn, operations));
+  }, (open2) => {
+    readerPictureReviewOpen = open2;
+    if (open2) {
+      stage.toggleSkip(false);
+      stage.holdAutoPlay();
+    } else if (active)
+      stage.checkAutoPlay();
   });
   stage.workspace.register("artwork", { element: imageStudio.getElement(), hideAtHome: true, enter: () => imageStudio.open(), leave: () => imageStudio.close() });
   stage.workspace.register("history", { element: imageLibrary.getElement(), hideAtHome: true, enter: () => {
@@ -77695,6 +77967,7 @@ function setupVisualNovelFrontend(baseContext) {
       return;
     const wasActive = active;
     stage.suspend();
+    imageStudio.closeQuickReview();
     if (wasActive)
       saveCursor(stage.getState().currentParagraphIndex, true);
     stage.showReaderText();
@@ -78469,7 +78742,12 @@ function setupVisualNovelFrontend(baseContext) {
         imageStudio.setPlanning(chatId(), false);
         stage.stopPreparationPreview();
       }
-      if (message.operation === "vn_queue_image_retries" || message.operation === "queue_image_retry" || message.operation === "vn_recover_images" || message.operation === "vn_replan_turn" || message.operation === "vn_correct_image_subject" || message.operation === "vn_set_card_role" || message.operation === "vn_regenerate_image_prompt" || message.operation === "vn_reprepare_image_template" || message.operation === "vn_image_review" || message.operation === "vn_prepare_image" || message.operation === "prepare_image") {
+      if (message.operation === "vn_image_review") {
+        if (!message.chatId || message.chatId === chatId())
+          imageStudio.showReviewError(message.error, message.requestId);
+        return;
+      }
+      if (message.operation === "vn_queue_image_retries" || message.operation === "queue_image_retry" || message.operation === "vn_recover_images" || message.operation === "vn_replan_turn" || message.operation === "vn_correct_image_subject" || message.operation === "vn_set_card_role" || message.operation === "vn_regenerate_image_prompt" || message.operation === "vn_reprepare_image_template" || message.operation === "vn_prepare_image" || message.operation === "prepare_image") {
         if (!message.chatId || message.chatId === chatId())
           imageStudio.showError(message.error);
         return;

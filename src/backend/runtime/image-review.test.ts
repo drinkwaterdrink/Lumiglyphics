@@ -53,6 +53,29 @@ test('automatic adaptation failure survives history but clears after a successfu
 });
 
 describe("image request review", () => {
+  test("preview validates an edit without dispatch and only the replacement can be approved", async () => {
+    const records: Array<{id: string; replaces: string | undefined; state: string}> = [];
+    let dispatched = false;
+    const gate = new ImageReviewGate(async (record, replaces) => {
+      records.push({id: record.requestId, replaces, state: record.state});
+    });
+    const pending = gate.prepare("job", 0, request, meta, true, new AbortController().signal)
+      .then(approved => { dispatched = true; return approved; });
+    const original = records[0]!.id;
+    await expect(gate.revise(original, {prompt: " "})).rejects.toThrow("nonempty");
+    expect(records).toHaveLength(1);
+    const preview = gate.revise(original, {prompt: "Edited", parameters: {seed: 42}});
+    expect(gate.decide(original, "generate", {})).toBe(false);
+    expect(await preview).toBe(true);
+    const revised = records[1]!;
+    expect(revised).toMatchObject({replaces: original, state: "review"});
+    expect(revised.id).not.toBe(original);
+    expect(dispatched).toBe(false);
+    expect(gate.decide(revised.id, "generate", {})).toBe(true);
+    expect(gate.decide(revised.id, "generate", {})).toBe(false);
+    expect(await pending).toMatchObject({prompt: "Edited", negativePrompt: "blurry", parameters: {seed: 42, width: 1024}});
+  });
+
   test("holds without dispatch and claims exactly the edited request once", async () => {
     const records: any[] = [];
     const gate = new ImageReviewGate(async (record) => { records.push(record); });

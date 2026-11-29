@@ -19,10 +19,40 @@ try{
  assert.equal(await badge.locator('[data-vn-badge-icon]').getAttribute('data-vn-badge-icon'),'image','held review does not animate a generation spinner');
  const before=await page.evaluate(()=>(window as any).hostFixture.sent.length);
  await badge.click();
- assert.ok(await page.locator('[data-image-studio] section').isVisible(),'badge opens inspector');
- assert.equal(await page.evaluate(()=>(window as any).hostFixture.sent.length),before,'opening inspector sends no paid request');
+ const quick=page.getByRole('dialog',{name:'Review pictures',exact:true});
+ for (const [width,height] of [[360,740],[1440,900]] as const) {
+  await page.setViewportSize({width,height});
+  const bounds=await quick.boundingBox();
+  assert.ok(bounds&&bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=width&&bounds.y+bounds.height<=height);
+ }
+ await page.setViewportSize({width:390,height:844});
+ assert.equal(await quick.getByLabel('Positive prompt',{exact:true}).inputValue(),'portrait');
+ assert.equal(await page.evaluate(()=>(window as any).hostFixture.sent.length),before,'opening review sends no request');
+ await quick.getByLabel('Positive prompt',{exact:true}).fill('A quick edit');
+ await quick.getByRole('button',{name:'Preview edits',exact:true}).click();
+ const reviewCalls=()=>page.evaluate(()=>(window as any).hostFixture.sent.filter((entry:any)=>entry.type==='vn_image_review'));
+ assert.deepEqual((await reviewCalls()).map((entry:any)=>[entry.action,entry.requestId,entry.edits?.prompt]),[['preview','r','A quick edit']]);
+ await page.evaluate(()=>(window as any).hostFixture.receive({type:'vn_error',operation:'vn_image_review',chatId:'A',error:'Fixture rejected the edit'}));
+ assert.equal(await quick.getByLabel('Positive prompt',{exact:true}).inputValue(),'A quick edit');
+ assert.match(await quick.getByRole('status').innerText(),/rejected the edit/);
+ await quick.getByRole('button',{name:'Preview edits',exact:true}).click();
+ await page.evaluate(()=>{
+  const f=(window as any).hostFixture, original=f.current.imageRequests[0];
+  f.current.imageRequests=[{...original,state:'cancelled'},{...original,requestId:'validated',prompt:'Validated edit'}];
+  f.receive({type:'vn_image_requests',chatId:'A',messageId:'m',sourceFingerprint:f.current.sourceFingerprint,requests:f.current.imageRequests});
+ });
+ assert.equal(await quick.getByLabel('Positive prompt',{exact:true}).inputValue(),'Validated edit');
+ assert.equal((await reviewCalls()).some((entry:any)=>entry.action==='generate'),false);
+ await page.keyboard.press('Escape');
+ assert.equal(await quick.isVisible(),false);
+ assert.equal(await badge.evaluate(el=>el.getRootNode().activeElement===el),true,'closing review restores focus to the reader badge');
+ await badge.click();
+ await quick.getByLabel('Positive prompt',{exact:true}).fill('Draft shared with Art Studio');
+ await quick.getByRole('button',{name:'Open in Art Studio',exact:true}).click();
+ assert.ok(await page.locator('[data-image-studio] section').isVisible());
  const studio=page.locator('[data-image-studio]');
  await studio.getByRole('tab',{name:/Words$/}).click();
+ assert.equal(await studio.getByLabel('Positive prompt',{exact:true}).inputValue(),'Draft shared with Art Studio');
  await studio.getByLabel('Positive prompt',{exact:true}).fill('My edited portrait');
  await studio.locator('[data-prompt-actions] summary').click();
  await studio.getByRole('button',{name:'Rewrite prompt',exact:true}).click();
@@ -52,11 +82,15 @@ try{
  await studio.getByRole('button',{name:'Use template',exact:true}).click();
  if(await studio.locator('[data-template-confirm]').isVisible())await studio.getByRole('button',{name:'Replace with template',exact:true}).click();
  assert.match(await badge.innerText(),/1 applying template/);
- await page.evaluate(()=>{const f=(window as any).hostFixture;f.current.imageRequests=[{...f.current.imageRequests[0],state:'cancelled'},{...f.current.imageRequests[0],requestId:'new-preview',state:'review',prompt:'An empty library.'}];f.receive({type:'vn_image_requests',chatId:'A',messageId:'m',sourceFingerprint:f.current.sourceFingerprint,requests:f.current.imageRequests});});
+ await page.evaluate(()=>{const f=(window as any).hostFixture;const last=f.current.imageRequests.at(-1);f.current.imageRequests=[{...last,state:'cancelled'},{...last,requestId:'new-preview',state:'review',prompt:'An empty library.'}];f.receive({type:'vn_image_requests',chatId:'A',messageId:'m',sourceFingerprint:f.current.sourceFingerprint,requests:f.current.imageRequests});});
  assert.match(await badge.innerText(),/1 needs review/,'new preview clears the old template operation');
  assert.equal(await page.evaluate(()=>(window as any).hostFixture.stage().getState().assetProgress.busy),false);
  await page.locator('[data-workspace-close]').click();
+ await badge.click();
+ await quick.getByRole('button',{name:'Approve & generate',exact:true}).click();
+ assert.deepEqual((await reviewCalls()).slice(-1).map((entry:any)=>[entry.action,entry.requestId,entry.edits]),[['generate','new-preview',undefined]]);
  await page.evaluate(()=>{const f=(window as any).hostFixture;f.receive({type:'vn_image_requests',chatId:'A',messageId:'m',sourceFingerprint:f.current.sourceFingerprint,requests:f.current.imageRequests.map((r:any)=>({...r,state:'approved'}))});});
+ await quick.getByRole('button',{name:'Close',exact:true}).click();
  assert.match(await badge.innerText(),/1 generating/,'review updates refresh reader status');
  await page.evaluate(()=>{const f=(window as any).hostFixture;f.receive({type:'vn_asset',chatId:'A',messageId:'m',asset:{...f.current.assets[0],status:'failed'}});f.receive({type:'vn_image_retry_queue',queue:{...f.current,activeJobId:null,jobIds:['job']}});});
  assert.match(await badge.innerText(),/1 retry queued/);
@@ -81,6 +115,9 @@ try{
  await page.evaluate(()=>{const f=(window as any).hostFixture;f.changeChat('B');const t=f.turn('B',1);t.assets=[{jobId:'job',cueId:'cue',paragraphIndex:0,status:'generating'}];t.imageRequests=[{...f.current.imageRequests.at(-1),requestId:'other-chat',state:'review',prompt:'Other chat draft'}];f.state(t,'B');});
  assert.match(await badge.innerText(),/1 needs review/,'another chat cannot inherit a local rewrite for the same job ID');
  assert.equal(await page.evaluate(()=>(window as any).hostFixture.stage().getState().assetProgress.busy),false);
+ await badge.click();
+ await quick.getByRole('button',{name:'Skip picture',exact:true}).click();
+ assert.deepEqual((await reviewCalls()).slice(-1).map((entry:any)=>[entry.action,entry.requestId,entry.edits]),[['skip','other-chat',undefined]]);
  assert.deepEqual(errors,[]);
  console.log('Reader picture status: held reviews, click-through, approval updates and scoped retry queues passed.');
 }finally{await browser.close();await server.stop();}

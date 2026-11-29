@@ -4,7 +4,7 @@ const scope={chatId:'chat',messageId:'message',sourceFingerprint:'fingerprint',r
 const requests:ImageReviewRpcRequest[]=[{...scope,type:'vn_regenerate_image_prompt'},{...scope,type:'vn_enrich_image_prompt'},{...scope,type:'vn_reprepare_image_template',templateId:'portrait'},{...scope,type:'vn_image_review',action:'generate'}];
 function harness(){
  const calls:any[]=[];let reads=0;
- const state={open:true,turn:{assistantMessageId:'message',sourceFingerprint:'fingerprint'},gate:{regenerate:async(...args:any[])=>{calls.push(['regenerate',...args]);return true;},enrich:async(...args:any[])=>{calls.push(['enrich',...args]);return true;},reprepare:async(...args:any[])=>{calls.push(['reprepare',...args]);return true;},decide:(...args:any[])=>{calls.push(['decide',...args]);return true;}}};
+ const state={open:true,turn:{assistantMessageId:'message',sourceFingerprint:'fingerprint'},gate:{regenerate:async(...args:any[])=>{calls.push(['regenerate',...args]);return true;},enrich:async(...args:any[])=>{calls.push(['enrich',...args]);return true;},reprepare:async(...args:any[])=>{calls.push(['reprepare',...args]);return true;},revise:async(...args:any[])=>{calls.push(['revise',...args]);return true;},decide:(...args:any[])=>{calls.push(['decide',...args]);return true;}}};
  const context:ReviewRpcContext={current:()=>{reads++;return state;},approveHeld:async id=>{calls.push(['held',id]);return true;}};
  return {state,context,calls,reads:()=>reads};
 }
@@ -24,6 +24,11 @@ test('template preparation forwards every rebuild option unchanged',async()=>{
  expect(h.calls).toEqual([['reprepare','request','portrait',{reframe:true,styleId:'style',fitToModel:true,model:'model',connectionId:'connection',manualCamera:request.manualCamera}]]);
 });
 test('an accepted review never also approves a held request',async()=>{const h=harness();await handleImageReviewRpc(requests[3]!,h.context);expect(h.calls).toEqual([['decide','request','generate',{}]]);});
+test('preview only revises the selected request',async()=>{
+ const h=harness(),edits={prompt:'Revised prompt'};
+ await handleImageReviewRpc({...scope,type:'vn_image_review',action:'preview',edits},h.context);
+ expect(h.calls).toEqual([['revise','request',edits]]);
+});
 test('only unedited Generate can fall back to the current held-request owner',async()=>{
  for(const request of [{...scope,type:'vn_image_review',action:'generate'},{...scope,type:'vn_image_review',action:'skip'},{...scope,type:'vn_image_review',action:'generate',edits:{}}] as ImageReviewRpcRequest[]){
   const h=harness();h.state.gate.decide=(...args:any[])=>{h.calls.push(['decide',...args]);return false;};

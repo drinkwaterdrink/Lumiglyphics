@@ -12,7 +12,7 @@ Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visu
 | I want to… | Start here |
 |---|---|
 | Read a story without pictures | Leave generated pictures disabled and open **Visual novel** after the first assistant reply. |
-| Review a new picture before generating it | Enable picture review and open **Image prompts**. [Image prompting guide](docs/image-prompting.md) |
+| Review a new picture before generating it | Enable picture review and tap the reader’s **needs review** picture badge. [Image prompting guide](docs/image-prompting.md) |
 | View artwork I already have | Choose **Browse saved artwork** in Artwork, or open **History** to browse by reply. |
 | Listen to a passage | Configure a voice and enable speech. Gemini profiles can use optional scene-aware pauses and vocal cues. [Speech setup and troubleshooting](SPEECH.md) |
 | Diagnose installation or build issues | [Local staging installation](#install-into-a-local-lumiverse-staging-checkout) · [Development checks](#development) |
@@ -82,7 +82,7 @@ Warp illustrations now respect **Review before generating**, including with the 
 
 **Image library:** Open the picture icon below Image prompts to browse saved pictures from earlier replies in this chat. The default shows active story versions through your reading position. Choose All story images, alternate versions or replaced pictures explicitly; optional filters select picture type or template name. Pages contain up to 24 lazy thumbnails grouped by reply. Open a picture for whole-image fit, zoom/scroll, a source excerpt and available read-only prompt/model details. Browsing makes no generation calls and pauses auto/skip. Missing images and legacy metadata are labelled. Future replacement/replan references are retained in bounded per-turn history; overwritten legacy references cannot always be recovered. Reused images can appear under each source reply. Native/card pictures and supplied portrait display overrides without saved jobs are not indexed in this first release.
 
-Open **Image prompts** in the visual novel to inspect each prepared picture's positive and negative prompts, provider, model, safe parameters and reference summary. With **Review before generating** enabled (the default), edit a picture and choose **Generate this**, or **Skip**. You can continue reading while a picture waits. Matching prompts remain separate in review mode. Parameters are JSON overrides for this picture; omitted fields remain host managed.
+With **Review before generating** enabled (the default), tap the reader’s **needs review** picture badge. The review sheet starts with the held picture for your passage when available. Inspect or edit the prepared prompt, then choose **Preview edits** to validate any changes and **Approve & generate** to request the picture. **Skip picture** only skips the selected picture. **Close** leaves it waiting and keeps your draft for the current reply. Choose **Open in Art Studio** to continue with the same draft and inspect the model, reference summary, or advanced JSON parameters. Art Studio’s bulk approval leaves edited drafts waiting for individual review.
 
 The review toggle is also in the existing Pictures settings. It applies to the next image batch; changing it does not release waiting drafts. Automatic mode keeps recording newly generated requests. Reused pictures and older turns may have no original request available. Preparation follows the existing concurrency and portrait dependencies, so later pictures can appear after earlier ones finish.
 

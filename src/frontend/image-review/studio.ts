@@ -1,5 +1,6 @@
 import { compileModelPrompt } from '../../backend/runtime/model-prompt-compiler.js';
 import {ImageActivityPanel} from './image-activity.js';
+import {ReaderPictureReview} from './reader-picture-review.js';
 import {createUiId} from '../request-id.js';
 import {VersionComparison} from './version-comparison.js';
 import {PromptHistory,type PromptEditSnapshot} from './prompt-history.js';
@@ -107,6 +108,10 @@ export class ImageStudio {
   private readonly brief=new PreparedBriefView(destination=>this.navigateBrief(destination));
   private readonly host: HTMLElement;
   private readonly root: ShadowRoot;
+  private readonly quickReview: ReaderPictureReview;
+  private quickJob = '';
+  private quickPending: {requestId: string; action: 'preview' | 'generate' | 'skip'} | undefined;
+  private quickNotice = '';
   private preferences:PresentationRulesPanel;
   private turn: TurnView | null = null;
   private config: VisualNovelConfig | null = null;
@@ -142,7 +147,7 @@ export class ImageStudio {
   private renderHeavyTimeout: any = null;
   private tabObserver: ResizeObserver | null = null;
 
-  constructor(mount: HTMLElement, private readonly send: (request: FrontendRequest) => void, private readonly saveReview: (enabled: boolean) => void,private readonly onVisibility?:(open:boolean)=>void,private readonly onOperations?:(operations:LocalPictureOperations|null)=>void) {
+  constructor(mount: HTMLElement, private readonly send: (request: FrontendRequest) => void, private readonly saveReview: (enabled: boolean) => void,private readonly onVisibility?:(open:boolean)=>void,private readonly onOperations?:(operations:LocalPictureOperations|null)=>void, onQuickReviewVisibility?: (open: boolean) => void) {
     this.host = document.createElement("div");
     this.host.dataset.imageStudio = "";
     this.host.hidden = true;
@@ -164,7 +169,7 @@ export class ImageStudio {
     const batchApprove=document.createElement('button');batchApprove.type='button';batchApprove.dataset.batchApprove='';batchApprove.textContent='Approve all held';batchApprove.hidden=true;
     this.el('[data-secondary-actions]').append(quick,batchApprove);
     quick.onclick=()=>{if(!quick.disabled)this.queuePictures([this.selectedJob]);};
-    batchApprove.onclick=()=>this.decideAll('generate');
+    batchApprove.onclick=()=>this.approveUnedited();
     this.el<HTMLSelectElement>('[data-artwork-connection]').onchange = () => {
       this.updateCostEstimate();
     };
@@ -195,6 +200,27 @@ export class ImageStudio {
       this.previousWording.delete(this.selectedJob);this.render();
     };
     mount.append(this.host);
+    this.quickReview = new ReaderPictureReview(mount, {
+      pick: jobId => {
+        this.quickJob = jobId;
+        this.quickNotice = '';
+        this.renderQuickReview();
+      },
+      edit: draft => this.editQuickReview(draft),
+      approve: () => this.submitQuickReview('generate'),
+      skip: () => this.submitQuickReview('skip'),
+      visibility: open => onQuickReviewVisibility?.(open),
+      studio: () => {
+        const record = this.quickRecord();
+        if (!record) return;
+        this.quickReview.close();
+        this.open();
+        this.selectedJob = record.jobId;
+        this.selectedRequest = record.requestId;
+        this.render();
+        this.switchTab('prompt');
+      },
+    });
     this.el<HTMLButtonElement>("[data-launch]").onclick = () => {
       if(this.el<HTMLElement>('section').hidden)this.open();else this.setOpen(false);
     };
@@ -947,7 +973,7 @@ export class ImageStudio {
       b.onclick = onClick;
       return b;
     };
-    const hubBatchApprove = mkHubBatchBtn('data-hub-batch-approve', 'Approve all held', () => this.decideAll('generate'));
+    const hubBatchApprove = mkHubBatchBtn('data-hub-batch-approve', 'Approve all held', () => this.approveUnedited());
     const hubRetryUnfinished = mkHubBatchBtn('data-hub-retry-unfinished', 'Retry unfinished', () => this.el<HTMLButtonElement>('[data-queue-unfinished]').click());
     const hubStopPending = mkHubBatchBtn('data-hub-stop-pending', 'Stop pending', () => this.el<HTMLButtonElement>('[data-stop-images]').click());
     const hubClearQueue = mkHubBatchBtn('data-hub-clear-queue', 'Clear queued retries', () => this.el<HTMLButtonElement>('[data-clear-retries]').click());
@@ -1822,13 +1848,15 @@ export class ImageStudio {
     if(retry.dataset.available!==undefined)retry.disabled=retry.dataset.available!=='true'||Boolean(error&&record&&this.drafts.has(this.draftKey(record)));
     this.updateCorrectionNavigation();
     const planning = !this.turn || Boolean(this.planningChat) || this.turn.status === 'planning';
-    const reviewable = (this.turn?.imageRequests ?? []).filter(r => r.state === 'review');
-    const reviewJobIds = new Set(reviewable.map(r => r.jobId));
+    const reviewable = this.quickRecords();
+    const unedited = this.uneditedReviewRecords(reviewable);
+    const batchLabel = `${unedited.length === reviewable.length ? 'Approve all held' : 'Approve unedited'} (${unedited.length})`;
+    const reviewJobIds = new Set(this.turn?.imageRequests?.filter(record => record.state === 'review').map(record => record.jobId));
     const batchBtn = this.root.querySelector<HTMLButtonElement>('[data-batch-approve]');
     if (batchBtn) {
-      batchBtn.hidden = reviewable.length <= 1;
-      batchBtn.textContent = `Approve all held (${reviewable.length})`;
-      if (batchBtn.dataset.available !== undefined) batchBtn.disabled = Boolean(error);
+      batchBtn.hidden = reviewable.length <= 1 || !unedited.length;
+      batchBtn.textContent = batchLabel;
+      if (batchBtn.dataset.available !== undefined) batchBtn.disabled = planning;
     }
     const ctxEl = this.root.querySelector<HTMLElement>('[data-context]');
     if (ctxEl) ctxEl.dataset.swipeable = String(!planning && (this.turn?.assets.length ?? 0) > 1);
@@ -1842,9 +1870,9 @@ export class ImageStudio {
       const hubStop = hubBatch.querySelector<HTMLButtonElement>('[data-hub-stop-pending]');
       const hubClear = hubBatch.querySelector<HTMLButtonElement>('[data-hub-clear-queue]');
       if (hubApprove) {
-        hubApprove.hidden = planning || reviewable.length <= 1;
-        hubApprove.textContent = `Approve all held (${reviewable.length}) · Image`;
-        hubApprove.disabled = Boolean(error);
+        hubApprove.hidden = planning || reviewable.length <= 1 || !unedited.length;
+        hubApprove.textContent = `${batchLabel} · Image`;
+        hubApprove.disabled = planning;
       }
       if (hubRetry) {
         hubRetry.hidden = retryableUnfinished.length === 0;
@@ -1892,13 +1920,111 @@ export class ImageStudio {
   private records(): ImageRequestRecord[] { return this.turn?.imageRequests?.filter((record) => record.jobId === this.selectedJob) ?? []; }
   private record(): ImageRequestRecord | undefined { return this.records().find((record) => record.requestId === this.selectedRequest) ?? this.records().at(-1); }
 
+  private quickRecords(): ImageRequestRecord[] {
+    const latest = new Map(this.turn?.imageRequests?.map(record => [record.jobId, record]));
+    return (this.turn?.assets ?? []).flatMap(asset => {
+      const record = latest.get(asset.jobId);
+      return record?.state === 'review' && !this.rebuilding.has(record.requestId)
+        && !this.rerolling.has(record.requestId)
+        && (!this.submitted.has(record.requestId) || this.quickPending?.requestId === record.requestId) ? [record] : [];
+    });
+  }
+
+  private quickRecord(): ImageRequestRecord | undefined {
+    return this.quickRecords().find(record => record.jobId === this.quickJob);
+  }
+
+  openQuickReview(): boolean {
+    if (this.quickReview.open) return true;
+    const records = this.quickRecords();
+    const record = records.find(entry => entry.paragraphIndex === this.cursor) ?? records[0];
+    if (!record || this.planningChat === this.turn?.chatId) return false;
+    this.quickJob = record.jobId;
+    this.quickNotice = '';
+    this.quickReview.show();
+    this.renderQuickReview();
+    return true;
+  }
+
+  closeQuickReview(): void { this.quickReview.close(); }
+
+  private quickEdits(record: ImageRequestRecord): ImageRequestEdits {
+    const draft = this.drafts.get(record.requestId);
+    if (!draft) return {};
+    const edits: ImageRequestEdits = {};
+    if (draft.prompt !== record.prompt) edits.prompt = draft.prompt;
+    if (draft.negative !== record.negativePrompt) edits.negativePrompt = draft.negative;
+    if (draft.parameters !== JSON.stringify(record.parameters, null, 2)) {
+      const parameters: unknown = JSON.parse(draft.parameters);
+      if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters)) throw new Error('Parameters must be a JSON object. Edit them in Art Studio.');
+      if (JSON.stringify(parameters) !== JSON.stringify(record.parameters)) edits.parameters = parameters as Record<string, unknown>;
+    }
+    return edits;
+  }
+
+  private quickEdited(record: ImageRequestRecord): boolean {
+    try { return Object.keys(this.quickEdits(record)).length > 0; }
+    catch { return true; }
+  }
+
+  private editQuickReview(draft: Pick<Draft, 'prompt' | 'negative'>): void {
+    const record = this.quickRecord();
+    if (!record || this.quickPending) return;
+    const parameters = this.drafts.get(record.requestId)?.parameters ?? JSON.stringify(record.parameters, null, 2);
+    this.drafts.set(record.requestId, {...draft, parameters});
+    this.quickNotice = '';
+    this.quickReview.updateApproval(this.quickEdited(record), false, true, '');
+  }
+
+  private submitQuickReview(decision: 'generate' | 'skip'): void {
+    const record = this.quickRecord();
+    const turn = this.turn;
+    if (!record || !turn || this.quickPending || this.submitted.has(record.requestId)) return;
+    try {
+      const edits = decision === 'generate' ? this.quickEdits(record) : {};
+      const action = Object.keys(edits).length ? 'preview' : decision;
+      this.quickPending = {requestId: record.requestId, action};
+      this.quickNotice = action === 'preview' ? 'Checking your edits…' : action === 'skip' ? 'Skipping picture…' : 'Approving picture…';
+      this.submitted.add(record.requestId);
+      this.renderQuickReview();
+      this.send({type: 'vn_image_review', chatId: turn.chatId, messageId: turn.messageId,
+        sourceFingerprint: turn.sourceFingerprint, requestId: record.requestId, action,
+        ...(action === 'preview' ? {edits} : {})});
+    } catch (error) {
+      this.showReviewError(error instanceof Error ? error.message : String(error), record.requestId);
+    }
+  }
+
+  private renderQuickReview(): void {
+    if (!this.quickReview.open) return;
+    const records = this.quickRecords();
+    const record = records.find(entry => entry.jobId === this.quickJob) ?? records[0];
+    this.quickJob = record?.jobId ?? '';
+    this.quickReview.render(records, record, record && this.drafts.get(record.requestId),
+      Boolean(record && this.quickEdited(record)), Boolean(this.quickPending), this.quickNotice);
+  }
+
   setTurn(turn: TurnView | null): void {
     if(!turn||(this.planningChat&&turn.chatId!==this.planningChat))this.planningChat='';
     if(this.turn?.chatId!==turn?.chatId||!turn)this.setOpen(false);
     if(this.turn?.chatId!==turn?.chatId)this.preferences.clear();
-    if (this.turn?.chatId !== turn?.chatId || this.turn?.sourceFingerprint !== turn?.sourceFingerprint || this.turn?.messageId !== turn?.messageId || this.turn?.swipeId !== turn?.swipeId || this.turn?.revision !== turn?.revision) { this.workspaceScroll=0;this.lastOpenCursor=null;this.editHistories.clear();this.drafts.clear(); this.previousWording.clear(); this.submitted.clear(); this.preparing.clear();this.preparationStarts.clear(); this.rebuilding.clear(); this.rerolling.clear(); this.selectedJob = ""; this.selectedRequest = ""; this.recoveryJob = "";this.retryQueueJobs.clear();this.retryActive=null;this.draftFocalPoint={x:50,y:36}; }
+    if (this.turn?.chatId !== turn?.chatId || this.turn?.sourceFingerprint !== turn?.sourceFingerprint || this.turn?.messageId !== turn?.messageId || this.turn?.swipeId !== turn?.swipeId || this.turn?.revision !== turn?.revision) { this.quickReview.close();this.quickPending=undefined;this.quickNotice='';this.workspaceScroll=0;this.lastOpenCursor=null;this.editHistories.clear();this.drafts.clear(); this.previousWording.clear(); this.submitted.clear(); this.preparing.clear();this.preparationStarts.clear(); this.rebuilding.clear(); this.rerolling.clear(); this.selectedJob = ""; this.selectedRequest = ""; this.recoveryJob = "";this.retryQueueJobs.clear();this.retryActive=null;this.draftFocalPoint={x:50,y:36}; }
     this.replanning = false;this.recovering=null;
     this.turn = turn;
+    if (this.quickPending) {
+      const {requestId, action} = this.quickPending;
+      const previous = turn?.imageRequests?.find(record => record.requestId === requestId);
+      if (previous?.state !== 'review') {
+        const replacement = previous && turn?.imageRequests?.filter(record => record.jobId === previous.jobId).at(-1);
+        const revised = action === 'preview' && replacement?.state === 'review';
+        if (revised) this.drafts.delete(requestId);
+        this.submitted.delete(requestId);
+        this.quickPending = undefined;
+        this.quickNotice = revised ? 'Edits validated. Review this prompt before generating.'
+          : previous?.state === 'approved' ? 'Picture approved.'
+          : previous?.state === 'skipped' ? 'Picture skipped.' : 'This review is no longer available.';
+      }
+    }
     for(const pending of [this.rerolling,this.rebuilding])for(const id of pending){
       const record=turn?.imageRequests?.find(record=>record.requestId===id);
       const latest=turn?.imageRequests?.filter(candidate=>candidate.jobId===record?.jobId).at(-1);
@@ -2031,10 +2157,22 @@ export class ImageStudio {
     }
   }
 
+  showReviewError(error: string, requestId?: string): void {
+    if (this.quickPending && (!requestId || this.quickPending.requestId === requestId)) {
+      this.submitted.delete(this.quickPending.requestId);
+      this.quickPending = undefined;
+      this.quickNotice = error;
+      this.render();
+      return;
+    }
+    this.showError(error);
+  }
+
   showError(error: string): void {
     this.replanning = false;
     this.recovering = null;
     this.submitted.clear();
+    if (this.quickPending) this.submitted.add(this.quickPending.requestId);
     this.preparing.clear();
     this.preparationStarts.clear();
     this.rerolling.clear();
@@ -2168,6 +2306,7 @@ export class ImageStudio {
   private syncActivityStatus():void{if(this.activity.waiting){this.el('[data-status]').textContent='Waiting · data saver';this.el('[data-state-detail]').textContent='This picture has not been sent. Approve this prepared picture to send one image request.';}}
 
   private render(): void {
+    this.renderQuickReview();
     this.el<HTMLElement>("[data-template-confirm]").hidden = true;
     const waiting=(this.turn?.assets??[]).filter(asset=>this.stateForJob(asset.jobId,this.turn?.imageRequests?.filter(record=>record.jobId===asset.jobId).at(-1)).kind==='held').length;
     const launcher=this.el<HTMLButtonElement>("[data-launch]");launcher.textContent="Image prompts";launcher.dataset.waiting=String(waiting);launcher.setAttribute("aria-label",`Image prompts${waiting?` (${waiting} waiting)`:""}`);
@@ -2654,33 +2793,29 @@ export class ImageStudio {
     if(costEl)costEl.textContent='Price unavailable · The provider has not reported verified pricing. Check your provider before generating.';
   }
 
-  private decideAll(action: 'generate' | 'skip'): void {
-    if (!this.turn) return;
-    const reviewable = (this.turn.imageRequests ?? []).filter(r => r.state === 'review' && !this.submitted.has(r.requestId) && !this.rebuilding.has(r.requestId) && !this.rerolling.has(r.requestId));
-    if (reviewable.length === 0) return;
-    for (const record of reviewable) {
+  private uneditedReviewRecords(records: readonly ImageRequestRecord[]): ImageRequestRecord[] {
+    return records.filter(record => !this.submitted.has(record.requestId) && !this.quickEdited(record));
+  }
+
+  private approveUnedited(): void {
+    const turn = this.turn;
+    if (!turn || this.planningChat || turn.status === 'planning') return;
+    for (const record of this.uneditedReviewRecords(this.quickRecords())) {
       try {
-        const draft = this.drafts.get(this.draftKey(record));
-        const parameters: unknown = action === 'generate' && draft ? JSON.parse(draft.parameters) : {};
-        const prompt = draft?.prompt ?? record.prompt;
-        const negativePrompt = draft?.negative ?? record.negativePrompt;
-        if (action === 'generate') {
-          assertPromptLengths(prompt, negativePrompt, record.promptProfile);
-          if (!prompt.trim()) continue;
-        }
-        const request: FrontendRequest = {
-          type: 'vn_image_review',
-          chatId: this.turn.chatId,
-          messageId: this.turn.messageId,
-          sourceFingerprint: this.turn.sourceFingerprint,
-          requestId: record.requestId,
-          action,
-          ...(action === 'generate' ? { edits: { prompt, negativePrompt, parameters: (parameters ?? {}) as Record<string, unknown> } } : {})
-        };
+        assertPromptLengths(record.prompt, record.negativePrompt, record.promptProfile);
+        if (!record.prompt.trim()) continue;
         this.submitted.add(record.requestId);
-        this.send(request);
+        this.send({
+          type: 'vn_image_review',
+          chatId: turn.chatId,
+          messageId: turn.messageId,
+          sourceFingerprint: turn.sourceFingerprint,
+          requestId: record.requestId,
+          action: 'generate',
+        });
       } catch (error) {
-        this.showError(error instanceof Error ? error.message : String(error));
+        this.submitted.delete(record.requestId);
+        this.showReviewError(error instanceof Error ? error.message : String(error), record.requestId);
       }
     }
     this.render();
@@ -2688,7 +2823,7 @@ export class ImageStudio {
 
   setPresentationRules(chat:string,id:string,catalog:PresentationRuleCatalog){return this.preferences.receive(chat,id,catalog);}
   presentationRulesError(error:string,id?:string){this.preferences.error(error,id);}
-  destroy(): void { this.tabObserver?.disconnect(); this.tabObserver=null; this.comparison.destroy();if(this.lintTimer)clearTimeout(this.lintTimer);if(this.renderHeavyTimeout)clearTimeout(this.renderHeavyTimeout);this.renderHeavyTimeout=undefined;this.editHistories.clear();this.previewLoad?.abort();this.previewLoad=null;this.setOpen(false);this.preferences.destroy(); this.drafts.clear(); this.host.remove(); }
+  destroy(): void { this.quickReview.destroy(); this.tabObserver?.disconnect(); this.tabObserver=null; this.comparison.destroy();if(this.lintTimer)clearTimeout(this.lintTimer);if(this.renderHeavyTimeout)clearTimeout(this.renderHeavyTimeout);this.renderHeavyTimeout=undefined;this.editHistories.clear();this.previewLoad?.abort();this.previewLoad=null;this.setOpen(false);this.preferences.destroy(); this.drafts.clear(); this.host.remove(); }
 }
 
 function friendlyStatus(status: string): string { return ({ browser_ready: "Ready", generated: "Ready", queued: "Waiting", generating: "Generating", review: "Awaiting review", approved: "Approved", cancelled: "Cancelled", skipped: "Skipped", failed: "Failed" } as Record<string, string>)[status] ?? status; }
