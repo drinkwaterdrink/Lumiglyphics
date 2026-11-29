@@ -24721,8 +24721,10 @@ function resumeCardModel(saved, turn) {
   const parsed = ReadingPositionSchema.safeParse(saved), index = restoreReadingPosition(saved, turn);
   if (!parsed.success || turn.status !== "ready" || index === null || index === 0)
     return null;
-  const excerpt = (turn.paragraphs[index - 1] ?? "").slice(0, 8000).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 240);
-  return { key: parsed.data.key, paragraphIndex: index, excerpt, speaker: (turn.paragraphSpeakers?.[index - 1] ?? turn.speaker).slice(0, 160), ...turn.location ? { location: turn.location.slice(0, 160) } : {} };
+  const previous = index - 1;
+  const excerpt = (turn.paragraphs[previous] ?? "").slice(0, 8000).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 240);
+  const location = locationForPosition(turn, previous);
+  return { key: parsed.data.key, paragraphIndex: index, excerpt, speaker: (turn.paragraphSpeakers?.[previous] ?? turn.speaker).slice(0, 160), ...location ? { location: location.slice(0, 160) } : {} };
 }
 
 class ResumeCard {
@@ -57521,12 +57523,13 @@ function pane(id9, body2, extra = "") {
   return `<section role="tabpanel" id="pane-${id9}" data-pane="${id9}" aria-labelledby="pane-${id9}-title" tabindex="-1" hidden${extra}>${paneHead(id9)}${body2}</section>`;
 }
 var VOICE_SEARCH_ENTRIES = [
-  { label: "Read paragraphs aloud", keywords: "speech tts voice enable speak" },
-  { label: "TTS profiles", keywords: "speech load profiles voice connection" },
-  { label: "Narrator voice", keywords: "speech tts narration" },
-  { label: "Character voices", keywords: "speech tts per character override default voice" },
-  { label: "Delivery style", keywords: "speech gemini audio tags whisper emotion" },
-  { label: "Speech volume", keywords: "speech tts autoplay auto-play loudness" }
+  { field: "enable", label: "Read paragraphs aloud", keywords: "speech tts voice enable speak" },
+  { field: "load-profiles", label: "TTS profiles", keywords: "speech load profiles voice connection" },
+  { field: "narrator-profile", label: "Narrator voice", keywords: "speech tts narration" },
+  { field: "character-default-profile", label: "Character voices", keywords: "speech tts per character override default voice" },
+  { field: "delivery-mode", label: "Delivery style", keywords: "speech gemini audio tags whisper emotion" },
+  { field: "scene-aware-delivery", label: "Scene-aware delivery", keywords: "speech sidecar voice direction cues" },
+  { field: "volume", label: "Speech volume", keywords: "speech tts autoplay auto-play loudness" }
 ];
 var READER_PRESENTATION_PRESETS = [
   { name: "Cinematic", camera: true, intensity: "full", lighting: true, banners: true },
@@ -58507,12 +58510,9 @@ class VisualNovelSettingsPanel {
       this.searchTargets.set(id9, control);
       entries.push({ id: id9, label: humanLabel.trim().slice(0, 160), section: page.section, description: `${label?.querySelector("small")?.textContent ?? ""} ${page.title} ${page.description}` });
     }
-    const voice = this.root.querySelector('[data-pane="voice"]');
     if (this.voiceMounted) {
       for (const entry of VOICE_SEARCH_ENTRIES) {
-        const id9 = `s${index++}`;
-        this.searchTargets.set(id9, voice);
-        entries.push({ id: id9, label: entry.label, section: "voice", keywords: entry.keywords });
+        entries.push({ id: `speech:${entry.field}`, label: entry.label, section: "voice", keywords: entry.keywords });
       }
     }
     return entries;
@@ -58526,16 +58526,25 @@ class VisualNovelSettingsPanel {
       announcement.textContent = "";
     };
     const jump = (id9) => {
+      const voiceEntry = VOICE_SEARCH_ENTRIES.find((entry) => id9 === `speech:${entry.field}`);
+      if (voiceEntry) {
+        close();
+        this.openPage("speech", { after: () => {
+          const speech = this.root.querySelector("[data-speech-mount] > *")?.shadowRoot;
+          const field = speech?.querySelector(`[data-speech-field="${voiceEntry.field}"]`);
+          if (!field || field.matches(":disabled") || field.closest("[hidden]")) {
+            this.root.querySelector('[data-pane="voice"] [data-pane-head] h2')?.focus();
+            return;
+          }
+          field.scrollIntoView({ block: "center" });
+          field.focus({ preventScroll: true });
+        } });
+        return;
+      }
       const target2 = id9 ? this.searchTargets.get(id9) : undefined;
       if (!target2)
         return;
       close();
-      if (target2.matches("[data-pane]")) {
-        this.openSection(target2.dataset.pane);
-        target2.focus({ preventScroll: true });
-        target2.scrollIntoView({ block: "start" });
-        return;
-      }
       this.reveal(target2);
     };
     const render2 = () => {
@@ -64817,7 +64826,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.22-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.23-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -66805,16 +66814,18 @@ class ImageStudio {
     this.el("[data-correction-scope]").textContent = save ? "Preparing this preview also saves the appearance for this named character in this chat. Existing held prompts and pictures keep their snapshots." : "This picture only. Preparing the preview does not save a chat-wide appearance override.";
   }
   navigateBrief(destination) {
-    const tab = destination === "prompt" ? "prompt" : destination === "output" ? "camera" : destination === "template" ? "camera" : "picture";
-    this.switchTab(tab);
-    const selector = destination === "prompt" ? "[data-positive]" : destination === "subject" ? "[data-subject-mode]" : destination === "template" ? "[data-template]" : this.el("[data-output-options]").hidden || this.el("[data-output-fields]").hidden ? "[data-parameters]" : "[data-output-size]";
-    let target2 = this.el(selector);
-    if (destination === "output")
+    let invalidParameters = false;
+    if (destination === "output") {
       try {
         JSON.parse(this.el("[data-parameters]").value);
       } catch {
-        target2 = this.el("[data-parameters]");
+        invalidParameters = true;
       }
+    }
+    const tab = invalidParameters ? "history" : destination === "prompt" ? "prompt" : destination === "output" || destination === "template" ? "camera" : "picture";
+    this.switchTab(tab);
+    const selector = destination === "prompt" ? "[data-positive]" : destination === "subject" ? "[data-subject-mode]" : destination === "template" ? "[data-template]" : this.el("[data-output-options]").hidden || this.el("[data-output-fields]").hidden ? "[data-parameters]" : "[data-output-size]";
+    const target2 = this.el(invalidParameters ? "[data-parameters]" : selector);
     for (let parent = target2.parentElement;parent; parent = parent.parentElement)
       if (parent.tagName?.toUpperCase() === "DETAILS")
         parent.open = true;

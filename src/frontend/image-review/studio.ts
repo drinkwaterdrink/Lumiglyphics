@@ -1656,11 +1656,14 @@ export class ImageStudio {
     this.el('[data-correction-scope]').textContent=save?'Preparing this preview also saves the appearance for this named character in this chat. Existing held prompts and pictures keep their snapshots.':'This picture only. Preparing the preview does not save a chat-wide appearance override.';
   }
   private navigateBrief(destination:BriefDestination):void{
-    const tab = destination === 'prompt' ? 'prompt' : destination === 'output' ? 'camera' : destination === 'template' ? 'camera' : 'picture';
+    let invalidParameters=false;
+    if(destination==='output'){
+      try{JSON.parse(this.el<HTMLTextAreaElement>('[data-parameters]').value);}catch{invalidParameters=true;}
+    }
+    const tab = invalidParameters ? 'history' : destination === 'prompt' ? 'prompt' : destination === 'output' || destination === 'template' ? 'camera' : 'picture';
     this.switchTab(tab);
     const selector=destination==='prompt'?'[data-positive]':destination==='subject'?'[data-subject-mode]':destination==='template'?'[data-template]':this.el('[data-output-options]').hidden||this.el('[data-output-fields]').hidden?'[data-parameters]':'[data-output-size]';
-    let target=this.el<HTMLElement>(selector);
-    if(destination==='output')try{JSON.parse(this.el<HTMLTextAreaElement>('[data-parameters]').value);}catch{target=this.el('[data-parameters]');}
+    const target=this.el<HTMLElement>(invalidParameters?'[data-parameters]':selector);
     for(let parent=target.parentElement;parent;parent=parent.parentElement)if(parent.tagName?.toUpperCase()==='DETAILS')(parent as any).open=true;
     target.scrollIntoView({block:'nearest'});target.focus({preventScroll:true});
   }

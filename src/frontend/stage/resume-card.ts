@@ -1,14 +1,17 @@
 import type {TurnView} from '../../protocol.js';
 import type {ReadingPosition} from '../../shared/reading-position.js';
 import {ReadingPositionSchema} from '../../shared/reading-position.js';
+import {locationForPosition} from '../../shared/scene-atmosphere.js';
 import {restoreReadingPosition} from '../host/reading-position.js';
 export type ResumeCardModel={key:ReadingPosition['key'];paragraphIndex:number;excerpt:string;speaker:string;location?:string};
 /** Previous paragraph only: the saved current paragraph may not have finished revealing. */
 export function resumeCardModel(saved:unknown,turn:TurnView):ResumeCardModel|null {
  const parsed=ReadingPositionSchema.safeParse(saved),index=restoreReadingPosition(saved,turn);
  if(!parsed.success||turn.status!=='ready'||index===null||index===0)return null;
- const excerpt=(turn.paragraphs[index-1]??'').slice(0,8000).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,'').replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim().slice(0,240);
- return {key:parsed.data.key,paragraphIndex:index,excerpt,speaker:(turn.paragraphSpeakers?.[index-1]??turn.speaker).slice(0,160),...(turn.location?{location:turn.location.slice(0,160)}:{})};
+ const previous=index-1;
+ const excerpt=(turn.paragraphs[previous]??'').slice(0,8000).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,'').replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim().slice(0,240);
+ const location=locationForPosition(turn,previous);
+ return {key:parsed.data.key,paragraphIndex:index,excerpt,speaker:(turn.paragraphSpeakers?.[previous]??turn.speaker).slice(0,160),...(location?{location:location.slice(0,160)}:{})};
 }
 /** A dismissible reading landmark, not a recap generator or story data owner. */
 export class ResumeCard {

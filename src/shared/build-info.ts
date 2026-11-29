@@ -1,2 +1,2 @@
 /** Kept in sync with package.json and spindle.json by bundle verification. */
-export const LUMIGLYPHICS_VERSION = '0.2.22-beta.185';
+export const LUMIGLYPHICS_VERSION = '0.2.23-beta.185';

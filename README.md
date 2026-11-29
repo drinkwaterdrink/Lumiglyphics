@@ -139,6 +139,8 @@ After changing source, tests, or the version, run `bun run status:generate` and 
 
 In `0.2.22-beta.185`, character summaries offer **View reference details** for story evidence and a separate link to Character Folio. Art Studio keeps correction guidance visible when it opens another tab and takes you to the relevant controls when a picture is missing usable character appearance.
 
+In `0.2.23-beta.185`, search Settings for **Delivery style** or **Scene-aware delivery** to jump to that Voice control. The reader's resume card shows the location of the passage it quotes. In Art Studio, **Output settings** opens the JSON editor if the current parameters contain invalid JSON.
+
 The build writes `dist/backend.js` and `dist/frontend.js`, referenced by `spindle.json`. Lumiglyphics has a separate installation identifier and storage from Cue. Run one visual novel extension at a time during host testing.
 
 ## Test in Lumiverse

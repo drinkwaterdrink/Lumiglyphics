@@ -452,14 +452,15 @@ function pane(id: SettingsSectionId, body: string, extra = ""): string {
   return `<section role="tabpanel" id="pane-${id}" data-pane="${id}" aria-labelledby="pane-${id}-title" tabindex="-1" hidden${extra}>${paneHead(id)}${body}</section>`;
 }
 
-const VOICE_SEARCH_ENTRIES: ReadonlyArray<{ label: string; keywords: string }> = [
-  { label: "Read paragraphs aloud", keywords: "speech tts voice enable speak" },
-  { label: "TTS profiles", keywords: "speech load profiles voice connection" },
-  { label: "Narrator voice", keywords: "speech tts narration" },
-  { label: "Character voices", keywords: "speech tts per character override default voice" },
-  { label: "Delivery style", keywords: "speech gemini audio tags whisper emotion" },
-  { label: "Speech volume", keywords: "speech tts autoplay auto-play loudness" },
-];
+const VOICE_SEARCH_ENTRIES = [
+  { field: "enable", label: "Read paragraphs aloud", keywords: "speech tts voice enable speak" },
+  { field: "load-profiles", label: "TTS profiles", keywords: "speech load profiles voice connection" },
+  { field: "narrator-profile", label: "Narrator voice", keywords: "speech tts narration" },
+  { field: "character-default-profile", label: "Character voices", keywords: "speech tts per character override default voice" },
+  { field: "delivery-mode", label: "Delivery style", keywords: "speech gemini audio tags whisper emotion" },
+  { field: "scene-aware-delivery", label: "Scene-aware delivery", keywords: "speech sidecar voice direction cues" },
+  { field: "volume", label: "Speech volume", keywords: "speech tts autoplay auto-play loudness" },
+] as const;
 
 const READER_PRESENTATION_PRESETS = [
   { name: "Cinematic", camera: true, intensity: "full", lighting: true, banners: true },
@@ -1354,12 +1355,9 @@ export class VisualNovelSettingsPanel {
       this.searchTargets.set(id,control);
       entries.push({id,label:humanLabel.trim().slice(0,160),section:page.section,description:`${label?.querySelector('small')?.textContent??''} ${page.title} ${page.description}`});
     }
-    const voice = this.root.querySelector<HTMLElement>("[data-pane=\"voice\"]")!;
     if (this.voiceMounted) {
       for (const entry of VOICE_SEARCH_ENTRIES) {
-        const id = `s${index++}`;
-        this.searchTargets.set(id, voice);
-        entries.push({ id, label: entry.label, section: "voice", keywords: entry.keywords });
+        entries.push({ id: `speech:${entry.field}`, label: entry.label, section: "voice", keywords: entry.keywords });
       }
     }
     return entries;
@@ -1371,10 +1369,24 @@ export class VisualNovelSettingsPanel {
     const announcement = this.root.querySelector<HTMLElement>("[data-search-announcement]")!;
     const close = () => { results.hidden = true; announcement.textContent = ""; };
     const jump = (id: string | undefined) => {
+      const voiceEntry=VOICE_SEARCH_ENTRIES.find(entry=>id===`speech:${entry.field}`);
+      if (voiceEntry) {
+        close();
+        this.openPage("speech",{after:()=>{
+          const speech=this.root.querySelector<HTMLElement>("[data-speech-mount] > *")?.shadowRoot;
+          const field=speech?.querySelector<HTMLElement>(`[data-speech-field="${voiceEntry.field}"]`);
+          if (!field || field.matches(":disabled") || field.closest("[hidden]")) {
+            this.root.querySelector<HTMLElement>('[data-pane="voice"] [data-pane-head] h2')?.focus();
+            return;
+          }
+          field.scrollIntoView({block:"center"});
+          field.focus({preventScroll:true});
+        }});
+        return;
+      }
       const target = id ? this.searchTargets.get(id) : undefined;
       if (!target) return;
       close();
-      if (target.matches("[data-pane]")) { this.openSection(target.dataset.pane!); target.focus({ preventScroll: true }); target.scrollIntoView({ block: "start" }); return; }
       this.reveal(target);
     };
     const render = () => {

@@ -1,22 +1,34 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
-const build=await Bun.build({entrypoints:['scripts/settings-browser-fixture.ts'],target:'browser'});
-if(!build.success)throw Error(String(build.logs));
-const bundle=await build.outputs[0]!.text();
-const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:r=>new URL(r.url).pathname==='/fixture.js'?new Response(bundle,{headers:{'Content-Type':'application/javascript'}}):new Response('<html><title>Settings workspace</title><body style="margin:0"><script type="module" src="/fixture.js"></script></body></html>',{headers:{'Content-Type':'text/html'}})});
+import {browserFixtureServer} from './browser-fixture-server.ts';
+const server=await browserFixtureServer('scripts/settings-browser-fixture.ts');
 const browser=await chromium.launch({headless:true});
 try{
  const page=await browser.newPage({viewport:{width:390,height:844}}),errors:string[]=[];
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto(`http://127.0.0.1:${server.port}/`);
  const settings=page.locator('[data-vn-settings]');await settings.waitFor();
- assert.equal(await page.title(),'Settings workspace');
  assert.equal(await settings.locator('[data-home]').isVisible(),true);
  assert.equal(await settings.locator('[data-section-select]').count(),0);
  assert.deepEqual(await settings.locator('[data-home-categories] button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('data-page-link'))),
   ['reading','look','audio','pictures','connections','advanced']);
  assert.deepEqual(await settings.locator('[data-settings-home-group] h2').allTextContents(),['Reading','Look & sound','Artwork','Setup & advanced']);
+ await settings.locator('[data-toggle-search]').click();
+ await settings.getByRole('searchbox',{name:'Search Lumiglyphics',exact:true}).fill('Delivery style');
+ await settings.locator('[data-search-result="speech:delivery-mode"]').click();
+ const delivery=settings.locator('[data-speech-field="delivery-mode"]');
+ await delivery.waitFor();
+ await delivery.evaluate(el=>new Promise<void>((resolve,reject)=>{
+  const deadline=performance.now()+1500;
+  const check=()=>{
+   if(el.getRootNode().activeElement===el)resolve();
+   else if(performance.now()>deadline)reject(Error('Speech search must focus the exact control'));
+   else requestAnimationFrame(check);
+  };
+  check();
+ }));
+ await settings.locator('[data-toggle-search]').click();
  await page.evaluate(()=>(window as any).settingsFixture.panel.openPage('reading'));
  const relationship=settings.locator('[name="relationshipTrackerEnabled"]');assert.equal(await relationship.isChecked(),false);await relationship.check();assert.equal(await page.evaluate(()=>(window as any).settingsFixture.patches.at(-1).relationshipTrackerEnabled),true);
  await page.evaluate(()=>(window as any).settingsFixture.panel.openPage('appearance'));await page.evaluate(()=>(window as any).settingsFixture.panel.openPage('reading'));assert.equal(await relationship.isChecked(),true);await relationship.uncheck();assert.equal(await page.evaluate(()=>(window as any).settingsFixture.patches.at(-1).relationshipTrackerEnabled),false);
@@ -83,4 +95,4 @@ try{
  assert.equal((await page.evaluate(()=>(window as any).settingsFixture.previews)),0,'navigation never opens reader');
  assert.deepEqual(errors,[]);
  console.log('Settings workspace: home, focused routes, scoped save, search focus and responsive navigation passed');
-}finally{await browser.close();server.stop(true);}
+}finally{await browser.close();await server.stop();}

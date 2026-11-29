@@ -10,4 +10,8 @@ test('stale, future, empty and unavailable cursors cannot create a resume card',
  for(const next of [{...turn,swipeId:1},{...turn,sourceFingerprint:'edit'},{...turn,chatId:'other'},{...turn,revision:1},{...turn,status:'planning'},{...turn,paragraphs:[]}])expect(resumeCardModel(saved,next as TurnView)).toBeNull();
  expect(resumeCardModel({...saved,paragraphIndex:0},turn)).toBeNull();expect(resumeCardModel({...saved,paragraphIndex:90},turn)).toBeNull();expect(resumeCardModel({bad:true},turn)).toBeNull();
 });
+test('resume shows the location at the excerpt and excludes the next scene',()=>{
+ const next={...turn,paragraphs:['Station','Apartment','Current unseen'],sceneLocations:[{paragraphIndex:0,location:'Station'},{paragraphIndex:1,location:'Apartment'},{paragraphIndex:2,location:'Future location'}]};
+ expect(resumeCardModel({...saved,paragraphIndex:2},next)).toMatchObject({excerpt:'Apartment',location:'Apartment',paragraphIndex:2});
+});
 test('excerpt is bounded plain text and cannot include an injected element',()=>{const card=resumeCardModel(saved,{...turn,paragraphs:['<script>secret()</script><b>Read</b> '+ 'a'.repeat(1000),'Current']})!;expect(card.excerpt.length).toBeLessThanOrEqual(240);expect(card.excerpt).not.toContain('<');expect(card.excerpt).not.toContain('secret');});

@@ -15,6 +15,7 @@ try{
   });
   const studio=page.locator('[data-image-studio]'),brief=studio.locator('[data-prepared-brief]'),cast=brief.locator('[data-cast-preparation]');
   await brief.locator(':scope > summary').click();await cast.locator('summary').click();
+  await cast.getByText('saved appearance',{exact:true}).waitFor();
   assert.match(await cast.innerText(),/saved appearance/);assert.match(await cast.innerText(),/red coat/);
   assert.match(await cast.innerText(),/omits \{\{subjects\}\}/);
   assert.match(await cast.innerText(),/saved appearance used/);
@@ -31,6 +32,7 @@ try{
   const action=await page.evaluate(()=>(window as any).imageFixture.actions.at(-1));
   assert.equal(action.type,'vn_correct_image_subject');assert.equal(action.subject.saveAppearance,true);assert.equal(action.subject.name,'Mira');
   await page.evaluate(()=>{const f=(window as any).imageFixture;f.studio.showError('Temporary failure');const t=structuredClone(f.current);delete t.imageRequests[0].imagePromptMetadata.brief.subjectPreparation;f.studio.setTurn(t);});
+  await cast.getByText(/cannot be reconstructed/).waitFor();
   assert.match(await cast.innerText(),/cannot be reconstructed/);
   await page.close();
  }
