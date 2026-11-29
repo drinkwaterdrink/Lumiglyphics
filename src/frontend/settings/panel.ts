@@ -130,6 +130,8 @@ export type SettingsPanelOptions = {
   onCastArt?: (chatId:string,requestId:string,action:CastArtAction)=>void;
   onCastVoice?: (name:string)=>void;
   onLocationArt?: (chatId:string,requestId:string,action:LocationArtAction)=>void;
+  onRetrySidecarChannel?: (receipt: import("../../shared/sidecar-receipt.js").SidecarReceipt, channel: "speechDirections") => void;
+  onPreviewTextFilter?: (draft: { ignoredTags: string; displayRegexRules: string }) => void;
   onRefreshContextSources?: (chatId:string,requestId:string)=>void;
   getChatId?: ()=>string;
   onSaveSystemOneKey?: (key: string) => void;
@@ -544,6 +546,20 @@ export class VisualNovelSettingsPanel {
     const body = document.createElement("div");
     body.innerHTML = this.template();
     this.root.append(style, ...Array.from(body.childNodes));
+    const tryFilterBtn = this.root.querySelector<HTMLButtonElement>("[data-try-text-filter]");
+    if (tryFilterBtn) {
+      tryFilterBtn.addEventListener("click", () => {
+        const previewEl = this.root.querySelector<HTMLElement>("[data-text-filter-preview]");
+        if (previewEl) {
+          previewEl.hidden = false;
+          previewEl.textContent = "Previewing on the latest reply…";
+        }
+        this.options.onPreviewTextFilter?.({
+          ignoredTags: this.control<HTMLInputElement>("ignoredTags").value,
+          displayRegexRules: this.control<HTMLTextAreaElement>("displayRegexRules").value,
+        });
+      });
+    }
     options.mount.append(this.host);
     this.form = this.root.querySelector("form")!;
     this.status = this.root.querySelector("[data-status]")!;
@@ -1111,6 +1127,7 @@ export class VisualNovelSettingsPanel {
                   </label>`).join("")}
                 </fieldset>
                 <p data-sidecar-status role="status" hidden></p>
+                <div data-sidecar-receipt hidden></div>
               </details>
               <label data-check>
                 <input name="sidecarUseForAutofill" type="checkbox">
@@ -2883,11 +2900,92 @@ export class VisualNovelSettingsPanel {
   /* Connections                                                             */
   /* ---------------------------------------------------------------------- */
 
-  setSidecarStatus(message: string): void {
+  setSidecarStatus(message: string, receipt?: import("../../shared/sidecar-receipt.js").SidecarReceipt): void {
     const status = this.root.querySelector<HTMLElement>("[data-sidecar-status]");
-    if (!status) return;
-    status.textContent = message;
-    status.hidden = !message;
+    if (status) {
+      status.textContent = message;
+      status.hidden = !message;
+    }
+    const receiptEl = this.root.querySelector<HTMLElement>("[data-sidecar-receipt]");
+    if (!receiptEl) return;
+    receiptEl.replaceChildren();
+    if (!receipt || !receipt.channels.length) {
+      receiptEl.hidden = true;
+      return;
+    }
+    const labels: Record<string, string> = {
+      storyReferences: "Story references",
+      storyDocuments: "Documents",
+      suppressedDocumentNouns: "Ignored document nouns",
+      npcBeliefs: "Character beliefs",
+      threadUpdates: "Story threads",
+      wardrobeDeltas: "Outfit changes",
+      speechDirections: "Speech directions",
+    };
+    const statusLabels: Record<string, string> = {
+      pending: "Pending",
+      checked_empty: "Checked (no findings)",
+      applied: "Applied",
+      partial: "Partially accepted",
+      invalid: "Invalid",
+      unavailable: "Unavailable",
+      disabled: "Off",
+    };
+    for (const ch of receipt.channels) {
+      if (ch.status === "disabled") continue;
+      const row = document.createElement("div");
+      row.dataset.sidecarChannel = ch.channel;
+      row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;padding:3px 0;";
+      const text = document.createElement("span");
+      const countNote = ch.acceptedCount > 0 ? ` (${ch.acceptedCount})` : "";
+      text.textContent = `${labels[ch.channel] ?? ch.channel}: ${statusLabels[ch.status] ?? ch.status}${countNote}`;
+      row.append(text);
+      if (ch.retryable && ch.channel === "speechDirections" && this.options.onRetrySidecarChannel) {
+        const retryBtn = document.createElement("button");
+        retryBtn.type = "button";
+        retryBtn.textContent = "Retry speech directions";
+        retryBtn.dataset.retrySidecarChannel = ch.channel;
+        retryBtn.onclick = () => {
+          retryBtn.disabled = true;
+          this.options.onRetrySidecarChannel?.(receipt, "speechDirections");
+        };
+        row.append(retryBtn);
+      }
+      receiptEl.append(row);
+    }
+    receiptEl.hidden = receiptEl.childElementCount === 0;
+  }
+
+  setTextFilterPreview(preview: {
+    summary: string;
+    blocks: Array<{ sourceIndex: number; kind: string; reason: string; excerpt: string }>;
+    ruleIssues: string[];
+  }): void {
+    const el = this.root.querySelector<HTMLElement>("[data-text-filter-preview]");
+    if (!el) return;
+    el.replaceChildren();
+    const summaryEl = document.createElement("p");
+    summaryEl.textContent = preview.summary;
+    summaryEl.style.cssText = "margin:6px 0;font-size:12px;font-weight:600;";
+    el.append(summaryEl);
+    if (preview.ruleIssues.length > 0) {
+      const issuesEl = document.createElement("p");
+      issuesEl.textContent = `Rule issues: ${preview.ruleIssues.join(" · ")}`;
+      issuesEl.style.cssText = "margin:4px 0;font-size:12px;color:var(--set-danger-ink);";
+      el.append(issuesEl);
+    }
+    for (const block of preview.blocks.slice(0, 20)) {
+      const row = document.createElement("div");
+      row.dataset.filterPreviewBlock = block.kind;
+      row.style.cssText = "font-size:12px;padding:4px 6px;border-left:2px solid var(--set-border);margin:4px 0;";
+      const head = document.createElement("strong");
+      head.textContent = `[#${block.sourceIndex} · ${block.kind}] ${block.reason}: `;
+      const excerpt = document.createElement("span");
+      excerpt.textContent = block.excerpt;
+      row.append(head, excerpt);
+      el.append(row);
+    }
+    el.hidden = false;
   }
 
   setConnectionCatalog(kind: ConnectionCatalogKind, state: ConnectionCatalogState): void {

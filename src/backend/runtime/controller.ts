@@ -87,6 +87,8 @@ import {readImageLibraryPage} from './image-library.js';
 import {readBranchChronicle} from './branch-chronicle.js';
 import {changeRehearsalPreset} from '../../shared/reader-preferences.js';
 import {approveLocationArt,clearApprovedLocationArt} from './scene-art-index.js';
+import { deriveSidecarReceipt } from "../../shared/sidecar-receipt.js";
+import { previewTextFiltering } from "./filter-preview.js";
 import {
   isUnselectedGreeting,
   needsResolution,
@@ -255,10 +257,20 @@ export function scheduleSplitHorizonLore(
         : selectedStatuses.every(status => status === "unavailable") ? "The latest background request was unavailable. Reading and recognized document quotes remain available."
         : selectedStatuses.some(status => status !== "valid") ? "Some requested background details were missing or invalid in the latest reply."
         : "";
+      const receipt = deriveSidecarReceipt({
+        chatId: params.chatId,
+        messageId: params.turnKey.assistantMessageId,
+        swipeId: Number(params.turnKey.swipeId ?? 0) || 0,
+        sourceFingerprint: params.turnKey.sourceFingerprint,
+        revision: params.turnKey.revision,
+        channels: lore.channels,
+        acceptedCounts: lore.acceptedCounts,
+        notice,
+      });
       spindle.sendToFrontend({
         type: "vn_sidecar_status", chatId: params.chatId, messageId: params.turnKey.assistantMessageId,
         swipeId: Number(params.turnKey.swipeId ?? 0) || 0, revision: params.turnKey.revision,
-        sourceFingerprint: params.turnKey.sourceFingerprint, notice,
+        sourceFingerprint: params.turnKey.sourceFingerprint, notice, receipt,
       }, params.userId);
       if (config.debugLogging) {
         spindle.log.info(`Sidecar channels: ${Object.entries(lore.channels).map(([name, status]) => `${name}=${status}`).join(", ")}`);
@@ -2819,6 +2831,120 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
         imageId: request.imageId,
         mode: request.mode,
         ...(note ? { note } : {}),
+      }, userId);
+      return;
+    }
+    case 'vn_retry_sidecar_channel': {
+      const recordPath = turnPath(request.chatId, request.messageId, request.swipeId);
+      const loaded = await loadTurnRecord(spindle, recordPath, userId).catch(() => null);
+      if (!loaded || loaded.plan.key.assistantMessageId !== request.messageId ||
+          loaded.plan.key.sourceFingerprint !== request.sourceFingerprint ||
+          loaded.plan.key.revision !== request.revision) {
+        throw new Error('This reply is no longer active for a targeted Sidecar retry.');
+      }
+      const config = await loadConfig(spindle, userId);
+      const strippedParagraphs = loaded.plan.paragraphs.map((p) => ({
+        index: p.index,
+        ...(p.sourceIndex !== undefined ? { sourceIndex: p.sourceIndex } : {}),
+        text: stripTextEffectTags(p.text),
+      }));
+      const lore = await extractTurnLoreAsync(spindle, {
+        config,
+        paragraphs: strippedParagraphs,
+        ...(loaded.plan.paragraphSpeakers ? { paragraphSpeakers: loaded.plan.paragraphSpeakers } : {}),
+        onlyChannels: [request.channel],
+        ...(userId ? { userId } : {}),
+      });
+      const channelStatus = lore.channels[request.channel];
+      const succeeded = channelStatus === 'valid' || channelStatus === 'partial';
+      if (succeeded) {
+        await mutateActiveTurnRecord(spindle, request.chatId, recordPath, userId, (current) => {
+          if (current.plan.key.assistantMessageId !== request.messageId ||
+              current.plan.key.sourceFingerprint !== request.sourceFingerprint ||
+              current.plan.key.revision !== request.revision) {
+            return null;
+          }
+          return {
+            ...current,
+            plan: {
+              ...current.plan,
+              speechDirections: lore.speechDirections,
+            },
+          };
+        });
+        spindle.sendToFrontend({
+          type: 'vn_turn_lore_patch',
+          chatId: request.chatId,
+          messageId: request.messageId,
+          swipeId: request.swipeId,
+          sourceFingerprint: request.sourceFingerprint,
+          revision: request.revision,
+          speechDirections: lore.speechDirections,
+        }, userId);
+      }
+      const notice = succeeded
+        ? `Retried ${request.channel}: ${lore.acceptedCounts[request.channel]} cue(s) applied.`
+        : `Retry for ${request.channel} was ${channelStatus}; previous valid results were preserved.`;
+      const receipt = deriveSidecarReceipt({
+        chatId: request.chatId,
+        messageId: request.messageId,
+        swipeId: request.swipeId,
+        sourceFingerprint: request.sourceFingerprint,
+        revision: request.revision,
+        channels: lore.channels,
+        acceptedCounts: lore.acceptedCounts,
+        notice,
+      });
+      spindle.sendToFrontend({
+        type: 'vn_sidecar_status',
+        chatId: request.chatId,
+        messageId: request.messageId,
+        swipeId: request.swipeId,
+        sourceFingerprint: request.sourceFingerprint,
+        revision: request.revision,
+        notice,
+        receipt,
+      }, userId);
+      return;
+    }
+    case 'vn_preview_text_filter': {
+      const chat = await spindle.chats.get(request.chatId, userId).catch(() => null);
+      if (!chat) throw new Error('This chat is unavailable.');
+      const config = await loadConfig(spindle, userId);
+      const messages = await spindle.chat.getMessages(request.chatId).catch(() => []) as NormalizedChatMessage[];
+      const latestMsg = [...messages].reverse().find((m) => !m.is_user && m.content.trim());
+      const rawContent = typeof latestMsg?.content === 'string' ? latestMsg.content : '';
+      if (!rawContent.trim()) {
+        spindle.sendToFrontend({
+          type: 'vn_text_filter_preview',
+          chatId: request.chatId,
+          requestId: request.requestId,
+          summary: 'No assistant reply is available in this chat yet to preview.',
+          currentCounts: { prose: 0, panels: 0, metadata: 0, hidden: 0 },
+          draftCounts: { prose: 0, panels: 0, metadata: 0, hidden: 0 },
+          blocks: [],
+          ruleIssues: [],
+        }, userId);
+        return;
+      }
+      const preview = previewTextFiltering(
+        rawContent,
+        {
+          ignoredTags: config.ignoredTags,
+          displayRegexRules: config.displayRegexRules,
+          smartProseFilter: config.readerPreferences.smartProseFilter,
+        },
+        {
+          ignoredTags: request.ignoredTags,
+          displayRegexRules: request.displayRegexRules,
+          smartProseFilter: config.readerPreferences.smartProseFilter,
+        },
+      );
+      spindle.sendToFrontend({
+        type: 'vn_text_filter_preview',
+        chatId: request.chatId,
+        requestId: request.requestId,
+        ...preview,
       }, userId);
       return;
     }

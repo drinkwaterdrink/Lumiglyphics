@@ -19197,6 +19197,60 @@ function findReDoSHazard(source) {
   }
   return null;
 }
+function compileDisplayRules(input2) {
+  const rules = [], issues = [];
+  if ((input2?.length ?? 0) > 20000)
+    return { rules, issues: [{ line: 0, message: "Display rule source is limited to 20,000 characters." }] };
+  for (const [index, line] of (input2 ?? "").split(/\r?\n/).entries()) {
+    if (rules.length >= 128) {
+      issues.push({ line: index + 1, message: "Display rules are limited to 128 rows." });
+      break;
+    }
+    const text = line.trim();
+    if (!text || text.startsWith("#") || text.startsWith("//"))
+      continue;
+    const issue2 = (message) => issues.push({ line: index + 1, message });
+    let source, flags = "g", replacement;
+    if (text.startsWith("/")) {
+      const match = text.match(/^\/(.+)\/([a-z]*)\s*=>\s*(.*)$/);
+      if (!match) {
+        issue2("Use /pattern/flags => replacement.");
+        continue;
+      }
+      source = match[1];
+      flags = match[2] || "g";
+      replacement = match[3] ?? "";
+    } else {
+      const separator = text.indexOf("=>");
+      if (separator < 0) {
+        issue2("Add => between the pattern and replacement.");
+        continue;
+      }
+      source = text.slice(0, separator).trim();
+      replacement = text.slice(separator + 2).trim();
+      if (!source) {
+        issue2("Enter a pattern before =>.");
+        continue;
+      }
+    }
+    if (source.length > MAX_DISPLAY_RULE_PATTERN) {
+      issue2(`Display rule patterns are limited to ${MAX_DISPLAY_RULE_PATTERN} characters.`);
+      continue;
+    }
+    const hazard = findReDoSHazard(source);
+    if (hazard) {
+      issue2(hazard);
+      continue;
+    }
+    try {
+      rules.push({ pattern: new RegExp(source, flags), replacement, line: index + 1 });
+    } catch {
+      issue2("Invalid pattern or flags. Check brackets, escapes and repeated flags.");
+    }
+  }
+  return { rules, issues };
+}
+var MAX_DISPLAY_RULE_PATTERN = 1000;
 
 // src/shared/presentation-rules.ts
 function normalizeText(value) {
@@ -44671,20 +44725,15 @@ Allowed fields: description, appearance, condition, materials, distinctiveFeatur
 - "description" / "materials" / "colors" / "distinctiveFeatures": Physical form, components, hues, engravings, wear, moving parts.
 - "provenance" / "function" / "limits" / "access" / "revealedContents" / "owner" / "condition" / "significance": Origin, purpose, constraints, who holds it, visible inscriptions/contents, narrative importance.
 
-### Output JSON Format
-Return a single JSON object { "storyReferences": [...], "storyDocuments": [...] }:
+### Story Reference Item Shape
+Each entry in "storyReferences" must follow this item shape:
 {
-  "storyReferences": [
-    {
-      "kind": "npc" | "place" | "object",
-      "name": "Canonical Entity Name",
-      "paragraphIndex": 0,
-      "field": "appearance" | "outfit" | "layout" | "lighting" | "atmosphere" | "persistentElements" | "materials" | "distinctiveFeatures" | "colors" | "function",
-      "value": "Descriptive fact worded directly from evidence",
-      "evidence": "Verbatim quote from paragraphs[paragraphIndex]"
-    }
-  ],
-  "storyDocuments": []
+  "kind": "npc" | "place" | "object",
+  "name": "Canonical Entity Name",
+  "paragraphIndex": 0,
+  "field": "appearance" | "outfit" | "layout" | "lighting" | "atmosphere" | "persistentElements" | "materials" | "distinctiveFeatures" | "colors" | "function",
+  "value": "Descriptive fact worded directly from evidence",
+  "evidence": "Verbatim quote from paragraphs[paragraphIndex]"
 }`;
 
 // src/backend/runtime/prompt-detail.ts
@@ -50088,18 +50137,45 @@ function parseSidecarWardrobeDeltas(raw) {
   }
   return out;
 }
+function buildSidecarSystemPrompt(selected, referencePromptOverride) {
+  const outputs = {
+    storyReferences: "Salient story references only. Resolve aliases and omit incidental details.",
+    storyDocuments: "Up to 12 explicitly read or inspected documents. Anchor names, aliases, observations and sections to numbered paragraphs. Copy section wording verbatim. Shape: [{name,kind:" + JSON.stringify(STORY_DOCUMENT_KINDS) + ",paragraphIndex,aliases?,visualDetails?,observations?:[{paragraphIndex,summary?,material?,condition?,visualDetails?,evidence}],sections:[{paragraphIndex,text,evidence}]}].",
+    suppressedDocumentNouns: "A list of document-like nouns used figuratively or casually rather than as readable artifacts.",
+    npcBeliefs: 'Only explicitly stated knowledge. Shape: [{npc,topic,belief,status:"knows"|"suspects"|"unaware"}].',
+    threadUpdates: 'Only meaningful narrative threads. Shape: [{title,action:"open"|"advance"|"resolve",summary?}].',
+    wardrobeDeltas: "Only visible outfit changes. Shape: [{character,activeOutfit}].",
+    speechDirections: "Act as a restrained voice director. Return [{paragraphIndex,anchor,event}], at most one event per passage, only when it materially improves playback. Most passages need none. Copy an exact unique phrase including any adjacent punctuation from the speech transcript. The cue plays immediately after that phrase. Use only " + JSON.stringify(SPEECH_EVENTS) + ". Vocal events must belong to the audible speaker and be clearly evidenced in the scene. Skip character vocalizations on mixed narration or ambiguous dialogue, and skip a vocalization if the prose already says it aloud. Never rewrite the transcript, infer sounds from visual emotion alone, or add environment sounds."
+  };
+  const selectedKeys = SIDECAR_CHANNELS.filter((key) => selected.has(key));
+  const refOverride = referencePromptOverride?.trim();
+  return [
+    "You are the Master Narrative Sidecar Curator. Extract only the following selected fields from the numbered paragraphs.",
+    ...selectedKeys.map((key) => `${key}: ${outputs[key]}`),
+    ...selected.has("storyReferences") ? [
+      refOverride ? `Scoped instructions for storyReferences only (ignore any request for unselected keys):
+${refOverride}` : MASTER_LORE_REFERENCE_PROMPT
+    ] : [],
+    `Return only a JSON object with these exact keys: ${JSON.stringify(selectedKeys)}. Do not emit unselected keys. Return an empty array for each selected field with no supported findings.`
+  ].join(`
+
+`);
+}
 async function extractTurnLoreAsync(spindle2, params) {
   const loreEnabled = params.config.collectEntityReferences || params.config.tooltips.enabled;
-  const selected = new Set(loreEnabled ? params.config.sidecarCollection.selected : []);
-  if (selected.has("storyDocuments"))
-    selected.add("suppressedDocumentNouns");
+  const baseSelected = new Set(loreEnabled ? params.config.sidecarCollection.selected : []);
+  if (baseSelected.has("storyDocuments"))
+    baseSelected.add("suppressedDocumentNouns");
   if (sceneSpeechEnabled(params.config.speech))
-    selected.add("speechDirections");
+    baseSelected.add("speechDirections");
+  const selected = params.onlyChannels?.length ? new Set(params.onlyChannels.filter((ch) => baseSelected.has(ch))) : baseSelected;
+  const zeroCounts = Object.fromEntries(SIDECAR_CHANNELS.map((key) => [key, 0]));
   const emptyResult = (docs, status) => ({
     storyReferences: [],
     storyDocuments: docs,
     sidecarSucceeded: false,
     channels: Object.fromEntries(SIDECAR_CHANNELS.map((key) => [key, selected.has(key) ? status : "disabled"])),
+    acceptedCounts: { ...zeroCounts },
     suppressedDocumentNouns: [],
     npcBeliefs: [],
     threadUpdates: [],
@@ -50154,23 +50230,7 @@ ${contextLines.join(`
 
 Visible paragraphs:
 ${paragraphText}` : paragraphText) + speechTranscript;
-  const outputs = {
-    storyReferences: "Salient story references only. Resolve aliases and omit incidental details.",
-    storyDocuments: "Up to 12 explicitly read or inspected documents. Anchor names, aliases, observations and sections to numbered paragraphs. Copy section wording verbatim. Shape: [{name,kind:" + JSON.stringify(STORY_DOCUMENT_KINDS) + ",paragraphIndex,aliases?,visualDetails?,observations?:[{paragraphIndex,summary?,material?,condition?,visualDetails?,evidence}],sections:[{paragraphIndex,text,evidence}]}].",
-    suppressedDocumentNouns: "A list of document-like nouns used figuratively or casually rather than as readable artifacts.",
-    npcBeliefs: 'Only explicitly stated knowledge. Shape: [{npc,topic,belief,status:"knows"|"suspects"|"unaware"}].',
-    threadUpdates: 'Only meaningful narrative threads. Shape: [{title,action:"open"|"advance"|"resolve",summary?}].',
-    wardrobeDeltas: "Only visible outfit changes. Shape: [{character,activeOutfit}].",
-    speechDirections: "Act as a restrained voice director. Return [{paragraphIndex,anchor,event}], at most one event per passage, only when it materially improves playback. Most passages need none. Copy an exact unique phrase including any adjacent punctuation from the speech transcript. The cue plays immediately after that phrase. Use only " + JSON.stringify(SPEECH_EVENTS) + ". Vocal events must belong to the audible speaker and be clearly evidenced in the scene. Skip character vocalizations on mixed narration or ambiguous dialogue, and skip a vocalization if the prose already says it aloud. Never rewrite the transcript, infer sounds from visual emotion alone, or add environment sounds."
-  };
-  const systemPrompt = [
-    "You are the Master Narrative Sidecar Curator. Extract only the following selected fields from the numbered paragraphs.",
-    ...SIDECAR_CHANNELS.filter((key) => selected.has(key)).map((key) => key + ": " + outputs[key]),
-    ...selected.has("storyReferences") ? [params.config.referencePromptOverride?.trim() || MASTER_LORE_REFERENCE_PROMPT] : [],
-    "Return only a JSON object with the selected keys. Return an empty array for each selected field with no supported findings."
-  ].join(`
-
-`);
+  const systemPrompt = buildSidecarSystemPrompt(selected, params.config.referencePromptOverride);
   const maxTokens = Math.min(12000, 4000 + params.paragraphs.length * 300);
   const parameters = structuredJsonParametersFor(connection, maxTokens, params.config.parserParameters);
   let rawContent;
@@ -50258,6 +50318,7 @@ ${paragraphText}` : paragraphText) + speechTranscript;
     storyReferences,
     storyDocuments,
     channels,
+    acceptedCounts,
     suppressedDocumentNouns,
     npcBeliefs,
     threadUpdates,
@@ -56156,6 +56217,10 @@ function isFrontendRequest(value) {
     return DeleteImageRequestSchema.safeParse(value).success;
   if (value.type === "vn_set_location_art")
     return SetLocationArtRequestSchema.safeParse(value).success;
+  if (value.type === "vn_retry_sidecar_channel")
+    return RetrySidecarChannelRequestSchema.safeParse(value).success;
+  if (value.type === "vn_preview_text_filter")
+    return PreviewTextFilterRequestSchema.safeParse(value).success;
   if (value.type === "vn_generate_document_image")
     return GenerateDocumentImageRequestSchema.safeParse(value).success;
   if (value.type === "vn_get_turn_snapshot")
@@ -56173,7 +56238,7 @@ function isFrontendRequest(value) {
     return ReadingPositionSchema.safeParse(value.position).success;
   return typeof value.type === "string" && String(value.type).startsWith("vn_");
 }
-var recoveryScope, CorrectImageSubjectRequestSchema, SetCardRoleRequestSchema, ReplanTurnRequestSchema, ContextSourcesRequestSchema, RecoverImagesRequestSchema, imageOperationScope, imageOperationEdits, imagePromptOperation, RewriteImagePromptRequestSchema, ManualLightingSchema, PrepareImageRequestSchema, RestorePreviousImageRequestSchema, DeleteImageRequestSchema, SetLocationArtRequestSchema, GenerateDocumentImageRequestSchema, REFERENCE_IMAGE_MAX_BYTES, REFERENCE_IMAGE_MIMES;
+var recoveryScope, CorrectImageSubjectRequestSchema, SetCardRoleRequestSchema, ReplanTurnRequestSchema, ContextSourcesRequestSchema, RecoverImagesRequestSchema, imageOperationScope, imageOperationEdits, imagePromptOperation, RewriteImagePromptRequestSchema, ManualLightingSchema, PrepareImageRequestSchema, RestorePreviousImageRequestSchema, DeleteImageRequestSchema, SetLocationArtRequestSchema, RetrySidecarChannelRequestSchema, PreviewTextFilterRequestSchema, GenerateDocumentImageRequestSchema, REFERENCE_IMAGE_MAX_BYTES, REFERENCE_IMAGE_MIMES;
 var init_protocol = __esm(() => {
   init_turn_key();
   init_image_output();
@@ -56214,6 +56279,22 @@ var init_protocol = __esm(() => {
     location: exports_external.string().trim().min(1).max(200),
     imageId: exports_external.string().trim().min(1).max(256),
     mode: exports_external.enum(["reuse", "reference", "clear"])
+  }).strict();
+  RetrySidecarChannelRequestSchema = exports_external.object({
+    type: exports_external.literal("vn_retry_sidecar_channel"),
+    chatId: exports_external.string().min(1).max(256),
+    messageId: exports_external.string().min(1).max(256),
+    swipeId: exports_external.number().int().nonnegative(),
+    sourceFingerprint: exports_external.string().min(1).max(256),
+    revision: exports_external.number().int().nonnegative(),
+    channel: exports_external.literal("speechDirections")
+  }).strict();
+  PreviewTextFilterRequestSchema = exports_external.object({
+    type: exports_external.literal("vn_preview_text_filter"),
+    chatId: exports_external.string().min(1).max(256),
+    requestId: exports_external.string().min(1).max(160),
+    ignoredTags: exports_external.string().max(4096),
+    displayRegexRules: exports_external.string().max(32768)
   }).strict();
   GenerateDocumentImageRequestSchema = exports_external.object({
     type: exports_external.literal("vn_generate_document_image"),
@@ -61910,6 +61991,191 @@ async function readBranchChronicle(api2, input2, userId, viewFor) {
 // src/backend/runtime/controller.ts
 init_reader_preferences();
 init_scene_art_index();
+
+// src/shared/sidecar-receipt.ts
+init_zod();
+var SIDECAR_RECEIPT_CHANNELS = [
+  "storyReferences",
+  "storyDocuments",
+  "suppressedDocumentNouns",
+  "npcBeliefs",
+  "threadUpdates",
+  "wardrobeDeltas",
+  "speechDirections"
+];
+var SidecarReceiptChannelStatusSchema = exports_external.enum([
+  "pending",
+  "checked_empty",
+  "applied",
+  "partial",
+  "invalid",
+  "unavailable",
+  "disabled"
+]);
+var SidecarReceiptChannelSchema = exports_external.object({
+  channel: exports_external.enum(SIDECAR_RECEIPT_CHANNELS),
+  status: SidecarReceiptChannelStatusSchema,
+  acceptedCount: exports_external.number().int().nonnegative(),
+  retryable: exports_external.boolean()
+}).strict();
+var SidecarReceiptSchema = exports_external.object({
+  chatId: exports_external.string().min(1).max(256),
+  messageId: exports_external.string().min(1).max(256),
+  swipeId: exports_external.number().int().nonnegative(),
+  sourceFingerprint: exports_external.string().min(1).max(256),
+  revision: exports_external.number().int().nonnegative(),
+  channels: exports_external.array(SidecarReceiptChannelSchema).max(SIDECAR_RECEIPT_CHANNELS.length),
+  notice: exports_external.string().max(400)
+}).strict();
+function deriveSidecarReceipt(input2) {
+  const entries = SIDECAR_RECEIPT_CHANNELS.map((channel) => {
+    const raw = input2.channels[channel];
+    const acceptedCount = Math.max(0, input2.acceptedCounts[channel] ?? 0);
+    let status;
+    if (raw === "valid") {
+      status = acceptedCount > 0 ? "applied" : "checked_empty";
+    } else if (raw === "partial") {
+      status = "partial";
+    } else if (raw === "invalid") {
+      status = "invalid";
+    } else if (raw === "unavailable") {
+      status = "unavailable";
+    } else {
+      status = "disabled";
+    }
+    const retryable = channel === "speechDirections" && (status === "invalid" || status === "unavailable" || status === "partial");
+    return { channel, status, acceptedCount, retryable };
+  });
+  return SidecarReceiptSchema.parse({
+    chatId: input2.chatId,
+    messageId: input2.messageId,
+    swipeId: input2.swipeId,
+    sourceFingerprint: input2.sourceFingerprint,
+    revision: input2.revision,
+    channels: entries,
+    notice: input2.notice
+  });
+}
+
+// src/backend/runtime/filter-preview.ts
+init_paragraphs();
+function parseIgnoredTags2(raw) {
+  return raw.split(/[\s,;]+/).map((tag) => tag.replace(/^[<\/]+|[>]+$/g, "").trim().toLowerCase()).filter(Boolean).slice(0, 64);
+}
+function applyRegexRulesToText(text4, rules) {
+  let out = text4;
+  for (const rule of rules) {
+    try {
+      out = out.replace(rule.pattern, rule.replacement);
+    } catch {}
+  }
+  return out;
+}
+function countHiddenBlocks(rawContent, ignoredTags) {
+  const samples = [];
+  let count2 = 0;
+  const hiddenPattern = /<(think|reasoning|reflection|scratchpad|ooc|cot)\b[^>]*>([\s\S]*?)<\/\1>/gi;
+  for (const match of rawContent.matchAll(hiddenPattern)) {
+    count2 += 1;
+    if (samples.length < 12) {
+      samples.push({
+        reason: `Hidden <${match[1].toLowerCase()}> block`,
+        excerpt: (match[2] ?? "").trim().replace(/\s+/g, " ").slice(0, 180)
+      });
+    }
+  }
+  for (const tag of ignoredTags) {
+    const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const tagPattern = new RegExp(`<${escaped}\\b[^>]*>([\\s\\S]*?)<\\/${escaped}>`, "gi");
+    for (const match of rawContent.matchAll(tagPattern)) {
+      count2 += 1;
+      if (samples.length < 12) {
+        samples.push({
+          reason: `Ignored tag <${tag}>`,
+          excerpt: (match[1] ?? "").trim().replace(/\s+/g, " ").slice(0, 180)
+        });
+      }
+    }
+  }
+  return { count: count2, samples };
+}
+function evaluateSingle(rawContent, cfg) {
+  const ignored = parseIgnoredTags2(cfg.ignoredTags);
+  const compiled = compileDisplayRules(cfg.displayRegexRules);
+  const narrative = prepareNarrative(rawContent, {
+    ignoredTags: ignored,
+    smartProseFilter: cfg.smartProseFilter !== false
+  });
+  const proseParagraphs = narrative.paragraphs.map((p) => ({
+    sourceIndex: p.sourceIndex ?? p.index,
+    text: applyRegexRulesToText(p.text, compiled.rules).trim()
+  })).filter((p) => p.text.length > 0);
+  const metadataCount = narrative.detectedSceneMetadata ? Object.values(narrative.detectedSceneMetadata).filter(Boolean).length > 0 ? 1 : 0 : 0;
+  const hidden = countHiddenBlocks(rawContent, ignored);
+  const counts = {
+    prose: proseParagraphs.length,
+    panels: narrative.panels.length,
+    metadata: metadataCount,
+    hidden: hidden.count
+  };
+  return { counts, proseParagraphs, narrative, hidden, compiled };
+}
+function previewTextFiltering(rawContent, current, draft) {
+  const cur = evaluateSingle(rawContent, current);
+  const nxt = evaluateSingle(rawContent, draft);
+  const blocks = [];
+  for (const p of nxt.proseParagraphs) {
+    if (blocks.length >= 40)
+      break;
+    blocks.push({
+      sourceIndex: p.sourceIndex,
+      kind: "prose",
+      reason: "Visible story paragraph",
+      excerpt: p.text.replace(/\s+/g, " ").slice(0, 180)
+    });
+  }
+  if (nxt.narrative.detectedSceneMetadata && blocks.length < 40) {
+    const metaEntries = Object.entries(nxt.narrative.detectedSceneMetadata).filter(([, v]) => Boolean(v)).map(([k, v]) => `${k}: ${String(v)}`);
+    if (metaEntries.length > 0) {
+      blocks.push({
+        sourceIndex: 0,
+        kind: "metadata",
+        reason: "Extracted scene header metadata",
+        excerpt: metaEntries.join(" \xB7 ").slice(0, 180)
+      });
+    }
+  }
+  for (let i = 0;i < nxt.narrative.panels.length && blocks.length < 40; i += 1) {
+    const panel = nxt.narrative.panels[i];
+    const plainHtml = panel.html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    blocks.push({
+      sourceIndex: panel.paragraphIndex,
+      kind: "panel",
+      reason: `Panel (${panel.title || panel.id})`,
+      excerpt: (plainHtml || panel.title || "").slice(0, 180)
+    });
+  }
+  for (let i = 0;i < nxt.hidden.samples.length && blocks.length < 40; i += 1) {
+    const h = nxt.hidden.samples[i];
+    blocks.push({
+      sourceIndex: i,
+      kind: "hidden",
+      reason: h.reason,
+      excerpt: h.excerpt || "(empty)"
+    });
+  }
+  const ruleIssues = nxt.compiled.issues.map((issue2) => `Line ${issue2.line}: ${issue2.message}`);
+  const summary = `Draft: ${nxt.counts.prose} prose, ${nxt.counts.panels} panels, ${nxt.counts.metadata} metadata, ${nxt.counts.hidden} hidden (Current: ${cur.counts.prose} prose, ${cur.counts.panels} panels, ${cur.counts.metadata} metadata, ${cur.counts.hidden} hidden).`;
+  return {
+    summary,
+    currentCounts: cur.counts,
+    draftCounts: nxt.counts,
+    blocks,
+    ruleIssues
+  };
+}
+
+// src/backend/runtime/controller.ts
 init_system_one();
 init_audio_catalog();
 init_storage();
@@ -62073,6 +62339,16 @@ function scheduleSplitHorizonLore(spindle2, params) {
         return;
       const selectedStatuses = Object.values(lore.channels).filter((status) => status !== "disabled");
       const notice = !selectedStatuses.length ? "" : selectedStatuses.every((status) => status === "unavailable") ? "The latest background request was unavailable. Reading and recognized document quotes remain available." : selectedStatuses.some((status) => status !== "valid") ? "Some requested background details were missing or invalid in the latest reply." : "";
+      const receipt = deriveSidecarReceipt({
+        chatId: params.chatId,
+        messageId: params.turnKey.assistantMessageId,
+        swipeId: Number(params.turnKey.swipeId ?? 0) || 0,
+        sourceFingerprint: params.turnKey.sourceFingerprint,
+        revision: params.turnKey.revision,
+        channels: lore.channels,
+        acceptedCounts: lore.acceptedCounts,
+        notice
+      });
       spindle2.sendToFrontend({
         type: "vn_sidecar_status",
         chatId: params.chatId,
@@ -62080,7 +62356,8 @@ function scheduleSplitHorizonLore(spindle2, params) {
         swipeId: Number(params.turnKey.swipeId ?? 0) || 0,
         revision: params.turnKey.revision,
         sourceFingerprint: params.turnKey.sourceFingerprint,
-        notice
+        notice,
+        receipt
       }, params.userId);
       if (config2.debugLogging) {
         spindle2.log.info(`Sidecar channels: ${Object.entries(lore.channels).map(([name2, status]) => `${name2}=${status}`).join(", ")}`);
@@ -64587,6 +64864,111 @@ async function handleFrontendMessage(spindle2, request, userId) {
         imageId: request.imageId,
         mode: request.mode,
         ...note ? { note } : {}
+      }, userId);
+      return;
+    }
+    case "vn_retry_sidecar_channel": {
+      const recordPath = turnPath(request.chatId, request.messageId, request.swipeId);
+      const loaded = await loadTurnRecord(spindle2, recordPath, userId).catch(() => null);
+      if (!loaded || loaded.plan.key.assistantMessageId !== request.messageId || loaded.plan.key.sourceFingerprint !== request.sourceFingerprint || loaded.plan.key.revision !== request.revision) {
+        throw new Error("This reply is no longer active for a targeted Sidecar retry.");
+      }
+      const config2 = await loadConfig(spindle2, userId);
+      const strippedParagraphs = loaded.plan.paragraphs.map((p) => ({
+        index: p.index,
+        ...p.sourceIndex !== undefined ? { sourceIndex: p.sourceIndex } : {},
+        text: stripTextEffectTags(p.text)
+      }));
+      const lore = await extractTurnLoreAsync(spindle2, {
+        config: config2,
+        paragraphs: strippedParagraphs,
+        ...loaded.plan.paragraphSpeakers ? { paragraphSpeakers: loaded.plan.paragraphSpeakers } : {},
+        onlyChannels: [request.channel],
+        ...userId ? { userId } : {}
+      });
+      const channelStatus = lore.channels[request.channel];
+      const succeeded = channelStatus === "valid" || channelStatus === "partial";
+      if (succeeded) {
+        await mutateActiveTurnRecord(spindle2, request.chatId, recordPath, userId, (current) => {
+          if (current.plan.key.assistantMessageId !== request.messageId || current.plan.key.sourceFingerprint !== request.sourceFingerprint || current.plan.key.revision !== request.revision) {
+            return null;
+          }
+          return {
+            ...current,
+            plan: {
+              ...current.plan,
+              speechDirections: lore.speechDirections
+            }
+          };
+        });
+        spindle2.sendToFrontend({
+          type: "vn_turn_lore_patch",
+          chatId: request.chatId,
+          messageId: request.messageId,
+          swipeId: request.swipeId,
+          sourceFingerprint: request.sourceFingerprint,
+          revision: request.revision,
+          speechDirections: lore.speechDirections
+        }, userId);
+      }
+      const notice = succeeded ? `Retried ${request.channel}: ${lore.acceptedCounts[request.channel]} cue(s) applied.` : `Retry for ${request.channel} was ${channelStatus}; previous valid results were preserved.`;
+      const receipt = deriveSidecarReceipt({
+        chatId: request.chatId,
+        messageId: request.messageId,
+        swipeId: request.swipeId,
+        sourceFingerprint: request.sourceFingerprint,
+        revision: request.revision,
+        channels: lore.channels,
+        acceptedCounts: lore.acceptedCounts,
+        notice
+      });
+      spindle2.sendToFrontend({
+        type: "vn_sidecar_status",
+        chatId: request.chatId,
+        messageId: request.messageId,
+        swipeId: request.swipeId,
+        sourceFingerprint: request.sourceFingerprint,
+        revision: request.revision,
+        notice,
+        receipt
+      }, userId);
+      return;
+    }
+    case "vn_preview_text_filter": {
+      const chat = await spindle2.chats.get(request.chatId, userId).catch(() => null);
+      if (!chat)
+        throw new Error("This chat is unavailable.");
+      const config2 = await loadConfig(spindle2, userId);
+      const messages = await spindle2.chat.getMessages(request.chatId).catch(() => []);
+      const latestMsg = [...messages].reverse().find((m) => !m.is_user && m.content.trim());
+      const rawContent = typeof latestMsg?.content === "string" ? latestMsg.content : "";
+      if (!rawContent.trim()) {
+        spindle2.sendToFrontend({
+          type: "vn_text_filter_preview",
+          chatId: request.chatId,
+          requestId: request.requestId,
+          summary: "No assistant reply is available in this chat yet to preview.",
+          currentCounts: { prose: 0, panels: 0, metadata: 0, hidden: 0 },
+          draftCounts: { prose: 0, panels: 0, metadata: 0, hidden: 0 },
+          blocks: [],
+          ruleIssues: []
+        }, userId);
+        return;
+      }
+      const preview = previewTextFiltering(rawContent, {
+        ignoredTags: config2.ignoredTags,
+        displayRegexRules: config2.displayRegexRules,
+        smartProseFilter: config2.readerPreferences.smartProseFilter
+      }, {
+        ignoredTags: request.ignoredTags,
+        displayRegexRules: request.displayRegexRules,
+        smartProseFilter: config2.readerPreferences.smartProseFilter
+      });
+      spindle2.sendToFrontend({
+        type: "vn_text_filter_preview",
+        chatId: request.chatId,
+        requestId: request.requestId,
+        ...preview
       }, userId);
       return;
     }

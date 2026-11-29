@@ -54,6 +54,22 @@ export const SetLocationArtRequestSchema = z.object({
   imageId: z.string().trim().min(1).max(256),
   mode: z.enum(["reuse", "reference", "clear"]),
 }).strict();
+export const RetrySidecarChannelRequestSchema = z.object({
+  type: z.literal("vn_retry_sidecar_channel"),
+  chatId: z.string().min(1).max(256),
+  messageId: z.string().min(1).max(256),
+  swipeId: z.number().int().nonnegative(),
+  sourceFingerprint: z.string().min(1).max(256),
+  revision: z.number().int().nonnegative(),
+  channel: z.literal("speechDirections"),
+}).strict();
+export const PreviewTextFilterRequestSchema = z.object({
+  type: z.literal("vn_preview_text_filter"),
+  chatId: z.string().min(1).max(256),
+  requestId: z.string().min(1).max(160),
+  ignoredTags: z.string().max(4096),
+  displayRegexRules: z.string().max(32768),
+}).strict();
 export const GenerateDocumentImageRequestSchema = z.object({
   type: z.literal("vn_generate_document_image"),
   chatId: z.string().min(1).max(200),
@@ -75,6 +91,8 @@ export type FrontendRequest =
   | z.infer<typeof RehearsalRequestSchema>
   | z.infer<typeof DeleteImageRequestSchema>
   | z.infer<typeof SetLocationArtRequestSchema>
+  | z.infer<typeof RetrySidecarChannelRequestSchema>
+  | z.infer<typeof PreviewTextFilterRequestSchema>
   | GenerateDocumentImageRequest
   | z.infer<typeof CastGalleryRequestSchema>
   | z.infer<typeof CastArtRequestSchema>
@@ -301,7 +319,8 @@ export type BackendResponse =
   }
   | { type: "vn_turn"; turn: TurnView }
   | { type: "vn_choice_saved"; chatId: string; requestId: string; generationError?: string }
-  | { type: "vn_sidecar_status"; chatId: string; messageId: string; swipeId: number; sourceFingerprint: string; revision: number; notice: string }
+  | { type: "vn_sidecar_status"; chatId: string; messageId: string; swipeId: number; sourceFingerprint: string; revision: number; notice: string; receipt?: import("./shared/sidecar-receipt.js").SidecarReceipt }
+  | { type: "vn_text_filter_preview"; chatId: string; requestId: string; summary: string; currentCounts: { prose: number; panels: number; metadata: number; hidden: number }; draftCounts: { prose: number; panels: number; metadata: number; hidden: number }; blocks: Array<{ sourceIndex: number; kind: "prose" | "metadata" | "panel" | "hidden"; reason: string; excerpt: string }>; ruleIssues: string[] }
   | { type: "vn_turn_lore_patch"; chatId: string; messageId: string; swipeId: number; sourceFingerprint: string; revision: number; presentation?: ReaderPresentation; referenceHistory?: ReferenceHistory; speechDirections?: TurnView["speechDirections"] }
   | { type: "vn_turn_snapshot"; chatId: string; messageId: string; swipeId: number; turn: TurnView | null; requestId?: string }
   | {type:'vn_reference_history_invalidated';chatId:string}
@@ -372,6 +391,8 @@ export function isFrontendRequest(value: unknown): value is FrontendRequest {
   if ((value as {type?:unknown}).type === "vn_set_card_role") return SetCardRoleRequestSchema.safeParse(value).success;
   if ((value as {type?:unknown}).type === "vn_delete_image") return DeleteImageRequestSchema.safeParse(value).success;
   if ((value as {type?:unknown}).type === "vn_set_location_art") return SetLocationArtRequestSchema.safeParse(value).success;
+  if ((value as {type?:unknown}).type === "vn_retry_sidecar_channel") return RetrySidecarChannelRequestSchema.safeParse(value).success;
+  if ((value as {type?:unknown}).type === "vn_preview_text_filter") return PreviewTextFilterRequestSchema.safeParse(value).success;
   if ((value as {type?:unknown}).type === "vn_generate_document_image") return GenerateDocumentImageRequestSchema.safeParse(value).success;
   if ((value as { type?: unknown }).type === "vn_get_turn_snapshot") return z.object({ type: z.literal("vn_get_turn_snapshot"), chatId: z.string().min(1).max(128), messageId: z.string().min(1).max(128), swipeId: z.number().int().min(0).optional(), requestId: z.string().min(1).max(128).optional() }).strict().safeParse(value).success;
   if ((value as { type?: unknown }).type === "vn_submit" && "choiceScope" in value) {

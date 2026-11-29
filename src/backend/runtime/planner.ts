@@ -2949,6 +2949,7 @@ function sidecarChannelStatuses(status: SidecarChannelStatus): Record<SidecarCha
 
 export interface SidecarCuratorResult {
   channels: Record<SidecarChannel, SidecarChannelStatus>;
+  acceptedCounts: Record<SidecarChannel, number>;
   storyReferences: ReturnType<typeof normalizeStoryReferences>;
   storyDocuments: ReturnType<typeof normalizeStoryDocuments>;
   sidecarSucceeded: boolean;
@@ -3006,6 +3007,36 @@ function parseSidecarWardrobeDeltas(raw: unknown): SidecarWardrobeDelta[] {
   return out;
 }
 
+export function buildSidecarSystemPrompt(
+  selected: ReadonlySet<SidecarChannel>,
+  referencePromptOverride?: string,
+): string {
+  const outputs: Record<SidecarChannel, string> = {
+    storyReferences: "Salient story references only. Resolve aliases and omit incidental details.",
+    storyDocuments: "Up to 12 explicitly read or inspected documents. Anchor names, aliases, observations and sections to numbered paragraphs. Copy section wording verbatim. Shape: [{name,kind:"
+      + JSON.stringify(STORY_DOCUMENT_KINDS) + ",paragraphIndex,aliases?,visualDetails?,observations?:[{paragraphIndex,summary?,material?,condition?,visualDetails?,evidence}],sections:[{paragraphIndex,text,evidence}]}].",
+    suppressedDocumentNouns: "A list of document-like nouns used figuratively or casually rather than as readable artifacts.",
+    npcBeliefs: 'Only explicitly stated knowledge. Shape: [{npc,topic,belief,status:"knows"|"suspects"|"unaware"}].',
+    threadUpdates: 'Only meaningful narrative threads. Shape: [{title,action:"open"|"advance"|"resolve",summary?}].',
+    wardrobeDeltas: "Only visible outfit changes. Shape: [{character,activeOutfit}].",
+    speechDirections: "Act as a restrained voice director. Return [{paragraphIndex,anchor,event}], at most one event per passage, only when it materially improves playback. Most passages need none. Copy an exact unique phrase including any adjacent punctuation from the speech transcript. The cue plays immediately after that phrase. Use only " + JSON.stringify(SPEECH_EVENTS) + ". Vocal events must belong to the audible speaker and be clearly evidenced in the scene. Skip character vocalizations on mixed narration or ambiguous dialogue, and skip a vocalization if the prose already says it aloud. Never rewrite the transcript, infer sounds from visual emotion alone, or add environment sounds.",
+  };
+  const selectedKeys = SIDECAR_CHANNELS.filter((key) => selected.has(key));
+  const refOverride = referencePromptOverride?.trim();
+  return [
+    "You are the Master Narrative Sidecar Curator. Extract only the following selected fields from the numbered paragraphs.",
+    ...selectedKeys.map((key) => `${key}: ${outputs[key]}`),
+    ...(selected.has("storyReferences")
+      ? [
+          refOverride
+            ? `Scoped instructions for storyReferences only (ignore any request for unselected keys):\n${refOverride}`
+            : MASTER_LORE_REFERENCE_PROMPT,
+        ]
+      : []),
+    `Return only a JSON object with these exact keys: ${JSON.stringify(selectedKeys)}. Do not emit unselected keys. Return an empty array for each selected field with no supported findings.`,
+  ].join("\n\n");
+}
+
 export async function extractTurnLoreAsync(
   spindle: SpindleAPI,
   params: {
@@ -3019,19 +3050,25 @@ export async function extractTurnLoreAsync(
     openDocumentTitles?: readonly string[];
     paragraphSpeakers?: readonly (string | null)[];
     sourceIndexes?: readonly number[];
+    onlyChannels?: readonly SidecarChannel[];
     userId?: string;
     signal?: AbortSignal;
   },
 ): Promise<SidecarCuratorResult> {
   const loreEnabled = params.config.collectEntityReferences || params.config.tooltips.enabled;
-  const selected = new Set<string>(loreEnabled ? params.config.sidecarCollection.selected : []);
-  if (selected.has("storyDocuments")) selected.add("suppressedDocumentNouns");
-  if (sceneSpeechEnabled(params.config.speech)) selected.add("speechDirections");
+  const baseSelected = new Set<SidecarChannel>(loreEnabled ? params.config.sidecarCollection.selected : []);
+  if (baseSelected.has("storyDocuments")) baseSelected.add("suppressedDocumentNouns");
+  if (sceneSpeechEnabled(params.config.speech)) baseSelected.add("speechDirections");
+  const selected = params.onlyChannels?.length
+    ? new Set<SidecarChannel>(params.onlyChannels.filter((ch) => baseSelected.has(ch)))
+    : baseSelected;
+  const zeroCounts = Object.fromEntries(SIDECAR_CHANNELS.map((key) => [key, 0])) as Record<SidecarChannel, number>;
   const emptyResult = (docs: ReturnType<typeof normalizeStoryDocuments>, status: SidecarChannelStatus): SidecarCuratorResult => ({
     storyReferences: [],
     storyDocuments: docs,
     sidecarSucceeded: false,
     channels: Object.fromEntries(SIDECAR_CHANNELS.map(key => [key, selected.has(key) ? status : "disabled"])) as SidecarCuratorResult["channels"],
+    acceptedCounts: { ...zeroCounts },
     suppressedDocumentNouns: [],
     npcBeliefs: [],
     threadUpdates: [],
@@ -3078,22 +3115,7 @@ export async function extractTurnLoreAsync(
     ? `Context hints (disambiguation only — extract ONLY facts explicitly stated in the numbered paragraphs below):\n${contextLines.join("\n")}\n\nVisible paragraphs:\n${paragraphText}`
     : paragraphText) + speechTranscript;
 
-  const outputs: Record<SidecarChannel, string> = {
-    storyReferences: "Salient story references only. Resolve aliases and omit incidental details.",
-    storyDocuments: "Up to 12 explicitly read or inspected documents. Anchor names, aliases, observations and sections to numbered paragraphs. Copy section wording verbatim. Shape: [{name,kind:"
-      + JSON.stringify(STORY_DOCUMENT_KINDS) + ",paragraphIndex,aliases?,visualDetails?,observations?:[{paragraphIndex,summary?,material?,condition?,visualDetails?,evidence}],sections:[{paragraphIndex,text,evidence}]}].",
-    suppressedDocumentNouns: "A list of document-like nouns used figuratively or casually rather than as readable artifacts.",
-    npcBeliefs: 'Only explicitly stated knowledge. Shape: [{npc,topic,belief,status:"knows"|"suspects"|"unaware"}].',
-    threadUpdates: 'Only meaningful narrative threads. Shape: [{title,action:"open"|"advance"|"resolve",summary?}].',
-    wardrobeDeltas: "Only visible outfit changes. Shape: [{character,activeOutfit}].",
-    speechDirections: "Act as a restrained voice director. Return [{paragraphIndex,anchor,event}], at most one event per passage, only when it materially improves playback. Most passages need none. Copy an exact unique phrase including any adjacent punctuation from the speech transcript. The cue plays immediately after that phrase. Use only " + JSON.stringify(SPEECH_EVENTS) + ". Vocal events must belong to the audible speaker and be clearly evidenced in the scene. Skip character vocalizations on mixed narration or ambiguous dialogue, and skip a vocalization if the prose already says it aloud. Never rewrite the transcript, infer sounds from visual emotion alone, or add environment sounds.",
-  };
-  const systemPrompt = [
-    "You are the Master Narrative Sidecar Curator. Extract only the following selected fields from the numbered paragraphs.",
-    ...SIDECAR_CHANNELS.filter(key => selected.has(key)).map(key => key + ": " + outputs[key]),
-    ...(selected.has("storyReferences") ? [params.config.referencePromptOverride?.trim() || MASTER_LORE_REFERENCE_PROMPT] : []),
-    "Return only a JSON object with the selected keys. Return an empty array for each selected field with no supported findings.",
-  ].join("\n\n");
+  const systemPrompt = buildSidecarSystemPrompt(selected, params.config.referencePromptOverride);
 
   const maxTokens = Math.min(12000, 4000 + params.paragraphs.length * 300);
   const parameters = structuredJsonParametersFor(connection, maxTokens, params.config.parserParameters);
@@ -3186,7 +3208,7 @@ export async function extractTurnLoreAsync(
       ? "invalid" : acceptedCounts[key] < raw.length ? "partial" : "valid";
   }
   return {
-    storyReferences, storyDocuments, channels, suppressedDocumentNouns, npcBeliefs, threadUpdates, wardrobeDeltas, speechDirections,
+    storyReferences, storyDocuments, channels, acceptedCounts, suppressedDocumentNouns, npcBeliefs, threadUpdates, wardrobeDeltas, speechDirections,
     sidecarSucceeded: Object.values(channels).some(status => status === "valid" || status === "partial"),
   };
 }

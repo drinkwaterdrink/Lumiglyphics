@@ -25759,6 +25759,22 @@ var SetLocationArtRequestSchema = exports_external.object({
   imageId: exports_external.string().trim().min(1).max(256),
   mode: exports_external.enum(["reuse", "reference", "clear"])
 }).strict();
+var RetrySidecarChannelRequestSchema = exports_external.object({
+  type: exports_external.literal("vn_retry_sidecar_channel"),
+  chatId: exports_external.string().min(1).max(256),
+  messageId: exports_external.string().min(1).max(256),
+  swipeId: exports_external.number().int().nonnegative(),
+  sourceFingerprint: exports_external.string().min(1).max(256),
+  revision: exports_external.number().int().nonnegative(),
+  channel: exports_external.literal("speechDirections")
+}).strict();
+var PreviewTextFilterRequestSchema = exports_external.object({
+  type: exports_external.literal("vn_preview_text_filter"),
+  chatId: exports_external.string().min(1).max(256),
+  requestId: exports_external.string().min(1).max(160),
+  ignoredTags: exports_external.string().max(4096),
+  displayRegexRules: exports_external.string().max(32768)
+}).strict();
 var GenerateDocumentImageRequestSchema = exports_external.object({
   type: exports_external.literal("vn_generate_document_image"),
   chatId: exports_external.string().min(1).max(200),
@@ -53487,20 +53503,15 @@ Allowed fields: description, appearance, condition, materials, distinctiveFeatur
 - "description" / "materials" / "colors" / "distinctiveFeatures": Physical form, components, hues, engravings, wear, moving parts.
 - "provenance" / "function" / "limits" / "access" / "revealedContents" / "owner" / "condition" / "significance": Origin, purpose, constraints, who holds it, visible inscriptions/contents, narrative importance.
 
-### Output JSON Format
-Return a single JSON object { "storyReferences": [...], "storyDocuments": [...] }:
+### Story Reference Item Shape
+Each entry in "storyReferences" must follow this item shape:
 {
-  "storyReferences": [
-    {
-      "kind": "npc" | "place" | "object",
-      "name": "Canonical Entity Name",
-      "paragraphIndex": 0,
-      "field": "appearance" | "outfit" | "layout" | "lighting" | "atmosphere" | "persistentElements" | "materials" | "distinctiveFeatures" | "colors" | "function",
-      "value": "Descriptive fact worded directly from evidence",
-      "evidence": "Verbatim quote from paragraphs[paragraphIndex]"
-    }
-  ],
-  "storyDocuments": []
+  "kind": "npc" | "place" | "object",
+  "name": "Canonical Entity Name",
+  "paragraphIndex": 0,
+  "field": "appearance" | "outfit" | "layout" | "lighting" | "atmosphere" | "persistentElements" | "materials" | "distinctiveFeatures" | "colors" | "function",
+  "value": "Descriptive fact worded directly from evidence",
+  "evidence": "Verbatim quote from paragraphs[paragraphIndex]"
 }`;
 var MASTER_CHARACTER_DNA_PROMPT = `You are the Master Anatomical & Visual DNA Extraction Engine.
 Your mission is to establish precise visual DNA for ONE target character based on story evidence.
@@ -53553,6 +53564,8 @@ function renderAdvancedRoutes({ group, find, more, pageLink }) {
             <section data-workspace-page="filtering">${group("Text filtering", `
               <label data-field ${find("Ignored tags", "status inventory hide strip blocks filter")}><span>Ignored tags</span><input name="ignoredTags" type="text" placeholder="status, stats, system, inventory" /><small>Comma-separated tag names. Removes the whole matching block from dialogue and image planning.</small>${more("For example status, inventory, WORLD_VOICE. Multiline blocks are removed too. Recognized status blocks stay available as plain-text cards in Panels. The chat message is not edited.")}</label>
               <label data-field ${find("Display regex rules", "regex replace formatting dialogue pattern")}><span>Display regex rules</span><textarea name="displayRegexRules" spellcheck="false" placeholder="/§([^§]+)§/g => <em class=&quot;vn-transmission&quot;>$1</em>"></textarea><small>One rule per line: <code>/pattern/flags =&gt; replacement</code>. Dialogue formatting only.</small>${more("<code>pattern =&gt; replacement</code> also works. An empty replacement hides a match from dialogue, not from image planning. Only safe inline formatting renders here. For full HTML/SVG cards, open Panels in the novel view.")}</label>
+              <div data-actions><button type="button" data-try-text-filter>Try on this reply</button></div>
+              <div data-text-filter-preview hidden aria-live="polite"></div>
             `, { id: "filtering", apply: true })}</section>
             <section data-workspace-page="parameters">${group("Models and parameters", `
               <div data-row>
@@ -57919,6 +57932,20 @@ class VisualNovelSettingsPanel {
     const body2 = document.createElement("div");
     body2.innerHTML = this.template();
     this.root.append(style, ...Array.from(body2.childNodes));
+    const tryFilterBtn = this.root.querySelector("[data-try-text-filter]");
+    if (tryFilterBtn) {
+      tryFilterBtn.addEventListener("click", () => {
+        const previewEl = this.root.querySelector("[data-text-filter-preview]");
+        if (previewEl) {
+          previewEl.hidden = false;
+          previewEl.textContent = "Previewing on the latest reply…";
+        }
+        this.options.onPreviewTextFilter?.({
+          ignoredTags: this.control("ignoredTags").value,
+          displayRegexRules: this.control("displayRegexRules").value
+        });
+      });
+    }
     options.mount.append(this.host);
     this.form = this.root.querySelector("form");
     this.status = this.root.querySelector("[data-status]");
@@ -58490,6 +58517,7 @@ class VisualNovelSettingsPanel {
                   </label>`).join("")}
                 </fieldset>
                 <p data-sidecar-status role="status" hidden></p>
+                <div data-sidecar-receipt hidden></div>
               </details>
               <label data-check>
                 <input name="sidecarUseForAutofill" type="checkbox">
@@ -60517,12 +60545,90 @@ More invalid rows follow.` : ""}` : result.rules.length ? `${result.rules.length
     };
     tick();
   }
-  setSidecarStatus(message) {
+  setSidecarStatus(message, receipt) {
     const status = this.root.querySelector("[data-sidecar-status]");
-    if (!status)
+    if (status) {
+      status.textContent = message;
+      status.hidden = !message;
+    }
+    const receiptEl = this.root.querySelector("[data-sidecar-receipt]");
+    if (!receiptEl)
       return;
-    status.textContent = message;
-    status.hidden = !message;
+    receiptEl.replaceChildren();
+    if (!receipt || !receipt.channels.length) {
+      receiptEl.hidden = true;
+      return;
+    }
+    const labels2 = {
+      storyReferences: "Story references",
+      storyDocuments: "Documents",
+      suppressedDocumentNouns: "Ignored document nouns",
+      npcBeliefs: "Character beliefs",
+      threadUpdates: "Story threads",
+      wardrobeDeltas: "Outfit changes",
+      speechDirections: "Speech directions"
+    };
+    const statusLabels = {
+      pending: "Pending",
+      checked_empty: "Checked (no findings)",
+      applied: "Applied",
+      partial: "Partially accepted",
+      invalid: "Invalid",
+      unavailable: "Unavailable",
+      disabled: "Off"
+    };
+    for (const ch of receipt.channels) {
+      if (ch.status === "disabled")
+        continue;
+      const row = document.createElement("div");
+      row.dataset.sidecarChannel = ch.channel;
+      row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;padding:3px 0;";
+      const text = document.createElement("span");
+      const countNote = ch.acceptedCount > 0 ? ` (${ch.acceptedCount})` : "";
+      text.textContent = `${labels2[ch.channel] ?? ch.channel}: ${statusLabels[ch.status] ?? ch.status}${countNote}`;
+      row.append(text);
+      if (ch.retryable && ch.channel === "speechDirections" && this.options.onRetrySidecarChannel) {
+        const retryBtn = document.createElement("button");
+        retryBtn.type = "button";
+        retryBtn.textContent = "Retry speech directions";
+        retryBtn.dataset.retrySidecarChannel = ch.channel;
+        retryBtn.onclick = () => {
+          retryBtn.disabled = true;
+          this.options.onRetrySidecarChannel?.(receipt, "speechDirections");
+        };
+        row.append(retryBtn);
+      }
+      receiptEl.append(row);
+    }
+    receiptEl.hidden = receiptEl.childElementCount === 0;
+  }
+  setTextFilterPreview(preview) {
+    const el = this.root.querySelector("[data-text-filter-preview]");
+    if (!el)
+      return;
+    el.replaceChildren();
+    const summaryEl = document.createElement("p");
+    summaryEl.textContent = preview.summary;
+    summaryEl.style.cssText = "margin:6px 0;font-size:12px;font-weight:600;";
+    el.append(summaryEl);
+    if (preview.ruleIssues.length > 0) {
+      const issuesEl = document.createElement("p");
+      issuesEl.textContent = `Rule issues: ${preview.ruleIssues.join(" · ")}`;
+      issuesEl.style.cssText = "margin:4px 0;font-size:12px;color:var(--set-danger-ink);";
+      el.append(issuesEl);
+    }
+    for (const block of preview.blocks.slice(0, 20)) {
+      const row = document.createElement("div");
+      row.dataset.filterPreviewBlock = block.kind;
+      row.style.cssText = "font-size:12px;padding:4px 6px;border-left:2px solid var(--set-border);margin:4px 0;";
+      const head = document.createElement("strong");
+      head.textContent = `[#${block.sourceIndex} · ${block.kind}] ${block.reason}: `;
+      const excerpt = document.createElement("span");
+      excerpt.textContent = block.excerpt;
+      row.append(head, excerpt);
+      el.append(row);
+    }
+    el.hidden = false;
   }
   setConnectionCatalog(kind, state) {
     this.connectionStates[kind] = state;
@@ -65602,7 +65708,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.30-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.31-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -78996,6 +79102,22 @@ function setupVisualNovelFrontend(baseContext) {
     onCastVoice: (name2) => speechSettings?.prepareCharacter(name2),
     onCastArt: (chatId2, requestId, action2) => ctx.sendToBackend({ type: "vn_cast_art", version: 1, chatId: chatId2, requestId, ...action2 }),
     onLocationArt: (chatId2, requestId, action2) => ctx.sendToBackend({ type: "vn_location_art", version: 1, chatId: chatId2, requestId, ...action2 }),
+    onRetrySidecarChannel: (receipt, channel) => ctx.sendToBackend({
+      type: "vn_retry_sidecar_channel",
+      chatId: receipt.chatId,
+      messageId: receipt.messageId,
+      swipeId: receipt.swipeId,
+      sourceFingerprint: receipt.sourceFingerprint,
+      revision: receipt.revision,
+      channel
+    }),
+    onPreviewTextFilter: (draft) => ctx.sendToBackend({
+      type: "vn_preview_text_filter",
+      chatId: chatId(),
+      requestId: createUiId(),
+      ignoredTags: draft.ignoredTags,
+      displayRegexRules: draft.displayRegexRules
+    }),
     onRefreshContextSources: (chatId2, requestId) => ctx.sendToBackend({ type: "vn_get_context_sources", chatId: chatId2, requestId }),
     mount: settingsHandle?.root ?? stage.panelMount,
     onOpenPreview: () => activate(),
@@ -79840,7 +79962,13 @@ function setupVisualNovelFrontend(baseContext) {
     }
     if (type === "vn_sidecar_status" && message.type === "vn_sidecar_status") {
       if (turn && turn.chatId === message.chatId && turn.messageId === message.messageId && turn.swipeId === message.swipeId && turn.sourceFingerprint === message.sourceFingerprint && turn.revision === message.revision) {
-        settingsPanel?.setSidecarStatus(message.notice);
+        settingsPanel?.setSidecarStatus(message.notice, message.receipt);
+      }
+      return;
+    }
+    if (type === "vn_text_filter_preview" && message.type === "vn_text_filter_preview") {
+      if (message.chatId === chatId()) {
+        settingsPanel?.setTextFilterPreview(message);
       }
       return;
     }

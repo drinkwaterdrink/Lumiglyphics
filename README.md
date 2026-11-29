@@ -153,6 +153,8 @@ In `0.2.29-beta.185`, Art Studio adds per-person ensemble slot repair (preservin
 
 In `0.2.30-beta.185`, Smart Framing (`Settings → Images → Generated image shape`) selects scene-aware output ratios while honoring explicit overrides and model capabilities, Scene Rehearsal adds Phone (`9:16`) / Wide (`16:9`) caption previews and per-image display crop focal points (`stageCrops`) with zero image calls, Image Library adds **Use as the look for this place** (**Reuse this image** / **Reference for a new shot**), the **Auto-read & TTS** stage button now triggers speech playback directly when speech is enabled, and scene preparation displays a live elapsed timer with an expandable **Under the hood · Progress & reasoning** panel.
 
+In `0.2.31-beta.185`, the Sidecar prompt builder eliminates the references-only `storyDocuments` contract conflict and scopes reference overrides strictly to `storyReferences`, **Connections → Sidecar** displays per-reply channel receipts (`Applied`, `Checked (no findings)`, `Partially accepted`, `Invalid`, `Unavailable`) with a targeted **Retry speech directions** action that preserves other channels, and **Advanced → Text filtering** adds **Try on this reply** to dry-run `ignoredTags` and `displayRegexRules` against the latest reply without mutating chat history or calling any model.
+
 The build writes `dist/backend.js` and `dist/frontend.js`, referenced by `spindle.json`. Lumiglyphics has a separate installation identifier and storage from Cue. Run one visual novel extension at a time during host testing.
 
 ## Test in Lumiverse

@@ -1268,6 +1268,22 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     onCastVoice:name=>speechSettings?.prepareCharacter(name),
     onCastArt:(chatId,requestId,action)=>ctx.sendToBackend({type:'vn_cast_art',version:1,chatId,requestId,...action}),
     onLocationArt:(chatId,requestId,action)=>ctx.sendToBackend({type:'vn_location_art',version:1,chatId,requestId,...action}),
+    onRetrySidecarChannel: (receipt, channel) => ctx.sendToBackend({
+      type: "vn_retry_sidecar_channel",
+      chatId: receipt.chatId,
+      messageId: receipt.messageId,
+      swipeId: receipt.swipeId,
+      sourceFingerprint: receipt.sourceFingerprint,
+      revision: receipt.revision,
+      channel,
+    }),
+    onPreviewTextFilter: (draft) => ctx.sendToBackend({
+      type: "vn_preview_text_filter",
+      chatId: chatId(),
+      requestId: createUiId(),
+      ignoredTags: draft.ignoredTags,
+      displayRegexRules: draft.displayRegexRules,
+    }),
     onRefreshContextSources:(chatId,requestId)=>ctx.sendToBackend({type:"vn_get_context_sources",chatId,requestId}),
     mount: settingsHandle?.root ?? stage.panelMount,
     onOpenPreview: () => activate(),
@@ -1946,7 +1962,13 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     if (type === "vn_sidecar_status" && message.type === "vn_sidecar_status") {
       if (turn && turn.chatId === message.chatId && turn.messageId === message.messageId &&
           turn.swipeId === message.swipeId && turn.sourceFingerprint === message.sourceFingerprint && turn.revision === message.revision) {
-        settingsPanel?.setSidecarStatus(message.notice);
+        settingsPanel?.setSidecarStatus(message.notice, message.receipt);
+      }
+      return;
+    }
+    if (type === "vn_text_filter_preview" && message.type === "vn_text_filter_preview") {
+      if (message.chatId === chatId()) {
+        settingsPanel?.setTextFilterPreview(message);
       }
       return;
     }

@@ -128,20 +128,15 @@ Allowed fields: description, appearance, condition, materials, distinctiveFeatur
 - "description" / "materials" / "colors" / "distinctiveFeatures": Physical form, components, hues, engravings, wear, moving parts.
 - "provenance" / "function" / "limits" / "access" / "revealedContents" / "owner" / "condition" / "significance": Origin, purpose, constraints, who holds it, visible inscriptions/contents, narrative importance.
 
-### Output JSON Format
-Return a single JSON object { "storyReferences": [...], "storyDocuments": [...] }:
+### Story Reference Item Shape
+Each entry in "storyReferences" must follow this item shape:
 {
-  "storyReferences": [
-    {
-      "kind": "npc" | "place" | "object",
-      "name": "Canonical Entity Name",
-      "paragraphIndex": 0,
-      "field": "appearance" | "outfit" | "layout" | "lighting" | "atmosphere" | "persistentElements" | "materials" | "distinctiveFeatures" | "colors" | "function",
-      "value": "Descriptive fact worded directly from evidence",
-      "evidence": "Verbatim quote from paragraphs[paragraphIndex]"
-    }
-  ],
-  "storyDocuments": []
+  "kind": "npc" | "place" | "object",
+  "name": "Canonical Entity Name",
+  "paragraphIndex": 0,
+  "field": "appearance" | "outfit" | "layout" | "lighting" | "atmosphere" | "persistentElements" | "materials" | "distinctiveFeatures" | "colors" | "function",
+  "value": "Descriptive fact worded directly from evidence",
+  "evidence": "Verbatim quote from paragraphs[paragraphIndex]"
 }`;
 
 export const MASTER_CHARACTER_DNA_PROMPT = `You are the Master Anatomical & Visual DNA Extraction Engine.
