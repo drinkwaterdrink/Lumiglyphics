@@ -172,6 +172,33 @@ test("pulls Character DNA for non-primary characters and resolves diminutives li
   // Both should have their visual traits pulled from Character DNA instead of empty or bare names!
   assert.match(brief.subjects, /Bob:.*auburn.*grey/);
   assert.match(brief.subjects, /Detective Vane:.*raven black.*emerald/);
+  assert.equal(brief.ensemblePreparation?.length, 2);
+  assert.equal(brief.ensemblePreparation?.[0]?.rosterId, "robert-vance");
+  assert.equal(brief.ensemblePreparation?.[0]?.appearanceSource, "curated DNA");
+  assert.equal(brief.ensemblePreparation?.[0]?.sourceScope, "character folio");
+  assert.equal(brief.ensemblePreparation?.[1]?.rosterId, "marseline");
+});
+
+test("ensemblePreparation prioritizes manual slot correction only for the repaired slot", () => {
+  const config = normalizeConfig({ defaultImageTemplateId: "ensemble" });
+  const brief = buildVisualBrief(
+    config,
+    scene,
+    {
+      ...cue,
+      imageTemplate: resolveImageTemplate(config).template,
+      ensembleSubjects: [
+        { slotId: "slot-0", name: "Marseline", appearance: "blonde hair, blue eyes" },
+        { slotId: "slot-1", name: "Mira", appearance: "silver hair, green eyes", attire: "velvet cloak", appearanceSource: "manual slot correction", attireSource: "manual slot correction", sourceScope: "this picture" }
+      ]
+    },
+    { Mira: "old black hair, brown eyes" }
+  );
+  assert.equal(brief.ensemblePreparation?.[0]?.appearanceSource, "picture cue");
+  assert.equal(brief.ensemblePreparation?.[1]?.appearanceSource, "manual slot correction");
+  assert.equal(brief.ensemblePreparation?.[1]?.attireSource, "manual slot correction");
+  assert.equal(brief.ensemblePreparation?.[1]?.sourceScope, "this picture");
+  assert.match(brief.subjects, /Mira: silver hair, green eyes; wearing velvet cloak/);
 });
 
 test('character with locked DNA generates locked DNA identitySource and passes ImagePromptMetadataSchema', () => {

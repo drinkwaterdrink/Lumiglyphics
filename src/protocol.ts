@@ -27,7 +27,7 @@ import type { ImageRequestEdits, ImageRequestRecord } from "./shared/image-revie
 import type { ImageDiagnostic } from './shared/image-diagnostics.js';
 
 const recoveryScope={version:z.literal(1),chatId:z.string().min(1).max(200),messageId:z.string().min(1).max(200),swipeId:z.number().int().min(0),sourceFingerprint:z.string().min(1).max(200),requestId:z.string().min(1).max(100)};
-export const CorrectImageSubjectRequestSchema=z.object({type:z.literal('vn_correct_image_subject'),...recoveryScope,jobId:z.string().min(1).max(200),templateId:z.string().min(1).max(100).optional(),subject:SubjectCorrectionSchema}).strict();
+export const CorrectImageSubjectRequestSchema=z.object({type:z.literal('vn_correct_image_subject'),...recoveryScope,jobId:z.string().min(1).max(200),reviewRequestId:z.string().min(1).max(100).optional(),templateId:z.string().min(1).max(100).optional(),subject:SubjectCorrectionSchema}).strict();
 export const SetCardRoleRequestSchema=z.object({type:z.literal('vn_set_card_role'),...recoveryScope,role:CardRoleSchema}).strict();
 export const ReplanTurnRequestSchema=z.object({type:z.literal('vn_replan_turn'),...recoveryScope}).strict();
 export const ContextSourcesRequestSchema = z.object({type:z.literal("vn_get_context_sources"),chatId:z.string().min(1).max(256),requestId:z.string().min(1).max(100)}).strict();
@@ -188,6 +188,7 @@ export type AssetView = {
   source?: "cache";
   previousImage?: boolean;
   previousVersions?: ImageVersionView[];
+  currentSummary?: import('./shared/image-version-history.js').ImageVersionSummary;
 };
 
 export type AudioCueView = {
@@ -217,7 +218,7 @@ export type TurnView = {
   presentation?: ReaderPresentation;
   cardRole?: CardRole;
   cardRoleAvailable?: boolean;
-  subjectCandidates?: Array<{name:string;appearance:string}>;
+  subjectCandidates?: Array<{name:string;appearance:string;rosterId?:string;aliases?:string[];attire?:string;source?:string}>;
   chatId: string;
   messageId: string;
   swipeId: number;

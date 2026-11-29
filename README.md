@@ -149,6 +149,8 @@ In `0.2.26-beta.185`, open **Settings → Images → Pictures per reply** and tu
 
 In the TTS menu, turn on **Show speech tags** and play a passage. The reader shows the exact tag used for the current request or cached take. The Sidecar can choose a cue after the reply appears. Voice Reader uses plain speech if you press Play before the cue is available and can use the cue when you play again. The displayed word highlight estimates position from media time.
 
+In `0.2.29-beta.185`, Art Studio adds per-person ensemble slot repair (preserving other slots and drafts, with roster disambiguation and in-place held-gate repair), structured image-version differences (`Model`, `Route`, `Output`, `References`, `Camera`, `Cast`, `Wardrobe`), and **Open in Studio** from History without triggering generation or restore calls.
+
 The build writes `dist/backend.js` and `dist/frontend.js`, referenced by `spindle.json`. Lumiglyphics has a separate installation identifier and storage from Cue. Run one visual novel extension at a time during host testing.
 
 ## Test in Lumiverse

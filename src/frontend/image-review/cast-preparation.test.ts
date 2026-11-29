@@ -20,3 +20,16 @@ test('missing sources and omitted subject tokens are explicit rather than inferr
  const environment=structuredClone(record);environment.imagePromptMetadata!.brief.subjectMode='none';
  expect(castPreparation(environment).rows).toEqual([]);
 });
+test('ensemblePreparation renders per-person slot rows and legacy ensemble offers scoped reprepare',()=>{
+ const ens=structuredClone(record);
+ ens.imagePromptMetadata!.brief.subjectMode='ensemble';
+ ens.imagePromptMetadata!.brief.subjectPreparation={name:'Named ensemble',identity:'',identitySource:'ensemble snapshot',attire:null,attireSource:'not supplied',direction:'',shortened:false,subjectsInPositive:true,subjectsInNegative:false};
+ const legacyView=castPreparation(ens);
+ expect(legacyView.notes.join(' ')).toContain('scoped reprepare');
+ ens.imagePromptMetadata!.brief.ensemblePreparation=[
+  {slotId:'slot-0',slotIndex:0,rosterId:'mira-1',name:'Mira',appearanceSource:'locked DNA',attireSource:'picture cue',sourceScope:'character folio',appearance:'silver hair, blue eyes',attire:'blue coat',finalWording:'Mira: silver hair, blue eyes; wearing blue coat',shortened:false},
+ ];
+ const detailed=castPreparation(ens);
+ expect(detailed.rows.find(r=>r.label==='Slot 1 · Mira')?.value).toContain('locked DNA');
+ expect(detailed.rows.find(r=>r.label==='Slot 1 · Mira')?.value).toContain('silver hair, blue eyes');
+});

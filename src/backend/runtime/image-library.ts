@@ -4,6 +4,7 @@ import {ImageLibraryArchiveSchema,ImageLibraryPageSchema,ImageLibraryRequestSche
 import type {StoredTurnRecord} from './storage.js';
 import {fingerprintForMessage} from './planner.js';
 import {safeImageHistory} from './image-review.js';
+import {normalizeImageVersionHistory} from '../../shared/image-version-history.js';
 import {dnaNameKey} from '../../shared/character-dna.js';
 import {sanitizeDisplayCharacterName} from '../../shared/card-role.js';
 
@@ -35,6 +36,23 @@ function collect(record:StoredTurnRecord):SavedLibraryImage[]{
    ...(characters.length?{characters}:{}),...(caption?{caption}:{}),
    ...(request?{prompt:request.prompt,negativePrompt:request.negativePrompt,model:request.model,provider:request.provider}:{})});
   if(parsed.success)entries.push(parsed.data);
+ }
+ for(const [jobId,versions] of Object.entries(normalizeImageVersionHistory(record.previousVersions))){
+  const job=record.jobs.find(j=>j.jobId===jobId);if(!job)continue;
+  const cue=[...record.plan.visualCues,...(record.plan.cacheCues??[])].find(c=>c.assetJobId===jobId);
+  const scene=cue?record.plan.scenes.find(s=>s.sceneId===cue.sceneId):undefined;
+  const characters=cueCharacters(cue,scene);
+  for(const version of versions){
+   if(entries.some(e=>e.imageId===version.imageId&&e.jobId===jobId))continue;
+   const req=record.imageRequests?.find(r=>r.jobId===jobId&&r.state==='approved'&&r.requestId===version.provenance?.requestId);
+   const template=req?.imagePromptMetadata?.template??cue?.imageTemplate;
+   const parsed=SavedLibraryImageSchema.safeParse({key:record.plan.key,imageId:version.imageId,jobId,versionId:version.versionId,paragraphIndex:job.paragraphIndex,createdAt:version.timestamp,excerpt:(record.plan.paragraphs[job.paragraphIndex]?.text??'').slice(0,600),
+    ...(record.source?{rawFingerprint:record.source.rawFingerprint}:{}),role:template?.category==='portrait'?'portrait':template?.category==='environment'?'background':'scene',...(template?{template:template.name}:{}),
+    ...(characters.length?{characters}:{}),
+    ...(version.prompt?{prompt:version.prompt}:{}),...(version.negativePrompt?{negativePrompt:version.negativePrompt}:{}),
+    ...(req?{model:req.model,provider:req.provider}:version.summary?.model||version.summary?.provider?{...(version.summary.model?{model:version.summary.model}:{}),...(version.summary.provider?{provider:version.summary.provider}:{})}:{})});
+   if(parsed.success)entries.push(parsed.data);
+  }
  }
  for(const [jobId,image] of Object.entries(record.previousImages??{})){
   if(entries.some(e=>e.imageId===image.imageId))continue;

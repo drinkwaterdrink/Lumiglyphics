@@ -1894,3 +1894,130 @@ test('six-picture review queue dispatches only the two approved payloads and hon
     expect(latestByJob.get(requests[idx]!.jobId)?.state).toBe('review');
   }
 });
+
+test('held ensemble slot repair updates only the selected slot in-place with zero provider calls and rejects overflow or swapped traits', async () => {
+  const f = generationFixture();
+  const dispatched: Array<{ prompt: string }> = [];
+  f.spindle.imageGen.generate = (async (input: { prompt: string }) => {
+    dispatched.push({ prompt: input.prompt });
+    return { imageId: `img-${dispatched.length}`, imageUrl: `/img-${dispatched.length}`, imageDataUrl: null, model: 'mock', provider: 'mock' };
+  }) as any;
+  const twoParagraphs = [
+    'Mira, Mira Vale, and Lady Mira gather at the conservatory fountain.',
+    'A brass lantern glows beside the marble steps.',
+  ].join('\n\n');
+  f.spindle.chat.getMessages = async () => [{ id: 'assistant-1', role: 'assistant', is_user: false, swipe_id: 0, swipes: [twoParagraphs], name: 'Mira', content: twoParagraphs }] as any;
+  const payload = generationPayload([0, 1]);
+  payload.scenes[0]!.cast = ['Mira', 'Mira Vale', 'Lady Mira'];
+  (payload as any).characters = [
+    { name: 'Mira', description: 'black hair, brown eyes' },
+    { name: 'Mira Vale', description: 'red hair, hazel eyes' },
+    { name: 'Lady Mira', description: 'blonde hair, blue eyes' },
+  ];
+  (payload.cues[0] as any) = {
+    ...payload.cues[0],
+    imageTemplateId: 'ensemble',
+    visibleCharacters: ['Mira', 'Mira Vale', 'Lady Mira'],
+  };
+  f.spindle.generate.raw = async () => ({ content: JSON.stringify(payload) });
+  f.data.set('config.json', {
+    generateImages: true,
+    reviewImages: true,
+    referenceAnchoring: false,
+    dynamicImageTemplates: false,
+    defaultImageTemplateId: 'ensemble',
+    maxImagesPerTurn: 2,
+    imageConcurrency: 2,
+    includeCharacterContext: false,
+    includePersonaContext: false,
+  });
+  registerVisualNovelBackend(f.spindle);
+  await sendState(f.spindle, 'chat', 'ens-user', { viewOpen: true });
+  const saved = () => f.data.get(turnPath('chat', 'assistant-1', 0)) as StoredTurnRecord;
+  await waitFor(() => (saved()?.imageRequests?.filter(r => r.state === 'review').length ?? 0) === 2);
+  const initialReview = saved().imageRequests!.filter(r => r.state === 'review');
+  expect(initialReview).toHaveLength(2);
+  expect(dispatched).toHaveLength(0);
+
+  const ensReq = initialReview[0]!;
+  const otherReq = initialReview[1]!;
+  const scope = {
+    chatId: 'chat',
+    messageId: 'assistant-1',
+    swipeId: 0,
+    sourceFingerprint: saved().plan.key.sourceFingerprint,
+  };
+
+  // Repair the 2nd of 3 similar aliases in-place while the 2nd picture remains held.
+  f.request({
+    type: 'vn_correct_image_subject',
+    version: 1,
+    ...scope,
+    requestId: 'corr-slot-1',
+    jobId: ensReq.jobId,
+    reviewRequestId: ensReq.requestId,
+    templateId: 'ensemble',
+    subject: {
+      kind: 'ensemble_member',
+      slotIndex: 1,
+      slotId: 'slot-1',
+      name: 'Mira Vale',
+      appearance: 'silver hair, emerald eyes',
+      attire: 'emerald coat',
+      saveAppearance: false,
+    },
+  }, 'ens-user');
+
+  await waitFor(() => {
+    const reqs = saved().imageRequests?.filter(r => r.jobId === ensReq.jobId && r.state === 'review') ?? [];
+    return reqs.some(r => r.requestId !== ensReq.requestId && r.prompt.includes('silver hair, emerald eyes'));
+  });
+  expect(dispatched).toHaveLength(0);
+  const afterRepair = saved().imageRequests!.filter(r => r.state === 'review');
+  const repairedEns = afterRepair.find(r => r.jobId === ensReq.jobId)!;
+  const untouchedOther = afterRepair.find(r => r.jobId === otherReq.jobId)!;
+  expect(repairedEns.prompt).toContain('Mira (black hair, brown eyes)');
+  expect(repairedEns.prompt).toContain('Mira Vale (silver hair, emerald eyes');
+  expect(repairedEns.prompt).toContain('Lady Mira (blonde hair, blue eyes)');
+  expect(untouchedOther.requestId).toBe(otherReq.requestId);
+  expect(untouchedOther.prompt).toBe(otherReq.prompt);
+
+  // Swapped traits in an edit are rejected while keeping the held draft intact.
+  f.request({
+    type: 'vn_image_review',
+    ...scope,
+    jobId: ensReq.jobId,
+    requestId: repairedEns.requestId,
+    action: 'preview',
+    edits: {
+      prompt: repairedEns.prompt.replace(
+        /black hair, brown eyes|blonde hair, blue eyes/g,
+        m => m === 'black hair, brown eyes' ? 'blonde hair, blue eyes' : 'black hair, brown eyes'
+      ),
+    },
+  }, 'ens-user');
+  await waitFor(() => f.sent.some((m: any) => m.type === 'vn_error' && String(m.error).includes('cast')));
+  expect(saved().imageRequests!.find(r => r.requestId === repairedEns.requestId)?.state).toBe('review');
+
+  // Budget overflow on strict slot repair retains the previous held draft.
+  f.request({
+    type: 'vn_correct_image_subject',
+    version: 1,
+    ...scope,
+    requestId: 'corr-overflow',
+    jobId: ensReq.jobId,
+    reviewRequestId: repairedEns.requestId,
+    templateId: 'ensemble',
+    subject: {
+      kind: 'ensemble_member',
+      slotIndex: 1,
+      slotId: 'slot-1',
+      name: 'everyone',
+      appearance: 'silver hair, emerald eyes',
+      saveAppearance: false,
+    },
+  }, 'ens-user');
+  await waitFor(() => f.sent.filter((m: any) => m.type === 'vn_error').length >= 2);
+  expect(saved().imageRequests!.find(r => r.requestId === repairedEns.requestId)?.state).toBe('review');
+  expect(dispatched).toHaveLength(0);
+});

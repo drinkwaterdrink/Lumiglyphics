@@ -120,6 +120,8 @@ export type RebuildOptions = {
   reframe?: boolean | undefined;
   relight?: boolean | undefined;
   lockContinuity?: boolean | undefined;
+  correctedCue?: import("../../shared/contracts.js").VisualCue | undefined;
+  strictProtection?: boolean | undefined;
   manualLighting?: {
     lightingMood?: string | undefined;
     keyLightDirection?: string | undefined;
@@ -227,7 +229,11 @@ export class ImageReviewGate {
     try {
       const rebuilt = await item.rebuild(templateId, options);
       if (item.signal.aborted) throw aborted("Image request cancelled during template preparation.");
-      const request = compactImageRequest(structuredClone(rebuilt.request));
+      const request = options?.strictProtection ? structuredClone(rebuilt.request) : compactImageRequest(structuredClone(rebuilt.request));
+      if (options?.strictProtection) {
+        assertPromptLengths(request.prompt, request.negativePrompt, request.promptProfile);
+        assertEnsembleAppearance(request.ensembleCast, request.prompt, request.parameters?.characterTags);
+      }
       const record = reviewRecord(item.record.jobId, item.record.paragraphIndex, request, rebuilt.metadata, true);
       retired=true;
       await this.onRecord({ ...original.record, state: "cancelled" });

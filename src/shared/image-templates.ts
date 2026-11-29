@@ -37,10 +37,26 @@ export const SubjectPreparationSchema=z.object({
   direction:z.string().max(1000),shortened:z.boolean(),
   subjectsInPositive:z.boolean(),subjectsInNegative:z.boolean(),
 }).strict();
+export const EnsembleMemberPreparationSchema=z.object({
+  slotId:z.string().min(1).max(160),
+  slotIndex:z.number().int().min(0).max(15),
+  rosterId:z.string().min(1).max(160).optional(),
+  name:z.string().min(1).max(256),
+  persona:z.boolean().optional(),
+  appearanceSource:z.enum(['manual slot correction','locked DNA','curated DNA','saved appearance','picture cue','continuity','scene context','unavailable']).or(z.string().max(64)),
+  attireSource:z.enum(['manual slot correction','locked DNA','picture cue','active DNA outfit','continuity','not supplied']).or(z.string().max(64)),
+  sourceScope:z.enum(['this picture','this chat','character folio','story scene','unrecorded']).or(z.string().max(64)),
+  appearance:z.string().max(1200),
+  attire:z.string().max(800).nullable(),
+  finalWording:z.string().max(1600),
+  shortened:z.boolean(),
+}).strict();
+export type EnsembleMemberPreparation = z.infer<typeof EnsembleMemberPreparationSchema>;
 export const VisualBriefSchema = z.object({
   scene: z.string().max(4000), subjects: z.string().max(4000), action: z.string().max(4000), composition: z.string().max(1000), lighting: z.string().max(1000),
   subjectMode: z.enum(["one", "none", "ensemble"]), framing: ImageTemplateFramingSchema, referencePolicy: z.enum(["character", "none"]), sources: z.array(z.string().max(300)).max(24), conflicts: z.array(z.string().max(1000)).max(16),
   subjectPreparation:SubjectPreparationSchema.optional(),
+  ensemblePreparation:z.array(EnsembleMemberPreparationSchema).max(16).optional(),
   ensembleCast: z.array(z.object({
     name: z.string().max(256),
     appearance: z.string().max(4000),

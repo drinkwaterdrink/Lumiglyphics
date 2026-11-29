@@ -317,11 +317,14 @@ export class PresentationRulesPanel {
       button.onclick = () => this.applyStarterPack(button.dataset.pack!);
     });
 
-    this.el<HTMLFormElement>('form').oninput = () => {
+    const form = this.el<HTMLFormElement>('form');
+    const onFormChange = () => {
       this.dirty = true;
       this.syncConditionFields();
       this.preview();
     };
+    form.oninput = onFormChange;
+    form.onchange = onFormChange;
 
     this.el<HTMLFormElement>('form').onsubmit = e => {
       e.preventDefault();
@@ -832,7 +835,13 @@ export class PresentationRulesPanel {
     const actionKind = this.el<HTMLSelectElement>('[data-action]').value;
     let then: RuleAction;
     if (actionKind === 'prefer_template') {
-      then = { kind: 'prefer_template', templateId: this.el<HTMLSelectElement>('[data-target]').value };
+      const templateId = this.el<HTMLSelectElement>('[data-target]').value;
+      const targetTemplate = this.config?.imageTemplates.find(t => t.id === templateId);
+      if (targetTemplate && !targetTemplate.enabled) {
+        this.status('Enable the target template before saving this rule.');
+        return null;
+      }
+      then = { kind: 'prefer_template', templateId };
     } else if (actionKind === 'prefer_aspect_ratio') {
       then = { kind: 'prefer_aspect_ratio', ratio: this.el<HTMLSelectElement>('[data-ratio]').value as any };
     } else if (actionKind === 'prefer_cast_mode') {
@@ -876,6 +885,7 @@ export class PresentationRulesPanel {
     const rule = this.draft();
     if (!rule) {
       this.el('[data-preference-preview]').hidden = true;
+      this.el<HTMLButtonElement>('[data-preference-save]').disabled = true;
       return;
     }
     const previewEl = this.el('[data-preference-preview]');

@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {TurnKeySchema} from './contracts.js';
 const id=z.string().min(1).max(256);
 export const SavedLibraryImageSchema=z.object({
- key:TurnKeySchema,imageId:id,jobId:id,paragraphIndex:z.number().int().nonnegative(),
+ key:TurnKeySchema,imageId:id,jobId:id,versionId:id.optional(),paragraphIndex:z.number().int().nonnegative(),
  createdAt:z.string().max(64),excerpt:z.string().max(600),rawFingerprint:id.optional(),
  template:z.string().max(256).optional(),role:z.enum(['scene','background','portrait']).default('scene'),
  characters:z.array(z.string().max(160)).max(24).optional(),caption:z.string().max(300).optional(),

@@ -22005,6 +22005,20 @@ var SubjectPreparationSchema = exports_external.object({
   subjectsInPositive: exports_external.boolean(),
   subjectsInNegative: exports_external.boolean()
 }).strict();
+var EnsembleMemberPreparationSchema = exports_external.object({
+  slotId: exports_external.string().min(1).max(160),
+  slotIndex: exports_external.number().int().min(0).max(15),
+  rosterId: exports_external.string().min(1).max(160).optional(),
+  name: exports_external.string().min(1).max(256),
+  persona: exports_external.boolean().optional(),
+  appearanceSource: exports_external.enum(["manual slot correction", "locked DNA", "curated DNA", "saved appearance", "picture cue", "continuity", "scene context", "unavailable"]).or(exports_external.string().max(64)),
+  attireSource: exports_external.enum(["manual slot correction", "locked DNA", "picture cue", "active DNA outfit", "continuity", "not supplied"]).or(exports_external.string().max(64)),
+  sourceScope: exports_external.enum(["this picture", "this chat", "character folio", "story scene", "unrecorded"]).or(exports_external.string().max(64)),
+  appearance: exports_external.string().max(1200),
+  attire: exports_external.string().max(800).nullable(),
+  finalWording: exports_external.string().max(1600),
+  shortened: exports_external.boolean()
+}).strict();
 var VisualBriefSchema = exports_external.object({
   scene: exports_external.string().max(4000),
   subjects: exports_external.string().max(4000),
@@ -22017,6 +22031,7 @@ var VisualBriefSchema = exports_external.object({
   sources: exports_external.array(exports_external.string().max(300)).max(24),
   conflicts: exports_external.array(exports_external.string().max(1000)).max(16),
   subjectPreparation: SubjectPreparationSchema.optional(),
+  ensemblePreparation: exports_external.array(EnsembleMemberPreparationSchema).max(16).optional(),
   ensembleCast: exports_external.array(exports_external.object({
     name: exports_external.string().max(256),
     appearance: exports_external.string().max(4000),
@@ -22858,7 +22873,17 @@ var VisualCueSchema = exports_external.object({
   presentationRuleTrace: PresentationRuleTraceSchema.optional(),
   visualDescription: exports_external.string().max(4000).optional(),
   visualFocus: exports_external.string().max(1000).optional(),
-  ensembleSubjects: exports_external.array(exports_external.object({ name: exports_external.string().trim().min(1).max(256), appearance: exports_external.string().max(1200), attire: exports_external.string().max(600).optional(), persona: exports_external.boolean().optional() }).strict()).max(16).optional(),
+  ensembleSubjects: exports_external.array(exports_external.object({
+    slotId: exports_external.string().trim().min(1).max(160).optional(),
+    rosterId: exports_external.string().trim().min(1).max(160).optional(),
+    name: exports_external.string().trim().min(1).max(256),
+    appearance: exports_external.string().max(1200),
+    attire: exports_external.string().max(600).optional(),
+    persona: exports_external.boolean().optional(),
+    appearanceSource: exports_external.string().trim().max(64).optional(),
+    attireSource: exports_external.string().trim().max(64).optional(),
+    sourceScope: exports_external.string().trim().max(64).optional()
+  }).strict()).max(16).optional(),
   ensembleOverflow: exports_external.number().int().nonnegative().optional(),
   visualSources: exports_external.array(exports_external.string().max(300)).max(24).optional(),
   trackerStatus: exports_external.enum(["detected", "not_found", "unsupported", "malformed", "disabled"]).optional(),
@@ -25570,6 +25595,7 @@ var SavedLibraryImageSchema = exports_external.object({
   key: TurnKeySchema,
   imageId: id7,
   jobId: id7,
+  versionId: id7.optional(),
   paragraphIndex: exports_external.number().int().nonnegative(),
   createdAt: exports_external.string().max(64),
   excerpt: exports_external.string().max(600),
@@ -25664,12 +25690,22 @@ var SubjectCorrectionSchema = exports_external.discriminatedUnion("kind", [
     appearance: exports_external.string().trim().max(2000).optional(),
     saveAppearance: exports_external.boolean()
   }).strict(),
+  exports_external.object({
+    kind: exports_external.literal("ensemble_member"),
+    slotIndex: exports_external.number().int().min(0).max(15),
+    slotId: exports_external.string().trim().min(1).max(160).optional(),
+    rosterId: exports_external.string().trim().min(1).max(160).optional(),
+    name: exports_external.string().trim().min(1).max(160),
+    appearance: exports_external.string().trim().max(2000).optional(),
+    attire: exports_external.string().trim().max(1000).optional(),
+    saveAppearance: exports_external.boolean()
+  }).strict(),
   exports_external.object({ kind: exports_external.literal("environment"), templateId: exports_external.string().trim().min(1).max(100) }).strict()
 ]);
 
 // src/protocol.ts
 var recoveryScope = { version: exports_external.literal(1), chatId: exports_external.string().min(1).max(200), messageId: exports_external.string().min(1).max(200), swipeId: exports_external.number().int().min(0), sourceFingerprint: exports_external.string().min(1).max(200), requestId: exports_external.string().min(1).max(100) };
-var CorrectImageSubjectRequestSchema = exports_external.object({ type: exports_external.literal("vn_correct_image_subject"), ...recoveryScope, jobId: exports_external.string().min(1).max(200), templateId: exports_external.string().min(1).max(100).optional(), subject: SubjectCorrectionSchema }).strict();
+var CorrectImageSubjectRequestSchema = exports_external.object({ type: exports_external.literal("vn_correct_image_subject"), ...recoveryScope, jobId: exports_external.string().min(1).max(200), reviewRequestId: exports_external.string().min(1).max(100).optional(), templateId: exports_external.string().min(1).max(100).optional(), subject: SubjectCorrectionSchema }).strict();
 var SetCardRoleRequestSchema = exports_external.object({ type: exports_external.literal("vn_set_card_role"), ...recoveryScope, role: CardRoleSchema }).strict();
 var ReplanTurnRequestSchema = exports_external.object({ type: exports_external.literal("vn_replan_turn"), ...recoveryScope }).strict();
 var ContextSourcesRequestSchema = exports_external.object({ type: exports_external.literal("vn_get_context_sources"), chatId: exports_external.string().min(1).max(256), requestId: exports_external.string().min(1).max(100) }).strict();
@@ -54104,11 +54140,14 @@ class PresentationRulesPanel {
     this.root.querySelectorAll("[data-pack]").forEach((button2) => {
       button2.onclick = () => this.applyStarterPack(button2.dataset.pack);
     });
-    this.el("form").oninput = () => {
+    const form = this.el("form");
+    const onFormChange = () => {
       this.dirty = true;
       this.syncConditionFields();
       this.preview();
     };
+    form.oninput = onFormChange;
+    form.onchange = onFormChange;
     this.el("form").onsubmit = (e) => {
       e.preventDefault();
       const draft = this.draft();
@@ -54598,7 +54637,13 @@ Refresh to verify saved state. Your draft is kept.`);
     const actionKind = this.el("[data-action]").value;
     let then;
     if (actionKind === "prefer_template") {
-      then = { kind: "prefer_template", templateId: this.el("[data-target]").value };
+      const templateId = this.el("[data-target]").value;
+      const targetTemplate = this.config?.imageTemplates.find((t) => t.id === templateId);
+      if (targetTemplate && !targetTemplate.enabled) {
+        this.status("Enable the target template before saving this rule.");
+        return null;
+      }
+      then = { kind: "prefer_template", templateId };
     } else if (actionKind === "prefer_aspect_ratio") {
       then = { kind: "prefer_aspect_ratio", ratio: this.el("[data-ratio]").value };
     } else if (actionKind === "prefer_cast_mode") {
@@ -54639,6 +54684,7 @@ Refresh to verify saved state. Your draft is kept.`);
     const rule = this.draft();
     if (!rule) {
       this.el("[data-preference-preview]").hidden = true;
+      this.el("[data-preference-save]").disabled = true;
       return;
     }
     const previewEl = this.el("[data-preference-preview]");
@@ -64566,6 +64612,16 @@ class BatchReviewSheet {
 
 // src/shared/image-version-history.ts
 var id9 = exports_external.string().min(1).max(256);
+var ImageVersionSummarySchema = exports_external.object({
+  model: exports_external.string().max(256).optional(),
+  provider: exports_external.string().max(256).optional(),
+  route: exports_external.string().max(256).optional(),
+  output: exports_external.string().max(256).optional(),
+  references: exports_external.string().max(1000).optional(),
+  camera: exports_external.string().max(1000).optional(),
+  cast: exports_external.string().max(2000).optional(),
+  wardrobe: exports_external.string().max(1000).optional()
+}).strict();
 var ImageVersionProvenanceSchema = exports_external.object({ version: exports_external.literal(1), job: AssetJobSchema, cue: VisualCueSchema, requestId: id9 }).strict().refine((value) => JSON.stringify(value).length <= 200000);
 var ImageVersionSchema = exports_external.object({
   versionId: id9,
@@ -64574,8 +64630,37 @@ var ImageVersionSchema = exports_external.object({
   timestamp: exports_external.string().max(64).refine((value) => Number.isFinite(Date.parse(value))),
   prompt: exports_external.string().max(65000).optional(),
   negativePrompt: exports_external.string().max(65000).optional(),
+  summary: ImageVersionSummarySchema.optional().catch(undefined),
   provenance: ImageVersionProvenanceSchema.optional().catch(undefined)
 }).strict();
+var VERSION_DIFF_FIELDS = [
+  { key: "model", label: "Model" },
+  { key: "route", label: "Route" },
+  { key: "output", label: "Output" },
+  { key: "references", label: "References" },
+  { key: "camera", label: "Camera" },
+  { key: "cast", label: "Cast" },
+  { key: "wardrobe", label: "Wardrobe" }
+];
+function compareImageVersions(current, saved) {
+  const rows = [];
+  let changedCount = 0;
+  let hasUnrecorded = false;
+  for (const { key, label } of VERSION_DIFF_FIELDS) {
+    const savedRaw = saved?.[key]?.trim();
+    const currentRaw = current?.[key]?.trim();
+    const savedVal = savedRaw || "Unrecorded";
+    const currentVal = currentRaw || "Unrecorded";
+    const unrecorded = !savedRaw || !currentRaw;
+    if (unrecorded)
+      hasUnrecorded = true;
+    const changed = Boolean(savedRaw && currentRaw && savedRaw !== currentRaw);
+    if (changed)
+      changedCount++;
+    rows.push({ field: label, saved: savedVal, current: currentVal, changed, unrecorded });
+  }
+  return { rows, changedCount, hasUnrecorded };
+}
 
 // src/frontend/image-review/version-comparison.ts
 function comparisonVersions(value) {
@@ -64603,7 +64688,7 @@ class VersionComparison {
   dragging = false;
   constructor() {
     this.element.dataset.versionComparison = "";
-    this.element.innerHTML = '<summary>Compare saved artwork</summary><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0"><label>Saved version<select data-compare-version aria-label="Saved version to compare" style="font-size:16px"></select></label><label>Comparison view<select data-compare-mode aria-label="Comparison view" style="font-size:16px"><option value="wipe">Split Curtain</option><option value="side">Side by side</option></select></label></div><div data-compare-images style="position:relative;height:260px;background:var(--vn-shell-field,#17212c);overflow:hidden;border-radius:10px;border:1px solid var(--edge,rgba(255,255,255,.15));touch-action:none;user-select:none"><img data-compare-current alt="Current picture" hidden><img data-compare-saved alt="Saved version" hidden><span data-compare-badge-left style="position:absolute;top:8px;left:8px;z-index:4;padding:2px 8px;border-radius:999px;background:rgba(0,0,0,0.68);color:#fff;font-size:10px;font-weight:700;letter-spacing:.04em;pointer-events:none">SAVED</span><span data-compare-badge-right style="position:absolute;top:8px;right:8px;z-index:4;padding:2px 8px;border-radius:999px;background:rgba(0,0,0,0.68);color:#fff;font-size:10px;font-weight:700;letter-spacing:.04em;pointer-events:none">CURRENT</span><div data-compare-divider style="position:absolute;top:0;bottom:0;left:50%;width:2px;background:var(--accent,#dcebad);box-shadow:0 0 8px rgba(0,0,0,.6);z-index:5;cursor:ew-resize;touch-action:none;transform:translateX(-1px)"><span style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:999px;background:transparent;display:grid;place-items:center"><span style="width:28px;height:28px;border-radius:999px;background:var(--accent,#dcebad);color:#0f2019;display:grid;place-items:center;font-size:13px;font-weight:800;box-shadow:0 2px 8px rgba(0,0,0,.45)">⇔</span></span></div></div><label data-compare-range-label>Drag curtain or slide to reveal saved version<input data-compare-range type="range" min="0" max="100" value="50" aria-label="Reveal saved version"></label><small data-compare-value>50%</small><p data-compare-status role="status"></p><small>Comparing never restores or generates an image. Use the separate Restore button to change the active picture.</small>';
+    this.element.innerHTML = '<summary>Compare saved artwork</summary><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0"><label>Saved version<select data-compare-version aria-label="Saved version to compare" style="font-size:16px"></select></label><label>Comparison view<select data-compare-mode aria-label="Comparison view" style="font-size:16px"><option value="wipe">Split Curtain</option><option value="side">Side by side</option></select></label></div><div data-compare-images style="position:relative;height:260px;background:var(--vn-shell-field,#17212c);overflow:hidden;border-radius:10px;border:1px solid var(--edge,rgba(255,255,255,.15));touch-action:none;user-select:none"><img data-compare-current alt="Current picture" hidden><img data-compare-saved alt="Saved version" hidden><span data-compare-badge-left style="position:absolute;top:8px;left:8px;z-index:4;padding:2px 8px;border-radius:999px;background:rgba(0,0,0,0.68);color:#fff;font-size:10px;font-weight:700;letter-spacing:.04em;pointer-events:none">SAVED</span><span data-compare-badge-right style="position:absolute;top:8px;right:8px;z-index:4;padding:2px 8px;border-radius:999px;background:rgba(0,0,0,0.68);color:#fff;font-size:10px;font-weight:700;letter-spacing:.04em;pointer-events:none">CURRENT</span><div data-compare-divider style="position:absolute;top:0;bottom:0;left:50%;width:2px;background:var(--accent,#dcebad);box-shadow:0 0 8px rgba(0,0,0,.6);z-index:5;cursor:ew-resize;touch-action:none;transform:translateX(-1px)"><span style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:999px;background:transparent;display:grid;place-items:center"><span style="width:28px;height:28px;border-radius:999px;background:var(--accent,#dcebad);color:#0f2019;display:grid;place-items:center;font-size:13px;font-weight:800;box-shadow:0 2px 8px rgba(0,0,0,.45)">⇔</span></span></div></div><label data-compare-range-label>Drag curtain or slide to reveal saved version<input data-compare-range type="range" min="0" max="100" value="50" aria-label="Reveal saved version"></label><small data-compare-value>50%</small><p data-compare-status role="status"></p><div data-compare-diff style="margin:8px 0;padding:8px 10px;border-radius:8px;border:1px solid var(--edge,rgba(255,255,255,.15));background:var(--vn-shell-field,rgba(0,0,0,.18))"><strong style="display:block;font-size:12px;margin-bottom:4px">Structured differences</strong><small data-compare-diff-summary style="display:block;margin-bottom:6px"></small><dl data-compare-diff-rows style="display:grid;grid-template-columns:minmax(72px,auto) minmax(0,1fr);gap:4px 10px;margin:0;font-size:12px"></dl></div><small>Comparing never restores or generates an image. Use the separate Restore button to change the active picture.</small>';
     this.select.onchange = () => {
       this.signature = "";
       this.render();
@@ -64663,6 +64748,37 @@ class VersionComparison {
   get select() {
     return this.element.querySelector("[data-compare-version]");
   }
+  selectVersion(versionId) {
+    if (!this.versions.some((v) => v.versionId === versionId))
+      return false;
+    this.select.value = versionId;
+    this.signature = "";
+    this.element.open = true;
+    this.render();
+    return true;
+  }
+  renderDiff(version2) {
+    const summaryEl = this.element.querySelector("[data-compare-diff-summary]");
+    const rowsEl = this.element.querySelector("[data-compare-diff-rows]");
+    if (!summaryEl || !rowsEl)
+      return;
+    if (!version2) {
+      summaryEl.textContent = "Select a saved version to inspect recorded differences.";
+      rowsEl.replaceChildren();
+      return;
+    }
+    const diff = compareImageVersions(this.asset?.currentSummary, version2.summary);
+    summaryEl.textContent = `${diff.changedCount} recorded difference${diff.changedCount === 1 ? "" : "s"}${diff.hasUnrecorded ? " · Missing legacy fields read Unrecorded" : ""}.`;
+    rowsEl.replaceChildren(...diff.rows.flatMap((row) => {
+      const dt = document.createElement("dt");
+      dt.style.cssText = `font-weight:${row.changed ? "700" : "500"};color:${row.changed ? "var(--accent,#dcebad)" : "var(--vn-shell-muted,#bbc)"};`;
+      dt.textContent = row.field;
+      const dd = document.createElement("dd");
+      dd.style.cssText = "margin:0;overflow-wrap:anywhere;";
+      dd.textContent = row.changed ? `Saved: ${row.saved} → Current: ${row.current}` : row.unrecorded ? `Saved: ${row.saved} · Current: ${row.current}` : `Same: ${row.current}`;
+      return [dt, dd];
+    }));
+  }
   setContext(scope2, asset) {
     if (scope2 !== this.scope) {
       this.scope = scope2;
@@ -64687,6 +64803,7 @@ class VersionComparison {
     if (this.versions.some((v) => v.versionId === selected))
       this.select.value = selected;
     this.element.hidden = !this.versions.length;
+    this.renderDiff(this.versions.find((v) => v.versionId === this.select.value));
     if (this.element.open)
       this.render();
   }
@@ -64717,6 +64834,7 @@ class VersionComparison {
   }
   render() {
     const version2 = this.versions.find((v) => v.versionId === this.select.value), candidates = this.asset ? sceneImageCandidatesFor(this.asset) : [];
+    this.renderDiff(version2);
     const signature = JSON.stringify([this.scope, candidates, version2?.versionId, version2?.imageId, version2?.imageUrl]);
     if (signature === this.signature)
       return;
@@ -64986,8 +65104,18 @@ function castPreparation(record2) {
     if (snapshot.identitySource !== "ensemble snapshot") {
       rows.push({ label: "Identity before outfit", value: snapshot.identity || "No identity recorded" }, { label: "Outfit", value: snapshot.attire?.trim() || "No separate outfit supplied" }, { label: "Outfit source", value: snapshot.attireSource });
       rows.push({ label: "Pose / expression", value: snapshot.direction || "No separate pose supplied" });
+    } else if (brief.ensemblePreparation?.length) {
+      for (const member of brief.ensemblePreparation) {
+        rows.push({
+          label: `Slot ${member.slotIndex + 1} · ${member.name}${member.persona ? " (persona)" : ""}`,
+          value: `Appearance: ${member.appearanceSource} · Outfit: ${member.attireSource} · Scope: ${member.sourceScope}
+${member.finalWording}`
+        });
+        if (member.shortened)
+          notes.push(`${member.name}’s wording was shortened to fit the ensemble budget.`);
+      }
     } else
-      notes.push("Named ensemble descriptions are kept together below. Per-person source precedence was not saved separately.");
+      notes.push("Named ensemble descriptions are kept together below. Per-person source precedence was not saved separately; choose a slot in Correct this picture’s subject to run a scoped reprepare.");
     notes.push(snapshot.subjectsInPositive ? "The positive template includes the prepared subject block." : "The positive template omits {{subjects}}. Inspect the actual prompt for any manually written appearance.");
     if (snapshot.subjectsInNegative)
       notes.push("The negative template also contains {{subjects}}; review whether that is intended.");
@@ -65254,7 +65382,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.28-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.29-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -65530,7 +65658,7 @@ class ImageStudio {
     this.host.dataset.imageStudio = "";
     this.host.hidden = true;
     this.root = this.host.attachShadow({ mode: "open" });
-    this.root.innerHTML = `<style>${CSS3}</style><button type="button" data-launch aria-expanded="false">Image prompts</button><section hidden aria-label="Image prompts"><div class="row" data-studio-header><div><h2>Image prompts</h2><small data-build>${LUMIGLYPHICS_VERSION}</small></div><button type="button" data-close aria-label="Close image prompts" title="Close image prompts">×</button></div><div data-studio-body><label class="toggle"><input type="checkbox" data-review checked>Review before generating</label><small data-review-help>Applies to the next image batch. Held pictures stay held. You can keep reading.</small><details data-card-role><summary>Card role for this chat</summary><label>Card role<select data-role aria-label="Card role"><option value="auto">Auto</option><option value="character">Character</option><option value="scenario">Scenario / world / narrator</option></select></label><button type="button" data-save-role>Save card role</button><small data-role-help>Applies to future replies. Existing pictures and held prompts stay unchanged. Auto uses available visual evidence.</small></details><details data-turn-recovery><summary>Reply recovery</summary><small>Retry unfinished pictures prepares only unfinished slots again and stops their current work. Completed pictures stay. New previews always need approval. Replan asks the story-reader model to reconsider the whole reply and may use text tokens.</small><button type="button" data-retry-unfinished>Prepare unfinished previews</button><button type="button" data-replan>Replan this reply</button></details><label>Picture<select data-picture aria-label="Picture"></select></label><label data-history hidden>Recorded request<select data-request aria-label="Recorded request"></select></label><div data-batch-recovery hidden><p data-batch-status role="status"></p><button type="button" data-stop-images>Stop pending pictures</button><small>Stops this reply’s waiting image work. Requests already sent may still finish at the provider. Completed pictures stay.</small></div><p data-scene></p><p data-meta></p><p data-model-help role="status" hidden></p><label>Picture template<select data-template aria-label="Picture template"></select></label><button type="button" data-use-template>Use template</button><div data-template-confirm hidden><p>Replacing rebuilds this prompt and parameters from the selected template. Your current edits will be replaced.</p><div class="row"><button type="button" data-keep>Keep edits</button><button type="button" data-replace>Replace with template</button></div></div><details data-recovery hidden><summary>Correct this picture’s subject</summary><small>Prepare a new preview for this picture only. No image is generated until you approve it.</small><label>Picture subject<select data-subject-mode aria-label="Picture subject"><option value="character">Character</option><option value="environment">Environment / no people</option></select></label><div data-person-fields><label>Character name<input data-subject-name aria-label="Character name" list="vn-subject-candidates" maxlength="160"></label><datalist id="vn-subject-candidates" data-candidates></datalist><label>Appearance<textarea data-subject-appearance aria-label="Appearance" maxlength="2000" placeholder="Concrete visual details, separated by commas: hair, eyes, skin, clothes, species…"></textarea></label><small>Use known appearance by leaving this blank, or supply details for this picture.</small><label class="toggle"><input type="checkbox" data-save-appearance>Save appearance for this character in this chat</label></div><small data-environment-help hidden>Choose a no-people template above. Character appearance and references are omitted.</small><button type="button" data-correct>Prepare corrected preview</button></details><details data-diagnostics><summary>Picture diagnostics</summary><p data-diagnostic></p><button type="button" data-copy-diagnostic>Copy diagnostics</button><small>Copies subject and template names and status only. No appearance descriptions, chat text, prompts or provider error payloads are included.</small></details><details><summary>Prompt sources</summary><p data-provenance></p></details><p data-edit-help role="status"></p><label>Positive prompt <small data-positive-count></small><textarea data-positive maxlength="65000" aria-label="Positive prompt" spellcheck="false" inputmode="text"></textarea></label><label>Negative prompt <small data-negative-count></small><textarea data-negative maxlength="65000" aria-label="Negative prompt" spellcheck="false" inputmode="text"></textarea></label><small data-prompt-profile></small><small data-combined-count role="status"></small><small>Regenerate prompt uses your story-reader model to prepare fresh wording. It uses text tokens; an image is generated only after approval.</small><small>Negative prompts and individual settings are model dependent.</small><details><summary>Parameters and references</summary><p data-reference></p><label>Parameters (JSON)<textarea data-parameters aria-label="Parameters (JSON)" spellcheck="false" inputmode="text"></textarea></label><small>Advanced overrides for this picture only. Reference bytes and host-managed fields are omitted. Your provider may ignore unsupported parameters.</small></details><small>Shows the extension request prepared for Lumiverse; the host converts it for the provider.</small></div><footer data-studio-footer><div class="row"><button type="button" data-generate>Generate this</button><button type="button" data-generate-next hidden>Approve and show next</button><button type="button" data-skip>Skip</button><button type="button" data-reset>Reset edits</button><button type="button" data-retry-image>Retry this picture</button><button type="button" data-prepare>Edit and regenerate</button><button type="button" data-regenerate-prompt>Regenerate prompt</button><button type="button" data-copy>Copy prompt</button></div><div data-notice-row hidden><p data-notice role="status"></p><button type="button" data-dismiss-notice aria-label="Dismiss image prompt notice" title="Dismiss image prompt notice">&#215;</button></div></footer></section>`;
+    this.root.innerHTML = `<style>${CSS3}</style><button type="button" data-launch aria-expanded="false">Image prompts</button><section hidden aria-label="Image prompts"><div class="row" data-studio-header><div><h2>Image prompts</h2><small data-build>${LUMIGLYPHICS_VERSION}</small></div><button type="button" data-close aria-label="Close image prompts" title="Close image prompts">×</button></div><div data-studio-body><label class="toggle"><input type="checkbox" data-review checked>Review before generating</label><small data-review-help>Applies to the next image batch. Held pictures stay held. You can keep reading.</small><details data-card-role><summary>Card role for this chat</summary><label>Card role<select data-role aria-label="Card role"><option value="auto">Auto</option><option value="character">Character</option><option value="scenario">Scenario / world / narrator</option></select></label><button type="button" data-save-role>Save card role</button><small data-role-help>Applies to future replies. Existing pictures and held prompts stay unchanged. Auto uses available visual evidence.</small></details><details data-turn-recovery><summary>Reply recovery</summary><small>Retry unfinished pictures prepares only unfinished slots again and stops their current work. Completed pictures stay. New previews always need approval. Replan asks the story-reader model to reconsider the whole reply and may use text tokens.</small><button type="button" data-retry-unfinished>Prepare unfinished previews</button><button type="button" data-replan>Replan this reply</button></details><label>Picture<select data-picture aria-label="Picture"></select></label><label data-history hidden>Recorded request<select data-request aria-label="Recorded request"></select></label><div data-batch-recovery hidden><p data-batch-status role="status"></p><button type="button" data-stop-images>Stop pending pictures</button><small>Stops this reply’s waiting image work. Requests already sent may still finish at the provider. Completed pictures stay.</small></div><p data-scene></p><p data-meta></p><p data-model-help role="status" hidden></p><label>Picture template<select data-template aria-label="Picture template"></select></label><button type="button" data-use-template>Use template</button><div data-template-confirm hidden><p>Replacing rebuilds this prompt and parameters from the selected template. Your current edits will be replaced.</p><div class="row"><button type="button" data-keep>Keep edits</button><button type="button" data-replace>Replace with template</button></div></div><details data-recovery hidden><summary>Correct this picture’s subject</summary><small>Prepare a new preview for this picture only. No image is generated until you approve it.</small><label>Picture subject<select data-subject-mode aria-label="Picture subject"><option value="character">Character</option><option value="ensemble_member">Ensemble cast member (this slot only)</option><option value="environment">Environment / no people</option></select></label><div data-person-fields><div data-ensemble-slot-fields hidden><label>Cast slot to repair<select data-subject-slot aria-label="Cast slot to repair"></select></label><small data-legacy-ensemble-note hidden>This older request has no saved per-person snapshot. Choosing a slot prepares a scoped replacement for that slot only.</small><label>Match character in roster<select data-subject-roster aria-label="Match character in roster"></select></label><small data-roster-disambiguation hidden></small></div><label>Character name<input data-subject-name aria-label="Character name" list="vn-subject-candidates" maxlength="160"></label><datalist id="vn-subject-candidates" data-candidates></datalist><label>Appearance<textarea data-subject-appearance aria-label="Appearance" maxlength="2000" placeholder="Concrete visual details, separated by commas: hair, eyes, skin, clothes, species…"></textarea></label><div data-ensemble-attire-field hidden><label>Outfit for this slot (optional)<input type="text" data-subject-attire aria-label="Outfit for this slot" maxlength="1000" placeholder="Leave blank to keep current outfit…" style="min-height:44px;width:100%"></label></div><small>Use known appearance by leaving this blank, or supply details for this picture.</small><label class="toggle"><input type="checkbox" data-save-appearance>Save appearance for this character in this chat</label></div><small data-environment-help hidden>Choose a no-people template above. Character appearance and references are omitted.</small><button type="button" data-correct>Prepare corrected preview</button></details><details data-diagnostics><summary>Picture diagnostics</summary><p data-diagnostic></p><button type="button" data-copy-diagnostic>Copy diagnostics</button><small>Copies subject and template names and status only. No appearance descriptions, chat text, prompts or provider error payloads are included.</small></details><details><summary>Prompt sources</summary><p data-provenance></p></details><p data-edit-help role="status"></p><label>Positive prompt <small data-positive-count></small><textarea data-positive maxlength="65000" aria-label="Positive prompt" spellcheck="false" inputmode="text"></textarea></label><label>Negative prompt <small data-negative-count></small><textarea data-negative maxlength="65000" aria-label="Negative prompt" spellcheck="false" inputmode="text"></textarea></label><small data-prompt-profile></small><small data-combined-count role="status"></small><small>Regenerate prompt uses your story-reader model to prepare fresh wording. It uses text tokens; an image is generated only after approval.</small><small>Negative prompts and individual settings are model dependent.</small><details><summary>Parameters and references</summary><p data-reference></p><label>Parameters (JSON)<textarea data-parameters aria-label="Parameters (JSON)" spellcheck="false" inputmode="text"></textarea></label><small>Advanced overrides for this picture only. Reference bytes and host-managed fields are omitted. Your provider may ignore unsupported parameters.</small></details><small>Shows the extension request prepared for Lumiverse; the host converts it for the provider.</small></div><footer data-studio-footer><div class="row"><button type="button" data-generate>Generate this</button><button type="button" data-generate-next hidden>Approve and show next</button><button type="button" data-skip>Skip</button><button type="button" data-reset>Reset edits</button><button type="button" data-retry-image>Retry this picture</button><button type="button" data-prepare>Edit and regenerate</button><button type="button" data-regenerate-prompt>Regenerate prompt</button><button type="button" data-copy>Copy prompt</button></div><div data-notice-row hidden><p data-notice role="status"></p><button type="button" data-dismiss-notice aria-label="Dismiss image prompt notice" title="Dismiss image prompt notice">&#215;</button></div></footer></section>`;
     this.layoutInspector();
     const activityDetails = document.createElement("details");
     activityDetails.dataset.activityDetails = "";
@@ -66061,16 +66189,34 @@ class ImageStudio {
       }
     };
     this.el("[data-subject-mode]").onchange = () => {
-      const none = this.el("[data-subject-mode]").value === "environment";
+      const mode = this.el("[data-subject-mode]").value;
+      const none = mode === "environment";
+      const ensemble = mode === "ensemble_member";
       const picker = this.el("[data-template]");
-      if (this.templates.find((t) => t.id === picker.value)?.subjectMode !== (none ? "none" : "one")) {
-        picker.value = this.templates.find((t) => t.category === (none ? "environment" : "portrait") && t.subjectMode === (none ? "none" : "one"))?.id ?? this.templates.find((t) => t.subjectMode === (none ? "none" : "one"))?.id ?? "";
+      const desired = none ? "none" : ensemble ? "ensemble" : "one";
+      if (this.templates.find((t) => t.id === picker.value)?.subjectMode !== desired) {
+        picker.value = this.templates.find((t) => t.category === (none ? "environment" : ensemble ? "action" : "portrait") && t.subjectMode === desired)?.id ?? this.templates.find((t) => t.subjectMode === desired)?.id ?? picker.value;
       }
       this.renderRecoveryMode();
     };
+    this.el("[data-subject-slot]").onchange = () => this.syncEnsembleSlotSelection();
+    this.el("[data-subject-roster]").onchange = () => {
+      const rosterId = this.el("[data-subject-roster]").value;
+      const candidate = rosterId ? this.turn?.subjectCandidates?.find((c) => (c.rosterId ?? `name:${c.name}`) === rosterId) : undefined;
+      if (candidate) {
+        this.el("[data-subject-name]").value = candidate.name;
+        this.el("[data-subject-appearance]").value = candidate.appearance ?? "";
+        if (candidate.attire !== undefined)
+          this.el("[data-subject-attire]").value = candidate.attire;
+      }
+      this.updateRosterDisambiguationHint();
+    };
     this.el("[data-subject-name]").onchange = () => {
       const name2 = this.el("[data-subject-name]").value;
-      this.el("[data-subject-appearance]").value = this.turn?.subjectCandidates?.find((c) => c.name === name2)?.appearance ?? "";
+      if (this.el("[data-subject-mode]").value !== "ensemble_member") {
+        this.el("[data-subject-appearance]").value = this.turn?.subjectCandidates?.find((c) => c.name === name2)?.appearance ?? "";
+      }
+      this.updateRosterDisambiguationHint();
     };
     this.el("[data-save-role]").onclick = () => {
       if (!this.turn)
@@ -66080,23 +66226,66 @@ class ImageStudio {
     this.el("[data-correct]").onclick = () => {
       if (!this.turn || this.preparing.has(this.selectedJob))
         return;
-      const environment = this.el("[data-subject-mode]").value === "environment";
+      const mode = this.el("[data-subject-mode]").value;
+      const environment = mode === "environment";
+      const ensemble = mode === "ensemble_member";
       const name2 = this.el("[data-subject-name]").value.trim();
       if (!environment && !name2) {
         this.setNotice("Enter the character name first.");
         return;
       }
+      const record2 = this.record();
       const templateId = this.el("[data-template]").value;
+      const saveAppearance = this.el("[data-save-appearance]").checked;
+      const appearance = this.el("[data-subject-appearance]").value;
+      if (ensemble) {
+        const slotIndex = Math.max(0, Number(this.el("[data-subject-slot]").value || "0") || 0);
+        const slot = this.ensembleSlotsForRecord(record2)[slotIndex];
+        const rosterVal = this.el("[data-subject-roster]").value;
+        const candidate = rosterVal ? this.turn?.subjectCandidates?.find((c) => (c.rosterId ?? `name:${c.name}`) === rosterVal) : undefined;
+        const attireInput = this.el("[data-subject-attire]").value;
+        const attire = attireInput.trim() ? attireInput : undefined;
+        const reviewId2 = record2?.state === "review" ? record2.requestId : undefined;
+        if (reviewId2)
+          this.rebuilding.add(reviewId2);
+        else
+          this.beginPreparation(this.selectedJob);
+        this.render();
+        this.send({
+          type: "vn_correct_image_subject",
+          version: 1,
+          ...this.recoveryScope(),
+          jobId: this.selectedJob,
+          ...reviewId2 ? { reviewRequestId: reviewId2 } : {},
+          templateId,
+          subject: {
+            kind: "ensemble_member",
+            slotIndex,
+            ...slot?.slotId ? { slotId: slot.slotId } : {},
+            ...candidate?.rosterId ? { rosterId: candidate.rosterId } : {},
+            name: name2,
+            appearance,
+            ...attire !== undefined ? { attire } : {},
+            saveAppearance
+          }
+        });
+        return;
+      }
+      const reviewId = record2?.state === "review" ? record2.requestId : undefined;
+      if (reviewId)
+        this.rebuilding.add(reviewId);
+      else
+        this.beginPreparation(this.selectedJob);
+      this.render();
       this.send({
         type: "vn_correct_image_subject",
         version: 1,
         ...this.recoveryScope(),
         jobId: this.selectedJob,
+        ...reviewId ? { reviewRequestId: reviewId } : {},
         templateId,
-        subject: environment ? { kind: "environment", templateId } : { kind: "character", name: name2, appearance: this.el("[data-subject-appearance]").value, saveAppearance: this.el("[data-save-appearance]").checked }
+        subject: environment ? { kind: "environment", templateId } : { kind: "character", name: name2, appearance, saveAppearance }
       });
-      this.beginPreparation(this.selectedJob);
-      this.render();
     };
     for (const selector of ["[data-positive]", "[data-negative]", "[data-parameters]"]) {
       const input2 = this.el(selector);
@@ -67703,11 +67892,74 @@ Negative prompt
   recoveryScope() {
     return { chatId: this.turn.chatId, messageId: this.turn.messageId, swipeId: this.turn.swipeId, sourceFingerprint: this.turn.sourceFingerprint, requestId: createUiId() };
   }
+  ensembleSlotsForRecord(record2) {
+    const brief = record2?.imagePromptMetadata?.brief;
+    if (brief?.ensemblePreparation?.length) {
+      return brief.ensemblePreparation.map((member) => ({
+        slotIndex: member.slotIndex,
+        slotId: member.slotId,
+        ...member.rosterId ? { rosterId: member.rosterId } : {},
+        name: member.name,
+        appearance: member.appearance,
+        attire: member.attire,
+        sourceLabel: `${member.appearanceSource} (${member.sourceScope})`
+      }));
+    }
+    if (brief?.ensembleCast?.length) {
+      return brief.ensembleCast.map((member, slotIndex) => ({
+        slotIndex,
+        slotId: `slot-${slotIndex}`,
+        name: member.name,
+        appearance: member.appearance,
+        attire: member.attire ?? null,
+        sourceLabel: "legacy ensemble snapshot"
+      }));
+    }
+    const asset = this.turn?.assets.find((a) => a.jobId === this.selectedJob);
+    const names = asset?.stageAsset?.characters ?? (brief?.subjects ? brief.subjects.split(`
+`).map((l) => l.split(":")[0]?.trim() ?? "").filter(Boolean) : []);
+    return names.map((name2, slotIndex) => ({ slotIndex, slotId: `slot-${slotIndex}`, name: name2, appearance: "", sourceLabel: "legacy scene cast" }));
+  }
+  syncEnsembleSlotSelection() {
+    const slots = this.ensembleSlotsForRecord(this.record());
+    const slotIndex = Math.max(0, Number(this.el("[data-subject-slot]").value || "0") || 0);
+    const slot = slots[slotIndex];
+    if (!slot)
+      return;
+    this.el("[data-subject-name]").value = slot.name;
+    this.el("[data-subject-appearance]").value = slot.appearance;
+    this.el("[data-subject-attire]").value = slot.attire ?? "";
+    const rosterSelect = this.el("[data-subject-roster]");
+    const matched = (this.turn?.subjectCandidates ?? []).find((c) => slot.rosterId && c.rosterId === slot.rosterId || c.name.toLowerCase() === slot.name.toLowerCase());
+    rosterSelect.value = matched ? matched.rosterId ?? `name:${matched.name}` : "";
+    this.updateRosterDisambiguationHint();
+  }
+  updateRosterDisambiguationHint() {
+    const hint = this.root.querySelector("[data-roster-disambiguation]");
+    if (!hint)
+      return;
+    const name2 = this.el("[data-subject-name]").value.trim().toLowerCase();
+    const candidates = this.turn?.subjectCandidates ?? [];
+    const matching = name2 ? candidates.filter((c) => {
+      const tokens = [c.name, ...c.aliases ?? []].map((v) => v.trim().toLowerCase()).filter(Boolean);
+      return tokens.some((t) => t === name2 || t.includes(name2) || name2.includes(t));
+    }) : [];
+    hint.hidden = matching.length < 2;
+    hint.textContent = matching.length >= 2 ? `Multiple cast entries match "${this.el("[data-subject-name]").value.trim()}": ${matching.map((c) => c.aliases?.length ? `${c.name} (${c.aliases.join(", ")})` : c.name).join(" · ")}. Choose the exact roster entry above.` : "";
+  }
   renderRecoveryMode() {
     this.updateCorrectionScope();
-    const environment = this.el("[data-subject-mode]").value === "environment";
+    const mode = this.el("[data-subject-mode]").value;
+    const environment = mode === "environment";
+    const ensemble = mode === "ensemble_member";
     this.el("[data-person-fields]").hidden = environment;
     this.el("[data-environment-help]").hidden = !environment;
+    this.el("[data-ensemble-slot-fields]").hidden = !ensemble;
+    this.el("[data-ensemble-attire-field]").hidden = !ensemble;
+    if (ensemble) {
+      const record2 = this.record();
+      this.el("[data-legacy-ensemble-note]").hidden = Boolean(record2?.imagePromptMetadata?.brief?.ensemblePreparation?.length);
+    }
   }
   records() {
     return this.turn?.imageRequests?.filter((record2) => record2.jobId === this.selectedJob) ?? [];
@@ -67984,13 +68236,21 @@ Negative prompt
     const hasSavedImage = this.turn?.assets.some((asset) => asset.jobId === jobId && asset.imageId && !asset.previousImage);
     return this.drafts.has("job:" + jobId) || Boolean(this.turn?.imageRequests?.some((record2) => record2.jobId === jobId && (record2.state === "review" || record2.state === "prepared" && !hasSavedImage || this.drafts.has(this.draftKey(record2)))));
   }
-  openPicture(jobId) {
+  openPicture(jobId, options) {
     this.open();
-    if (!this.turn?.assets.some((asset) => asset.jobId === jobId) || this.selectedJob === jobId)
+    const asset = this.turn?.assets.find((item) => item.jobId === jobId);
+    if (!asset)
       return;
-    this.selectedJob = jobId;
-    this.selectedRequest = "";
-    this.render();
+    if (this.selectedJob !== jobId) {
+      this.selectedJob = jobId;
+      this.selectedRequest = "";
+      this.render();
+    }
+    const targetVersion = options?.versionId ? asset.previousVersions?.find((v) => v.versionId === options.versionId) : options?.imageId ? asset.previousVersions?.find((v) => v.imageId === options.imageId) : undefined;
+    if (targetVersion && this.comparison.selectVersion(targetVersion.versionId)) {
+      this.switchTab("picture");
+      this.comparison.element.scrollIntoView?.({ block: "nearest" });
+    }
   }
   prepareDirectedPicture(request) {
     this.openPicture(request.jobId);
@@ -68490,23 +68750,50 @@ ${metadata.presentationRuleTrace.summary}`;
     this.el("[data-replan]").textContent = this.replanning ? "Replanning…" : "Replan this reply";
     this.el("[data-diagnostic]").textContent = this.diagnosticText();
     this.el("[data-copy-diagnostic]").disabled = !asset?.diagnostic;
-    this.el("[data-recovery]").hidden = !asset || asset.source === "cache" || Boolean(busy) || record2?.state === "review";
-    this.el("[data-correct]").disabled = !asset || Boolean(busy) || this.replanning || !!this.recovering || this.preparing.has(this.selectedJob);
+    const canRecoverHeld = Boolean(record2?.state === "review" && !this.submitted.has(record2.requestId) && !this.rebuilding.has(record2.requestId) && !this.rerolling.has(record2.requestId));
+    this.el("[data-recovery]").hidden = !asset || asset.source === "cache" || !canRecoverHeld && Boolean(busy);
+    this.el("[data-correct]").disabled = !asset || !canRecoverHeld && Boolean(busy) || this.replanning || !!this.recovering || this.preparing.has(this.selectedJob) || Boolean(record2 && this.rebuilding.has(record2.requestId));
     this.el("[data-card-role]").hidden = !this.turn?.cardRoleAvailable;
     this.el("[data-save-role]").disabled = Boolean(busy) || this.replanning || !!this.recovering;
     this.el("[data-role]").value = this.turn?.cardRole ?? "auto";
-    if (this.recoveryJob !== this.selectedJob) {
-      this.recoveryJob = this.selectedJob;
-      this.el("[data-subject-name]").value = "";
-      this.el("[data-subject-appearance]").value = "";
+    const recoveryKey = `${this.selectedJob}:${record2?.requestId ?? ""}:${record2?.imagePromptMetadata?.brief?.subjectMode ?? ""}`;
+    if (this.recoveryJob !== recoveryKey) {
+      this.recoveryJob = recoveryKey;
+      const isEnsemble = record2?.imagePromptMetadata?.brief?.subjectMode === "ensemble" || this.templates.find((t) => t.id === templateSelect.value)?.subjectMode === "ensemble";
+      const slotSelect = this.el("[data-subject-slot]");
+      const slots = this.ensembleSlotsForRecord(record2);
+      slotSelect.replaceChildren(...slots.map((s) => {
+        const opt = document.createElement("option");
+        opt.value = String(s.slotIndex);
+        opt.textContent = `Slot ${s.slotIndex + 1} · ${s.name} (${s.sourceLabel})`;
+        return opt;
+      }));
+      const rosterSelect = this.el("[data-subject-roster]");
+      const customOpt = document.createElement("option");
+      customOpt.value = "";
+      customOpt.textContent = "Custom name / keep slot name";
+      rosterSelect.replaceChildren(customOpt, ...(this.turn?.subjectCandidates ?? []).map((c) => {
+        const opt = document.createElement("option");
+        opt.value = c.rosterId ?? `name:${c.name}`;
+        opt.textContent = `${c.name}${c.aliases?.length ? ` (${c.aliases.join(", ")})` : ""}${c.source ? ` · ${c.source}` : ""}`;
+        return opt;
+      }));
       this.el("[data-save-appearance]").checked = false;
-      this.el("[data-subject-mode]").value = "character";
+      this.el("[data-subject-mode]").value = isEnsemble ? "ensemble_member" : "character";
       const candidates = this.el("[data-candidates]");
       candidates.replaceChildren();
       for (const candidate of this.turn?.subjectCandidates ?? []) {
         const option = document.createElement("option");
         option.value = candidate.name;
         candidates.append(option);
+      }
+      if (isEnsemble && slots.length > 0) {
+        slotSelect.value = "0";
+        this.syncEnsembleSlotSelection();
+      } else {
+        this.el("[data-subject-name]").value = "";
+        this.el("[data-subject-appearance]").value = "";
+        this.el("[data-subject-attire]").value = "";
       }
     }
     this.renderRecoveryMode();
@@ -69321,6 +69608,7 @@ class ImageLibrary {
   searchTimer;
   pageLimit;
   appendPending = false;
+  studioOpener;
   onReadingHistoryRefresh;
   onReadingHistoryHidden;
   readingHistorySlot = document.createElement("div");
@@ -69335,7 +69623,7 @@ class ImageLibrary {
     this.host.dataset.imageLibrary = "";
     this.host.hidden = true;
     this.root = this.host.attachShadow({ mode: "open" });
-    this.root.innerHTML = `<style>${css}</style><button type="button" data-library-launch title="Image library" aria-label="Open image library" aria-expanded="false" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m4 18 5-5 4 3 3-5 5 7"/></svg></button><section hidden role="dialog" aria-modal="true" aria-labelledby="library-title"><header><button type="button" data-detail-back hidden aria-label="Back to library" title="Back to library">‹</button><h2 id="library-title">Image library</h2><button type="button" data-library-close aria-label="Close image library" title="Close image library">×</button></header><div class="body"><div data-browse><div class="filters"><label>Story range<select data-range aria-label="Story range"><option value="read">Read so far</option><option value="all">All story images</option></select></label><label>Message versions<select data-versions aria-label="Message versions"><option value="active">Active story</option><option value="all">Include alternate versions</option></select></label><label>Sort<select data-order aria-label="Sort images"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label></div><label class="check"><input type="checkbox" data-replaced>Include replaced pictures</label><p class="note">Saved pictures from this chat. Viewing never generates an image. Older missing references cannot always be recovered.</p><div data-grid></div></div><div data-detail hidden><div class="viewer-tools"><button type="button" data-zoom-out aria-label="Zoom out" title="Zoom out">−</button><button type="button" data-fit>Fit</button><button type="button" data-zoom-in aria-label="Zoom in" title="Zoom in">+</button><span data-zoom-label>100%</span><button type="button" data-fullscreen style="margin-left:8px;font-weight:700">⛶ Fullscreen</button><button type="button" data-delete-picture style="margin-left:8px;background:rgba(239,68,68,0.2);color:var(--vn-shell-danger-ink,#fca5a5);border:1px solid rgba(239,68,68,0.35);padding:8px 12px;min-height:44px;min-width:44px;border-radius:6px;font-size:12px;cursor:pointer;">\uD83D\uDDD1️ Delete</button></div><div data-image-viewport><img data-full-image alt="Selected story image" data-zoom="1" style="cursor:pointer" title="Click to view fullscreen"></div><p data-description></p><p data-excerpt></p><details data-prompts><summary>Prompt details</summary><p class="note">Read-only saved wording. Older pictures may have no recorded request.</p><label class="prompt-label">Saved positive prompt<textarea data-positive aria-label="Saved positive prompt" readonly></textarea></label><label class="prompt-label">Saved negative prompt<textarea data-negative aria-label="Saved negative prompt" readonly></textarea></label><button type="button" data-copy>Copy prompt</button></details></div><p data-library-status role="status"></p><button type="button" data-retry hidden>Retry loading</button></div><footer data-library-footer><button type="button" data-page-prev>Previous page</button><span data-page-label>Page 1</span><button type="button" data-page-next>Next page</button></footer></section>`;
+    this.root.innerHTML = `<style>${css}</style><button type="button" data-library-launch title="Image library" aria-label="Open image library" aria-expanded="false" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m4 18 5-5 4 3 3-5 5 7"/></svg></button><section hidden role="dialog" aria-modal="true" aria-labelledby="library-title"><header><button type="button" data-detail-back hidden aria-label="Back to library" title="Back to library">‹</button><h2 id="library-title">Image library</h2><button type="button" data-library-close aria-label="Close image library" title="Close image library">×</button></header><div class="body"><div data-browse><div class="filters"><label>Story range<select data-range aria-label="Story range"><option value="read">Read so far</option><option value="all">All story images</option></select></label><label>Message versions<select data-versions aria-label="Message versions"><option value="active">Active story</option><option value="all">Include alternate versions</option></select></label><label>Sort<select data-order aria-label="Sort images"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label></div><label class="check"><input type="checkbox" data-replaced>Include replaced pictures</label><p class="note">Saved pictures from this chat. Viewing never generates an image. Older missing references cannot always be recovered.</p><div data-grid></div></div><div data-detail hidden><div class="viewer-tools"><button type="button" data-zoom-out aria-label="Zoom out" title="Zoom out">−</button><button type="button" data-fit>Fit</button><button type="button" data-zoom-in aria-label="Zoom in" title="Zoom in">+</button><span data-zoom-label>100%</span><button type="button" data-fullscreen style="margin-left:8px;font-weight:700">⛶ Fullscreen</button><button type="button" data-open-studio hidden style="margin-left:8px;font-weight:700">Open in Studio</button><button type="button" data-delete-picture style="margin-left:8px;background:rgba(239,68,68,0.2);color:var(--vn-shell-danger-ink,#fca5a5);border:1px solid rgba(239,68,68,0.35);padding:8px 12px;min-height:44px;min-width:44px;border-radius:6px;font-size:12px;cursor:pointer;">\uD83D\uDDD1️ Delete</button></div><div data-image-viewport><img data-full-image alt="Selected story image" data-zoom="1" style="cursor:pointer" title="Click to view fullscreen"></div><p data-description></p><p data-excerpt></p><details data-prompts><summary>Prompt details</summary><p class="note">Read-only saved wording. Older pictures may have no recorded request.</p><label class="prompt-label">Saved positive prompt<textarea data-positive aria-label="Saved positive prompt" readonly></textarea></label><label class="prompt-label">Saved negative prompt<textarea data-negative aria-label="Saved negative prompt" readonly></textarea></label><button type="button" data-copy>Copy prompt</button></details></div><p data-library-status role="status"></p><button type="button" data-retry hidden>Retry loading</button></div><footer data-library-footer><button type="button" data-page-prev>Previous page</button><span data-page-label>Page 1</span><button type="button" data-page-next>Next page</button></footer></section>`;
     this.undoToast.dataset.libraryToast = "";
     this.undoToast.hidden = true;
     this.undoToast.setAttribute("role", "status");
@@ -69499,6 +69787,12 @@ class ImageLibrary {
     this.el("[data-fit]").onclick = () => this.setZoom(1);
     const fullscreenButton = this.el("[data-fullscreen]");
     fullscreenButton.onclick = () => this.openFullscreen(undefined, fullscreenButton);
+    this.el("[data-open-studio]").onclick = () => {
+      if (!this.selected || !this.studioOpener || !this.selected.jobId)
+        return;
+      const target2 = { jobId: this.selected.jobId, imageId: this.selected.imageId, ...this.selected.versionId ? { versionId: this.selected.versionId } : {} };
+      this.studioOpener(target2);
+    };
     this.el("[data-delete-picture]").onclick = () => {
       if (!this.selected || !this.context)
         return;
@@ -69666,6 +69960,9 @@ Negative prompt:
   }
   setReadingHistorySurface(element) {
     this.readingHistorySlot.replaceChildren(element);
+  }
+  setStudioOpener(open2) {
+    this.studioOpener = open2;
   }
   setCurrentScenePassages(entries, onJump) {
     this.currentSceneEntries = entries;
@@ -70136,6 +70433,9 @@ Negative prompt:
     if (source)
       image.src = source;
     this.el("[data-description]").textContent = `Reply ${entry.messageNumber} · Picture ${entry.paragraphIndex + 1} · ${entry.template ?? "Story picture"} · ${entry.versionLabel} · ${entry.model ?? "Model not recorded"}${entry.provider ? " · " + entry.provider : ""}`;
+    const openStudioBtn = this.el("[data-open-studio]");
+    const entryContext = { chatId: entry.key.chatId, messageId: entry.key.assistantMessageId, swipeId: Number(entry.key.swipeId ?? 0) || 0, sourceFingerprint: entry.key.sourceFingerprint, revision: entry.key.revision };
+    openStudioBtn.hidden = !this.studioOpener || !entry.jobId || !sameLibraryContext(entryContext, this.context);
     this.el("[data-excerpt]").textContent = stripUnknownPresetTags(entry.excerpt || "Source excerpt not recorded.");
     this.el("[data-positive]").value = entry.prompt ?? "Prompt not recorded for this picture.";
     this.el("[data-negative]").value = entry.negativePrompt ?? "Negative prompt not recorded.";
@@ -78215,6 +78515,10 @@ function setupVisualNovelFrontend(baseContext) {
       imageLibrary.openWorkspace();
   }, leave: () => imageLibrary.close(), back: () => imageLibrary.backWithinWorkspace() });
   imageLibrary.setDocked();
+  imageLibrary.setStudioOpener((target2) => {
+    imageLibrary.close();
+    imageStudio.openPicture(target2.jobId, { ...target2.versionId ? { versionId: target2.versionId } : {}, imageId: target2.imageId });
+  });
   imageStudio.setLibraryOpener(() => imageLibrary.open("images"));
   const dnaRequests = new Map;
   let dnaTurnToken = "", dnaChangedThisTurn = false, dnaRevision = 0;

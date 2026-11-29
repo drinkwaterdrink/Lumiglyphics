@@ -1,18 +1,18 @@
 import {isScenarioTitle,sanitizeDisplayCharacterName} from '../../shared/card-role.js';
-import {archiveCurrentImageVersion,resolveImageVersion,imageVersionView} from './image-version-provenance.js';
+import {archiveCurrentImageVersion,resolveImageVersion,imageVersionView,summarizeImageVersionData} from './image-version-provenance.js';
 import {handleImageReviewRpc} from './review-rpc-handlers.js';
 import {ImageUsageLedger} from './image-usage.js';
 import {ImageDispatchPolicy} from './image-dispatch-policy.js';
 import type {ImageActivityInput} from '../../shared/image-usage.js';
 import {resolveSceneAmbient} from '../../shared/scene-atmosphere.js';
-import { createEmptyCharacterDNA, findCharacterDNA, scrubCharacterDNASwipes, swipeTurnTag } from '../../shared/character-dna.js';
+import { createEmptyCharacterDNA, findCharacterDNA, formatCharacterDNAForImagePrompt, scrubCharacterDNASwipes, swipeTurnTag } from '../../shared/character-dna.js';
 import { scrubStoryDNASwipes } from '../../shared/story-dna.js';
 import { filterStrictStoryDocuments, mergeStoryDocuments, validateStoryDocuments } from '../../shared/story-documents.js';
 import { stripTextEffectTags } from '../../shared/text-effects.js';
 import { characterAppearanceKey } from '../../shared/identity.js';
 import type { StructuredTurnHints } from '../core/paragraphs.js';
 import type { AssetScheduler } from '../core/asset-scheduler.js';
-import { mutateCharacterDnaLibrary } from './character-dna-store.js';
+import { loadCharacterDNALibrary, mutateCharacterDnaLibrary } from './character-dna-store.js';
 import { handleCharacterDnaRequest } from './character-dna-workflow.js';
 import { sameLoreSource } from './story-dna-projection.js';
 import {handleStoryDnaRequest} from './story-dna-workflow.js';
@@ -802,6 +802,8 @@ function assetView(record: StoredTurnRecord, job: StoredTurnRecord["jobs"][numbe
     }
   }
   const primaryCharacter = cue?.character?.trim() || allCharacters[0];
+  const approvedRequest = record.imageRequests?.filter(r => r.jobId === job.jobId && r.state === "approved").at(-1);
+  const currentSummary = summarizeImageVersionData(approvedRequest ?? explanationRequest, cue);
   return {
     ...(cue ? {stageAsset:{role,...(cue.imageTemplateReason==='Manual template selection'||(cue.visualSources?.includes('manual subject correction')||cue.visualSources?.includes('manual artwork replacement'))?{manual:true}:{}),sceneId:cue.sceneId,sceneRevision:cue.sceneRevision,...(primaryCharacter?{character:primaryCharacter}:{}),...(allCharacters.length>0?{characters:allCharacters}:{}),...(cue.resolvedAttire!==undefined||cue.attire!=null?{attire:cue.resolvedAttire??cue.attire??null}:{})}} : {}),
     jobId: job.jobId,
@@ -817,6 +819,7 @@ function assetView(record: StoredTurnRecord, job: StoredTurnRecord["jobs"][numbe
     ...(job.imageUrl || previous?.imageUrl ? { imageUrl: job.imageUrl || previous!.imageUrl } : {}),
     ...(previous ? { previousImage: true } : {}),
     ...(versions && versions.length > 0 ? { previousVersions: versions } : {}),
+    ...(currentSummary ? { currentSummary } : {}),
     ...(job.error ? { error: job.error } : {})
   };
 }
@@ -843,6 +846,60 @@ export async function turnViewWithAudio(spindle: SpindleAPI, record: StoredTurnR
   }
   try{if(record.plan.storyDocuments?.length){const docAssets=await listTurnDocumentAssets(spindle,record.plan.key.chatId,record.plan,Math.max(0,record.plan.paragraphs.length-1),userId);if(Object.keys(docAssets).length)view.documentAssets=docAssets;}}catch{/* Optional document prop cache lookup never blocks reading. */}
   try{if(config?.tooltips.enabled&&config.tooltips.rememberReferences){const history=await readReferenceHistory(spindle,record,userId);if(history)view.referenceHistory=history;}}catch{/* Optional references never block primary reading. */}
+  try{
+    const [dnaLib, registry] = await Promise.all([
+      loadCharacterDNALibrary(spindle, record.plan.key.chatId, userId).catch(() => null),
+      loadCharacterRegistry(spindle, record.plan.key.chatId, userId).catch(() => null),
+    ]);
+    const merged = new Map<string, NonNullable<TurnView["subjectCandidates"]>[number]>();
+    for (const c of view.subjectCandidates ?? []) {
+      merged.set(`name:${c.name.toLowerCase()}`, { ...c });
+    }
+    if (dnaLib) {
+      for (const dna of Object.values(dnaLib.characters ?? {})) {
+        if (!dna?.name || isScenarioTitle(dna.name)) continue;
+        const appearance = formatCharacterDNAForImagePrompt(dna, { includeOutfit: false });
+        const attire = (dna.activeWardrobeKey && dna.wardrobeStates?.[dna.activeWardrobeKey]) || dna.activeOutfit || dna.signatureOutfit || undefined;
+        const nameKey = `name:${dna.name.toLowerCase()}`;
+        const existing = merged.get(nameKey);
+        if (existing && (!existing.rosterId || existing.rosterId === dna.id)) {
+          merged.set(nameKey, {
+            ...existing,
+            rosterId: dna.id,
+            ...(dna.aliases?.length ? { aliases: dna.aliases } : {}),
+            ...(appearance ? { appearance } : {}),
+            ...(attire ? { attire } : {}),
+            source: dna.locked ? "Locked DNA" : "Character Folio",
+          });
+        } else {
+          merged.set(`roster:${dna.id}`, {
+            name: dna.name,
+            appearance: appearance || existing?.appearance || "",
+            rosterId: dna.id,
+            ...(dna.aliases?.length ? { aliases: dna.aliases } : {}),
+            ...(attire ? { attire } : {}),
+            source: dna.locked ? "Locked DNA" : "Character Folio",
+          });
+        }
+      }
+    }
+    if (registry) {
+      for (const entry of Object.values(registry)) {
+        if (!entry?.name || isScenarioTitle(entry.name)) continue;
+        const hasDna = [...merged.values()].some(c => c.rosterId === entry.id || c.name.toLowerCase() === entry.name.toLowerCase());
+        if (!hasDna) {
+          merged.set(`reg:${entry.id}`, {
+            name: entry.name,
+            appearance: entry.tags || "",
+            rosterId: entry.id,
+            ...(entry.aliases?.length ? { aliases: entry.aliases } : {}),
+            source: "Chat roster",
+          });
+        }
+      }
+    }
+    if (merged.size > 0) view.subjectCandidates = [...merged.values()].slice(0, 48);
+  }catch{/* Optional roster enrichment never blocks reading. */}
   return view;
 }
 
@@ -1395,7 +1452,6 @@ async function prepareSingleImageUnlocked(spindle: SpindleAPI, request: Extract<
   const template = request.templateId === undefined ? undefined : config.imageTemplates.find(item => item.id === request.templateId);
   if (request.templateId !== undefined && !template) throw new Error("This template is unavailable.");
   if (!views.isOpen(userId, request.chatId)) throw new Error("Open the visual novel before preparing a picture.");
-  if (assetControllers.has(key)) throw new Error("Generate or skip the waiting pictures before preparing a replacement.");
   const state = await loadChatState(spindle, request.chatId, userId);
   const record = await loadTurnRecord(spindle, state.activeTurnPath, userId);
   if (!record || record.plan.key.chatId !== request.chatId || record.plan.key.assistantMessageId !== request.messageId || record.plan.key.sourceFingerprint !== request.sourceFingerprint) throw new Error("This picture belongs to an older turn.");
@@ -1413,6 +1469,16 @@ async function prepareSingleImageUnlocked(spindle: SpindleAPI, request: Extract<
   if(correction && Number(record.plan.key.swipeId??0)!==correction.swipeId) throw new Error('This correction belongs to an older swipe.');
   const job = record.jobs.find((entry) => entry.jobId === request.jobId);
   if (!job || ![...record.plan.visualCues, ...(record.plan.cacheCues ?? [])].some((cue) => cue.assetJobId === job.jobId)) throw new Error("This picture cannot be prepared from this turn.");
+  const heldReview = correction
+    ? (record.imageRequests ?? []).filter(entry =>
+        entry.jobId === job.jobId && entry.state === "review"
+        && (!correction.reviewRequestId || entry.requestId === correction.reviewRequestId)
+      ).at(-1)
+    : undefined;
+  const activeGate = assetControllers.has(key) ? imageReviewGates.get(key) : undefined;
+  if (assetControllers.has(key) && !(correction && heldReview && activeGate)) {
+    throw new Error("Generate or skip the waiting pictures before preparing a replacement.");
+  }
   const directorScope = request.type === "vn_prepare_image" ? request.directorScope : undefined;
   if (directorScope && (directorScope.swipeId !== record.plan.key.swipeId ||
       directorScope.revision !== record.plan.key.revision || directorScope.paragraphIndex !== job.paragraphIndex)) {
@@ -1427,6 +1493,58 @@ async function prepareSingleImageUnlocked(spindle: SpindleAPI, request: Extract<
     throw new Error("This picture already has a prompt waiting for review. Open Artwork Studio to continue.");
   }
   if(job.provider===CACHE_JOB_PROVIDER) throw new Error("This is a reuse-only picture outside the image budget. Choose one of this reply’s generated pictures instead.");
+  const registry=correction ? await loadCharacterRegistry(spindle,request.chatId,userId) : {};
+  const dnaLibrary=correction ? await loadCharacterDNALibrary(spindle,request.chatId,userId).catch(()=>undefined) : undefined;
+  let corrected: StoredTurnRecord['plan']['visualCues'][number] | undefined;
+  const updateCue = (cue: StoredTurnRecord['plan']['visualCues'][number]) => {
+    if(cue.assetJobId!==job.jobId) return cue;
+    const selected=template ? {...cue,imageTemplate:templateSnapshot(template),imageTemplateReason:'Manual template selection',presentationRuleTrace:undefined} : cue;
+    const manual={...selected,visualSources:[...(selected.visualSources??[]).filter(s=>s!=='manual artwork replacement').slice(0,23),'manual artwork replacement']};
+    if(!correction) return manual;
+    const cueScene = record.plan.scenes.find(s => s.sceneId === cue.sceneId);
+    const briefCast = heldReview?.imagePromptMetadata?.brief?.ensembleCast ?? record.imageRequests?.filter(r => r.jobId === job.jobId).at(-1)?.imagePromptMetadata?.brief?.ensembleCast;
+    corrected={
+      ...correctVisualSubject(selected,correction.subject,registry,config.imageTemplates,{...(dnaLibrary?{dnaLibrary}:{}),...(cueScene?{sceneCast:cueScene.cast}:{}),...(briefCast?{briefCast}:{})}),
+      visualSources:['manual subject correction'],
+      imageTemplateReason:'Manual subject correction',
+      presentationRuleTrace:undefined
+    };
+    return corrected;
+  };
+  const path = state.activeTurnPath!;
+  if (correction && heldReview && activeGate) {
+    const isGateCurrent = () => views.isOpen(userId, request.chatId) && assetControllers.has(key) && (intakeEpochs.get(key) ?? 0) === epoch && compareTurnKeys(activeTurnKeys.get(key) ?? null, record.plan.key).accepted;
+    const baseCue = [...record.plan.visualCues, ...(record.plan.cacheCues ?? [])].find(c => c.assetJobId === job.jobId);
+    if (!baseCue) throw new Error("This picture cannot be prepared from this turn.");
+    const correctedCue = updateCue(baseCue);
+    const effectiveTemplateId = correctedCue.imageTemplate?.id ?? template?.id ?? config.defaultImageTemplateId;
+    if (!await activeGate.reprepare(heldReview.requestId, effectiveTemplateId, { correctedCue, strictProtection: true })) {
+      throw new Error("This held picture could not be repaired in place. Prepare it again after the current action finishes.");
+    }
+    if (correction.subject.kind === 'character' && correction.subject.saveAppearance && corrected?.character && corrected.resolvedIdentity) {
+      await saveCorrectedAppearance(spindle, request.chatId, corrected.character, corrected.resolvedIdentity, userId);
+    } else if (correction.subject.kind === 'ensemble_member' && correction.subject.saveAppearance) {
+      const slot = corrected?.ensembleSubjects?.[correction.subject.slotIndex];
+      if (slot?.name && slot.appearance) await saveCorrectedAppearance(spindle, request.chatId, slot.name, slot.appearance, userId);
+    }
+    const updatedRecord = await mutateActiveTurnRecord(spindle, request.chatId, path, userId, current => {
+      if (!compareTurnKeys(current.plan.key, record.plan.key).accepted) return null;
+      return {
+        ...current,
+        correctionRequestIds: [...(current.correctionRequestIds ?? []), correction.requestId].slice(-32),
+        plan: {
+          ...current.plan,
+          visualCues: current.plan.visualCues.map(c => c.assetJobId === job.jobId ? correctedCue : c),
+          ...(current.plan.cacheCues ? { cacheCues: current.plan.cacheCues.map(c => c.assetJobId === job.jobId ? correctedCue : c) } : {}),
+        },
+      };
+    }, isGateCurrent);
+    if (updatedRecord && isGateCurrent()) {
+      const view = await turnViewWithAudio(spindle, updatedRecord, userId);
+      if (isGateCurrent()) spindle.sendToFrontend({ type: "vn_turn", turn: view }, userId);
+    }
+    return;
+  }
   const previousImages = { ...record.previousImages };
   let previousVersions = normalizeImageVersionHistory(record.previousVersions);
   if (job.imageId && job.imageUrl) {
@@ -1434,21 +1552,11 @@ async function prepareSingleImageUnlocked(spindle: SpindleAPI, request: Extract<
     previousVersions=archiveCurrentImageVersion(record,job,previousVersions);
   }
   const queued = AssetJobSchema.parse({ ...job, status: "queued", imageId: null, imageUrl: null, error: null, queuedAt: new Date().toISOString(), startedAt: null, generatedAt: null, readyAt: null, finishedAt: null });
-  const registry=correction ? await loadCharacterRegistry(spindle,request.chatId,userId) : {};
-  let corrected: StoredTurnRecord['plan']['visualCues'][number] | undefined;
-  const updateCue = (cue: StoredTurnRecord['plan']['visualCues'][number]) => {
-    if(cue.assetJobId!==job.jobId) return cue;
-    const selected=template ? {...cue,imageTemplate:templateSnapshot(template),imageTemplateReason:'Manual template selection',presentationRuleTrace:undefined} : cue;
-    const manual={...selected,visualSources:[...(selected.visualSources??[]).filter(s=>s!=='manual artwork replacement').slice(0,23),'manual artwork replacement']};
-    if(!correction) return manual;
-    corrected={...correctVisualSubject(selected,correction.subject,registry,config.imageTemplates),visualSources:['manual subject correction'],imageTemplateReason:'Manual subject correction',presentationRuleTrace:undefined};
-    return corrected;
-  };
   const next = { ...record, ...(correction ? {correctionRequestIds:[...(record.correctionRequestIds??[]),correction.requestId].slice(-32)} : {}), plan: { ...record.plan, visualCues: record.plan.visualCues.map(updateCue), ...(record.plan.cacheCues ? { cacheCues: record.plan.cacheCues.map(updateCue) } : {}) }, previousImages, previousVersions, jobs: record.jobs.map((entry) => entry.jobId === job.jobId ? queued : entry) };
-  const path = state.activeTurnPath!;
   const isCurrent=()=>views.isOpen(userId,request.chatId) && (!quick||imageRetryQueues.get(key)?.queue===quick.queueOwner) && !assetControllers.has(key) && (intakeEpochs.get(key)??0)===epoch && compareTurnKeys(activeTurnKeys.get(key)??null,record.plan.key).accepted;
   if(!isCurrent()) throw new Error('This picture changed while preparing the correction.');
   if(correction?.subject.kind==='character' && correction.subject.saveAppearance && corrected?.character && corrected.resolvedIdentity) await saveCorrectedAppearance(spindle,request.chatId,corrected.character,corrected.resolvedIdentity,userId);
+  else if(correction?.subject.kind==='ensemble_member' && correction.subject.saveAppearance){const slot=corrected?.ensembleSubjects?.[correction.subject.slotIndex];if(slot?.name&&slot.appearance)await saveCorrectedAppearance(spindle,request.chatId,slot.name,slot.appearance,userId);}
   if(!isCurrent() || !await saveTurnRecordIfCurrent(spindle,path,next,userId,isCurrent)) return;
   if(!isCurrent()) return;
   const view=await turnViewWithAudio(spindle,next,userId);

@@ -47,3 +47,50 @@ test('explicit appearance can repair an incorrect saved subject class',()=>{
  const result=correctVisualSubject(cue,{kind:'character',name:'Alex',appearance:'male, black hair, blue eyes',saveAppearance:false},{alex:{id:'alex',name:'Alex',aliases:[],tags:'black hair, blue eyes',subjectCategory:'female'}},templates);
  expect(result.subjectCategory).toBe('male');
 });
+
+test('ensemble_member repairs only the selected slot with rosterId disambiguation and preserves other slots and camera', () => {
+ const ensembleTemplate = templates.find(t => t.id === 'ensemble')!;
+ const multiCue = {
+  ...cue,
+  imageTemplate: templateSnapshot(ensembleTemplate),
+  shotHint: { preferredShotSize: 'wide' as const, preferredAngle: 'eye-level' as const },
+  visualDescription: 'Three figures stand by the fountain.',
+  ensembleSubjects: [
+   { slotId: 'slot-0', rosterId: 'mira-1', name: 'Mira', appearance: 'black hair, brown eyes', attire: 'grey cloak' },
+   { slotId: 'slot-1', rosterId: 'mira-2', name: 'Mira Vale', appearance: 'red hair, hazel eyes', attire: 'blue coat' },
+   { slotId: 'slot-2', rosterId: 'mira-3', name: 'Lady Mira', appearance: 'blonde hair, blue eyes', attire: 'white gown' },
+  ],
+ };
+ const multiRegistry = {
+  'mira-1': { id: 'mira-1', name: 'Mira', aliases: ['Mira'], tags: 'black hair, brown eyes', subjectCategory: 'female' as const },
+  'mira-2': { id: 'mira-2', name: 'Mira Vale', aliases: ['Mira'], tags: 'silver hair, green eyes', subjectCategory: 'female' as const },
+  'mira-3': { id: 'mira-3', name: 'Lady Mira', aliases: ['Mira'], tags: 'blonde hair, blue eyes', subjectCategory: 'female' as const },
+ };
+ const repaired = correctVisualSubject(
+  multiCue,
+  { kind: 'ensemble_member', slotIndex: 1, slotId: 'slot-1', rosterId: 'mira-2', name: 'Mira Vale', appearance: 'silver hair, emerald eyes', attire: 'emerald coat', saveAppearance: false },
+  multiRegistry,
+  templates
+ );
+ expect(repaired.ensembleSubjects).toHaveLength(3);
+ expect(repaired.ensembleSubjects![0]).toEqual(multiCue.ensembleSubjects[0]);
+ expect(repaired.ensembleSubjects![2]).toEqual(multiCue.ensembleSubjects[2]);
+ expect(repaired.ensembleSubjects![1]?.name).toBe('Mira Vale');
+ expect(repaired.ensembleSubjects![1]?.rosterId).toBe('mira-2');
+ expect(repaired.ensembleSubjects![1]?.appearance).toBe('silver hair, emerald eyes');
+ expect(repaired.ensembleSubjects![1]?.attire).toBe('emerald coat');
+ expect(repaired.ensembleSubjects![1]?.appearanceSource).toBe('manual slot correction');
+ expect(repaired.shotHint).toEqual(multiCue.shotHint);
+ expect(repaired.visualDescription).toBe(multiCue.visualDescription);
+});
+
+test('ensemble_member rejects catch-all labels, insufficient details, and supports legacy scoped reprepare', () => {
+ const ensembleTemplate = templates.find(t => t.id === 'ensemble')!;
+ const legacyCue = { ...cue, imageTemplate: templateSnapshot(ensembleTemplate), ensembleSubjects: undefined };
+ expect(() => correctVisualSubject(legacyCue, { kind: 'ensemble_member', slotIndex: 0, name: 'everyone', appearance: 'tall, blue eyes', saveAppearance: false }, {}, templates, { sceneCast: ['Aleister', 'Mira'] })).toThrow('catch-all');
+ expect(() => correctVisualSubject(legacyCue, { kind: 'ensemble_member', slotIndex: 0, name: 'Rasha', appearance: 'tall', saveAppearance: false }, {}, templates, { sceneCast: ['Aleister', 'Mira'] })).toThrow('concrete appearance');
+ const scoped = correctVisualSubject(legacyCue, { kind: 'ensemble_member', slotIndex: 1, name: 'Mira', appearance: 'auburn hair, amber eyes', saveAppearance: false }, {}, templates, { sceneCast: ['Aleister', 'Mira'] });
+ expect(scoped.ensembleSubjects).toHaveLength(2);
+ expect(scoped.ensembleSubjects![0]?.name).toBe('Aleister');
+ expect(scoped.ensembleSubjects![1]?.appearance).toBe('auburn hair, amber eyes');
+});

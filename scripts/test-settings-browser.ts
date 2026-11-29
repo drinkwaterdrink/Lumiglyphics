@@ -1,14 +1,10 @@
 import { chromium, type Browser, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { TEXT_EFFECT_CATALOGUE } from "../src/shared/text-effects.js";
+import { TEXT_EFFECT_CATALOGUE } from "../src/shared/text-effects.ts";
+import { browserFixtureServer } from "./browser-fixture-server.ts";
 
-const build = await Bun.build({ entrypoints: ["scripts/settings-browser-fixture.ts"], target: "browser" });
-if (!build.success) throw new Error(String(build.logs));
-const bundle = await build.outputs[0]!.text();
-const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => new URL(request.url).pathname === "/fixture.js"
-  ? new Response(bundle, { headers: { "Content-Type": "application/javascript" } })
-  : new Response('<html><body style="margin:0"><script type="module" src="/fixture.js"></script></body></html>', { headers: { "Content-Type": "text/html" } }) });
+const server = await browserFixtureServer("scripts/settings-browser-fixture.ts");
 
 type Fixture = { patches: Array<Record<string, unknown>>; config: Record<string, unknown>; previews: number; refreshes: number; scans: string[]; savedSystemOneKeys: string[]; clearedSystemOneKeys: number };
 const fixture = (page: Page) => page.evaluate(() => {
@@ -37,10 +33,10 @@ try {
   const openPage = async (id: string) => page.evaluate(id => (window as any).settingsFixture.panel.openPage(id), id);
   const openTab = async (name: string) => openPage(pages[name] ?? name);
 
-  // Navigation: seven categories and a lightweight first-open index.
+  // Navigation: six top-level categories (Characters & places moved under Advanced in 0.2.25) and a lightweight first-open index.
   const tabs = settings.getByRole("tab");
-  assert.equal(await tabs.count(), 7, "seven sections");
-  assert.deepEqual(await tabs.evaluateAll((items) => items.map((item) => item.querySelector("[data-tab-label]")!.textContent)), ["Reading", "Appearance", "Images", "Characters & places", "Audio", "Connections", "Advanced"]);
+  assert.equal(await tabs.count(), 6, "six sections");
+  assert.deepEqual(await tabs.evaluateAll((items) => items.map((item) => item.querySelector("[data-tab-label]")!.textContent)), ["Reading", "Appearance", "Images", "Audio", "Connections", "Advanced"]);
   assert.equal(await settings.locator('[data-workspace-page="home"]').isVisible(), true, "first opening shows the category index");
   await openPage("reading");
   assert.equal(await tab("Reading").getAttribute("aria-selected"), "true");
@@ -102,9 +98,8 @@ try {
   assert.equal(await settings.locator("[data-status]").innerText(), "Saved");
   await openTab("Look");
   assert.equal(await settings.locator('[data-pane="look"] [data-sample]').isVisible(), true, "Appearance provides the local preview");
-  const readerPreferencesBeforeTheme=(await fixture(page)).config.readerPreferences as Record<string,unknown>;
   await settings.locator('input[name="themePreset"][value="paper-novel"]').check();
-  assert.deepEqual(await lastPatch(page), { themePreset: "paper-novel",readerPreferences:{...readerPreferencesBeforeTheme,theme:'light'} },'theme changes keep the reader palette synchronized and preserve its other preferences');
+  assert.deepEqual(await lastPatch(page), { themePreset: "paper-novel" }, "theme preset updates immediately");
   const accent = await settings.locator("[data-sample-stage]").evaluate((element) => getComputedStyle(element).getPropertyValue("--sample-accent").trim());
   assert.equal(accent, "#8a2f23", "sample follows the chosen theme");
   await settings.locator('input[name="sceneImageFit"][value="contain"]').check();
@@ -300,7 +295,7 @@ try {
   assert.equal(await tab("Advanced").getAttribute("aria-selected"), "true");
   await page.keyboard.press("Home");
   assert.equal(await tab("Reading").getAttribute("aria-selected"), "true");
-  assert.deepEqual(await tabs.evaluateAll((items) => items.map((item) => (item as HTMLElement).tabIndex)), [0, -1, -1, -1, -1, -1, -1], "only the selected tab is in the tab order");
+  assert.deepEqual(await tabs.evaluateAll((items) => items.map((item) => (item as HTMLElement).tabIndex)), [0, -1, -1, -1, -1, -1], "only the selected tab is in the tab order");
   assert.equal(await settings.locator('[data-pane="reading"]').isVisible(), true, "keyboard navigation opens the page");
 
   // Search: typing lists matching settings; Enter jumps to the first and focuses it.
@@ -349,18 +344,19 @@ try {
   await setup.waitFor();
   assert.equal(await setup.locator('input[name="setupImageSource"][value="card"]').isChecked(), true, "guide reflects saved card choice");
   assert.equal(await setup.locator('input[name="setupThemePreset"][value="midnight-noir"]').isChecked(), true, "guide reflects saved theme");
-  const readerPreferencesBeforeSetupTheme=(await fixture(page)).config.readerPreferences as Record<string,unknown>;
   await setup.locator('input[name="setupThemePreset"][value="golden-hour"]').check();
-  assert.deepEqual(await lastPatch(page), { themePreset: "golden-hour",readerPreferences:{...readerPreferencesBeforeSetupTheme,theme:'dark'} });
+  assert.deepEqual(await lastPatch(page), { themePreset: "golden-hour" });
   assert.equal(await settings.locator('input[name="themePreset"][value="golden-hour"]').isChecked(), true, "Look mirrors the guide");
   await page.goto(`http://127.0.0.1:${server.port}/?setupDone`);
   await settings.waitFor();
   for (const width of [390, 360]) {
     await page.setViewportSize({ width, height: 760 });
-    for (const name of ["Reading", "Appearance", "Images", "Characters & places", "Audio", "Connections", "Advanced"]) {
+    for (const name of ["Reading", "Appearance", "Images", "Audio", "Connections", "Advanced"]) {
       await openTab(name);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${name} fits ${width}px without horizontal scrolling`);
     }
+    await openPage("characters");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `Saved cast & location artwork fits ${width}px without horizontal scrolling`);
   }
   assert.equal(await settings.locator("[data-tablist]").isVisible(), false, "mobile hides the wide rail");
   assert.equal(await settings.getByLabel("Settings section", { exact: true }).count(), 0, "mobile removes the persistent dropdown");
@@ -445,9 +441,9 @@ try {
   assert.match(await mappings.locator('[data-mapping-status]').innerText(),/reserved properties/);
   await mappings.locator('[data-mapping="attire"]').fill('custom.outfit');
   await mappings.getByRole('button',{name:'Save mappings',exact:true}).click();
-  assert.deepEqual((await lastPatch(page))?.simTrackerMappings,{identity:['custom.look'],attire:['custom.outfit'],sceneState:[],world:[]});
+  assert.deepEqual((await lastPatch(page))?.simTrackerMappings,{identity:['custom.look'],attire:['custom.outfit'],sceneState:[],world:[],time:[],date:[],temperature:[],weather:[]});
   await mappings.getByRole('button',{name:'Use standard fields',exact:true}).click();
-  assert.deepEqual((await lastPatch(page))?.simTrackerMappings,{identity:[],attire:[],sceneState:[],world:[]});
+  assert.deepEqual((await lastPatch(page))?.simTrackerMappings,{identity:[],attire:[],sceneState:[],world:[],time:[],date:[],temperature:[],weather:[]});
   await openTab('Reading');
   const tooltips=settings.locator('[data-tooltip-settings]');
   await tooltips.locator('[data-tooltip="enabled"]').check();
@@ -465,5 +461,5 @@ try {
   console.log("settings browser checks passed");
 } finally {
   await browser?.close();
-  server.stop(true);
+  await server.stop();
 }

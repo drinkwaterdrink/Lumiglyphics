@@ -1,16 +1,9 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-// Browser plugin not available; use the project Playwright fixtures under Node.
-import {execFileSync} from 'node:child_process';
-import {readFileSync,mkdirSync} from 'node:fs';
-import {createServer} from 'node:http';
-mkdirSync('.cache/shared-styles',{recursive:true});
-execFileSync('bun',['build','scripts/settings-browser-fixture.ts','--target','browser','--outfile','.cache/shared-styles/fixture.js'],{windowsHide:true});
-const bundle=readFileSync('.cache/shared-styles/fixture.js','utf8');
-const server=createServer((req,res)=>{const js=(req.url??'').endsWith('.js');res.setHeader('Content-Type',js?'application/javascript':'text/html');res.end(js?bundle:'<html><meta name="viewport" content="width=device-width,initial-scale=1"><body><script type="module" src="/fixture.js"></script></body></html>');});
-await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
-const port=(server.address() as {port:number}).port;
+import { browserFixtureServer } from "./browser-fixture-server.ts";
+const server = await browserFixtureServer("scripts/settings-browser-fixture.ts");
+const port = server.port;
 const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -18,7 +11,7 @@ try {
   const settings = page.locator('[data-vn-settings]');
   await page.evaluate(() => (window as any).settingsFixture.panel.openPage('style'));
   const select = settings.getByLabel('Prompt preset', { exact: true });
-  assert.equal(await select.locator('option').count(), 13);
+  assert.equal(await select.locator('option').count(), 19);
   const before = await page.evaluate(() => (window as any).settingsFixture.patches.length);
   await select.selectOption('builtin-style:phone-candid');
   const prefix = settings.locator('[name="promptPrefix"]');
@@ -65,5 +58,5 @@ try {
   await page.screenshot({ path: '.cache/shared-styles/mobile.png', fullPage: true });
   await page.close();
   console.log('shared styles browser checks passed');
-} finally { await browser.close(); server.close(); }
+} finally { await browser.close(); await server.stop(); }
 

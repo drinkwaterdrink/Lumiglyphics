@@ -157,7 +157,7 @@ export class ImageStudio {
     this.host.dataset.imageStudio = "";
     this.host.hidden = true;
     this.root = this.host.attachShadow({ mode: "open" });
-    this.root.innerHTML = `<style>${CSS}</style><button type="button" data-launch aria-expanded="false">Image prompts</button><section hidden aria-label="Image prompts"><div class="row" data-studio-header><div><h2>Image prompts</h2><small data-build>${LUMIGLYPHICS_VERSION}</small></div><button type="button" data-close aria-label="Close image prompts" title="Close image prompts">×</button></div><div data-studio-body><label class="toggle"><input type="checkbox" data-review checked>Review before generating</label><small data-review-help>Applies to the next image batch. Held pictures stay held. You can keep reading.</small><details data-card-role><summary>Card role for this chat</summary><label>Card role<select data-role aria-label="Card role"><option value="auto">Auto</option><option value="character">Character</option><option value="scenario">Scenario / world / narrator</option></select></label><button type="button" data-save-role>Save card role</button><small data-role-help>Applies to future replies. Existing pictures and held prompts stay unchanged. Auto uses available visual evidence.</small></details><details data-turn-recovery><summary>Reply recovery</summary><small>Retry unfinished pictures prepares only unfinished slots again and stops their current work. Completed pictures stay. New previews always need approval. Replan asks the story-reader model to reconsider the whole reply and may use text tokens.</small><button type="button" data-retry-unfinished>Prepare unfinished previews</button><button type="button" data-replan>Replan this reply</button></details><label>Picture<select data-picture aria-label="Picture"></select></label><label data-history hidden>Recorded request<select data-request aria-label="Recorded request"></select></label><div data-batch-recovery hidden><p data-batch-status role="status"></p><button type="button" data-stop-images>Stop pending pictures</button><small>Stops this reply’s waiting image work. Requests already sent may still finish at the provider. Completed pictures stay.</small></div><p data-scene></p><p data-meta></p><p data-model-help role="status" hidden></p><label>Picture template<select data-template aria-label="Picture template"></select></label><button type="button" data-use-template>Use template</button><div data-template-confirm hidden><p>Replacing rebuilds this prompt and parameters from the selected template. Your current edits will be replaced.</p><div class="row"><button type="button" data-keep>Keep edits</button><button type="button" data-replace>Replace with template</button></div></div><details data-recovery hidden><summary>Correct this picture’s subject</summary><small>Prepare a new preview for this picture only. No image is generated until you approve it.</small><label>Picture subject<select data-subject-mode aria-label="Picture subject"><option value="character">Character</option><option value="environment">Environment / no people</option></select></label><div data-person-fields><label>Character name<input data-subject-name aria-label="Character name" list="vn-subject-candidates" maxlength="160"></label><datalist id="vn-subject-candidates" data-candidates></datalist><label>Appearance<textarea data-subject-appearance aria-label="Appearance" maxlength="2000" placeholder="Concrete visual details, separated by commas: hair, eyes, skin, clothes, species…"></textarea></label><small>Use known appearance by leaving this blank, or supply details for this picture.</small><label class="toggle"><input type="checkbox" data-save-appearance>Save appearance for this character in this chat</label></div><small data-environment-help hidden>Choose a no-people template above. Character appearance and references are omitted.</small><button type="button" data-correct>Prepare corrected preview</button></details><details data-diagnostics><summary>Picture diagnostics</summary><p data-diagnostic></p><button type="button" data-copy-diagnostic>Copy diagnostics</button><small>Copies subject and template names and status only. No appearance descriptions, chat text, prompts or provider error payloads are included.</small></details><details><summary>Prompt sources</summary><p data-provenance></p></details><p data-edit-help role="status"></p><label>Positive prompt <small data-positive-count></small><textarea data-positive maxlength="65000" aria-label="Positive prompt" spellcheck="false" inputmode="text"></textarea></label><label>Negative prompt <small data-negative-count></small><textarea data-negative maxlength="65000" aria-label="Negative prompt" spellcheck="false" inputmode="text"></textarea></label><small data-prompt-profile></small><small data-combined-count role="status"></small><small>Regenerate prompt uses your story-reader model to prepare fresh wording. It uses text tokens; an image is generated only after approval.</small><small>Negative prompts and individual settings are model dependent.</small><details><summary>Parameters and references</summary><p data-reference></p><label>Parameters (JSON)<textarea data-parameters aria-label="Parameters (JSON)" spellcheck="false" inputmode="text"></textarea></label><small>Advanced overrides for this picture only. Reference bytes and host-managed fields are omitted. Your provider may ignore unsupported parameters.</small></details><small>Shows the extension request prepared for Lumiverse; the host converts it for the provider.</small></div><footer data-studio-footer><div class="row"><button type="button" data-generate>Generate this</button><button type="button" data-generate-next hidden>Approve and show next</button><button type="button" data-skip>Skip</button><button type="button" data-reset>Reset edits</button><button type="button" data-retry-image>Retry this picture</button><button type="button" data-prepare>Edit and regenerate</button><button type="button" data-regenerate-prompt>Regenerate prompt</button><button type="button" data-copy>Copy prompt</button></div><div data-notice-row hidden><p data-notice role="status"></p><button type="button" data-dismiss-notice aria-label="Dismiss image prompt notice" title="Dismiss image prompt notice">&#215;</button></div></footer></section>`;
+    this.root.innerHTML = `<style>${CSS}</style><button type="button" data-launch aria-expanded="false">Image prompts</button><section hidden aria-label="Image prompts"><div class="row" data-studio-header><div><h2>Image prompts</h2><small data-build>${LUMIGLYPHICS_VERSION}</small></div><button type="button" data-close aria-label="Close image prompts" title="Close image prompts">×</button></div><div data-studio-body><label class="toggle"><input type="checkbox" data-review checked>Review before generating</label><small data-review-help>Applies to the next image batch. Held pictures stay held. You can keep reading.</small><details data-card-role><summary>Card role for this chat</summary><label>Card role<select data-role aria-label="Card role"><option value="auto">Auto</option><option value="character">Character</option><option value="scenario">Scenario / world / narrator</option></select></label><button type="button" data-save-role>Save card role</button><small data-role-help>Applies to future replies. Existing pictures and held prompts stay unchanged. Auto uses available visual evidence.</small></details><details data-turn-recovery><summary>Reply recovery</summary><small>Retry unfinished pictures prepares only unfinished slots again and stops their current work. Completed pictures stay. New previews always need approval. Replan asks the story-reader model to reconsider the whole reply and may use text tokens.</small><button type="button" data-retry-unfinished>Prepare unfinished previews</button><button type="button" data-replan>Replan this reply</button></details><label>Picture<select data-picture aria-label="Picture"></select></label><label data-history hidden>Recorded request<select data-request aria-label="Recorded request"></select></label><div data-batch-recovery hidden><p data-batch-status role="status"></p><button type="button" data-stop-images>Stop pending pictures</button><small>Stops this reply’s waiting image work. Requests already sent may still finish at the provider. Completed pictures stay.</small></div><p data-scene></p><p data-meta></p><p data-model-help role="status" hidden></p><label>Picture template<select data-template aria-label="Picture template"></select></label><button type="button" data-use-template>Use template</button><div data-template-confirm hidden><p>Replacing rebuilds this prompt and parameters from the selected template. Your current edits will be replaced.</p><div class="row"><button type="button" data-keep>Keep edits</button><button type="button" data-replace>Replace with template</button></div></div><details data-recovery hidden><summary>Correct this picture’s subject</summary><small>Prepare a new preview for this picture only. No image is generated until you approve it.</small><label>Picture subject<select data-subject-mode aria-label="Picture subject"><option value="character">Character</option><option value="ensemble_member">Ensemble cast member (this slot only)</option><option value="environment">Environment / no people</option></select></label><div data-person-fields><div data-ensemble-slot-fields hidden><label>Cast slot to repair<select data-subject-slot aria-label="Cast slot to repair"></select></label><small data-legacy-ensemble-note hidden>This older request has no saved per-person snapshot. Choosing a slot prepares a scoped replacement for that slot only.</small><label>Match character in roster<select data-subject-roster aria-label="Match character in roster"></select></label><small data-roster-disambiguation hidden></small></div><label>Character name<input data-subject-name aria-label="Character name" list="vn-subject-candidates" maxlength="160"></label><datalist id="vn-subject-candidates" data-candidates></datalist><label>Appearance<textarea data-subject-appearance aria-label="Appearance" maxlength="2000" placeholder="Concrete visual details, separated by commas: hair, eyes, skin, clothes, species…"></textarea></label><div data-ensemble-attire-field hidden><label>Outfit for this slot (optional)<input type="text" data-subject-attire aria-label="Outfit for this slot" maxlength="1000" placeholder="Leave blank to keep current outfit…" style="min-height:44px;width:100%"></label></div><small>Use known appearance by leaving this blank, or supply details for this picture.</small><label class="toggle"><input type="checkbox" data-save-appearance>Save appearance for this character in this chat</label></div><small data-environment-help hidden>Choose a no-people template above. Character appearance and references are omitted.</small><button type="button" data-correct>Prepare corrected preview</button></details><details data-diagnostics><summary>Picture diagnostics</summary><p data-diagnostic></p><button type="button" data-copy-diagnostic>Copy diagnostics</button><small>Copies subject and template names and status only. No appearance descriptions, chat text, prompts or provider error payloads are included.</small></details><details><summary>Prompt sources</summary><p data-provenance></p></details><p data-edit-help role="status"></p><label>Positive prompt <small data-positive-count></small><textarea data-positive maxlength="65000" aria-label="Positive prompt" spellcheck="false" inputmode="text"></textarea></label><label>Negative prompt <small data-negative-count></small><textarea data-negative maxlength="65000" aria-label="Negative prompt" spellcheck="false" inputmode="text"></textarea></label><small data-prompt-profile></small><small data-combined-count role="status"></small><small>Regenerate prompt uses your story-reader model to prepare fresh wording. It uses text tokens; an image is generated only after approval.</small><small>Negative prompts and individual settings are model dependent.</small><details><summary>Parameters and references</summary><p data-reference></p><label>Parameters (JSON)<textarea data-parameters aria-label="Parameters (JSON)" spellcheck="false" inputmode="text"></textarea></label><small>Advanced overrides for this picture only. Reference bytes and host-managed fields are omitted. Your provider may ignore unsupported parameters.</small></details><small>Shows the extension request prepared for Lumiverse; the host converts it for the provider.</small></div><footer data-studio-footer><div class="row"><button type="button" data-generate>Generate this</button><button type="button" data-generate-next hidden>Approve and show next</button><button type="button" data-skip>Skip</button><button type="button" data-reset>Reset edits</button><button type="button" data-retry-image>Retry this picture</button><button type="button" data-prepare>Edit and regenerate</button><button type="button" data-regenerate-prompt>Regenerate prompt</button><button type="button" data-copy>Copy prompt</button></div><div data-notice-row hidden><p data-notice role="status"></p><button type="button" data-dismiss-notice aria-label="Dismiss image prompt notice" title="Dismiss image prompt notice">&#215;</button></div></footer></section>`;
     this.layoutInspector();
     const activityDetails = document.createElement('details');
     activityDetails.dataset.activityDetails = '';
@@ -591,16 +591,33 @@ export class ImageStudio {
       catch { this.setNotice('Clipboard unavailable. You can select the diagnostic text to copy it.'); }
     };
     this.el<HTMLSelectElement>('[data-subject-mode]').onchange=()=>{
-      const none=this.el<HTMLSelectElement>('[data-subject-mode]').value==='environment';
+      const mode=this.el<HTMLSelectElement>('[data-subject-mode]').value;
+      const none=mode==='environment';
+      const ensemble=mode==='ensemble_member';
       const picker=this.el<HTMLSelectElement>('[data-template]');
-      if(this.templates.find(t=>t.id===picker.value)?.subjectMode!==(none?'none':'one')) {
-        picker.value=this.templates.find(t=>t.category===(none?'environment':'portrait') && t.subjectMode===(none?'none':'one'))?.id??this.templates.find(t=>t.subjectMode===(none?'none':'one'))?.id??'';
+      const desired=none?'none':ensemble?'ensemble':'one';
+      if(this.templates.find(t=>t.id===picker.value)?.subjectMode!==desired) {
+        picker.value=this.templates.find(t=>t.category===(none?'environment':ensemble?'action':'portrait') && t.subjectMode===desired)?.id??this.templates.find(t=>t.subjectMode===desired)?.id??picker.value;
       }
       this.renderRecoveryMode();
     };
+    this.el<HTMLSelectElement>('[data-subject-slot]').onchange=()=>this.syncEnsembleSlotSelection();
+    this.el<HTMLSelectElement>('[data-subject-roster]').onchange=()=>{
+      const rosterId=this.el<HTMLSelectElement>('[data-subject-roster]').value;
+      const candidate=rosterId?this.turn?.subjectCandidates?.find(c=>(c.rosterId??`name:${c.name}`)===rosterId):undefined;
+      if(candidate){
+        this.el<HTMLInputElement>('[data-subject-name]').value=candidate.name;
+        this.el<HTMLTextAreaElement>('[data-subject-appearance]').value=candidate.appearance??'';
+        if(candidate.attire!==undefined)this.el<HTMLInputElement>('[data-subject-attire]').value=candidate.attire;
+      }
+      this.updateRosterDisambiguationHint();
+    };
     this.el<HTMLInputElement>('[data-subject-name]').onchange=()=>{
       const name=this.el<HTMLInputElement>('[data-subject-name]').value;
-      this.el<HTMLTextAreaElement>('[data-subject-appearance]').value=this.turn?.subjectCandidates?.find(c=>c.name===name)?.appearance??'';
+      if(this.el<HTMLSelectElement>('[data-subject-mode]').value!=='ensemble_member'){
+        this.el<HTMLTextAreaElement>('[data-subject-appearance]').value=this.turn?.subjectCandidates?.find(c=>c.name===name)?.appearance??'';
+      }
+      this.updateRosterDisambiguationHint();
     };
     this.el<HTMLButtonElement>('[data-save-role]').onclick=()=>{
       if(!this.turn) return;
@@ -608,13 +625,41 @@ export class ImageStudio {
     };
     this.el<HTMLButtonElement>('[data-correct]').onclick=()=>{
       if(!this.turn || this.preparing.has(this.selectedJob)) return;
-      const environment=this.el<HTMLSelectElement>('[data-subject-mode]').value==='environment';
+      const mode=this.el<HTMLSelectElement>('[data-subject-mode]').value;
+      const environment=mode==='environment';
+      const ensemble=mode==='ensemble_member';
       const name=this.el<HTMLInputElement>('[data-subject-name]').value.trim();
       if(!environment && !name) {this.setNotice('Enter the character name first.');return;}
+      const record=this.record();
       const templateId=this.el<HTMLSelectElement>('[data-template]').value;
-      this.send({type:'vn_correct_image_subject',version:1,...this.recoveryScope(),jobId:this.selectedJob,templateId,
-        subject:environment?{kind:'environment',templateId}:{kind:'character',name,appearance:this.el<HTMLTextAreaElement>('[data-subject-appearance]').value,saveAppearance:this.el<HTMLInputElement>('[data-save-appearance]').checked}});
-      this.beginPreparation(this.selectedJob);this.render();
+      const saveAppearance=this.el<HTMLInputElement>('[data-save-appearance]').checked;
+      const appearance=this.el<HTMLTextAreaElement>('[data-subject-appearance]').value;
+      if(ensemble){
+        const slotIndex=Math.max(0,Number(this.el<HTMLSelectElement>('[data-subject-slot]').value||'0')||0);
+        const slot=this.ensembleSlotsForRecord(record)[slotIndex];
+        const rosterVal=this.el<HTMLSelectElement>('[data-subject-roster]').value;
+        const candidate=rosterVal?this.turn?.subjectCandidates?.find(c=>(c.rosterId??`name:${c.name}`)===rosterVal):undefined;
+        const attireInput=this.el<HTMLInputElement>('[data-subject-attire]').value;
+        const attire=attireInput.trim()?attireInput:undefined;
+        const reviewId=record?.state==='review'?record.requestId:undefined;
+        if(reviewId)this.rebuilding.add(reviewId);else this.beginPreparation(this.selectedJob);
+        this.render();
+        this.send({
+          type:'vn_correct_image_subject',version:1,...this.recoveryScope(),jobId:this.selectedJob,
+          ...(reviewId?{reviewRequestId:reviewId}:{}),templateId,
+          subject:{
+            kind:'ensemble_member',slotIndex,...(slot?.slotId?{slotId:slot.slotId}:{}),
+            ...(candidate?.rosterId?{rosterId:candidate.rosterId}:{}),
+            name,appearance,...(attire!==undefined?{attire}:{}),saveAppearance
+          }
+        });
+        return;
+      }
+      const reviewId=record?.state==='review'?record.requestId:undefined;
+      if(reviewId)this.rebuilding.add(reviewId);else this.beginPreparation(this.selectedJob);
+      this.render();
+      this.send({type:'vn_correct_image_subject',version:1,...this.recoveryScope(),jobId:this.selectedJob,...(reviewId?{reviewRequestId:reviewId}:{}),templateId,
+        subject:environment?{kind:'environment',templateId}:{kind:'character',name,appearance,saveAppearance}});
     };
     for(const selector of ['[data-positive]','[data-negative]','[data-parameters]']){
       const input=this.el<HTMLTextAreaElement>(selector);
@@ -1968,11 +2013,78 @@ export class ImageStudio {
   }
 
   private recoveryScope() {return {chatId:this.turn!.chatId,messageId:this.turn!.messageId,swipeId:this.turn!.swipeId,sourceFingerprint:this.turn!.sourceFingerprint,requestId:createUiId()};}
+  private ensembleSlotsForRecord(record: ImageRequestRecord | undefined): Array<{ slotIndex: number; slotId: string; rosterId?: string; name: string; appearance: string; attire?: string | null; sourceLabel: string }> {
+    const brief = record?.imagePromptMetadata?.brief;
+    if (brief?.ensemblePreparation?.length) {
+      return brief.ensemblePreparation.map(member => ({
+        slotIndex: member.slotIndex,
+        slotId: member.slotId,
+        ...(member.rosterId ? { rosterId: member.rosterId } : {}),
+        name: member.name,
+        appearance: member.appearance,
+        attire: member.attire,
+        sourceLabel: `${member.appearanceSource} (${member.sourceScope})`
+      }));
+    }
+    if (brief?.ensembleCast?.length) {
+      return brief.ensembleCast.map((member, slotIndex) => ({
+        slotIndex,
+        slotId: `slot-${slotIndex}`,
+        name: member.name,
+        appearance: member.appearance,
+        attire: member.attire ?? null,
+        sourceLabel: 'legacy ensemble snapshot'
+      }));
+    }
+    const asset = this.turn?.assets.find(a => a.jobId === this.selectedJob);
+    const names = asset?.stageAsset?.characters ?? (brief?.subjects ? brief.subjects.split('\n').map(l => l.split(':')[0]?.trim() ?? '').filter(Boolean) : []);
+    return names.map((name, slotIndex) => ({ slotIndex, slotId: `slot-${slotIndex}`, name, appearance: '', sourceLabel: 'legacy scene cast' }));
+  }
+
+  private syncEnsembleSlotSelection(): void {
+    const slots = this.ensembleSlotsForRecord(this.record());
+    const slotIndex = Math.max(0, Number(this.el<HTMLSelectElement>('[data-subject-slot]').value || '0') || 0);
+    const slot = slots[slotIndex];
+    if (!slot) return;
+    this.el<HTMLInputElement>('[data-subject-name]').value = slot.name;
+    this.el<HTMLTextAreaElement>('[data-subject-appearance]').value = slot.appearance;
+    this.el<HTMLInputElement>('[data-subject-attire]').value = slot.attire ?? '';
+    const rosterSelect = this.el<HTMLSelectElement>('[data-subject-roster]');
+    const matched = (this.turn?.subjectCandidates ?? []).find(c =>
+      (slot.rosterId && c.rosterId === slot.rosterId) || c.name.toLowerCase() === slot.name.toLowerCase()
+    );
+    rosterSelect.value = matched ? (matched.rosterId ?? `name:${matched.name}`) : '';
+    this.updateRosterDisambiguationHint();
+  }
+
+  private updateRosterDisambiguationHint(): void {
+    const hint = this.root.querySelector<HTMLElement>('[data-roster-disambiguation]');
+    if (!hint) return;
+    const name = this.el<HTMLInputElement>('[data-subject-name]').value.trim().toLowerCase();
+    const candidates = this.turn?.subjectCandidates ?? [];
+    const matching = name ? candidates.filter(c => {
+      const tokens = [c.name, ...(c.aliases ?? [])].map(v => v.trim().toLowerCase()).filter(Boolean);
+      return tokens.some(t => t === name || t.includes(name) || name.includes(t));
+    }) : [];
+    hint.hidden = matching.length < 2;
+    hint.textContent = matching.length >= 2
+      ? `Multiple cast entries match "${this.el<HTMLInputElement>('[data-subject-name]').value.trim()}": ${matching.map(c => c.aliases?.length ? `${c.name} (${c.aliases.join(', ')})` : c.name).join(' · ')}. Choose the exact roster entry above.`
+      : '';
+  }
+
   private renderRecoveryMode():void {
     this.updateCorrectionScope();
-    const environment=this.el<HTMLSelectElement>('[data-subject-mode]').value==='environment';
+    const mode=this.el<HTMLSelectElement>('[data-subject-mode]').value;
+    const environment=mode==='environment';
+    const ensemble=mode==='ensemble_member';
     this.el<HTMLElement>('[data-person-fields]').hidden=environment;
     this.el<HTMLElement>('[data-environment-help]').hidden=!environment;
+    this.el<HTMLElement>('[data-ensemble-slot-fields]').hidden=!ensemble;
+    this.el<HTMLElement>('[data-ensemble-attire-field]').hidden=!ensemble;
+    if(ensemble){
+      const record=this.record();
+      this.el<HTMLElement>('[data-legacy-ensemble-note]').hidden=Boolean(record?.imagePromptMetadata?.brief?.ensemblePreparation?.length);
+    }
   }
   private records(): ImageRequestRecord[] { return this.turn?.imageRequests?.filter((record) => record.jobId === this.selectedJob) ?? []; }
   private record(): ImageRequestRecord | undefined { return this.records().find((record) => record.requestId === this.selectedRequest) ?? this.records().at(-1); }
@@ -2173,12 +2285,24 @@ export class ImageStudio {
         && (record.state === 'review' || (record.state === 'prepared' && !hasSavedImage) || this.drafts.has(this.draftKey(record)))));
   }
 
-  openPicture(jobId: string): void {
+  openPicture(jobId: string, options?: { versionId?: string; imageId?: string }): void {
     this.open();
-    if (!this.turn?.assets.some(asset => asset.jobId === jobId) || this.selectedJob === jobId) return;
-    this.selectedJob = jobId;
-    this.selectedRequest = "";
-    this.render();
+    const asset = this.turn?.assets.find(item => item.jobId === jobId);
+    if (!asset) return;
+    if (this.selectedJob !== jobId) {
+      this.selectedJob = jobId;
+      this.selectedRequest = "";
+      this.render();
+    }
+    const targetVersion = options?.versionId
+      ? asset.previousVersions?.find(v => v.versionId === options.versionId)
+      : options?.imageId
+        ? asset.previousVersions?.find(v => v.imageId === options.imageId)
+        : undefined;
+    if (targetVersion && this.comparison.selectVersion(targetVersion.versionId)) {
+      this.switchTab('picture');
+      this.comparison.element.scrollIntoView?.({ block: 'nearest' });
+    }
   }
   prepareDirectedPicture(request: Extract<FrontendRequest, { type: "vn_prepare_image" }>): void {
     this.openPicture(request.jobId);
@@ -2609,19 +2733,47 @@ export class ImageStudio {
     this.el<HTMLButtonElement>('[data-replan]').textContent = this.replanning ? 'Replanning…' : 'Replan this reply';
     this.el<HTMLElement>('[data-diagnostic]').textContent = this.diagnosticText();
     this.el<HTMLButtonElement>('[data-copy-diagnostic]').disabled = !asset?.diagnostic;
-    this.el<HTMLElement>('[data-recovery]').hidden=!asset || asset.source==='cache' || Boolean(busy) || record?.state==='review';
-    this.el<HTMLButtonElement>('[data-correct]').disabled=!asset || Boolean(busy) || this.replanning || !!this.recovering || this.preparing.has(this.selectedJob);
+    const canRecoverHeld = Boolean(record?.state === 'review' && !this.submitted.has(record.requestId) && !this.rebuilding.has(record.requestId) && !this.rerolling.has(record.requestId));
+    this.el<HTMLElement>('[data-recovery]').hidden=!asset || asset.source==='cache' || (!canRecoverHeld && Boolean(busy));
+    this.el<HTMLButtonElement>('[data-correct]').disabled=!asset || (!canRecoverHeld && Boolean(busy)) || this.replanning || !!this.recovering || this.preparing.has(this.selectedJob) || Boolean(record && this.rebuilding.has(record.requestId));
     this.el<HTMLElement>('[data-card-role]').hidden=!this.turn?.cardRoleAvailable;
     this.el<HTMLButtonElement>('[data-save-role]').disabled=Boolean(busy) || this.replanning || !!this.recovering;
     this.el<HTMLSelectElement>('[data-role]').value=this.turn?.cardRole??'auto';
-    if(this.recoveryJob!==this.selectedJob){
-      this.recoveryJob=this.selectedJob;
-      this.el<HTMLInputElement>('[data-subject-name]').value='';
-      this.el<HTMLTextAreaElement>('[data-subject-appearance]').value='';
+    const recoveryKey = `${this.selectedJob}:${record?.requestId ?? ''}:${record?.imagePromptMetadata?.brief?.subjectMode ?? ''}`;
+    if(this.recoveryJob!==recoveryKey){
+      this.recoveryJob=recoveryKey;
+      const isEnsemble = record?.imagePromptMetadata?.brief?.subjectMode === 'ensemble'
+        || this.templates.find(t => t.id === templateSelect.value)?.subjectMode === 'ensemble';
+      const slotSelect = this.el<HTMLSelectElement>('[data-subject-slot]');
+      const slots = this.ensembleSlotsForRecord(record);
+      slotSelect.replaceChildren(...slots.map(s => {
+        const opt = document.createElement('option');
+        opt.value = String(s.slotIndex);
+        opt.textContent = `Slot ${s.slotIndex + 1} · ${s.name} (${s.sourceLabel})`;
+        return opt;
+      }));
+      const rosterSelect = this.el<HTMLSelectElement>('[data-subject-roster]');
+      const customOpt = document.createElement('option');
+      customOpt.value = '';
+      customOpt.textContent = 'Custom name / keep slot name';
+      rosterSelect.replaceChildren(customOpt, ...(this.turn?.subjectCandidates ?? []).map(c => {
+        const opt = document.createElement('option');
+        opt.value = c.rosterId ?? `name:${c.name}`;
+        opt.textContent = `${c.name}${c.aliases?.length ? ` (${c.aliases.join(', ')})` : ''}${c.source ? ` · ${c.source}` : ''}`;
+        return opt;
+      }));
       this.el<HTMLInputElement>('[data-save-appearance]').checked=false;
-      this.el<HTMLSelectElement>('[data-subject-mode]').value='character';
+      this.el<HTMLSelectElement>('[data-subject-mode]').value=isEnsemble ? 'ensemble_member' : 'character';
       const candidates=this.el<HTMLElement>('[data-candidates]');candidates.replaceChildren();
       for(const candidate of this.turn?.subjectCandidates??[]){const option=document.createElement('option');option.value=candidate.name;candidates.append(option);}
+      if (isEnsemble && slots.length > 0) {
+        slotSelect.value = '0';
+        this.syncEnsembleSlotSelection();
+      } else {
+        this.el<HTMLInputElement>('[data-subject-name]').value='';
+        this.el<HTMLTextAreaElement>('[data-subject-appearance]').value='';
+        this.el<HTMLInputElement>('[data-subject-attire]').value='';
+      }
     }
     this.renderRecoveryMode();
     this.el<HTMLButtonElement>("[data-copy]").disabled = !record;

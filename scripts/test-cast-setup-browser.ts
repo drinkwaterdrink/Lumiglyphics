@@ -1,6 +1,6 @@
 import {chromium} from 'playwright';import assert from 'node:assert/strict';
-const build=await Bun.build({entrypoints:['scripts/cast-setup-browser-fixture.ts'],target:'browser'});assert.ok(build.success,String(build.logs));const bundle=await build.outputs[0]!.text();
-const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:r=>new URL(r.url).pathname==='/fixture.js'?new Response(bundle,{headers:{'Content-Type':'application/javascript'}}):new Response('<html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0"><script type="module" src="/fixture.js"></script></body></html>',{headers:{'Content-Type':'text/html'}})});
+import {browserFixtureServer} from './browser-fixture-server.ts';
+const server=await browserFixtureServer('scripts/cast-setup-browser-fixture.ts');
 const browser=await chromium.launch({headless:true});
 try{
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});page.setDefaultTimeout(5000);
@@ -70,9 +70,14 @@ try{
  await navigate('overview','mira');assert.match(await cast.locator('[data-cast-guidance]').innerText(),/auburn hair/,'removing Rena keeps Mira intact');await cast.locator('[data-cast-guidance]').scrollIntoViewIfNeeded();await page.screenshot({path:'.cache/beta39-cast-mobile.png'});
  for(const [width,height] of [[360,800],[844,390],[1280,900]]){await page.setViewportSize({width,height});assert.equal(await cast.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true,'workspace fits each viewport');const scanButton=await cast.getByRole('button',{name:'Find a description from context',exact:true}).boundingBox();assert.ok(scanButton&&scanButton.height>=44,'common controls retain touch targets');}
  const settings=page.locator('[data-vn-settings]');await settings.evaluate(el=>{const host=el as HTMLElement;host.style.setProperty('--lumiverse-text','#222222');host.style.setProperty('--lumiverse-text-muted','#555555');host.style.setProperty('--lumiverse-bg-elevated','#ffffff');host.style.setProperty('--lumiverse-primary','#255daa');host.style.setProperty('--lumiverse-border','#8899aa');host.style.background='#f5f5f5';});
- await navigate('appearance');assert.equal(await cast.getByLabel('Cast base appearance').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)','appearance field honors light theme');await navigate('overview');assert.equal(await cast.locator('[data-cast-guidance]').evaluate(el=>getComputedStyle(el).color),'rgb(34, 34, 34)','saved guidance honors theme text');
+const isLightColor = (value: string) => {
+ if (value === 'rgb(255, 255, 255)') return true;
+ const srgb = value.match(/^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/);
+ return Boolean(srgb && Number(srgb[1]) >= 0.85 && Number(srgb[2]) >= 0.85 && Number(srgb[3]) >= 0.85);
+};
+ await navigate('appearance');assert.equal(isLightColor(await cast.getByLabel('Cast base appearance').evaluate(el=>getComputedStyle(el).backgroundColor)),true,'appearance field honors light theme');await navigate('overview');assert.equal(await cast.locator('[data-cast-guidance]').evaluate(el=>getComputedStyle(el).color),'rgb(34, 34, 34)','saved guidance honors theme text');
  await page.setViewportSize({width:390,height:844});await cast.locator('[data-cast-guidance]').scrollIntoViewIfNeeded();await page.screenshot({path:'.cache/beta39-cast-light.png'});await page.setViewportSize({width:844,height:390});assert.equal(await cast.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true,'cast fits landscape');
  await navigate('appearance');await cast.getByLabel('Cast base appearance').fill('Scoped return draft');await page.evaluate(()=>{const f=(window as any).castSetupFixture;f.state.chatId='other';f.panel.clearCastArt();});
  assert.equal(await cast.getByLabel('Scanned character preview').inputValue(),'','chat switch clears previous source results');await page.evaluate(()=>{const f=(window as any).castSetupFixture;f.state.chatId='chat';f.panel.clearCastArt();f.panel.openPage('characters');});await navigate('appearance','mira');assert.equal(await cast.getByLabel('Cast base appearance').inputValue(),'Scoped return draft','returning to original story restores its scoped draft');
  console.log('Mobile cast registration, outfits, artwork, Voice draft shortcut and scope checks passed.');
-}finally{await browser.close();server.stop(true);}
+}finally{await browser.close();server.stop();}

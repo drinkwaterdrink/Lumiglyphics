@@ -319,8 +319,16 @@ export function buildVisualBrief(
   const deletedLibrary = (characterDNALibrary && 'deleted' in characterDNALibrary ? characterDNALibrary.deleted : undefined) as Record<string, CharacterDNA> | undefined;
   const isMemberExcluded = (n: string) => isScenarioTitle(n) || Boolean(deletedLibrary && (findCharacterDNA(deletedLibrary, n) || findMatchingCharacterId(deletedLibrary, n)));
   type Member = NonNullable<VisualBrief["ensembleCast"]>[number];
-  const plannedMembers: Member[] = ensemble ? cue.ensembleSubjects ?? scene.cast.map(name => ({name,appearance:""})) : [];
-  const candidates = [...plannedMembers];
+  type CueEnsembleMember = NonNullable<VisualCue["ensembleSubjects"]>[number];
+  type ResolvedEnsembleMember = Member & {
+    slotId: string;
+    rosterId?: string;
+    appearanceSource: NonNullable<VisualBrief["ensemblePreparation"]>[number]["appearanceSource"];
+    attireSource: NonNullable<VisualBrief["ensemblePreparation"]>[number]["attireSource"];
+    sourceScope: NonNullable<VisualBrief["ensemblePreparation"]>[number]["sourceScope"];
+  };
+  const plannedMembers: CueEnsembleMember[] = ensemble ? cue.ensembleSubjects ?? scene.cast.map(name => ({name,appearance:""})) : [];
+  const candidates: CueEnsembleMember[] = [...plannedMembers];
   if (ensemble && cue.shotHint?.spatialRelationships?.length) {
     const folio = Object.values(chars ?? {}).filter(member => !isMemberExcluded(member.name));
     const otherRoster = [...new Set([...scene.cast, ...Object.keys(appearances ?? {})])]
@@ -331,19 +339,29 @@ export function buildVisualBrief(
     candidates.push(...staged.slice(visibleNames.length).map(name => ({name,appearance:""})));
   }
   const seen = new Set<string>();
-  const members: Member[] = candidates.filter(member => !isMemberExcluded(member.name)).flatMap(member=>{
+  const members: ResolvedEnsembleMember[] = candidates.filter(member => !isMemberExcluded(member.name)).flatMap((member, candidateIndex): ResolvedEnsembleMember[] => {
     let dnaAppearance: string | undefined;
     let memberDna: CharacterDNA | undefined;
     if (chars) {
-      const matchId = findMatchingCharacterId(chars, member.name);
-      if (matchId && chars[matchId]) {
-        memberDna = chars[matchId];
+      const explicitDna = member.rosterId && chars[member.rosterId] && !isMemberExcluded(chars[member.rosterId]!.name)
+        ? chars[member.rosterId]
+        : undefined;
+      if (explicitDna) {
+        memberDna = explicitDna;
         dnaAppearance = formatCharacterDNAForImagePrompt(memberDna, { includeOutfit: false });
+      } else {
+        const matchId = findMatchingCharacterId(chars, member.name);
+        if (matchId && chars[matchId]) {
+          memberDna = chars[matchId];
+          dnaAppearance = formatCharacterDNAForImagePrompt(memberDna, { includeOutfit: false });
+        }
       }
     }
-    const canonicalName = memberDna?.name ?? member.name;
+    const canonicalName = member.appearanceSource === 'manual slot correction' ? member.name : (memberDna?.name ?? member.name);
     const key = characterAppearanceKey(canonicalName);
-    if (seen.has(key)) return [];
+    const dedupeKey = member.slotId ? `slot:${member.slotId}` : memberDna?.id ? `roster:${memberDna.id}` : `name:${key}`;
+    if (seen.has(dedupeKey) || (!member.slotId && seen.has(key))) return [];
+    seen.add(dedupeKey);
     seen.add(key);
     const matchesMember = (name:string) => {
       if (characterAppearanceKey(name) === key) return true;
@@ -360,21 +378,73 @@ export function buildVisualBrief(
     const isCuratedDna = memberDna && (memberDna.locked || !memberDna.autoDiscovered);
     const currentIdentity = cue.character && matchesMember(cue.character) ? cue.resolvedIdentity : undefined;
     const sceneIdentity = scene.character && matchesMember(scene.character) ? scene.identityPrompt : undefined;
-    const localAppearance = [member.appearance, currentIdentity, contAppearance, sceneIdentity];
-    const appearancesInOrder = manual ? [member.appearance] : [
-      ...(isCuratedDna ? [dnaAppearance, saved] : [saved, dnaAppearance]),
-      ...localAppearance,
-    ];
+    const memberManual = member.appearanceSource === 'manual slot correction';
+    const memberManualAttire = member.attireSource === 'manual slot correction';
+
     const memberDnaWardrobe = (memberDna?.activeWardrobeKey && memberDna.wardrobeStates?.[memberDna.activeWardrobeKey]) || memberDna?.activeOutfit || memberDna?.signatureOutfit;
-    const memberAttire = (memberDna?.lockActiveWardrobe && memberDnaWardrobe)
-      ? memberDnaWardrobe
-      : member.attire
-        ? member.attire
-        : (memberDnaWardrobe || contWardrobe || undefined);
-    const appearance = appearancesInOrder
-      .map(value => optimizeAppearanceTextForImagePrompt(memberAttire ? applyAttireOverride(value ?? "", "") : value ?? ""))
-      .find(value => isUsableIdentity(canonicalName, value.split(/[,;\n]/))) ?? "";
-    return [{ ...member, appearance, ...(memberAttire ? { attire: memberAttire } : {}) }];
+    const memberAttire = memberManualAttire
+      ? (member.attire?.trim() || undefined)
+      : (memberDna?.lockActiveWardrobe && memberDnaWardrobe)
+        ? memberDnaWardrobe
+        : member.attire
+          ? member.attire
+          : (memberDnaWardrobe || contWardrobe || undefined);
+    const attireSource: ResolvedEnsembleMember["attireSource"] = memberManualAttire
+      ? 'manual slot correction'
+      : (memberDna?.lockActiveWardrobe && memberDnaWardrobe)
+        ? 'locked DNA'
+        : member.attire
+          ? 'picture cue'
+          : memberDnaWardrobe
+            ? 'active DNA outfit'
+            : contWardrobe
+              ? 'continuity'
+              : 'not supplied';
+
+    const candidateSources: Array<{ source: ResolvedEnsembleMember["appearanceSource"]; scope: ResolvedEnsembleMember["sourceScope"]; raw: string | undefined }> = memberManual
+      ? [{ source: 'manual slot correction', scope: (member.sourceScope as ResolvedEnsembleMember["sourceScope"]) || 'this picture', raw: member.appearance }]
+      : manual
+        ? [{ source: 'manual slot correction', scope: 'this picture', raw: member.appearance }]
+        : [
+            ...(isCuratedDna
+              ? [
+                  { source: (memberDna?.locked ? 'locked DNA' : 'curated DNA') as ResolvedEnsembleMember["appearanceSource"], scope: 'character folio' as const, raw: dnaAppearance },
+                  { source: 'saved appearance' as const, scope: 'this chat' as const, raw: saved },
+                ]
+              : [
+                  { source: 'saved appearance' as const, scope: 'this chat' as const, raw: saved },
+                  { source: 'curated DNA' as const, scope: 'character folio' as const, raw: dnaAppearance },
+                ]),
+            { source: 'picture cue' as const, scope: 'this picture' as const, raw: member.appearance },
+            { source: 'scene context' as const, scope: 'story scene' as const, raw: currentIdentity },
+            { source: 'continuity' as const, scope: 'story scene' as const, raw: contAppearance },
+            { source: 'scene context' as const, scope: 'story scene' as const, raw: sceneIdentity ?? undefined },
+          ];
+    let resolvedAppearance = "";
+    let appearanceSource: ResolvedEnsembleMember["appearanceSource"] = 'unavailable';
+    let sourceScope: ResolvedEnsembleMember["sourceScope"] = memberManual ? ((member.sourceScope as ResolvedEnsembleMember["sourceScope"]) || 'this picture') : 'this picture';
+    for (const candidate of candidateSources) {
+      const cleaned = optimizeAppearanceTextForImagePrompt(memberAttire ? applyAttireOverride(candidate.raw ?? "", "") : candidate.raw ?? "");
+      if (isUsableIdentity(canonicalName, cleaned.split(/[,;\n]/))) {
+        resolvedAppearance = cleaned;
+        appearanceSource = candidate.source;
+        sourceScope = candidate.scope;
+        break;
+      }
+    }
+    const slotId = member.slotId || (memberDna?.id ? `roster:${memberDna.id}` : `slot-${candidateIndex}`);
+    const rosterId = member.rosterId ?? memberDna?.id;
+    return [{
+      name: member.name,
+      appearance: resolvedAppearance,
+      ...(memberAttire ? { attire: memberAttire } : {}),
+      ...(member.persona !== undefined ? { persona: member.persona } : {}),
+      slotId,
+      ...(rosterId ? { rosterId } : {}),
+      appearanceSource,
+      attireSource,
+      sourceScope,
+    }];
   });
   if (members.length > 16) throw new Error("This shot has more than 16 visible cast members. Choose a smaller group before generating it.");
   // Reserve room for every name before sharing the remaining appearance budget.
@@ -391,14 +461,37 @@ export function buildVisualBrief(
     return (boundary > 0 ? clipped.slice(0,boundary) : clipped.replace(/\s+\S*$/, "")).trim();
   };
   const outfitLead = "; wearing ";
-  const boundedCast = members.map(({ name, appearance, attire, persona }): Member => {
+  const boundedPairs = members.map((member, slotIndex) => {
     const identityAllowance = Math.min(descriptionBudget, Math.max(80, Math.ceil(descriptionBudget / 2)));
-    const wardrobeAllowance = Math.max(0, descriptionBudget - Math.min(appearance.length, identityAllowance) - outfitLead.length);
-    const boundedAttire = boundClause(attire ?? "", wardrobeAllowance);
-    const boundedAppearance = boundClause(appearance, descriptionBudget - (boundedAttire ? outfitLead.length + boundedAttire.length : 0));
-    return { name, appearance: boundedAppearance, ...(boundedAttire ? { attire: boundedAttire } : {}), ...(persona ? { persona } : {}) };
+    const wardrobeAllowance = Math.max(0, descriptionBudget - Math.min(member.appearance.length, identityAllowance) - outfitLead.length);
+    const boundedAttire = boundClause(member.attire ?? "", wardrobeAllowance);
+    const boundedAppearance = boundClause(member.appearance, descriptionBudget - (boundedAttire ? outfitLead.length + boundedAttire.length : 0));
+    const castMember: Member = {
+      name: member.name,
+      appearance: boundedAppearance,
+      ...(boundedAttire ? { attire: boundedAttire } : {}),
+      ...(member.persona ? { persona: member.persona } : {}),
+    };
+    const finalWording = `${castMember.name}: ${castMember.appearance || "appearance not established"}${castMember.attire ? outfitLead + castMember.attire : ""}`;
+    const prep: NonNullable<VisualBrief["ensemblePreparation"]>[number] = {
+      slotId: member.slotId.slice(0, 160),
+      slotIndex,
+      ...(member.rosterId ? { rosterId: member.rosterId.slice(0, 160) } : {}),
+      name: castMember.name.slice(0, 256),
+      ...(castMember.persona ? { persona: castMember.persona } : {}),
+      appearanceSource: member.appearanceSource,
+      attireSource: member.attireSource,
+      sourceScope: member.sourceScope,
+      appearance: boundedAppearance.slice(0, 1200),
+      attire: boundedAttire ? boundedAttire.slice(0, 800) : null,
+      finalWording: finalWording.slice(0, 1600),
+      shortened: boundedAppearance.length < member.appearance.length || boundedAttire.length < (member.attire?.length ?? 0),
+    };
+    return { castMember, prep, finalWording };
   });
-  const group = boundedCast.map(member => `${member.name}: ${member.appearance || "appearance not established"}${member.attire ? outfitLead + member.attire : ""}`).join("\n");
+  const boundedCast: Member[] = boundedPairs.map(pair => pair.castMember);
+  const ensemblePreparation = boundedPairs.map(pair => pair.prep);
+  const group = boundedPairs.map(pair => pair.finalWording).join("\n");
   const rawLocDNA = storyDNASet?.locations ? findMatchingLocation(storyDNASet.locations, environment.location) : undefined;
   const locDNA = rawLocDNA && (!rawLocDNA.autoDiscovered || rawLocDNA.locked || Boolean(rawLocDNA.architecture?.trim()))
     ? rawLocDNA
@@ -421,7 +514,7 @@ export function buildVisualBrief(
   }
 
   return {
-    ...(ensemble ? { ensembleCast: boundedCast } : {}),
+    ...(ensemble ? { ensembleCast: boundedCast, ensemblePreparation } : {}),
     ...(!noPeople?{subjectPreparation:{
       name:ensemble?'Named ensemble':name.slice(0,256),identity:ensemble?'':(attire?applyAttireOverride(identity,''):identity).slice(0,4000),
       identitySource:ensemble?'ensemble snapshot' as const:!identity?'unavailable' as const:manual?'manual correction' as const:lockedDNA?.locked?'locked DNA' as const:saved?'saved appearance' as const:'resolved context' as const,

@@ -1069,6 +1069,10 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   stage.workspace.register('artwork',{element:imageStudio.getElement(),hideAtHome:true,enter:()=>imageStudio.open(),leave:()=>imageStudio.close()});
   stage.workspace.register('history',{element:imageLibrary.getElement(),hideAtHome:true,enter:()=>{imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(),(idx)=>seekLoadedHistory(idx));if(!imageLibrary.isOpen())imageLibrary.openWorkspace();},leave:()=>imageLibrary.close(),back:()=>imageLibrary.backWithinWorkspace()});
   imageLibrary.setDocked();
+  imageLibrary.setStudioOpener(target => {
+    imageLibrary.close();
+    imageStudio.openPicture(target.jobId, { ...(target.versionId ? { versionId: target.versionId } : {}), imageId: target.imageId });
+  });
   imageStudio.setLibraryOpener(()=>imageLibrary.open('images'));
   const dnaRequests=new Map<string,{chatId:string;action:DnaRequest['action'];turnToken:string;saved?:{id:string;updatedAt:number}}>();
   let dnaTurnToken='',dnaChangedThisTurn=false,dnaRevision=0;

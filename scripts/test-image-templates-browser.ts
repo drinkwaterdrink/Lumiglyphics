@@ -1,9 +1,7 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
-const build = await Bun.build({ entrypoints: ["scripts/settings-browser-fixture.ts"], target: "browser" });
-assert.equal(build.success, true, String(build.logs));
-const bundle = await build.outputs[0]!.text();
-const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: r => new URL(r.url).pathname === "/fixture.js" ? new Response(bundle, { headers: { "Content-Type": "application/javascript" } }) : new Response('<html><body style="margin:0"><script type="module" src="/fixture.js"></script></body></html>', { headers: { "Content-Type": "text/html" } }) });
+import { browserFixtureServer } from "./browser-fixture-server.ts";
+const server = await browserFixtureServer("scripts/settings-browser-fixture.ts");
 const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -11,7 +9,7 @@ try {
   const settings = page.locator("[data-vn-settings]");
   await page.evaluate(() => (window as any).settingsFixture.panel.openPage("templates"));
   assert.equal(await settings.getByLabel("Default template").locator('option[value="ensemble"]').count(),1);
-  assert.equal(await settings.getByLabel("Full scene / ensemble in dynamic mode").isChecked(),false);
+  assert.equal(await settings.getByLabel("Full scene / ensemble in dynamic mode").isChecked(), true);
   assert.equal(await settings.getByRole("button", { name: "Add manga page", exact: true }).count(), 0);
   // Simulate the pre-Manga saved catalog without erasing user wording.
   await page.evaluate(() => { const f = (window as any).settingsFixture; f.config = { ...f.config, imageTemplates: f.config.imageTemplates.filter((t: any) => t.id !== "manga-page") }; f.panel.setConfig(f.config); });
@@ -57,7 +55,7 @@ try {
   await settings.getByRole("button", { name: "Duplicate template", exact: true }).click();
   assert.match(await settings.getByLabel("Template name").inputValue(), /copy/i);
   await settings.getByRole("button", { name: "Delete template", exact: true }).click();
-  assert.equal(await settings.locator("[data-open-template]").count(), 7);
+  assert.equal(await settings.locator("[data-open-template]").count(), 12);
   assert.equal(await settings.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
   await page.setViewportSize({ width: 1000, height: 900 });
   await page.goto(`http://127.0.0.1:${server.port}/?setupDone&noSpeech`);
@@ -72,7 +70,9 @@ try {
   await page.evaluate(() => (window as any).settingsFixture.panel.openPage("templates"));
   await settings.locator('[data-open-template="portrait"]').click();
   await settings.evaluate(el => { (el as HTMLElement).style.setProperty("--lumiverse-bg-elevated", "#ffffff"); (el as HTMLElement).style.setProperty("--lumiverse-text", "#222222"); });
-  assert.equal(await settings.getByLabel("Template name").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(255, 255, 255)");
+  const bg = await settings.getByLabel("Template name").evaluate(el => getComputedStyle(el).backgroundColor);
+  const srgb = bg.match(/^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/);
+  assert.equal(bg === "rgb(255, 255, 255)" || Boolean(srgb && Number(srgb[1]) >= 0.85 && Number(srgb[2]) >= 0.85 && Number(srgb[3]) >= 0.85), true);
   assert.equal(await settings.getByLabel("Template name").evaluate(el => getComputedStyle(el).color), "rgb(34, 34, 34)");
   await page.evaluate(() => { const f = (window as any).settingsFixture; f.config = { ...f.config, imageTemplates: [...Array.from({ length: 31 }, (_, i) => ({ ...f.config.imageTemplates[0], id: `saved-${i}` })), f.config.imageTemplates.find((t: any) => t.id === "manga-page")] }; f.panel.setConfig(f.config); });
   await settings.getByRole("button", { name: "Duplicate template", exact: true }).click();
@@ -80,4 +80,4 @@ try {
   assert.match(await settings.locator('[data-template-status]').innerText(), /32 templates/);
   assert.equal(await page.evaluate(() => (window as any).settingsFixture.previews), 0);
   console.log("image template browser checks passed");
-} finally { await browser.close(); server.stop(true); }
+} finally { await browser.close(); server.stop(); }

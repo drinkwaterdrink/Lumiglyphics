@@ -1915,7 +1915,13 @@ export async function generateAssets(
                     },
                   }
                 : scene;
-              const nextCue = { ...cue, imageTemplate: templateSnapshot(template), imageTemplateReason: "Manual template selection", presentationRuleTrace: undefined };
+              const baseCue = options?.correctedCue ?? cue;
+              const nextCue = {
+                ...baseCue,
+                imageTemplate: templateSnapshot(template),
+                imageTemplateReason: options?.correctedCue ? "Manual subject correction" : "Manual template selection",
+                presentationRuleTrace: undefined,
+              };
               const nextCompiled = compileTemplateCue(config, relightScene, nextCue, characterAppearance, characterDNALibrary, storyDNASet);
               const usesReference = referenceAnchoringEnabled(config) && cueUsesCharacterReference(nextCue) && provider !== null && REFERENCE_PROVIDERS.has(provider);
               let nextPortrait: StoredPortrait | undefined;
@@ -2011,6 +2017,14 @@ export async function generateAssets(
                 if(built.metadata)Object.assign(nextMetadata,built.metadata);
               }
               const adapted=await adaptImagePrompt(spindle,preparedRequest,nextMetadata,config,userId,jobSignal);
+              if (options?.strictProtection) {
+                if (adapted.error) {
+                  throw new Error(`${adapted.error} Your previous draft is retained.`);
+                }
+                assertPromptLengths(adapted.request.prompt, adapted.request.negativePrompt, adapted.request.promptProfile);
+                assertEffectivePromptBudget(adapted.request);
+                assertEnsembleAppearance(adapted.request.ensembleCast, adapted.request.prompt, adapted.request.parameters?.characterTags);
+              }
               const {promptAdaptationError:_previousAdaptationError,...cleanMetadata}=baseMetadata;
               return { request:adapted.request, metadata: { ...cleanMetadata, provider: effectiveProvider ?? baseMetadata.provider, ...(adapted.error?{promptAdaptationError:adapted.error}:{}), regeneratePrompt:regenerateFor(nextCue), enrichPrompt:enrichFor(nextCue), imagePromptMetadata: nextMetadata, referenceSummary: nextPortrait ? `${nextPortrait.source ?? "captured"} portrait: ${nextPortrait.name} (${nextPortrait.imageId})` : wantsCapture ? "No reference yet; this picture will establish the portrait" : "No extension reference" } };
             }

@@ -84,11 +84,17 @@ export function assertPromptProtection(prompt:string,protection:PromptProtection
  if(protection.exact&&!prompt.includes(protection.exact))throw new Error('The protected identity/outfit phrase was changed or omitted.');
  const promptTokens=tokenize(prompt);
  if(!protection.facts.every(fact=>containsTokenSequence(promptTokens,tokenize(fact))))throw new Error('Required subject appearance or outfit details were omitted or changed. Keep every supplied appearance fact.');
- const mentions: Array<{index:number;subject:number}>=[];
- for(const [subject,lock] of protection.subjects.entries()){
-  const nameTokens=tokenize(lock.name);
+ const mentions: Array<{index:number;end:number;subject:number}>=[];
+ const orderedSubjects = protection.subjects
+  .map((lock, subject) => ({ subject, nameTokens: tokenize(lock.name) }))
+  .filter(entry => entry.nameTokens.length > 0)
+  .sort((a, b) => b.nameTokens.length - a.nameTokens.length);
+ for(const { subject, nameTokens } of orderedSubjects){
   for(let start=0;start+nameTokens.length<=promptTokens.length;start+=1){
-   if(nameTokens.every((token,offset)=>promptTokens[start+offset]===token))mentions.push({index:start,subject});
+   if(!nameTokens.every((token,offset)=>promptTokens[start+offset]===token))continue;
+   const end=start+nameTokens.length;
+   if(mentions.some(m=>start>=m.index&&end<=m.end))continue;
+   mentions.push({index:start,end,subject});
   }
  }
  mentions.sort((a,b)=>a.index-b.index);
@@ -119,9 +125,11 @@ export function assertEnsembleAppearance(
     const facts = appearances[index]!.split(/[,;\n]+/).map(fact => fact.trim()).filter(fact => tokenize(fact).length);
     const physical = facts.filter(fact => /\b(?:hair|eyes?|skin|fur|scales|feathers|horns?|freckles|scars?|beard|face|ears?|wings?)\b/i.test(fact));
     const distinguish = (fact:string) => !tokens.some((other,i) => i !== index && containsTokenSequence(other, tokenize(fact)));
-    const trait = physical.find(distinguish) ?? facts.find(distinguish) ?? physical[0] ?? facts[0];
+    const required = physical.filter(distinguish);
+    const fallback = required.length ? required : [physical[0] ?? facts[0]];
+    const trait = fallback[0];
     if (!trait) throw new Error(`No usable appearance was resolved for "${member.name}". Add appearance details in Character Folio and prepare this picture again.`);
-    return { name: member.name, facts: [trait] };
+    return { name: member.name, facts: fallback.filter((f): f is string => Boolean(f)) };
   });
   if (captions.length) {
     for (const [index, { name, facts }] of subjects.entries()) {

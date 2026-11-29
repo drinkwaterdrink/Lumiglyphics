@@ -7,7 +7,8 @@ try{for(const width of [320,390,1280]){const p=await browser.newPage({viewport:{
  await studio.locator('[data-picture-corrections] > summary').click();
  const goals=studio.locator('[data-correction-goal]');for(const goal of await goals.all()){const b=(await goal.boundingBox())!;assert.ok(b.height>=44&&b.x>=0&&b.x+b.width<=width,'correction targets fit viewport and remain44px');}
  await studio.getByRole('button',{name:'Person or outfit',exact:true}).click();
- assert.equal(await studio.getByRole('tab',{name:/Words$/}).getAttribute('aria-selected'),'true','held prompt opens editable wording rather than hidden correction fields');assert.equal(await studio.locator('[data-correction-help]').isVisible(),true,'navigation explanation stays visible in destination tab');
+ assert.equal(await studio.getByLabel('Picture subject',{exact:true}).isVisible(),true,'held prompt opens in-place subject repair fields');assert.equal(await studio.locator('[data-correction-help]').isVisible(),true,'navigation explanation stays visible in destination tab');
+ await studio.getByRole('tab',{name:/Words$/}).click();
  await studio.getByLabel('Positive prompt',{exact:true}).fill('Keep this local corrected wording');
  await studio.getByRole('tab',{name:/Hub$/}).click();await studio.getByRole('button',{name:'Camera or framing',exact:true}).click();
  assert.equal(await studio.getByRole('tab',{name:/Camera$/}).getAttribute('aria-selected'),'true');

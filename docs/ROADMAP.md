@@ -99,3 +99,8 @@ Beta.67 extends Phase 3 into cast-workspace source selection: saved/draft compar
 Beta.68 repairs writer field-format brittleness in Fit to budget and retains optional exact-wording appearance-source annotations. Wider field provenance and measured prompt-quality comparisons remain pending.
 
 Beta.74 applies the verified cancellation, retry, queued-save, edit-reconcile, projection-reuse and reference-deadline audit findings. The [follow-up plan](superpowers/plans/2026-10-24-verified-audit-followup.md) tracks remaining compact long-reply presentation and measured storage/typewriter optimization. The older audit branch is not merged wholesale; unsupported or disproven recommendations remain excluded.
+
+
+## 0.2.29-beta.185
+
+Per-person ensemble repair (one cast slot, held previews repaired in place), structured image-version differences with **Unrecorded** legacy fields, and History **Open in Studio**. See the detailed roadmap for scope and open items.

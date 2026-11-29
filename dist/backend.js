@@ -23844,7 +23844,7 @@ function renderImageTemplate(template, values) {
 `).trim();
   return { prompt: render(template.positive), negativePrompt: render(template.negative) };
 }
-var IMAGE_TEMPLATE_TOKENS, ImageTemplateCategorySchema, ImageTemplateFramingSchema, templateText, ImageTemplateSchema, ImageTemplateSnapshotSchema, SubjectPreparationSchema, VisualBriefSchema, ImagePromptMetadataSchema, ImageTemplateListSchema, LEGACY_MANGA_POSITIVE = `{{style}}
+var IMAGE_TEMPLATE_TOKENS, ImageTemplateCategorySchema, ImageTemplateFramingSchema, templateText, ImageTemplateSchema, ImageTemplateSnapshotSchema, SubjectPreparationSchema, EnsembleMemberPreparationSchema, VisualBriefSchema, ImagePromptMetadataSchema, ImageTemplateListSchema, LEGACY_MANGA_POSITIVE = `{{style}}
 IDENTITY CONTROL:
 Keep this subject recognizable throughout the page: {{subjects}}. Preserve face, hair, body proportions, skin tone, accessories and wardrobe. If a character image reference is supplied, use it as the visual authority. Do not add unrelated named characters.
 PAGE STRUCTURE:
@@ -23935,6 +23935,20 @@ var init_image_templates = __esm(() => {
     subjectsInPositive: exports_external.boolean(),
     subjectsInNegative: exports_external.boolean()
   }).strict();
+  EnsembleMemberPreparationSchema = exports_external.object({
+    slotId: exports_external.string().min(1).max(160),
+    slotIndex: exports_external.number().int().min(0).max(15),
+    rosterId: exports_external.string().min(1).max(160).optional(),
+    name: exports_external.string().min(1).max(256),
+    persona: exports_external.boolean().optional(),
+    appearanceSource: exports_external.enum(["manual slot correction", "locked DNA", "curated DNA", "saved appearance", "picture cue", "continuity", "scene context", "unavailable"]).or(exports_external.string().max(64)),
+    attireSource: exports_external.enum(["manual slot correction", "locked DNA", "picture cue", "active DNA outfit", "continuity", "not supplied"]).or(exports_external.string().max(64)),
+    sourceScope: exports_external.enum(["this picture", "this chat", "character folio", "story scene", "unrecorded"]).or(exports_external.string().max(64)),
+    appearance: exports_external.string().max(1200),
+    attire: exports_external.string().max(800).nullable(),
+    finalWording: exports_external.string().max(1600),
+    shortened: exports_external.boolean()
+  }).strict();
   VisualBriefSchema = exports_external.object({
     scene: exports_external.string().max(4000),
     subjects: exports_external.string().max(4000),
@@ -23947,6 +23961,7 @@ var init_image_templates = __esm(() => {
     sources: exports_external.array(exports_external.string().max(300)).max(24),
     conflicts: exports_external.array(exports_external.string().max(1000)).max(16),
     subjectPreparation: SubjectPreparationSchema.optional(),
+    ensemblePreparation: exports_external.array(EnsembleMemberPreparationSchema).max(16).optional(),
     ensembleCast: exports_external.array(exports_external.object({
       name: exports_external.string().max(256),
       appearance: exports_external.string().max(4000),
@@ -24877,7 +24892,17 @@ var init_contracts = __esm(() => {
     presentationRuleTrace: PresentationRuleTraceSchema.optional(),
     visualDescription: exports_external.string().max(4000).optional(),
     visualFocus: exports_external.string().max(1000).optional(),
-    ensembleSubjects: exports_external.array(exports_external.object({ name: exports_external.string().trim().min(1).max(256), appearance: exports_external.string().max(1200), attire: exports_external.string().max(600).optional(), persona: exports_external.boolean().optional() }).strict()).max(16).optional(),
+    ensembleSubjects: exports_external.array(exports_external.object({
+      slotId: exports_external.string().trim().min(1).max(160).optional(),
+      rosterId: exports_external.string().trim().min(1).max(160).optional(),
+      name: exports_external.string().trim().min(1).max(256),
+      appearance: exports_external.string().max(1200),
+      attire: exports_external.string().max(600).optional(),
+      persona: exports_external.boolean().optional(),
+      appearanceSource: exports_external.string().trim().max(64).optional(),
+      attireSource: exports_external.string().trim().max(64).optional(),
+      sourceScope: exports_external.string().trim().max(64).optional()
+    }).strict()).max(16).optional(),
     ensembleOverflow: exports_external.number().int().nonnegative().optional(),
     visualSources: exports_external.array(exports_external.string().max(300)).max(24).optional(),
     trackerStatus: exports_external.enum(["detected", "not_found", "unsupported", "malformed", "disabled"]).optional(),
@@ -25142,11 +25167,21 @@ function archiveImageVersion(history, jobId, version2) {
   next[jobId] = [...next[jobId] ?? [], parsed.data].slice(-MAX_IMAGE_VERSIONS);
   return next;
 }
-var MAX_IMAGE_VERSIONS = 50, id3, ImageVersionProvenanceSchema, ImageVersionSchema;
+var MAX_IMAGE_VERSIONS = 50, id3, ImageVersionSummarySchema, ImageVersionProvenanceSchema, ImageVersionSchema;
 var init_image_version_history = __esm(() => {
   init_contracts();
   init_zod();
   id3 = exports_external.string().min(1).max(256);
+  ImageVersionSummarySchema = exports_external.object({
+    model: exports_external.string().max(256).optional(),
+    provider: exports_external.string().max(256).optional(),
+    route: exports_external.string().max(256).optional(),
+    output: exports_external.string().max(256).optional(),
+    references: exports_external.string().max(1000).optional(),
+    camera: exports_external.string().max(1000).optional(),
+    cast: exports_external.string().max(2000).optional(),
+    wardrobe: exports_external.string().max(1000).optional()
+  }).strict();
   ImageVersionProvenanceSchema = exports_external.object({ version: exports_external.literal(1), job: AssetJobSchema, cue: VisualCueSchema, requestId: id3 }).strict().refine((value) => JSON.stringify(value).length <= 200000);
   ImageVersionSchema = exports_external.object({
     versionId: id3,
@@ -25155,6 +25190,7 @@ var init_image_version_history = __esm(() => {
     timestamp: exports_external.string().max(64).refine((value) => Number.isFinite(Date.parse(value))),
     prompt: exports_external.string().max(65000).optional(),
     negativePrompt: exports_external.string().max(65000).optional(),
+    summary: ImageVersionSummarySchema.optional().catch(undefined),
     provenance: ImageVersionProvenanceSchema.optional().catch(undefined)
   }).strict();
 });
@@ -37348,6 +37384,7 @@ var init_image_library = __esm(() => {
     key: TurnKeySchema,
     imageId: id5,
     jobId: id5,
+    versionId: id5.optional(),
     paragraphIndex: exports_external.number().int().nonnegative(),
     createdAt: exports_external.string().max(64),
     excerpt: exports_external.string().max(600),
@@ -38582,11 +38619,15 @@ function assertPromptProtection(prompt, protection) {
   if (!protection.facts.every((fact) => containsTokenSequence(promptTokens, tokenize(fact))))
     throw new Error("Required subject appearance or outfit details were omitted or changed. Keep every supplied appearance fact.");
   const mentions = [];
-  for (const [subject, lock] of protection.subjects.entries()) {
-    const nameTokens = tokenize(lock.name);
+  const orderedSubjects = protection.subjects.map((lock, subject) => ({ subject, nameTokens: tokenize(lock.name) })).filter((entry) => entry.nameTokens.length > 0).sort((a, b) => b.nameTokens.length - a.nameTokens.length);
+  for (const { subject, nameTokens } of orderedSubjects) {
     for (let start = 0;start + nameTokens.length <= promptTokens.length; start += 1) {
-      if (nameTokens.every((token, offset) => promptTokens[start + offset] === token))
-        mentions.push({ index: start, subject });
+      if (!nameTokens.every((token, offset) => promptTokens[start + offset] === token))
+        continue;
+      const end = start + nameTokens.length;
+      if (mentions.some((m) => start >= m.index && end <= m.end))
+        continue;
+      mentions.push({ index: start, end, subject });
     }
   }
   mentions.sort((a, b) => a.index - b.index);
@@ -38617,10 +38658,12 @@ function assertEnsembleAppearance(cast, positive, characterTags) {
     const facts = appearances[index].split(/[,;\n]+/).map((fact) => fact.trim()).filter((fact) => tokenize(fact).length);
     const physical = facts.filter((fact) => /\b(?:hair|eyes?|skin|fur|scales|feathers|horns?|freckles|scars?|beard|face|ears?|wings?)\b/i.test(fact));
     const distinguish = (fact) => !tokens.some((other, i) => i !== index && containsTokenSequence(other, tokenize(fact)));
-    const trait = physical.find(distinguish) ?? facts.find(distinguish) ?? physical[0] ?? facts[0];
+    const required2 = physical.filter(distinguish);
+    const fallback = required2.length ? required2 : [physical[0] ?? facts[0]];
+    const trait = fallback[0];
     if (!trait)
       throw new Error(`No usable appearance was resolved for "${member.name}". Add appearance details in Character Folio and prepare this picture again.`);
-    return { name: member.name, facts: [trait] };
+    return { name: member.name, facts: fallback.filter((f) => Boolean(f)) };
   });
   if (captions.length) {
     for (const [index, { name, facts }] of subjects.entries()) {
@@ -38873,7 +38916,11 @@ class ImageReviewGate {
       const rebuilt = await item.rebuild(templateId, options);
       if (item.signal.aborted)
         throw aborted3("Image request cancelled during template preparation.");
-      const request = compactImageRequest(structuredClone(rebuilt.request));
+      const request = options?.strictProtection ? structuredClone(rebuilt.request) : compactImageRequest(structuredClone(rebuilt.request));
+      if (options?.strictProtection) {
+        assertPromptLengths(request.prompt, request.negativePrompt, request.promptProfile);
+        assertEnsembleAppearance(request.ensembleCast, request.prompt, request.parameters?.characterTags);
+      }
       const record2 = reviewRecord(item.record.jobId, item.record.paragraphIndex, request, rebuilt.metadata, true);
       retired = true;
       await this.onRecord({ ...original.record, state: "cancelled" });
@@ -39065,6 +39112,38 @@ function collect(record2) {
     });
     if (parsed.success)
       entries.push(parsed.data);
+  }
+  for (const [jobId, versions2] of Object.entries(normalizeImageVersionHistory(record2.previousVersions))) {
+    const job = record2.jobs.find((j) => j.jobId === jobId);
+    if (!job)
+      continue;
+    const cue = [...record2.plan.visualCues, ...record2.plan.cacheCues ?? []].find((c) => c.assetJobId === jobId);
+    const scene = cue ? record2.plan.scenes.find((s) => s.sceneId === cue.sceneId) : undefined;
+    const characters = cueCharacters(cue, scene);
+    for (const version2 of versions2) {
+      if (entries.some((e) => e.imageId === version2.imageId && e.jobId === jobId))
+        continue;
+      const req = record2.imageRequests?.find((r) => r.jobId === jobId && r.state === "approved" && r.requestId === version2.provenance?.requestId);
+      const template = req?.imagePromptMetadata?.template ?? cue?.imageTemplate;
+      const parsed = SavedLibraryImageSchema.safeParse({
+        key: record2.plan.key,
+        imageId: version2.imageId,
+        jobId,
+        versionId: version2.versionId,
+        paragraphIndex: job.paragraphIndex,
+        createdAt: version2.timestamp,
+        excerpt: (record2.plan.paragraphs[job.paragraphIndex]?.text ?? "").slice(0, 600),
+        ...record2.source ? { rawFingerprint: record2.source.rawFingerprint } : {},
+        role: template?.category === "portrait" ? "portrait" : template?.category === "environment" ? "background" : "scene",
+        ...template ? { template: template.name } : {},
+        ...characters.length ? { characters } : {},
+        ...version2.prompt ? { prompt: version2.prompt } : {},
+        ...version2.negativePrompt ? { negativePrompt: version2.negativePrompt } : {},
+        ...req ? { model: req.model, provider: req.provider } : version2.summary?.model || version2.summary?.provider ? { ...version2.summary.model ? { model: version2.summary.model } : {}, ...version2.summary.provider ? { provider: version2.summary.provider } : {} } : {}
+      });
+      if (parsed.success)
+        entries.push(parsed.data);
+    }
   }
   for (const [jobId, image] of Object.entries(record2.previousImages ?? {})) {
     if (entries.some((e) => e.imageId === image.imageId))
@@ -39399,6 +39478,7 @@ var init_image_library2 = __esm(() => {
   init_image_library();
   init_planner();
   init_image_review();
+  init_image_version_history();
   init_character_dna();
   init_card_role();
 });
@@ -44009,20 +44089,28 @@ function buildVisualBrief(config2, scene, cue, appearances, characterDNALibrary,
     candidates.push(...staged.slice(visibleNames.length).map((name3) => ({ name: name3, appearance: "" })));
   }
   const seen = new Set;
-  const members2 = candidates.filter((member) => !isMemberExcluded(member.name)).flatMap((member) => {
+  const members2 = candidates.filter((member) => !isMemberExcluded(member.name)).flatMap((member, candidateIndex) => {
     let dnaAppearance;
     let memberDna;
     if (chars) {
-      const matchId = findMatchingCharacterId(chars, member.name);
-      if (matchId && chars[matchId]) {
-        memberDna = chars[matchId];
+      const explicitDna = member.rosterId && chars[member.rosterId] && !isMemberExcluded(chars[member.rosterId].name) ? chars[member.rosterId] : undefined;
+      if (explicitDna) {
+        memberDna = explicitDna;
         dnaAppearance = formatCharacterDNAForImagePrompt(memberDna, { includeOutfit: false });
+      } else {
+        const matchId = findMatchingCharacterId(chars, member.name);
+        if (matchId && chars[matchId]) {
+          memberDna = chars[matchId];
+          dnaAppearance = formatCharacterDNAForImagePrompt(memberDna, { includeOutfit: false });
+        }
       }
     }
-    const canonicalName = memberDna?.name ?? member.name;
+    const canonicalName = member.appearanceSource === "manual slot correction" ? member.name : memberDna?.name ?? member.name;
     const key = characterAppearanceKey(canonicalName);
-    if (seen.has(key))
+    const dedupeKey = member.slotId ? `slot:${member.slotId}` : memberDna?.id ? `roster:${memberDna.id}` : `name:${key}`;
+    if (seen.has(dedupeKey) || !member.slotId && seen.has(key))
       return [];
+    seen.add(dedupeKey);
     seen.add(key);
     const matchesMember = (name3) => {
       if (characterAppearanceKey(name3) === key)
@@ -44037,15 +44125,49 @@ function buildVisualBrief(config2, scene, cue, appearances, characterDNALibrary,
     const isCuratedDna = memberDna && (memberDna.locked || !memberDna.autoDiscovered);
     const currentIdentity = cue.character && matchesMember(cue.character) ? cue.resolvedIdentity : undefined;
     const sceneIdentity = scene.character && matchesMember(scene.character) ? scene.identityPrompt : undefined;
-    const localAppearance = [member.appearance, currentIdentity, contAppearance, sceneIdentity];
-    const appearancesInOrder = manual ? [member.appearance] : [
-      ...isCuratedDna ? [dnaAppearance, saved2] : [saved2, dnaAppearance],
-      ...localAppearance
-    ];
+    const memberManual = member.appearanceSource === "manual slot correction";
+    const memberManualAttire = member.attireSource === "manual slot correction";
     const memberDnaWardrobe = memberDna?.activeWardrobeKey && memberDna.wardrobeStates?.[memberDna.activeWardrobeKey] || memberDna?.activeOutfit || memberDna?.signatureOutfit;
-    const memberAttire = memberDna?.lockActiveWardrobe && memberDnaWardrobe ? memberDnaWardrobe : member.attire ? member.attire : memberDnaWardrobe || contWardrobe || undefined;
-    const appearance2 = appearancesInOrder.map((value) => optimizeAppearanceTextForImagePrompt(memberAttire ? applyAttireOverride(value ?? "", "") : value ?? "")).find((value) => isUsableIdentity(canonicalName, value.split(/[,;\n]/))) ?? "";
-    return [{ ...member, appearance: appearance2, ...memberAttire ? { attire: memberAttire } : {} }];
+    const memberAttire = memberManualAttire ? member.attire?.trim() || undefined : memberDna?.lockActiveWardrobe && memberDnaWardrobe ? memberDnaWardrobe : member.attire ? member.attire : memberDnaWardrobe || contWardrobe || undefined;
+    const attireSource = memberManualAttire ? "manual slot correction" : memberDna?.lockActiveWardrobe && memberDnaWardrobe ? "locked DNA" : member.attire ? "picture cue" : memberDnaWardrobe ? "active DNA outfit" : contWardrobe ? "continuity" : "not supplied";
+    const candidateSources = memberManual ? [{ source: "manual slot correction", scope: member.sourceScope || "this picture", raw: member.appearance }] : manual ? [{ source: "manual slot correction", scope: "this picture", raw: member.appearance }] : [
+      ...isCuratedDna ? [
+        { source: memberDna?.locked ? "locked DNA" : "curated DNA", scope: "character folio", raw: dnaAppearance },
+        { source: "saved appearance", scope: "this chat", raw: saved2 }
+      ] : [
+        { source: "saved appearance", scope: "this chat", raw: saved2 },
+        { source: "curated DNA", scope: "character folio", raw: dnaAppearance }
+      ],
+      { source: "picture cue", scope: "this picture", raw: member.appearance },
+      { source: "scene context", scope: "story scene", raw: currentIdentity },
+      { source: "continuity", scope: "story scene", raw: contAppearance },
+      { source: "scene context", scope: "story scene", raw: sceneIdentity ?? undefined }
+    ];
+    let resolvedAppearance = "";
+    let appearanceSource = "unavailable";
+    let sourceScope = memberManual ? member.sourceScope || "this picture" : "this picture";
+    for (const candidate of candidateSources) {
+      const cleaned = optimizeAppearanceTextForImagePrompt(memberAttire ? applyAttireOverride(candidate.raw ?? "", "") : candidate.raw ?? "");
+      if (isUsableIdentity(canonicalName, cleaned.split(/[,;\n]/))) {
+        resolvedAppearance = cleaned;
+        appearanceSource = candidate.source;
+        sourceScope = candidate.scope;
+        break;
+      }
+    }
+    const slotId = member.slotId || (memberDna?.id ? `roster:${memberDna.id}` : `slot-${candidateIndex}`);
+    const rosterId = member.rosterId ?? memberDna?.id;
+    return [{
+      name: member.name,
+      appearance: resolvedAppearance,
+      ...memberAttire ? { attire: memberAttire } : {},
+      ...member.persona !== undefined ? { persona: member.persona } : {},
+      slotId,
+      ...rosterId ? { rosterId } : {},
+      appearanceSource,
+      attireSource,
+      sourceScope
+    }];
   });
   if (members2.length > 16)
     throw new Error("This shot has more than 16 visible cast members. Choose a smaller group before generating it.");
@@ -44063,14 +44185,37 @@ function buildVisualBrief(config2, scene, cue, appearances, characterDNALibrary,
     return (boundary > 0 ? clipped.slice(0, boundary) : clipped.replace(/\s+\S*$/, "")).trim();
   };
   const outfitLead = "; wearing ";
-  const boundedCast = members2.map(({ name: name3, appearance: appearance2, attire: attire2, persona }) => {
+  const boundedPairs = members2.map((member, slotIndex) => {
     const identityAllowance = Math.min(descriptionBudget, Math.max(80, Math.ceil(descriptionBudget / 2)));
-    const wardrobeAllowance = Math.max(0, descriptionBudget - Math.min(appearance2.length, identityAllowance) - outfitLead.length);
-    const boundedAttire = boundClause(attire2 ?? "", wardrobeAllowance);
-    const boundedAppearance = boundClause(appearance2, descriptionBudget - (boundedAttire ? outfitLead.length + boundedAttire.length : 0));
-    return { name: name3, appearance: boundedAppearance, ...boundedAttire ? { attire: boundedAttire } : {}, ...persona ? { persona } : {} };
+    const wardrobeAllowance = Math.max(0, descriptionBudget - Math.min(member.appearance.length, identityAllowance) - outfitLead.length);
+    const boundedAttire = boundClause(member.attire ?? "", wardrobeAllowance);
+    const boundedAppearance = boundClause(member.appearance, descriptionBudget - (boundedAttire ? outfitLead.length + boundedAttire.length : 0));
+    const castMember = {
+      name: member.name,
+      appearance: boundedAppearance,
+      ...boundedAttire ? { attire: boundedAttire } : {},
+      ...member.persona ? { persona: member.persona } : {}
+    };
+    const finalWording = `${castMember.name}: ${castMember.appearance || "appearance not established"}${castMember.attire ? outfitLead + castMember.attire : ""}`;
+    const prep = {
+      slotId: member.slotId.slice(0, 160),
+      slotIndex,
+      ...member.rosterId ? { rosterId: member.rosterId.slice(0, 160) } : {},
+      name: castMember.name.slice(0, 256),
+      ...castMember.persona ? { persona: castMember.persona } : {},
+      appearanceSource: member.appearanceSource,
+      attireSource: member.attireSource,
+      sourceScope: member.sourceScope,
+      appearance: boundedAppearance.slice(0, 1200),
+      attire: boundedAttire ? boundedAttire.slice(0, 800) : null,
+      finalWording: finalWording.slice(0, 1600),
+      shortened: boundedAppearance.length < member.appearance.length || boundedAttire.length < (member.attire?.length ?? 0)
+    };
+    return { castMember, prep, finalWording };
   });
-  const group = boundedCast.map((member) => `${member.name}: ${member.appearance || "appearance not established"}${member.attire ? outfitLead + member.attire : ""}`).join(`
+  const boundedCast = boundedPairs.map((pair) => pair.castMember);
+  const ensemblePreparation = boundedPairs.map((pair) => pair.prep);
+  const group = boundedPairs.map((pair) => pair.finalWording).join(`
 `);
   const rawLocDNA = storyDNASet?.locations ? findMatchingLocation(storyDNASet.locations, environment.location) : undefined;
   const locDNA = rawLocDNA && (!rawLocDNA.autoDiscovered || rawLocDNA.locked || Boolean(rawLocDNA.architecture?.trim())) ? rawLocDNA : undefined;
@@ -44091,7 +44236,7 @@ function buildVisualBrief(config2, scene, cue, appearances, characterDNALibrary,
     }
   }
   return {
-    ...ensemble ? { ensembleCast: boundedCast } : {},
+    ...ensemble ? { ensembleCast: boundedCast, ensemblePreparation } : {},
     ...!noPeople ? { subjectPreparation: {
       name: ensemble ? "Named ensemble" : name2.slice(0, 256),
       identity: ensemble ? "" : (attire ? applyAttireOverride(identity2, "") : identity2).slice(0, 4000),
@@ -55735,6 +55880,16 @@ var init_subject_correction = __esm(() => {
       appearance: exports_external.string().trim().max(2000).optional(),
       saveAppearance: exports_external.boolean()
     }).strict(),
+    exports_external.object({
+      kind: exports_external.literal("ensemble_member"),
+      slotIndex: exports_external.number().int().min(0).max(15),
+      slotId: exports_external.string().trim().min(1).max(160).optional(),
+      rosterId: exports_external.string().trim().min(1).max(160).optional(),
+      name: exports_external.string().trim().min(1).max(160),
+      appearance: exports_external.string().trim().max(2000).optional(),
+      attire: exports_external.string().trim().max(1000).optional(),
+      saveAppearance: exports_external.boolean()
+    }).strict(),
     exports_external.object({ kind: exports_external.literal("environment"), templateId: exports_external.string().trim().min(1).max(100) }).strict()
   ]);
 });
@@ -55812,7 +55967,7 @@ var init_protocol = __esm(() => {
   init_subject_correction();
   init_reading_position();
   recoveryScope = { version: exports_external.literal(1), chatId: exports_external.string().min(1).max(200), messageId: exports_external.string().min(1).max(200), swipeId: exports_external.number().int().min(0), sourceFingerprint: exports_external.string().min(1).max(200), requestId: exports_external.string().min(1).max(100) };
-  CorrectImageSubjectRequestSchema = exports_external.object({ type: exports_external.literal("vn_correct_image_subject"), ...recoveryScope, jobId: exports_external.string().min(1).max(200), templateId: exports_external.string().min(1).max(100).optional(), subject: SubjectCorrectionSchema }).strict();
+  CorrectImageSubjectRequestSchema = exports_external.object({ type: exports_external.literal("vn_correct_image_subject"), ...recoveryScope, jobId: exports_external.string().min(1).max(200), reviewRequestId: exports_external.string().min(1).max(100).optional(), templateId: exports_external.string().min(1).max(100).optional(), subject: SubjectCorrectionSchema }).strict();
   SetCardRoleRequestSchema = exports_external.object({ type: exports_external.literal("vn_set_card_role"), ...recoveryScope, role: CardRoleSchema }).strict();
   ReplanTurnRequestSchema = exports_external.object({ type: exports_external.literal("vn_replan_turn"), ...recoveryScope }).strict();
   ContextSourcesRequestSchema = exports_external.object({ type: exports_external.literal("vn_get_context_sources"), chatId: exports_external.string().min(1).max(256), requestId: exports_external.string().min(1).max(100) }).strict();
@@ -57921,7 +58076,13 @@ async function generateAssets(spindle2, plan, initialJobs, config2, signal, onUp
                     } : options3?.relight && !scene.environment.lighting ? { lighting: "atmospheric relit key light" } : {}
                   }
                 } : scene;
-                const nextCue = { ...cue, imageTemplate: templateSnapshot(template), imageTemplateReason: "Manual template selection", presentationRuleTrace: undefined };
+                const baseCue = options3?.correctedCue ?? cue;
+                const nextCue = {
+                  ...baseCue,
+                  imageTemplate: templateSnapshot(template),
+                  imageTemplateReason: options3?.correctedCue ? "Manual subject correction" : "Manual template selection",
+                  presentationRuleTrace: undefined
+                };
                 const nextCompiled = compileTemplateCue(config2, relightScene, nextCue, characterAppearance, characterDNALibrary, storyDNASet);
                 const usesReference = referenceAnchoringEnabled(config2) && cueUsesCharacterReference(nextCue) && provider !== null && REFERENCE_PROVIDERS.has(provider);
                 let nextPortrait;
@@ -58009,6 +58170,14 @@ async function generateAssets(spindle2, plan, initialJobs, config2, signal, onUp
                     Object.assign(nextMetadata, built.metadata);
                 }
                 const adapted = await adaptImagePrompt(spindle2, preparedRequest, nextMetadata, config2, userId, jobSignal);
+                if (options3?.strictProtection) {
+                  if (adapted.error) {
+                    throw new Error(`${adapted.error} Your previous draft is retained.`);
+                  }
+                  assertPromptLengths(adapted.request.prompt, adapted.request.negativePrompt, adapted.request.promptProfile);
+                  assertEffectivePromptBudget(adapted.request);
+                  assertEnsembleAppearance(adapted.request.ensembleCast, adapted.request.prompt, adapted.request.parameters?.characterTags);
+                }
                 const { promptAdaptationError: _previousAdaptationError, ...cleanMetadata } = baseMetadata;
                 return { request: adapted.request, metadata: { ...cleanMetadata, provider: effectiveProvider ?? baseMetadata.provider, ...adapted.error ? { promptAdaptationError: adapted.error } : {}, regeneratePrompt: regenerateFor(nextCue), enrichPrompt: enrichFor(nextCue), imagePromptMetadata: nextMetadata, referenceSummary: nextPortrait ? `${nextPortrait.source ?? "captured"} portrait: ${nextPortrait.name} (${nextPortrait.imageId})` : wantsCapture ? "No reference yet; this picture will establish the portrait" : "No extension reference" } };
               }
@@ -58324,17 +58493,45 @@ function turnKeyEquals(left, right) {
 }
 
 // src/backend/runtime/image-version-provenance.ts
+function summarizeImageVersionData(request, cue) {
+  if (!request && !cue)
+    return;
+  const meta3 = request?.imagePromptMetadata;
+  const brief = meta3?.brief;
+  const params = request?.parameters;
+  const ratio2 = typeof params?.aspectRatio === "string" ? params.aspectRatio : typeof params?.aspect_ratio === "string" ? params.aspect_ratio : undefined;
+  const size = typeof params?.size === "string" ? params.size : typeof params?.width === "number" && typeof params?.height === "number" ? `${params.width}x${params.height}` : undefined;
+  const output2 = meta3?.outputPlan ? [meta3.outputPlan.actualRatio ?? meta3.outputPlan.requestedRatio, meta3.outputPlan.size].filter(Boolean).join(" \xB7 ") || meta3.outputPlan.summary : [ratio2, size].filter(Boolean).join(" \xB7 ") || meta3?.template?.framing || cue?.imageTemplate?.framing;
+  const shot = meta3?.shotSpec;
+  const camera = shot ? [shot.camera.shotSize, shot.camera.angle, shot.camera.lens, shot.composition.mode].filter(Boolean).join(" \xB7 ") : brief?.composition || [cue?.shotHint?.preferredShotSize, cue?.shotHint?.preferredAngle, cue?.shotHint?.preferredCompositionMode].filter(Boolean).join(" \xB7 ") || undefined;
+  const cast = brief?.ensemblePreparation?.length ? brief.ensemblePreparation.map((m) => `${m.name}: ${m.appearance || "unrecorded"}`).join("; ") : brief?.ensembleCast?.length ? brief.ensembleCast.map((m) => `${m.name}: ${m.appearance || "unrecorded"}`).join("; ") : brief?.subjectPreparation?.name ? `${brief.subjectPreparation.name}${brief.subjectPreparation.identity ? `: ${brief.subjectPreparation.identity}` : ""}` : cue?.character || (cue?.ensembleSubjects?.length ? cue.ensembleSubjects.map((m) => m.name).join(", ") : undefined);
+  const wardrobe = brief?.ensemblePreparation?.length ? brief.ensemblePreparation.map((m) => `${m.name}: ${m.attire || "none"}`).join("; ") : brief?.ensembleCast?.length ? brief.ensembleCast.map((m) => `${m.name}: ${m.attire || "none"}`).join("; ") : brief?.subjectPreparation?.attire || cue?.resolvedAttire || cue?.attire || undefined;
+  const route = request ? [request.provider, request.connectionId].filter(Boolean).join(" \xB7 ") : undefined;
+  const parsed = ImageVersionSummarySchema.safeParse({
+    ...request?.model ? { model: request.model.slice(0, 256) } : {},
+    ...request?.provider ? { provider: request.provider.slice(0, 256) } : {},
+    ...route ? { route: route.slice(0, 256) } : {},
+    ...output2 ? { output: output2.slice(0, 256) } : {},
+    ...request?.referenceSummary ? { references: request.referenceSummary.slice(0, 1000) } : {},
+    ...camera ? { camera: camera.slice(0, 1000) } : {},
+    ...cast ? { cast: cast.slice(0, 2000) } : {},
+    ...wardrobe ? { wardrobe: String(wardrobe).slice(0, 1000) } : {}
+  });
+  return parsed.success && Object.keys(parsed.data).length > 0 ? parsed.data : undefined;
+}
 function archiveCurrentImageVersion(record2, job, history) {
   if (!job.imageId || !job.imageUrl)
     return normalizeImageVersionHistory(history);
   const cue = [...record2.plan.visualCues, ...record2.plan.cacheCues ?? []].find((cue2) => cue2.assetJobId === job.jobId);
   const request = record2.imageRequests?.filter((request2) => request2.jobId === job.jobId && request2.state === "approved").at(-1);
+  const summary = summarizeImageVersionData(request, cue);
   return archiveImageVersion(history, job.jobId, {
     versionId: generateBackendUuidSync(),
     imageId: job.imageId,
     imageUrl: job.imageUrl,
     timestamp: job.generatedAt ?? new Date().toISOString(),
     ...request ? { prompt: request.prompt, negativePrompt: request.negativePrompt } : {},
+    ...summary ? { summary } : {},
     ...cue && request && ["generated", "browser_ready"].includes(job.status) ? { provenance: { version: 1, job, cue, requestId: request.requestId } } : {}
   });
 }
@@ -58351,7 +58548,8 @@ function resolveImageVersion(record2, job, version2) {
 }
 function imageVersionView(record2, job, version2) {
   const { provenance: _, ...visible } = version2, result = resolveImageVersion(record2, job, version2);
-  return { ...visible, restorable: Boolean(result.value), ...result.notice ? { restoreNotice: result.notice } : {} };
+  const summary = visible.summary ?? (result.value ? summarizeImageVersionData(result.value.request, result.value.cue) : undefined);
+  return { ...visible, ...summary ? { summary } : {}, restorable: Boolean(result.value), ...result.notice ? { restoreNotice: result.notice } : {} };
 }
 
 // src/backend/runtime/review-rpc-handlers.ts
@@ -60746,10 +60944,65 @@ init_template_output();
 init_subject_correction();
 init_identity();
 init_image_templates();
+init_card_role();
+init_character_dna();
+var CATCH_ALL_LABELS = /^(?:everyone|everybody|all\s+(?:cast|characters?|members?|people)|the\s+(?:cast|group|crowd|ensemble)|named\s+ensemble|cast|group|crowd|ensemble|various|others)$/i;
 function clearSubjectDirection(cue) {
   return { ...cue, visualDescription: "", visualFocus: "", action: null, expression: null, promptDelta: "", resolvedAttire: null };
 }
-function correctVisualSubject(cue, subject, registry2, templates) {
+function correctVisualSubject(cue, subject, registry2, templates, options3 = {}) {
+  if (subject.kind === "ensemble_member") {
+    if (cue.imageTemplate?.subjectMode !== "ensemble") {
+      throw new Error("Choose an ensemble template before repairing a single cast slot.");
+    }
+    const rawName = subject.name.trim();
+    if (!rawName || isScenarioTitle(rawName) || CATCH_ALL_LABELS.test(rawName)) {
+      throw new Error("Enter a specific character name for this cast slot rather than a group or catch-all label.");
+    }
+    const baseSlots = cue.ensembleSubjects?.length ? cue.ensembleSubjects.map((slot, index) => ({ ...slot, slotId: slot.slotId ?? `slot-${index}` })) : options3.briefCast?.length ? options3.briefCast.map((member, index) => ({
+      slotId: `slot-${index}`,
+      name: member.name,
+      appearance: member.appearance,
+      ...member.attire ? { attire: member.attire } : {},
+      ...member.persona !== undefined ? { persona: member.persona } : {}
+    })) : (options3.sceneCast ?? []).map((name3, index) => ({ slotId: `slot-${index}`, name: name3, appearance: "" }));
+    if (subject.slotIndex < 0 || subject.slotIndex >= baseSlots.length) {
+      throw new Error("The selected cast slot is no longer in this picture.");
+    }
+    const dnaMap = options3.dnaLibrary ? "characters" in options3.dnaLibrary ? options3.dnaLibrary.characters : options3.dnaLibrary : undefined;
+    const explicitDna = subject.rosterId && dnaMap?.[subject.rosterId] ? dnaMap[subject.rosterId] : undefined;
+    const registryEntry = subject.rosterId && registry2[subject.rosterId] ? registry2[subject.rosterId] : resolveCharacterReference(registry2, { name: rawName });
+    const resolvedName = explicitDna?.name ?? (subject.rosterId ? registryEntry?.name ?? rawName : rawName);
+    const dnaTags = explicitDna ? formatCharacterDNAForImagePrompt(explicitDna, { includeOutfit: false }) : "";
+    const existingSlot = baseSlots[subject.slotIndex];
+    const rawAppearance = subject.appearance?.trim() || dnaTags || registryEntry?.tags || "";
+    const tags2 = distillVisualTags(rawAppearance);
+    if (tags2.length < 2 || !isUsableIdentity(resolvedName, tags2)) {
+      throw new Error(`Enter concrete appearance details for "${resolvedName}" (for example hair, eyes, skin, clothing or species). Other cast members' appearances will not be borrowed.`);
+    }
+    const identity3 = tags2.join(", ");
+    const resolvedRosterId = explicitDna?.id ?? subject.rosterId ?? registryEntry?.id;
+    const trimmedAttire = subject.attire !== undefined ? subject.attire.trim() : undefined;
+    const nextSlot = {
+      ...existingSlot,
+      slotId: subject.slotId ?? existingSlot.slotId ?? `slot-${subject.slotIndex}`,
+      ...resolvedRosterId ? { rosterId: resolvedRosterId } : {},
+      name: resolvedName,
+      appearance: identity3,
+      ...trimmedAttire !== undefined ? trimmedAttire ? { attire: trimmedAttire } : {} : existingSlot.attire ? { attire: existingSlot.attire } : {},
+      appearanceSource: "manual slot correction",
+      ...trimmedAttire !== undefined ? { attireSource: "manual slot correction" } : existingSlot.attireSource ? { attireSource: existingSlot.attireSource } : {},
+      sourceScope: subject.saveAppearance ? "this chat" : "this picture"
+    };
+    if (trimmedAttire === "" && "attire" in nextSlot) {
+      delete nextSlot.attire;
+    }
+    const nextSlots = baseSlots.map((slot, index) => index === subject.slotIndex ? nextSlot : slot);
+    return {
+      ...cue,
+      ensembleSubjects: nextSlots
+    };
+  }
   const clean2 = clearSubjectDirection(cue);
   if (subject.kind === "environment") {
     const template = templates.find((item) => item.id === subject.templateId);
@@ -60767,7 +61020,7 @@ function correctVisualSubject(cue, subject, registry2, templates) {
   if (cue.imageTemplate?.subjectMode === "none")
     throw new Error("Choose a character template before preparing this subject.");
   if (cue.imageTemplate?.subjectMode === "ensemble")
-    throw new Error("For an ensemble, edit the named cast in the prompt or update Cast setup and replan. Choose a single-character template to replace the picture's subject.");
+    throw new Error("Choose an ensemble cast slot below to repair one person, or choose a single-character template to replace the whole picture.");
   const identity2 = tags.join(", ");
   const explicitCategory = subject.appearance?.trim() ? subjectCategoryFromTags(identity2) : "unknown";
   return {
@@ -61922,6 +62175,8 @@ function assetView(record5, job) {
     }
   }
   const primaryCharacter = cue?.character?.trim() || allCharacters[0];
+  const approvedRequest = record5.imageRequests?.filter((r) => r.jobId === job.jobId && r.state === "approved").at(-1);
+  const currentSummary = summarizeImageVersionData(approvedRequest ?? explanationRequest, cue);
   return {
     ...cue ? { stageAsset: { role, ...cue.imageTemplateReason === "Manual template selection" || (cue.visualSources?.includes("manual subject correction") || cue.visualSources?.includes("manual artwork replacement")) ? { manual: true } : {}, sceneId: cue.sceneId, sceneRevision: cue.sceneRevision, ...primaryCharacter ? { character: primaryCharacter } : {}, ...allCharacters.length > 0 ? { characters: allCharacters } : {}, ...cue.resolvedAttire !== undefined || cue.attire != null ? { attire: cue.resolvedAttire ?? cue.attire ?? null } : {} } } : {},
     jobId: job.jobId,
@@ -61937,6 +62192,7 @@ function assetView(record5, job) {
     ...job.imageUrl || previous?.imageUrl ? { imageUrl: job.imageUrl || previous.imageUrl } : {},
     ...previous ? { previousImage: true } : {},
     ...versions2 && versions2.length > 0 ? { previousVersions: versions2 } : {},
+    ...currentSummary ? { currentSummary } : {},
     ...job.error ? { error: job.error } : {}
   };
 }
@@ -61965,6 +62221,63 @@ async function turnViewWithAudio(spindle2, record5, userId) {
       if (history)
         view.referenceHistory = history;
     }
+  } catch {}
+  try {
+    const [dnaLib, registry2] = await Promise.all([
+      loadCharacterDNALibrary(spindle2, record5.plan.key.chatId, userId).catch(() => null),
+      loadCharacterRegistry(spindle2, record5.plan.key.chatId, userId).catch(() => null)
+    ]);
+    const merged = new Map;
+    for (const c of view.subjectCandidates ?? []) {
+      merged.set(`name:${c.name.toLowerCase()}`, { ...c });
+    }
+    if (dnaLib) {
+      for (const dna of Object.values(dnaLib.characters ?? {})) {
+        if (!dna?.name || isScenarioTitle(dna.name))
+          continue;
+        const appearance = formatCharacterDNAForImagePrompt(dna, { includeOutfit: false });
+        const attire = dna.activeWardrobeKey && dna.wardrobeStates?.[dna.activeWardrobeKey] || dna.activeOutfit || dna.signatureOutfit || undefined;
+        const nameKey = `name:${dna.name.toLowerCase()}`;
+        const existing = merged.get(nameKey);
+        if (existing && (!existing.rosterId || existing.rosterId === dna.id)) {
+          merged.set(nameKey, {
+            ...existing,
+            rosterId: dna.id,
+            ...dna.aliases?.length ? { aliases: dna.aliases } : {},
+            ...appearance ? { appearance } : {},
+            ...attire ? { attire } : {},
+            source: dna.locked ? "Locked DNA" : "Character Folio"
+          });
+        } else {
+          merged.set(`roster:${dna.id}`, {
+            name: dna.name,
+            appearance: appearance || existing?.appearance || "",
+            rosterId: dna.id,
+            ...dna.aliases?.length ? { aliases: dna.aliases } : {},
+            ...attire ? { attire } : {},
+            source: dna.locked ? "Locked DNA" : "Character Folio"
+          });
+        }
+      }
+    }
+    if (registry2) {
+      for (const entry of Object.values(registry2)) {
+        if (!entry?.name || isScenarioTitle(entry.name))
+          continue;
+        const hasDna = [...merged.values()].some((c) => c.rosterId === entry.id || c.name.toLowerCase() === entry.name.toLowerCase());
+        if (!hasDna) {
+          merged.set(`reg:${entry.id}`, {
+            name: entry.name,
+            appearance: entry.tags || "",
+            rosterId: entry.id,
+            ...entry.aliases?.length ? { aliases: entry.aliases } : {},
+            source: "Chat roster"
+          });
+        }
+      }
+    }
+    if (merged.size > 0)
+      view.subjectCandidates = [...merged.values()].slice(0, 48);
   } catch {}
   return view;
 }
@@ -62523,8 +62836,6 @@ async function prepareSingleImageUnlocked(spindle2, request, userId, quick) {
     throw new Error("This template is unavailable.");
   if (!views.isOpen(userId, request.chatId))
     throw new Error("Open the visual novel before preparing a picture.");
-  if (assetControllers.has(key))
-    throw new Error("Generate or skip the waiting pictures before preparing a replacement.");
   const state = await loadChatState(spindle2, request.chatId, userId);
   const record5 = await loadTurnRecord(spindle2, state.activeTurnPath, userId);
   if (!record5 || record5.plan.key.chatId !== request.chatId || record5.plan.key.assistantMessageId !== request.messageId || record5.plan.key.sourceFingerprint !== request.sourceFingerprint)
@@ -62551,6 +62862,11 @@ async function prepareSingleImageUnlocked(spindle2, request, userId, quick) {
   const job = record5.jobs.find((entry) => entry.jobId === request.jobId);
   if (!job || ![...record5.plan.visualCues, ...record5.plan.cacheCues ?? []].some((cue) => cue.assetJobId === job.jobId))
     throw new Error("This picture cannot be prepared from this turn.");
+  const heldReview = correction ? (record5.imageRequests ?? []).filter((entry) => entry.jobId === job.jobId && entry.state === "review" && (!correction.reviewRequestId || entry.requestId === correction.reviewRequestId)).at(-1) : undefined;
+  const activeGate = assetControllers.has(key) ? imageReviewGates.get(key) : undefined;
+  if (assetControllers.has(key) && !(correction && heldReview && activeGate)) {
+    throw new Error("Generate or skip the waiting pictures before preparing a replacement.");
+  }
   const directorScope = request.type === "vn_prepare_image" ? request.directorScope : undefined;
   if (directorScope && (directorScope.swipeId !== record5.plan.key.swipeId || directorScope.revision !== record5.plan.key.revision || directorScope.paragraphIndex !== job.paragraphIndex)) {
     throw new Error("This Director request belongs to an older passage.");
@@ -62563,14 +62879,10 @@ async function prepareSingleImageUnlocked(spindle2, request, userId, quick) {
   }
   if (job.provider === CACHE_JOB_PROVIDER)
     throw new Error("This is a reuse-only picture outside the image budget. Choose one of this reply\u2019s generated pictures instead.");
-  const previousImages = { ...record5.previousImages };
-  let previousVersions = normalizeImageVersionHistory(record5.previousVersions);
-  if (job.imageId && job.imageUrl) {
-    previousImages[job.jobId] = { imageId: job.imageId, imageUrl: job.imageUrl };
-    previousVersions = archiveCurrentImageVersion(record5, job, previousVersions);
-  }
-  const queued = AssetJobSchema.parse({ ...job, status: "queued", imageId: null, imageUrl: null, error: null, queuedAt: new Date().toISOString(), startedAt: null, generatedAt: null, readyAt: null, finishedAt: null });
   const registry2 = correction ? await loadCharacterRegistry(spindle2, request.chatId, userId) : {};
+  const dnaLibrary = correction ? await loadCharacterDNALibrary(spindle2, request.chatId, userId).catch(() => {
+    return;
+  }) : undefined;
   let corrected;
   const updateCue = (cue) => {
     if (cue.assetJobId !== job.jobId)
@@ -62579,16 +62891,72 @@ async function prepareSingleImageUnlocked(spindle2, request, userId, quick) {
     const manual2 = { ...selected, visualSources: [...(selected.visualSources ?? []).filter((s) => s !== "manual artwork replacement").slice(0, 23), "manual artwork replacement"] };
     if (!correction)
       return manual2;
-    corrected = { ...correctVisualSubject(selected, correction.subject, registry2, config2.imageTemplates), visualSources: ["manual subject correction"], imageTemplateReason: "Manual subject correction", presentationRuleTrace: undefined };
+    const cueScene = record5.plan.scenes.find((s) => s.sceneId === cue.sceneId);
+    const briefCast = heldReview?.imagePromptMetadata?.brief?.ensembleCast ?? record5.imageRequests?.filter((r) => r.jobId === job.jobId).at(-1)?.imagePromptMetadata?.brief?.ensembleCast;
+    corrected = {
+      ...correctVisualSubject(selected, correction.subject, registry2, config2.imageTemplates, { ...dnaLibrary ? { dnaLibrary } : {}, ...cueScene ? { sceneCast: cueScene.cast } : {}, ...briefCast ? { briefCast } : {} }),
+      visualSources: ["manual subject correction"],
+      imageTemplateReason: "Manual subject correction",
+      presentationRuleTrace: undefined
+    };
     return corrected;
   };
-  const next = { ...record5, ...correction ? { correctionRequestIds: [...record5.correctionRequestIds ?? [], correction.requestId].slice(-32) } : {}, plan: { ...record5.plan, visualCues: record5.plan.visualCues.map(updateCue), ...record5.plan.cacheCues ? { cacheCues: record5.plan.cacheCues.map(updateCue) } : {} }, previousImages, previousVersions, jobs: record5.jobs.map((entry) => entry.jobId === job.jobId ? queued : entry) };
   const path3 = state.activeTurnPath;
+  if (correction && heldReview && activeGate) {
+    const isGateCurrent = () => views.isOpen(userId, request.chatId) && assetControllers.has(key) && (intakeEpochs.get(key) ?? 0) === epoch && compareTurnKeys(activeTurnKeys.get(key) ?? null, record5.plan.key).accepted;
+    const baseCue = [...record5.plan.visualCues, ...record5.plan.cacheCues ?? []].find((c) => c.assetJobId === job.jobId);
+    if (!baseCue)
+      throw new Error("This picture cannot be prepared from this turn.");
+    const correctedCue = updateCue(baseCue);
+    const effectiveTemplateId = correctedCue.imageTemplate?.id ?? template?.id ?? config2.defaultImageTemplateId;
+    if (!await activeGate.reprepare(heldReview.requestId, effectiveTemplateId, { correctedCue, strictProtection: true })) {
+      throw new Error("This held picture could not be repaired in place. Prepare it again after the current action finishes.");
+    }
+    if (correction.subject.kind === "character" && correction.subject.saveAppearance && corrected?.character && corrected.resolvedIdentity) {
+      await saveCorrectedAppearance(spindle2, request.chatId, corrected.character, corrected.resolvedIdentity, userId);
+    } else if (correction.subject.kind === "ensemble_member" && correction.subject.saveAppearance) {
+      const slot = corrected?.ensembleSubjects?.[correction.subject.slotIndex];
+      if (slot?.name && slot.appearance)
+        await saveCorrectedAppearance(spindle2, request.chatId, slot.name, slot.appearance, userId);
+    }
+    const updatedRecord = await mutateActiveTurnRecord(spindle2, request.chatId, path3, userId, (current) => {
+      if (!compareTurnKeys(current.plan.key, record5.plan.key).accepted)
+        return null;
+      return {
+        ...current,
+        correctionRequestIds: [...current.correctionRequestIds ?? [], correction.requestId].slice(-32),
+        plan: {
+          ...current.plan,
+          visualCues: current.plan.visualCues.map((c) => c.assetJobId === job.jobId ? correctedCue : c),
+          ...current.plan.cacheCues ? { cacheCues: current.plan.cacheCues.map((c) => c.assetJobId === job.jobId ? correctedCue : c) } : {}
+        }
+      };
+    }, isGateCurrent);
+    if (updatedRecord && isGateCurrent()) {
+      const view2 = await turnViewWithAudio(spindle2, updatedRecord, userId);
+      if (isGateCurrent())
+        spindle2.sendToFrontend({ type: "vn_turn", turn: view2 }, userId);
+    }
+    return;
+  }
+  const previousImages = { ...record5.previousImages };
+  let previousVersions = normalizeImageVersionHistory(record5.previousVersions);
+  if (job.imageId && job.imageUrl) {
+    previousImages[job.jobId] = { imageId: job.imageId, imageUrl: job.imageUrl };
+    previousVersions = archiveCurrentImageVersion(record5, job, previousVersions);
+  }
+  const queued = AssetJobSchema.parse({ ...job, status: "queued", imageId: null, imageUrl: null, error: null, queuedAt: new Date().toISOString(), startedAt: null, generatedAt: null, readyAt: null, finishedAt: null });
+  const next = { ...record5, ...correction ? { correctionRequestIds: [...record5.correctionRequestIds ?? [], correction.requestId].slice(-32) } : {}, plan: { ...record5.plan, visualCues: record5.plan.visualCues.map(updateCue), ...record5.plan.cacheCues ? { cacheCues: record5.plan.cacheCues.map(updateCue) } : {} }, previousImages, previousVersions, jobs: record5.jobs.map((entry) => entry.jobId === job.jobId ? queued : entry) };
   const isCurrent = () => views.isOpen(userId, request.chatId) && (!quick || imageRetryQueues.get(key)?.queue === quick.queueOwner) && !assetControllers.has(key) && (intakeEpochs.get(key) ?? 0) === epoch && compareTurnKeys(activeTurnKeys.get(key) ?? null, record5.plan.key).accepted;
   if (!isCurrent())
     throw new Error("This picture changed while preparing the correction.");
   if (correction?.subject.kind === "character" && correction.subject.saveAppearance && corrected?.character && corrected.resolvedIdentity)
     await saveCorrectedAppearance(spindle2, request.chatId, corrected.character, corrected.resolvedIdentity, userId);
+  else if (correction?.subject.kind === "ensemble_member" && correction.subject.saveAppearance) {
+    const slot = corrected?.ensembleSubjects?.[correction.subject.slotIndex];
+    if (slot?.name && slot.appearance)
+      await saveCorrectedAppearance(spindle2, request.chatId, slot.name, slot.appearance, userId);
+  }
   if (!isCurrent() || !await saveTurnRecordIfCurrent(spindle2, path3, next, userId, isCurrent))
     return;
   if (!isCurrent())

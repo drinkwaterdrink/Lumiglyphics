@@ -10,7 +10,15 @@ export function castPreparation(record:ImageRequestRecord|undefined){
   if(snapshot.identitySource!=='ensemble snapshot'){
    rows.push({label:'Identity before outfit',value:snapshot.identity||'No identity recorded'},{label:'Outfit',value:snapshot.attire?.trim()||'No separate outfit supplied'},{label:'Outfit source',value:snapshot.attireSource});
    rows.push({label:'Pose / expression',value:snapshot.direction||'No separate pose supplied'});
-  }else notes.push('Named ensemble descriptions are kept together below. Per-person source precedence was not saved separately.');
+  }else if(brief.ensemblePreparation?.length){
+   for(const member of brief.ensemblePreparation){
+    rows.push({
+     label:`Slot ${member.slotIndex+1} · ${member.name}${member.persona?' (persona)':''}`,
+     value:`Appearance: ${member.appearanceSource} · Outfit: ${member.attireSource} · Scope: ${member.sourceScope}\n${member.finalWording}`
+    });
+    if(member.shortened)notes.push(`${member.name}’s wording was shortened to fit the ensemble budget.`);
+   }
+  }else notes.push('Named ensemble descriptions are kept together below. Per-person source precedence was not saved separately; choose a slot in Correct this picture’s subject to run a scoped reprepare.');
   notes.push(snapshot.subjectsInPositive?'The positive template includes the prepared subject block.':'The positive template omits {{subjects}}. Inspect the actual prompt for any manually written appearance.');
   if(snapshot.subjectsInNegative)notes.push('The negative template also contains {{subjects}}; review whether that is intended.');
   if(snapshot.shortened)notes.push('Ingredient previews were shortened for storage. The prepared subject block and final prompt are separate evidence.');
