@@ -703,3 +703,42 @@ test('Manual focalPoint reticle overrides subject horizontal placement and recor
   expect(spec.composition.subjectPlacements[0]?.horizontal).toBe('left');
   expect(spec.crop).toContain('upper left focal framing (24%, 28%)');
 });
+
+test('Otis and Aleister spatial placement disambiguation never assigns Aleister blocking to Otis, and empty establishing shots filter skin suffix', async () => {
+  const { templateSnapshot } = await import('../../shared/image-templates.js');
+  const { filterEmptySceneSuffix } = await import('./prompt-serializers/helpers.js');
+  const { formatCharacterDNAToPromptClause, createEmptyCharacterDNA } = await import('../../shared/character-dna.js');
+
+  const cue = createMockCue({
+    character: 'Aleister Crowley',
+    ensembleSubjects: [
+      { name: 'Otis Bellweather', appearance: 'tall man, apron' },
+      { name: 'Aleister Crowley', appearance: 'dark hair, wool coat' }
+    ],
+    shotHint: {
+      intent: 'two-shot',
+      spatialRelationships: [
+        'Aleister Crowley standing in the foreground at the bar, facing Otis',
+        'Otis Bellweather behind the counter in the midground'
+      ]
+    }
+  });
+  const spec = resolveShotSpec({
+    brief: createMockBrief({ subjectMode: 'ensemble', subjects: 'Otis Bellweather: tall\nAleister Crowley: dark hair', action: 'talking' }),
+    outputPlan: resolveImageOutputPlan({ requestedRatio: '16:9' }),
+    cue
+  });
+  const otis = spec.composition.subjectPlacements.find(p => p.subject === 'Otis Bellweather')!;
+  const aleister = spec.composition.subjectPlacements.find(p => p.subject === 'Aleister Crowley')!;
+  expect(otis.blocking).toContain('Otis Bellweather behind the counter');
+  expect(otis.blocking).not.toContain('Aleister Crowley standing');
+  expect(aleister.blocking).toContain('Aleister Crowley standing');
+
+  const dna = { ...createEmptyCharacterDNA('Otis'), build: { gender: 'man', species: 'human' } };
+  expect(formatCharacterDNAToPromptClause(dna)).toContain('man');
+  expect(formatCharacterDNAToPromptClause(dna)).not.toContain('human');
+
+  const filtered = filterEmptySceneSuffix(', taken with casual framing. Unretouched skin with visible pores, natural facial asymmetry, and stray flyaway hairs. Natural lighting.', 'none');
+  expect(filtered).not.toContain('Unretouched skin');
+  expect(filtered).toBe('taken with casual framing. Natural lighting.');
+});

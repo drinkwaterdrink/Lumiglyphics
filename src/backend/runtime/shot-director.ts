@@ -71,25 +71,46 @@ function matchesCharacterToken(candidate: string, target?: string): boolean {
 
 function findSubjectClue(
   subjectName: string,
+  allSubjectNames: readonly string[],
   spatialRelationships: readonly string[] | undefined,
   narrativeClauses: readonly string[]
 ): { clue: string; fromPlannerHint: boolean } | undefined {
   const fullName = subjectName.trim();
   const firstName = fullName.split(/\s+/)[0] || fullName;
-  const matchName = (text: string): boolean => {
-    if (fullName.length >= 2 && new RegExp(`\\b${escapeRegex(fullName)}\\b`, 'i').test(text)) return true;
-    if (firstName.length >= 2 && new RegExp(`\\b${escapeRegex(firstName)}\\b`, 'i').test(text)) return true;
-    return false;
+  const positionOf = (text: string, target: string): number => {
+    const trimmed = target.trim();
+    const first = trimmed.split(/\s+/)[0] || trimmed;
+    const indices: number[] = [];
+    if (trimmed.length >= 2) {
+      const m = new RegExp(`\\b${escapeRegex(trimmed)}\\b`, 'i').exec(text);
+      if (m) indices.push(m.index);
+    }
+    if (first.length >= 2) {
+      const m = new RegExp(`\\b${escapeRegex(first)}\\b`, 'i').exec(text);
+      if (m) indices.push(m.index);
+    }
+    return indices.length > 0 ? Math.min(...indices) : -1;
+  };
+  const isSubjectOwner = (text: string): boolean => {
+    const myPos = positionOf(text, fullName);
+    if (myPos < 0) return false;
+    if (myPos === 0) return true;
+    for (const other of allSubjectNames) {
+      if (other.trim().toLowerCase() === fullName.toLowerCase()) continue;
+      const otherPos = positionOf(text, other);
+      if (otherPos >= 0 && otherPos < myPos) return false;
+    }
+    return true;
   };
 
   if (spatialRelationships && spatialRelationships.length > 0) {
-    const hintMatch = spatialRelationships.find(rel => matchName(rel));
+    const hintMatch = spatialRelationships.find(rel => isSubjectOwner(rel));
     if (hintMatch) {
       return { clue: hintMatch.trim().slice(0, 240), fromPlannerHint: true };
     }
   }
 
-  const clauseMatch = narrativeClauses.find(clause => clause.length > fullName.length + 8 && matchName(clause));
+  const clauseMatch = narrativeClauses.find(clause => clause.length > fullName.length + 8 && isSubjectOwner(clause));
   if (clauseMatch) {
     return { clue: clauseMatch.trim().slice(0, 240), fromPlannerHint: false };
   }
@@ -450,8 +471,9 @@ export function resolveShotSpec(input: ShotDirectorInput): ImageShotSpec {
     const usedSlots = new Set<string>();
     const focalLower = focusTarget?.toLowerCase();
 
+    const allSubjectNames = cue.ensembleSubjects.map(s => s.name);
     cue.ensembleSubjects.forEach((sub, i) => {
-      const matched = findSubjectClue(sub.name, relationships, narrativeClauses);
+      const matched = findSubjectClue(sub.name, allSubjectNames, relationships, narrativeClauses);
       const isFocal = matchesCharacterToken(sub.name, focusTarget);
       const inferredDepth =
         inferDepthFromClue(matched?.clue) ??

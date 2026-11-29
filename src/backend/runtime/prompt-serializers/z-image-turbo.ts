@@ -29,7 +29,7 @@ export function serializeZImageTurbo(input: SerializerInput): SerializerResult {
 
   let subjectText = '';
   if (brief.subjectMode === 'none') {
-    subjectText = `A detailed view of ${cue?.visualFocus || brief.action || 'the scene'}, free of people.`;
+    subjectText = `A detailed view of ${cue?.visualFocus || brief.action || 'the scene'}, an empty, unoccupied architectural setting.`;
   } else if (brief.subjectMode === 'ensemble') {
     const list = subjects.map(s => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ''})`).join('; ');
     subjectText = `${list}, ${brief.action || 'together in the scene'}.`;
@@ -81,7 +81,7 @@ export function serializeZImageTurbo(input: SerializerInput): SerializerResult {
 
   const safeArea = formatDialogueSafeArea(shotSpec);
   const refs = formatReferenceDirectives(referencePlan);
-  const extras = [...(safeArea ? [safeArea] : []), ...refs, 'Clean composition, free of watermarks or text artifacts.'];
+  const extras = [...(safeArea ? [safeArea] : []), ...refs, 'Clean, sharp, unblemished frame.'];
   sections.push({
     id: 'positive-constraints',
     priority: 2,

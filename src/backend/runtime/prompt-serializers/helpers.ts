@@ -260,11 +260,32 @@ export function formatSpatialPlacements(shotSpec: ImageShotSpec): string {
   return `${descriptions.join('; ')}${staging}`;
 }
 
-export function formatDialogueSafeArea(shotSpec: ImageShotSpec): string | null {
+export function formatDialogueSafeArea(shotSpec: ImageShotSpec, subjectMode?: VisualBrief['subjectMode']): string | null {
   if (!shotSpec.safeArea) return null;
   const edge = shotSpec.safeArea.edge;
+  if (edge === 'bottom') {
+    return subjectMode === 'none'
+      ? 'Keep primary architectural focal points in the upper three-quarters of the composition, with calm foreground surfaces across the lower quarter.'
+      : 'Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter.';
+  }
   const pct = Math.round(shotSpec.safeArea.fraction * 100);
-  return `Keep faces, hands and key focal action above the ${edge} ${pct}% of the frame; reserve that region as quiet visual space for the dialogue overlay.`;
+  return `Keep primary focal elements clear of the ${edge} ${pct}% of the frame, leaving calm uncluttered space there.`;
+}
+
+/**
+ * Strips human skin, pore, hair, and facial-asymmetry clauses from user suffixes
+ * at compile time ONLY when subjectMode === 'none' (empty rooms/vistas), leaving
+ * the user's saved preset untouched on disk.
+ */
+export function filterEmptySceneSuffix(suffix: string, subjectMode?: VisualBrief['subjectMode']): string {
+  const trimmed = suffix.trim().replace(/^[,;.\s]+/, '');
+  if (!trimmed) return '';
+  if (subjectMode !== 'none') return trimmed;
+  const sentences = trimmed.split(/(?<=[.!?])\s+/);
+  const kept = sentences.filter((s) =>
+    !/\b(?:unretouched skin|visible pores|facial asymmetry|stray flyaway hairs?|oily skin shine|skin texture)\b/i.test(s)
+  );
+  return kept.join(' ').trim();
 }
 
 export function formatStyleDNAProse(styleDNA: StyleDNA): string {

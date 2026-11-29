@@ -218,6 +218,7 @@ export class SpeechController {
       this.stop("settings-changed");
       this.clearCache();
       this.publishBaseline();
+      this.warmProfileForCursor();
     }
   }
 
@@ -260,14 +261,34 @@ export class SpeechController {
    */
   setCursor(cursor: SpeechCursor | null, options: { autoplay?: boolean } = {}): void {
     if (this.disposed) return;
-    if (cursor && this.cursor && sameCursorIdentity(this.cursor, cursor)){this.cursor=cursor;this.publishDelivery();this.publishProgress();return;}
+    if (cursor && this.cursor && sameCursorIdentity(this.cursor, cursor)){this.cursor=cursor;this.publishDelivery();this.publishProgress();this.warmProfileForCursor();return;}
     this.lastDelivery = null;
     this.cursor = cursor;
     this.stop("cursor-changed");
     this.publishBaseline();
+    this.warmProfileForCursor();
     if (cursor && options.autoplay !== false && this.settings.autoplay && this.gestureUnlocked && this.eligible()) {
       void this.playCurrent({ auto: true });
     }
+  }
+
+  private warmProfileForCursor(): void {
+    if (this.disposed || !this.cursor || this.settings.deliveryMode !== "gemini-audio-tags" || !this.eligible()) return;
+    const resolved = resolveVoiceForParagraph(this.settings, {
+      chatId: this.cursor.chatId,
+      paragraphSpeaker: this.cursor.paragraphSpeaker,
+      turnSpeaker: this.cursor.turnSpeaker,
+      ...(this.cursor.aliases !== undefined ? { aliases: this.cursor.aliases } : {}),
+    });
+    const connectionId = resolved.ref?.connectionId;
+    if (!connectionId || this.profileMemo.has(connectionId)) return;
+    const capturedEpoch = this.epoch;
+    const warmAbort = new AbortController();
+    void this.transport.getProfile(connectionId, warmAbort.signal).then((snapshot) => {
+      if (this.disposed || this.epoch !== capturedEpoch) return;
+      this.profileMemo.set(connectionId, { snapshot, fetchedAt: Date.now() });
+      this.publishDelivery();
+    }).catch(() => {});
   }
 
   pause(): void {

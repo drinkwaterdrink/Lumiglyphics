@@ -8,6 +8,7 @@ import { resolveImageOutputPlan, selectSmartFramingRatio } from './image-output-
 import { resolveShotSpec } from './shot-director.js';
 import { resolveReferencePlan, type ReferencePlan } from './reference-plan.js';
 import { resolveStyleDNA, type StyleDNA } from '../../shared/style-dna.js';
+import { filterEmptySceneSuffix } from './prompt-serializers/helpers.js';
 import type { ImageShotSpec } from '../../shared/image-shot-spec.js';
 import { V2_SERIALIZER_REVISION, resolveImagePromptProfileV2 } from "../../shared/image-prompt-profile-v2.js";
 import {assertCapabilityOutput} from '../../shared/model-output-capabilities.js';
@@ -248,7 +249,7 @@ export function describeCue(
     promptStyle: "anima",
     supplement: true,
     customPositivePrefix: config.promptPrefix,
-    customPositiveSuffix: config.promptSuffix,
+    customPositiveSuffix: filterEmptySceneSuffix(config.promptSuffix, cue.imageTemplate?.subjectMode),
     customNegative: config.negativePrompt,
     maxCharacters: 1,
     perspectiveMode: "dynamic",
@@ -339,7 +340,7 @@ export function compileTemplateCue(
   if (cue.imageTemplate.subjectMode === "ensemble" && cue.ensembleOverflow) throw new Error("This scene exceeds the 16-person ensemble limit. Choose a smaller group or another picture template; no cast members were silently omitted from a generated image.");
   const brief = buildVisualBrief(config, scene, cue, appearances, characterDNALibrary, storyDNASet);
   const format = (value: string) => config.imagePromptFormat === "tags" ? value.replace(/;\s*|\n+/g, ", ") : value;
-  const compiled = renderImageTemplate(cue.imageTemplate, { style: config.promptPrefix, scene: format(brief.scene), subjects: format(brief.subjects), action: format(brief.action), composition: format(brief.composition), lighting: brief.lighting, suffix: config.promptSuffix, negative: config.negativePrompt });
+  const compiled = renderImageTemplate(cue.imageTemplate, { style: config.promptPrefix, scene: format(brief.scene), subjects: format(brief.subjects), action: format(brief.action), composition: format(brief.composition), lighting: brief.lighting, suffix: filterEmptySceneSuffix(config.promptSuffix, brief.subjectMode), negative: config.negativePrompt });
   if (!compiled.prompt.trim()) throw new Error("The image template produced an empty prompt.");
   return { ...compiled, brief };
 }

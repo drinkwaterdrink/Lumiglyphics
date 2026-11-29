@@ -1103,6 +1103,7 @@ export class VisualNovelSettingsPanel {
                 <select name="parserConnectionId" data-connection-select="planner" aria-label="Story reader connection"><option value="">Lumiverse default</option></select>
                 <small>Reads the conversation to choose pictures and speakers. Saves when changed.</small>
               </div>
+              <label data-field ${find("Planner reasoning", "thinking effort deepseek reasoning off low medium high auto")}><span>Planner reasoning</span><select name="plannerReasoning" aria-label="Planner reasoning"><option value="off">Off (fastest, default)</option><option value="inherit">Inherit connection</option><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select><small>Optional thinking effort for reasoning models (for example DeepSeek Thinking). Not all models support every effort level; higher levels take longer.</small></label>
             `, { find: find("Story reader connection", "planner parser model llm connection") })}
             ${group("Sidecar curator (fast post-reply model)", `
               <label data-field>
@@ -2122,6 +2123,10 @@ export class VisualNovelSettingsPanel {
       case "parserConnectionId":
       case "setupParserConnectionId":
         return { parserConnectionId: target.value.trim() || null };
+      case "plannerReasoning": {
+        const v = target.value;
+        return { plannerReasoning: v === "inherit" || v === "auto" || v === "low" || v === "medium" || v === "high" ? v : "off" };
+      }
       case "sidecarCollection": {
         return { sidecarCollection: normalizeSidecarCollection({ profile: target.value, selected: this.config.sidecarCollection.selected }) };
       }
@@ -2605,6 +2610,7 @@ export class VisualNovelSettingsPanel {
     set("imageModel", () => { this.control<HTMLInputElement>("imageModel").value = config.imageModel; });
     set("imageConcurrency", () => { this.control<HTMLInputElement>("imageConcurrency").value = String(config.imageConcurrency); });
     set("parserParameters", () => { this.control<HTMLTextAreaElement>("parserParameters").value = JSON.stringify(config.parserParameters, null, 2); });
+    this.control<HTMLSelectElement>("plannerReasoning").value = config.plannerReasoning;
     set("systemOneMode", () => { this.control<HTMLSelectElement>("systemOneMode").value = config.systemOneMode; });
     set("systemOneApiUrl", () => { this.control<HTMLInputElement>("systemOneApiUrl").value = config.systemOneApiUrl; });
     set("systemOneModel", () => { this.control<HTMLInputElement>("systemOneModel").value = config.systemOneModel; });

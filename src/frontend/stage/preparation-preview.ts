@@ -121,7 +121,7 @@ const PREVIEW_CSS=`
 [data-preview-stage=active]{color:var(--vn-shell-text,#f9faf6);font-weight:600}
 [data-preview-reasoning-body]{margin:.35rem 0 0;max-height:18dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--vn-shell-text,#e2e8f0)}
 [data-preview-text]{font-size:15px;line-height:1.65;max-height:35dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:.8rem 0;color:var(--vn-shell-text, #f9faf6)}
-[data-vn-preparation-preview] button{min-width:36px;min-height:36px;border:1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.14));border-radius:10px;background:rgba(255,255,255,0.06);color:var(--vn-shell-text, #eaf1e3);cursor:pointer;font:inherit;touch-action:manipulation;transition:background .15s ease,border-color .15s ease}
+[data-vn-preparation-preview] button{min-width:44px;min-height:44px;border:1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.14));border-radius:10px;background:rgba(255,255,255,0.06);color:var(--vn-shell-text, #eaf1e3);cursor:pointer;font:inherit;touch-action:manipulation;transition:background .15s ease,border-color .15s ease}
 [data-vn-preparation-preview] button:hover:not(:disabled){background:rgba(255,255,255,0.12);border-color:var(--accent, #6366f1)}
 [data-preview-sheet] nav{display:flex;gap:.5rem}[data-preview-progress]{font-size:.82rem;color:var(--vn-shell-muted, #94a3b8);font-family:system-ui,-apple-system,sans-serif}
 [data-vn-preparation-preview] button:disabled{opacity:.35;cursor:default}[data-vn-preparation-preview] :focus-visible{outline:2px solid var(--accent, #6366f1);outline-offset:2px}

@@ -170,7 +170,7 @@ Strong ink contours, manga shading, halftones, expressive contrast, coherent col
   { id: "cinematic-wide", name: "Cinematic wide establishing", category: "environment", enabled: true,
     useWhen: "Sweeping cinematic establishing view of a location or exterior vista with deep perspective, leading lines, atmospheric layers, and strong sense of scale.",
     subjectMode: "none", framing: "wide", referencePolicy: "none", cameraPolicy: "directed", intent: "establishing", safeAreaPolicy: "none",
-    positive: "{{style}}\nAn expansive cinematic wide-angle establishing shot with multi-plane depth.\nENVIRONMENT: {{scene}}\nATMOSPHERE: {{lighting}}\n{{composition}}\nAnchor the frame with foreground framing elements, clear architectural or landscape leading lines into the midground, and a rich atmospheric horizon. Clean vista without focal character obstructions.\n{{suffix}}",
+    positive: "{{style}}\nAn expansive cinematic wide-angle establishing shot with multi-plane depth.\nENVIRONMENT: {{scene}}\nATMOSPHERE: {{lighting}}\n{{composition}}\nAnchor the frame with foreground framing elements, clear architectural or landscape leading lines into the midground, and a rich atmospheric horizon. Open, unobstructed architectural vista.\n{{suffix}}",
     negative: "{{negative}}, close-up, cropped horizon, cramped framing, flat depth, blurry backdrop" },
   { id: "dramatic-closeup", name: "Dramatic close-up", category: "portrait", enabled: true,
     useWhen: "High-stakes emotional peak, sudden shock, whispered confession, quiet realization, or intense facial micro-expression.",

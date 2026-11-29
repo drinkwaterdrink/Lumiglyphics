@@ -41,6 +41,44 @@ export class StageDossiers {
  private tooltipHolding=false;
  private readonly occurrenceCorrections=new Map<string,ReferenceOccurrenceCorrection>();
  private readonly worldLensCheckpoints=new Map<string,WorldLensCheckpoint>();
+ private readonly loadedPersistedChats=new Set<string>();
+ private pendingWorldLensVisit:{chatId:string;checkpoint:WorldLensCheckpoint}|null=null;
+ private loadPersistedForChat(chatId:string):void {
+  if(!chatId || this.loadedPersistedChats.has(chatId)) return;
+  this.loadedPersistedChats.add(chatId);
+  try{
+   const rawCorr=globalThis.localStorage?.getItem(`lumiglyphics.refCorrections.${chatId}`);
+   if(rawCorr){
+    const parsed=JSON.parse(rawCorr) as ReferenceOccurrenceCorrection[];
+    if(Array.isArray(parsed)){
+     for(const item of parsed){
+      if(item?.anchor?.sourceFingerprint) this.occurrenceCorrections.set(occurrenceCorrectionKey(item.anchor),item);
+     }
+    }
+   }
+   const rawCp=globalThis.localStorage?.getItem(`lumiglyphics.worldLensCheckpoint.${chatId}`);
+   if(rawCp){
+    const cp=JSON.parse(rawCp) as WorldLensCheckpoint;
+    if(cp&&typeof cp.branchKey==='string') this.worldLensCheckpoints.set(chatId,cp);
+   }
+  }catch{}
+ }
+ private saveOccurrenceCorrections(chatId:string):void {
+  if(!chatId) return;
+  try{
+   const list=[...this.occurrenceCorrections.values()].slice(-200);
+   globalThis.localStorage?.setItem(`lumiglyphics.refCorrections.${chatId}`,JSON.stringify(list));
+  }catch{}
+ }
+ private commitPendingWorldLensVisit():void {
+  if(!this.pendingWorldLensVisit) return;
+  const {chatId,checkpoint}=this.pendingWorldLensVisit;
+  this.pendingWorldLensVisit=null;
+  this.worldLensCheckpoints.set(chatId,checkpoint);
+  try{
+   globalThis.localStorage?.setItem(`lumiglyphics.worldLensCheckpoint.${chatId}`,JSON.stringify(checkpoint));
+  }catch{}
+ }
  private jumpToParagraphHandler?:(paragraphIndex:number)=>void;
  private trackPill:HTMLElement|null=null;
  private trackCleanup:(()=>void)|null=null;
@@ -113,7 +151,7 @@ export class StageDossiers {
  private turnMedia:TurnView|null=null; private card:DossierCard;private tray=document.createElement('button');private ready=false;
  constructor(private root:HTMLElement,private text:HTMLElement,controls:HTMLElement,private hold:()=>void,private release:()=>void,private save:(prefs:TooltipPreferences)=>void,private draftTools?:{current:()=>string;apply:(text:string)=>boolean;focus:()=>void},documentOpen?:(open:boolean)=>void,private dossierOpen?:(open:boolean)=>void,private displayedImageUrl?:()=>string|null) {
   const style=document.createElement('style');style.textContent=DOSSIER_CSS;root.append(style);
-  this.card=new DossierCard(root,()=>{this.dossierOpen?.(false);this.workspace?.toolClosed("story");this.release();},(entity,patch)=>this.updateOverride(entity,patch),documentOpen);
+  this.card=new DossierCard(root,()=>{this.commitPendingWorldLensVisit();this.dossierOpen?.(false);this.workspace?.toolClosed("story");this.release();},(entity,patch)=>this.updateOverride(entity,patch),documentOpen);
   this.card.setDocumentOptionsResolver((docId)=>({
    asset:this.documentAssets[docId]??null,
    busy:this.documentArtBusy.has(docId),
@@ -355,6 +393,7 @@ export class StageDossiers {
    }}:{}),
    ...(snapshot?(()=>{
     const chatId=snapshot.at.key.chatId;
+    this.loadPersistedForChat(chatId);
     const branchKey=`${snapshot.at.key.sourceFingerprint}:${snapshot.at.key.revision}`;
     const currentIdx=Math.max(0,this.index);
     const events:WorldLensChangeEvent[]=[];
@@ -367,15 +406,22 @@ export class StageDossiers {
       if(outfitFact){
        events.push({id:`outfit:${e.id}:${outfitFact.id}`,kind:'outfit',label:e.name,detail:outfitFact.value,paragraphIndex:outfitFact.revealedAt?.paragraphIndex??e.firstParagraph??0,sourceFingerprint:snapshot.at.key.sourceFingerprint,revision:snapshot.at.key.revision});
       }
+      const relFact=e.facts.find(f=>f.field==='relationship');
+      if(relFact){
+       events.push({id:`rel:${e.id}:${relFact.id}`,kind:'relationship',label:e.name,detail:relFact.value,paragraphIndex:relFact.revealedAt?.paragraphIndex??e.firstParagraph??0,sourceFingerprint:snapshot.at.key.sourceFingerprint,revision:snapshot.at.key.revision});
+      }
      }else if(e.kind==='object'){
       events.push({id:`item:${e.id}`,kind:'item',label:e.name,detail:e.facts[0]?.value??'',paragraphIndex:e.firstParagraph??0,sourceFingerprint:snapshot.at.key.sourceFingerprint,revision:snapshot.at.key.revision});
      }
     }
+    for(const clock of Object.values(this.storyDna.worldClocks?.clocks??{})){
+     events.push({id:`thread:${clock.id}`,kind:'thread',label:clock.title,detail:`${clock.kind} · ${clock.steps} steps${clock.paused?' (paused)':''}`,paragraphIndex:0,sourceFingerprint:snapshot.at.key.sourceFingerprint,revision:snapshot.at.key.revision});
+    }
     const changesSinceLastVisit=computeWorldLensChanges(events,this.worldLensCheckpoints.get(chatId),currentIdx,branchKey);
-    this.worldLensCheckpoints.set(chatId,advanceWorldLensCheckpoint(chatId,branchKey,currentIdx,events));
+    this.pendingWorldLensVisit={chatId,checkpoint:advanceWorldLensCheckpoint(chatId,branchKey,currentIdx,events)};
     return {
      changesSinceLastVisit,
-     ...(this.jumpToParagraphHandler?{onJumpToParagraph:(paragraphIndex:number)=>{this.card.close();this.jumpToParagraphHandler?.(paragraphIndex);}}:{}),
+     ...(this.jumpToParagraphHandler?{onJumpToParagraph:(paragraphIndex:number)=>{this.commitPendingWorldLensVisit();this.card.close();this.jumpToParagraphHandler?.(paragraphIndex);}}:{}),
     };
    })():{}),
   };
@@ -728,11 +774,13 @@ export class StageDossiers {
    makeRefBtn('Show source','data-ref-show-source',()=>{this.dismissTooltipPopover();this.open(id,trigger,true);}),
    makeRefBtn('Hide this mention','data-ref-hide-mention',()=>{
     this.occurrenceCorrections.set(occurrenceCorrectionKey(anchor),{anchor,kind:'hide',source:'user',updatedAt:new Date().toISOString()});
+    this.saveOccurrenceCorrections(snapshot.at.key.chatId);
     this.dismissTooltipPopover();
     this.refresh(this.index);
    }),
    makeRefBtn('Wrong entity','data-ref-wrong-entity',()=>{
     this.occurrenceCorrections.set(occurrenceCorrectionKey(anchor),{anchor,kind:'wrong_entity',source:'user',updatedAt:new Date().toISOString()});
+    this.saveOccurrenceCorrections(snapshot.at.key.chatId);
     this.dismissTooltipPopover();
     this.refresh(this.index);
    }),
@@ -776,6 +824,7 @@ export class StageDossiers {
  refresh(index:number):void {
   this.cursor(index);this.ready=true;clearEntityAnchors(this.text);
   const snapshot=this.snapshot();const eligible=snapshot?eligibleEntities(snapshot.entities,this.prefs,snapshot.at.key.chatId):[];
+  if(snapshot) this.loadPersistedForChat(snapshot.at.key.chatId);
   this.tray.hidden=!snapshot||!this.mergedTrayEntries(snapshot).length;if(!snapshot||!eligible.length||this.prefs.linking==='menu-only')return;
   // Global deterministic 24-link reply cap, evaluated only through this cursor.
   const {used,priorIds}=this.priorLinks(index);

@@ -143,6 +143,7 @@ export type VisualNovelConfig = {
   referenceSource: VisualNovelReferenceSource;
   generateChoices: boolean;
   parserConnectionId: string | null;
+  plannerReasoning: "off" | "inherit" | "auto" | "low" | "medium" | "high";
   sidecarConnectionId: string | null;
   sidecarCollection: SidecarCollection;
   sidecarModel: string;
@@ -256,6 +257,7 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   referenceSource: "captured",
   generateChoices: true,
   parserConnectionId: null,
+  plannerReasoning: "off",
   sidecarConnectionId: null,
   sidecarCollection: DEFAULT_SIDECAR_COLLECTION,
   sidecarModel: "",
@@ -513,6 +515,7 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     referenceSource: referenceSource(input.referenceSource),
     generateChoices: bool(input.generateChoices, DEFAULT_CONFIG.generateChoices),
     parserConnectionId: nullableString(input.parserConnectionId),
+    plannerReasoning: input.plannerReasoning === "inherit" || input.plannerReasoning === "auto" || input.plannerReasoning === "low" || input.plannerReasoning === "medium" || input.plannerReasoning === "high" ? input.plannerReasoning : "off",
     sidecarConnectionId: nullableString(input.sidecarConnectionId),
     sidecarCollection: normalizeSidecarCollection(input.sidecarCollection),
     sidecarModel: stringValue(input.sidecarModel, DEFAULT_CONFIG.sidecarModel).trim(),

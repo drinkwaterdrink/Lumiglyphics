@@ -227,8 +227,8 @@ function plannerInstruction(
     "Templates with subjectMode one depict one visible companion: Never depict a second character, a crowd, or bystanders in those pictures. Templates with subjectMode none depict no people. Ensemble templates depict every listed physically present subject, including the persona, in one scene. Preserve story character continuity independently of the selected framing.",
     inputTemplateInstructions(config),
     imageDetailGuidance(config,promptProfile),
-    "basePrompt must be concise comma-separated Danbooru-style scene tags for persistent location, time, weather, lighting, and background elements. Include no camera or composition prose, character names, or character description. Keep each person's appearance in their separate characters entry; ensemble cues list their names in visibleCharacters.",
-    "environment: For an initial scene or true location change, specify full details: location, timeOfDay, time?, date?, temperature?, weather, lighting, description, persistentElements. Include exact explicit clock time (e.g. '21:48', '9:48 PM'), date, or temperature (e.g. '54°F', '12°C') ONLY when stated in text/headers/SimTracker; otherwise null/omit.",
+    "basePrompt must be concise comma-separated Danbooru-style scene tags for persistent location, time, weather, lighting, and background elements. Include no camera or composition prose, character names, or character description. Keep each person's appearance in their separate characters entry; ensemble cues list ONLY physically present characters in visibleCharacters (never include characters who are merely spoken about, remembered, or off-screen).",
+    "environment: For an initial scene or true location change, specify full details: location, timeOfDay, time?, date?, temperature?, weather, lighting, description, persistentElements. Name real light sources for lighting (e.g. 'warm tungsten pendant lamps over the bar', 'cool window daylight') and describe reflective materials (brass, wood, metal) as catching light rather than emitting it. Include exact explicit clock time (e.g. '21:48', '9:48 PM'), date, or temperature (e.g. '54°F', '12°C') ONLY when stated in text/headers/SimTracker; otherwise null/omit.",
     "environmentChanges: On continuing scenes, use 'environmentChanges' for intentional visual state mutations: {description?, lighting?, timeOfDay?, time?, date?, temperature?, weather?, addElements?, removeElements?, replaceElements?: [{from, to}], clearElements?, clearLighting?, clearWeather?}. Setting lighting, timeOfDay, or weather to null (or using clearLighting/clearWeather) explicitly clears the field. Setting description replaces it (it cannot be cleared; when lighting/time/weather change without a description, the scene description is re-synthesized automatically). Location changes belong only in boundary and environment.location.",
     "cues selects paragraph indexes where illustration updates should occur. For each cue, select an expression from the expression catalogue matching the companion's emotional reaction at that moment: [idle, speak, smile, smirk, laugh, think, sad, angry, surprise, wave, shy, listen, pouting, teary_pouting, nervous, nervous_pouting, blushing_shyly, full_face_blush, lovestruck, aroused, lustful, excited, joyful, giggling, happy_smiling, happy_tears, playful_winking, bored, confused, curious, depressed, determined, disappointed, disgusted, embarrassed, enraged, exhausted, flustered, forced_smiling, guilty, indifferent, jealous, melancholic, relieved, scared, seductive_smiling, serious, shocked, sleepy, smug, suspicious, taunting, thinking, worried, acting_cute, acting_coy, admiring, cozy].",
     config.maxImagesPerTurn > 0
@@ -1095,7 +1095,14 @@ async function requestPlannerOutput(
       ? { provider: connection.provider, model: connection.model, connection_id: connection.id }
       : {}),
     parameters,
-    reasoning: { source: "off" },
+    reasoning: (() => {
+      const mode = input.config.plannerReasoning ?? "off";
+      if (mode === "inherit") return { source: "inherit" as const };
+      if (mode === "auto" || mode === "low" || mode === "medium" || mode === "high") {
+        return { source: "custom" as const, apiReasoning: true, effort: mode };
+      }
+      return { source: "off" as const };
+    })(),
     ...(input.signal ? { signal: input.signal } : {}),
     ...(input.userId ? { userId: input.userId } : {})
   });
@@ -3016,9 +3023,9 @@ export function buildSidecarSystemPrompt(
     storyDocuments: "Up to 12 explicitly read or inspected documents. Anchor names, aliases, observations and sections to numbered paragraphs. Copy section wording verbatim. Shape: [{name,kind:"
       + JSON.stringify(STORY_DOCUMENT_KINDS) + ",paragraphIndex,aliases?,visualDetails?,observations?:[{paragraphIndex,summary?,material?,condition?,visualDetails?,evidence}],sections:[{paragraphIndex,text,evidence}]}].",
     suppressedDocumentNouns: "A list of document-like nouns used figuratively or casually rather than as readable artifacts.",
-    npcBeliefs: 'Only explicitly stated knowledge. Shape: [{npc,topic,belief,status:"knows"|"suspects"|"unaware"}].',
-    threadUpdates: 'Only meaningful narrative threads. Shape: [{title,action:"open"|"advance"|"resolve",summary?}].',
-    wardrobeDeltas: "Only visible outfit changes. Shape: [{character,activeOutfit}].",
+    npcBeliefs: 'Only explicitly stated knowledge anchored to the paragraph where it is revealed. Shape: [{npc,topic,belief,status:"knows"|"suspects"|"unaware",paragraphIndex}].',
+    threadUpdates: 'Only meaningful narrative threads anchored to the paragraph where they change. Shape: [{title,action:"open"|"advance"|"resolve",summary?,paragraphIndex}].',
+    wardrobeDeltas: "Only visible outfit changes anchored to the exact paragraph where the change appears. Shape: [{character,activeOutfit,paragraphIndex}].",
     speechDirections: "Act as a restrained voice director. Return [{paragraphIndex,anchor,event}], at most one event per passage, only when it materially improves playback. Most passages need none. Copy an exact unique phrase including any adjacent punctuation from the speech transcript. The cue plays immediately after that phrase. Use only " + JSON.stringify(SPEECH_EVENTS) + ". Vocal events must belong to the audible speaker and be clearly evidenced in the scene. Skip character vocalizations on mixed narration or ambiguous dialogue, and skip a vocalization if the prose already says it aloud. Never rewrite the transcript, infer sounds from visual emotion alone, or add environment sounds.",
   };
   const selectedKeys = SIDECAR_CHANNELS.filter((key) => selected.has(key));

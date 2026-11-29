@@ -24305,7 +24305,7 @@ An expansive cinematic wide-angle establishing shot with multi-plane depth.
 ENVIRONMENT: {{scene}}
 ATMOSPHERE: {{lighting}}
 {{composition}}
-Anchor the frame with foreground framing elements, clear architectural or landscape leading lines into the midground, and a rich atmospheric horizon. Clean vista without focal character obstructions.
+Anchor the frame with foreground framing elements, clear architectural or landscape leading lines into the midground, and a rich atmospheric horizon. Open, unobstructed architectural vista.
 {{suffix}}`,
       negative: "{{negative}}, close-up, cropped horizon, cramped framing, flat depth, blurry backdrop"
     },
@@ -25717,7 +25717,8 @@ function optimizeAppearanceTextForImagePrompt(rawText, tagMode = false) {
 }
 function formatGenderSpecies(gender, species) {
   const g = gender?.trim() ?? "";
-  const s = species?.trim() ?? "";
+  const rawS = species?.trim() ?? "";
+  const s = /^human(?:\s+species)?$/i.test(rawS) ? "" : rawS;
   return [g, s].filter(Boolean).join(" ");
 }
 function formatBustClause(rawBust, asWithClause = false) {
@@ -38713,12 +38714,25 @@ function formatSpatialPlacements(shotSpec) {
   const staging = shotSpec.composition.stagingNote ? `. ${shotSpec.composition.stagingNote.replace(/\.+$/, "")}` : "";
   return `${descriptions.join("; ")}${staging}`;
 }
-function formatDialogueSafeArea(shotSpec) {
+function formatDialogueSafeArea(shotSpec, subjectMode) {
   if (!shotSpec.safeArea)
     return null;
   const edge = shotSpec.safeArea.edge;
+  if (edge === "bottom") {
+    return subjectMode === "none" ? "Keep primary architectural focal points in the upper three-quarters of the composition, with calm foreground surfaces across the lower quarter." : "Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter.";
+  }
   const pct = Math.round(shotSpec.safeArea.fraction * 100);
-  return `Keep faces, hands and key focal action above the ${edge} ${pct}% of the frame; reserve that region as quiet visual space for the dialogue overlay.`;
+  return `Keep primary focal elements clear of the ${edge} ${pct}% of the frame, leaving calm uncluttered space there.`;
+}
+function filterEmptySceneSuffix(suffix, subjectMode) {
+  const trimmed = suffix.trim().replace(/^[,;.\s]+/, "");
+  if (!trimmed)
+    return "";
+  if (subjectMode !== "none")
+    return trimmed;
+  const sentences = trimmed.split(/(?<=[.!?])\s+/);
+  const kept = sentences.filter((s) => !/\b(?:unretouched skin|visible pores|facial asymmetry|stray flyaway hairs?|oily skin shine|skin texture)\b/i.test(s));
+  return kept.join(" ").trim();
 }
 function formatStyleDNAProse(styleDNA) {
   const parts = [];
@@ -41117,6 +41131,7 @@ function normalizeConfigUncached(input2) {
     referenceSource: referenceSource(input2.referenceSource),
     generateChoices: bool(input2.generateChoices, DEFAULT_CONFIG.generateChoices),
     parserConnectionId: nullableString(input2.parserConnectionId),
+    plannerReasoning: input2.plannerReasoning === "inherit" || input2.plannerReasoning === "auto" || input2.plannerReasoning === "low" || input2.plannerReasoning === "medium" || input2.plannerReasoning === "high" ? input2.plannerReasoning : "off",
     sidecarConnectionId: nullableString(input2.sidecarConnectionId),
     sidecarCollection: normalizeSidecarCollection(input2.sidecarCollection),
     sidecarModel: stringValue(input2.sidecarModel, DEFAULT_CONFIG.sidecarModel).trim(),
@@ -41251,6 +41266,7 @@ var init_config = __esm(() => {
     referenceSource: "captured",
     generateChoices: true,
     parserConnectionId: null,
+    plannerReasoning: "off",
     sidecarConnectionId: null,
     sidecarCollection: DEFAULT_SIDECAR_COLLECTION,
     sidecarModel: "",
@@ -47928,8 +47944,8 @@ function plannerInstruction(config2, _visualContext, promptProfile, _paragraphCo
     "Templates with subjectMode one depict one visible companion: Never depict a second character, a crowd, or bystanders in those pictures. Templates with subjectMode none depict no people. Ensemble templates depict every listed physically present subject, including the persona, in one scene. Preserve story character continuity independently of the selected framing.",
     inputTemplateInstructions(config2),
     imageDetailGuidance(config2, promptProfile),
-    "basePrompt must be concise comma-separated Danbooru-style scene tags for persistent location, time, weather, lighting, and background elements. Include no camera or composition prose, character names, or character description. Keep each person's appearance in their separate characters entry; ensemble cues list their names in visibleCharacters.",
-    "environment: For an initial scene or true location change, specify full details: location, timeOfDay, time?, date?, temperature?, weather, lighting, description, persistentElements. Include exact explicit clock time (e.g. '21:48', '9:48 PM'), date, or temperature (e.g. '54\xB0F', '12\xB0C') ONLY when stated in text/headers/SimTracker; otherwise null/omit.",
+    "basePrompt must be concise comma-separated Danbooru-style scene tags for persistent location, time, weather, lighting, and background elements. Include no camera or composition prose, character names, or character description. Keep each person's appearance in their separate characters entry; ensemble cues list ONLY physically present characters in visibleCharacters (never include characters who are merely spoken about, remembered, or off-screen).",
+    "environment: For an initial scene or true location change, specify full details: location, timeOfDay, time?, date?, temperature?, weather, lighting, description, persistentElements. Name real light sources for lighting (e.g. 'warm tungsten pendant lamps over the bar', 'cool window daylight') and describe reflective materials (brass, wood, metal) as catching light rather than emitting it. Include exact explicit clock time (e.g. '21:48', '9:48 PM'), date, or temperature (e.g. '54\xB0F', '12\xB0C') ONLY when stated in text/headers/SimTracker; otherwise null/omit.",
     "environmentChanges: On continuing scenes, use 'environmentChanges' for intentional visual state mutations: {description?, lighting?, timeOfDay?, time?, date?, temperature?, weather?, addElements?, removeElements?, replaceElements?: [{from, to}], clearElements?, clearLighting?, clearWeather?}. Setting lighting, timeOfDay, or weather to null (or using clearLighting/clearWeather) explicitly clears the field. Setting description replaces it (it cannot be cleared; when lighting/time/weather change without a description, the scene description is re-synthesized automatically). Location changes belong only in boundary and environment.location.",
     "cues selects paragraph indexes where illustration updates should occur. For each cue, select an expression from the expression catalogue matching the companion's emotional reaction at that moment: [idle, speak, smile, smirk, laugh, think, sad, angry, surprise, wave, shy, listen, pouting, teary_pouting, nervous, nervous_pouting, blushing_shyly, full_face_blush, lovestruck, aroused, lustful, excited, joyful, giggling, happy_smiling, happy_tears, playful_winking, bored, confused, curious, depressed, determined, disappointed, disgusted, embarrassed, enraged, exhausted, flustered, forced_smiling, guilty, indifferent, jealous, melancholic, relieved, scared, seductive_smiling, serious, shocked, sleepy, smug, suspicious, taunting, thinking, worried, acting_cute, acting_coy, admiring, cozy].",
     config2.maxImagesPerTurn > 0 ? `Distribute distinct cues evenly across key dialogue or action beats up to the user-specified TARGET_CUES count (max budget: ${config2.maxImagesPerTurn}), always including paragraph 0 as the opening cue.` : "Generate cues spread across distinct visual or emotional beats (unlimited). Always include paragraph 0.",
@@ -48647,7 +48663,15 @@ async function requestPlannerOutput(spindle2, input2, paragraphText, visualConte
     ],
     ...connection ? { provider: connection.provider, model: connection.model, connection_id: connection.id } : {},
     parameters,
-    reasoning: { source: "off" },
+    reasoning: (() => {
+      const mode = input2.config.plannerReasoning ?? "off";
+      if (mode === "inherit")
+        return { source: "inherit" };
+      if (mode === "auto" || mode === "low" || mode === "medium" || mode === "high") {
+        return { source: "custom", apiReasoning: true, effort: mode };
+      }
+      return { source: "off" };
+    })(),
     ...input2.signal ? { signal: input2.signal } : {},
     ...input2.userId ? { userId: input2.userId } : {}
   });
@@ -50256,9 +50280,9 @@ function buildSidecarSystemPrompt(selected, referencePromptOverride) {
     storyReferences: "Salient story references only. Resolve aliases and omit incidental details.",
     storyDocuments: "Up to 12 explicitly read or inspected documents. Anchor names, aliases, observations and sections to numbered paragraphs. Copy section wording verbatim. Shape: [{name,kind:" + JSON.stringify(STORY_DOCUMENT_KINDS) + ",paragraphIndex,aliases?,visualDetails?,observations?:[{paragraphIndex,summary?,material?,condition?,visualDetails?,evidence}],sections:[{paragraphIndex,text,evidence}]}].",
     suppressedDocumentNouns: "A list of document-like nouns used figuratively or casually rather than as readable artifacts.",
-    npcBeliefs: 'Only explicitly stated knowledge. Shape: [{npc,topic,belief,status:"knows"|"suspects"|"unaware"}].',
-    threadUpdates: 'Only meaningful narrative threads. Shape: [{title,action:"open"|"advance"|"resolve",summary?}].',
-    wardrobeDeltas: "Only visible outfit changes. Shape: [{character,activeOutfit}].",
+    npcBeliefs: 'Only explicitly stated knowledge anchored to the paragraph where it is revealed. Shape: [{npc,topic,belief,status:"knows"|"suspects"|"unaware",paragraphIndex}].',
+    threadUpdates: 'Only meaningful narrative threads anchored to the paragraph where they change. Shape: [{title,action:"open"|"advance"|"resolve",summary?,paragraphIndex}].',
+    wardrobeDeltas: "Only visible outfit changes anchored to the exact paragraph where the change appears. Shape: [{character,activeOutfit,paragraphIndex}].",
     speechDirections: "Act as a restrained voice director. Return [{paragraphIndex,anchor,event}], at most one event per passage, only when it materially improves playback. Most passages need none. Copy an exact unique phrase including any adjacent punctuation from the speech transcript. The cue plays immediately after that phrase. Use only " + JSON.stringify(SPEECH_EVENTS) + ". Vocal events must belong to the audible speaker and be clearly evidenced in the scene. Skip character vocalizations on mixed narration or ambiguous dialogue, and skip a vocalization if the prose already says it aloud. Never rewrite the transcript, infer sounds from visual emotion alone, or add environment sounds."
   };
   const selectedKeys = SIDECAR_CHANNELS.filter((key) => selected.has(key));
@@ -51206,23 +51230,47 @@ function matchesCharacterToken(candidate, target2) {
     return true;
   return false;
 }
-function findSubjectClue(subjectName, spatialRelationships, narrativeClauses) {
+function findSubjectClue(subjectName, allSubjectNames, spatialRelationships, narrativeClauses) {
   const fullName = subjectName.trim();
   const firstName = fullName.split(/\s+/)[0] || fullName;
-  const matchName = (text3) => {
-    if (fullName.length >= 2 && new RegExp(`\\b${escapeRegex3(fullName)}\\b`, "i").test(text3))
+  const positionOf = (text3, target2) => {
+    const trimmed = target2.trim();
+    const first2 = trimmed.split(/\s+/)[0] || trimmed;
+    const indices = [];
+    if (trimmed.length >= 2) {
+      const m = new RegExp(`\\b${escapeRegex3(trimmed)}\\b`, "i").exec(text3);
+      if (m)
+        indices.push(m.index);
+    }
+    if (first2.length >= 2) {
+      const m = new RegExp(`\\b${escapeRegex3(first2)}\\b`, "i").exec(text3);
+      if (m)
+        indices.push(m.index);
+    }
+    return indices.length > 0 ? Math.min(...indices) : -1;
+  };
+  const isSubjectOwner = (text3) => {
+    const myPos = positionOf(text3, fullName);
+    if (myPos < 0)
+      return false;
+    if (myPos === 0)
       return true;
-    if (firstName.length >= 2 && new RegExp(`\\b${escapeRegex3(firstName)}\\b`, "i").test(text3))
-      return true;
-    return false;
+    for (const other of allSubjectNames) {
+      if (other.trim().toLowerCase() === fullName.toLowerCase())
+        continue;
+      const otherPos = positionOf(text3, other);
+      if (otherPos >= 0 && otherPos < myPos)
+        return false;
+    }
+    return true;
   };
   if (spatialRelationships && spatialRelationships.length > 0) {
-    const hintMatch = spatialRelationships.find((rel) => matchName(rel));
+    const hintMatch = spatialRelationships.find((rel) => isSubjectOwner(rel));
     if (hintMatch) {
       return { clue: hintMatch.trim().slice(0, 240), fromPlannerHint: true };
     }
   }
-  const clauseMatch = narrativeClauses.find((clause) => clause.length > fullName.length + 8 && matchName(clause));
+  const clauseMatch = narrativeClauses.find((clause) => clause.length > fullName.length + 8 && isSubjectOwner(clause));
   if (clauseMatch) {
     return { clue: clauseMatch.trim().slice(0, 240), fromPlannerHint: false };
   }
@@ -51542,8 +51590,9 @@ function resolveShotSpec(input2) {
     const defaultDepthCycle = cue.ensembleSubjects.length === 2 ? ["foreground", "midground"] : ["foreground", "midground", "background", "midground", "background"];
     const usedSlots = new Set;
     const focalLower = focusTarget?.toLowerCase();
+    const allSubjectNames = cue.ensembleSubjects.map((s) => s.name);
     cue.ensembleSubjects.forEach((sub, i) => {
-      const matched = findSubjectClue(sub.name, relationships, narrativeClauses);
+      const matched = findSubjectClue(sub.name, allSubjectNames, relationships, narrativeClauses);
       const isFocal = matchesCharacterToken(sub.name, focusTarget);
       const inferredDepth = inferDepthFromClue(matched?.clue) ?? (isFocal && i === 0 ? "foreground" : defaultDepthCycle[i % defaultDepthCycle.length]);
       let chosenHorizontal = inferHorizontalFromClue(matched?.clue);
@@ -52122,7 +52171,8 @@ function serializeFlux3Klein(input2) {
   const sceneAtmosphere = brief.lighting ? sanitizeQuoteAndUnitNotation(brief.lighting).replace(/\.+$/, "") : "natural ambient lighting";
   const isShallow = shotSpec?.camera?.depthOfField === "shallow" || /\b(?:shallow|bokeh|f\/1\.4|portrait lens)\b/i.test(`${styleDNA?.prefix || ""} ${brief.composition || ""}`);
   const opticsText = isShallow ? "shallow depth of field, shot at f/1.4, background rendered as soft circular bokeh shapes and color silhouettes" : "deep edge-to-edge focus across all depth planes from foreground to background";
-  const realismGrounding = isPhoto ? "Subtle fabric creases, natural skin texture, and fine surface reflections." : "Rich volumetric shading and authentic textural contrast.";
+  const hasSubjects = brief.subjectMode !== "none" && subjects.length > 0;
+  const realismGrounding = isPhoto ? hasSubjects ? "Subtle fabric creases, natural skin texture, and fine surface reflections." : "Subtle architectural textures, weathered materials, and fine surface reflections." : "Rich volumetric shading and authentic textural contrast.";
   const openingClause = `${mediumPrefix}, set in ${cleanScene || "the scene"}. Illuminated by ${sceneAtmosphere}. ${opticsText}. ${realismGrounding}`.replace(/\s+/g, " ").replace(/,\s*\./g, ".").trim();
   sections.push({
     id: "medium-optics-opening",
@@ -53269,12 +53319,30 @@ function serializeRecraftV4(input2) {
       text: `Medium & style: ${styleText}.`
     });
   }
+  const spatialText = formatSpatialPlacements(shotSpec);
+  const cameraText = formatCameraFraming(shotSpec, styleDNA);
+  const safeArea = formatDialogueSafeArea(shotSpec, brief.subjectMode);
+  const framingParts = [
+    cameraText ? `Composition: ${cameraText}.` : "",
+    safeArea ?? "",
+    spatialText ? `Spatial placement: ${spatialText}.` : ""
+  ].filter(Boolean);
+  if (framingParts.length > 0) {
+    sections.push({
+      id: "hierarchy-layout",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: framingParts.join(" ")
+    });
+  }
   let subjectText = "";
   if (brief.subjectMode === "none") {
-    subjectText = `Primary focus: ${cue?.visualFocus || brief.action || "the scene"}, no people visible.`;
+    subjectText = `Primary focus: ${cue?.visualFocus || brief.action || "the scene"}, an empty, unoccupied setting.`;
   } else if (brief.subjectMode === "ensemble") {
-    const list = subjects.map((s) => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""})`).join("; ");
-    subjectText = `Primary subjects: ${list}. Action: ${brief.action || "together in the scene"}.`;
+    const countLabel = subjects.length === 2 ? "two" : String(subjects.length);
+    const list = subjects.map((s) => `\u2014 ${s.name}: ${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""}`).join(" ");
+    subjectText = `Include exactly ${countLabel} characters: ${list}. Action: ${brief.action || "together in the scene"}.`;
   } else {
     const main = subjects[0];
     const attire = main?.attire ? `, wearing ${main.attire}` : "";
@@ -53287,26 +53355,17 @@ function serializeRecraftV4(input2) {
     compressible: false,
     text: subjectText
   });
-  const spatialText = formatSpatialPlacements(shotSpec);
-  const cameraText = formatCameraFraming(shotSpec, styleDNA);
-  const composition = [spatialText ? `Spatial placement: ${spatialText}.` : "", cameraText ? `Composition: ${cameraText}.` : ""].filter(Boolean).join(" ");
-  if (composition) {
-    sections.push({
-      id: "hierarchy-layout",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: composition
-    });
-  }
   if (brief.scene) {
-    sections.push({
-      id: "environment",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Environment: ${brief.scene.trim()}.`
-    });
+    const cleanScene = formatSceneProse(brief.scene);
+    if (cleanScene) {
+      sections.push({
+        id: "environment",
+        priority: 1,
+        required: false,
+        compressible: true,
+        text: `Environment: ${cleanScene}.`
+      });
+    }
   }
   if (brief.lighting) {
     sections.push({
@@ -53314,22 +53373,20 @@ function serializeRecraftV4(input2) {
       priority: 1,
       required: false,
       compressible: true,
-      text: `Lighting & palette: ${brief.lighting.trim()}.`
+      text: `Lighting & palette: ${brief.lighting.trim().replace(/\.+$/, "")}.`
     });
   }
-  const safeArea = formatDialogueSafeArea(shotSpec);
   const refs = formatReferenceDirectives(referencePlan);
-  const extras = [...safeArea ? [safeArea] : [], ...refs];
-  if (extras.length > 0) {
+  if (refs.length > 0) {
     sections.push({
       id: "constraints",
       priority: 2,
       required: false,
       compressible: true,
-      text: extras.join(" ")
+      text: refs.join(" ")
     });
   }
-  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
+  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ").replace(/\.\.+/g, ".");
   const document = createPromptDocument(profile.dialect, sections, [], undefined, warnings);
   return { document, prompt, negativePrompt: undefined, warnings };
 }
@@ -53595,7 +53652,7 @@ function serializeZImageTurbo(input2) {
   }
   let subjectText = "";
   if (brief.subjectMode === "none") {
-    subjectText = `A detailed view of ${cue?.visualFocus || brief.action || "the scene"}, free of people.`;
+    subjectText = `A detailed view of ${cue?.visualFocus || brief.action || "the scene"}, an empty, unoccupied architectural setting.`;
   } else if (brief.subjectMode === "ensemble") {
     const list = subjects.map((s) => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""})`).join("; ");
     subjectText = `${list}, ${brief.action || "together in the scene"}.`;
@@ -53643,7 +53700,7 @@ function serializeZImageTurbo(input2) {
   }
   const safeArea = formatDialogueSafeArea(shotSpec);
   const refs = formatReferenceDirectives(referencePlan);
-  const extras = [...safeArea ? [safeArea] : [], ...refs, "Clean composition, free of watermarks or text artifacts."];
+  const extras = [...safeArea ? [safeArea] : [], ...refs, "Clean, sharp, unblemished frame."];
   sections.push({
     id: "positive-constraints",
     priority: 2,
@@ -57541,7 +57598,7 @@ function describeCue(config2, scene, cue, characterAppearance, provider) {
     promptStyle: "anima",
     supplement: true,
     customPositivePrefix: config2.promptPrefix,
-    customPositiveSuffix: config2.promptSuffix,
+    customPositiveSuffix: filterEmptySceneSuffix(config2.promptSuffix, cue.imageTemplate?.subjectMode),
     customNegative: config2.negativePrompt,
     maxCharacters: 1,
     perspectiveMode: "dynamic",
@@ -57615,7 +57672,7 @@ function compileTemplateCue(config2, scene, cue, appearances, characterDNALibrar
     throw new Error("This scene exceeds the 16-person ensemble limit. Choose a smaller group or another picture template; no cast members were silently omitted from a generated image.");
   const brief = buildVisualBrief(config2, scene, cue, appearances, characterDNALibrary, storyDNASet);
   const format = (value) => config2.imagePromptFormat === "tags" ? value.replace(/;\s*|\n+/g, ", ") : value;
-  const compiled = renderImageTemplate(cue.imageTemplate, { style: config2.promptPrefix, scene: format(brief.scene), subjects: format(brief.subjects), action: format(brief.action), composition: format(brief.composition), lighting: brief.lighting, suffix: config2.promptSuffix, negative: config2.negativePrompt });
+  const compiled = renderImageTemplate(cue.imageTemplate, { style: config2.promptPrefix, scene: format(brief.scene), subjects: format(brief.subjects), action: format(brief.action), composition: format(brief.composition), lighting: brief.lighting, suffix: filterEmptySceneSuffix(config2.promptSuffix, brief.subjectMode), negative: config2.negativePrompt });
   if (!compiled.prompt.trim())
     throw new Error("The image template produced an empty prompt.");
   return { ...compiled, brief };
@@ -59354,6 +59411,7 @@ var init_images = __esm(() => {
   init_shot_director();
   init_reference_plan2();
   init_style_dna();
+  init_helpers();
   init_image_prompt_profile_v2();
   init_model_output_capabilities();
   init_cast_art2();
@@ -62871,7 +62929,40 @@ var ECHO_STOPWORDS = new Set([
   "your",
   "yours",
   "yourself",
-  "yourselves"
+  "yourselves",
+  "open",
+  "opened",
+  "door",
+  "doors",
+  "room",
+  "rooms",
+  "hand",
+  "hands",
+  "eyes",
+  "face",
+  "head",
+  "turn",
+  "turned",
+  "walk",
+  "walked",
+  "step",
+  "stepped",
+  "voice",
+  "look",
+  "looked",
+  "speak",
+  "spoke",
+  "talk",
+  "talked",
+  "ask",
+  "asked",
+  "move",
+  "moved",
+  "stay",
+  "wait",
+  "check",
+  "find",
+  "help"
 ]);
 function extractContentTokens2(text4) {
   const words2 = text4.toLowerCase().match(/[a-z0-9]{4,}/g) ?? [];
@@ -62925,10 +63016,13 @@ function detectChoiceEchoes(paragraphs, confirmedChoices) {
     return [];
   const echoes = [];
   const recentChoices = [...confirmedChoices].reverse();
+  const echoedChoiceIds = new Set;
   for (const p of paragraphs) {
     const lower = p.text.toLowerCase();
     const pTokens = new Set(extractContentTokens2(p.text));
     for (const choice of recentChoices) {
+      if (echoedChoiceIds.has(choice.choiceId))
+        continue;
       const choiceTokens = extractContentTokens2(`${choice.choiceLabel} ${choice.choiceSubmission}`);
       if (choiceTokens.length < 2)
         continue;
@@ -62936,6 +63030,7 @@ function detectChoiceEchoes(paragraphs, confirmedChoices) {
       const cleanLabel = choice.choiceLabel.trim().toLowerCase();
       const phraseMatch = cleanLabel.length >= 10 && lower.includes(cleanLabel);
       if (phraseMatch || matched.length >= 2) {
+        echoedChoiceIds.add(choice.choiceId);
         echoes.push({
           paragraphIndex: p.index,
           choiceId: choice.choiceId,
@@ -63483,6 +63578,7 @@ function sanitizeAudioImportPath(relativePath) {
 function rememberDebugFlag(userId, config2) {
   debugFlags.set(userId ?? "owner", config2.debugLogging);
 }
+var activeSidecarRetries = new Set;
 function dbg(spindle2, userId, message) {
   if (debugFlags.get(userId ?? "owner"))
     spindle2.log.info(`[VN] ${message}`);
@@ -65668,70 +65764,88 @@ async function handleFrontendMessage(spindle2, request, userId) {
       return;
     }
     case "vn_retry_sidecar_channel": {
-      const recordPath = turnPath(request.chatId, request.messageId, request.swipeId);
-      const loaded = await loadTurnRecord(spindle2, recordPath, userId).catch(() => null);
-      if (!loaded || loaded.plan.key.assistantMessageId !== request.messageId || loaded.plan.key.sourceFingerprint !== request.sourceFingerprint || loaded.plan.key.revision !== request.revision) {
-        throw new Error("This reply is no longer active for a targeted Sidecar retry.");
-      }
-      const config2 = await loadConfig(spindle2, userId);
-      const strippedParagraphs = loaded.plan.paragraphs.map((p) => ({
-        index: p.index,
-        ...p.sourceIndex !== undefined ? { sourceIndex: p.sourceIndex } : {},
-        text: stripTextEffectTags(p.text)
-      }));
-      const lore = await extractTurnLoreAsync(spindle2, {
-        config: config2,
-        paragraphs: strippedParagraphs,
-        ...loaded.plan.paragraphSpeakers ? { paragraphSpeakers: loaded.plan.paragraphSpeakers } : {},
-        onlyChannels: [request.channel],
-        ...userId ? { userId } : {}
-      });
-      const channelStatus = lore.channels[request.channel];
-      const succeeded = channelStatus === "valid" || channelStatus === "partial";
-      if (succeeded) {
-        await mutateActiveTurnRecord(spindle2, request.chatId, recordPath, userId, (current) => {
-          if (current.plan.key.assistantMessageId !== request.messageId || current.plan.key.sourceFingerprint !== request.sourceFingerprint || current.plan.key.revision !== request.revision) {
-            return null;
-          }
-          return {
-            ...current,
-            plan: {
-              ...current.plan,
-              speechDirections: lore.speechDirections
-            }
-          };
+      const retryKey = `${userId ?? ""}:${request.chatId}:${request.channel}`;
+      if (activeSidecarRetries.has(retryKey))
+        return;
+      activeSidecarRetries.add(retryKey);
+      try {
+        const recordPath = turnPath(request.chatId, request.messageId, request.swipeId);
+        const loaded = await loadTurnRecord(spindle2, recordPath, userId).catch(() => null);
+        if (!loaded || loaded.plan.key.assistantMessageId !== request.messageId || loaded.plan.key.sourceFingerprint !== request.sourceFingerprint || loaded.plan.key.revision !== request.revision) {
+          throw new Error("This reply is no longer active for a targeted Sidecar retry.");
+        }
+        const config2 = await loadConfig(spindle2, userId);
+        const strippedParagraphs = loaded.plan.paragraphs.map((p) => ({
+          index: p.index,
+          ...p.sourceIndex !== undefined ? { sourceIndex: p.sourceIndex } : {},
+          text: stripTextEffectTags(p.text)
+        }));
+        const lore = await extractTurnLoreAsync(spindle2, {
+          config: config2,
+          paragraphs: strippedParagraphs,
+          ...loaded.plan.paragraphSpeakers ? { paragraphSpeakers: loaded.plan.paragraphSpeakers } : {},
+          onlyChannels: [request.channel],
+          ...userId ? { userId } : {}
         });
-        spindle2.sendToFrontend({
-          type: "vn_turn_lore_patch",
+        const channelStatus = lore.channels[request.channel];
+        const succeeded = channelStatus === "valid" || channelStatus === "partial";
+        let mutated = true;
+        if (succeeded) {
+          mutated = Boolean(await mutateActiveTurnRecord(spindle2, request.chatId, recordPath, userId, (current) => {
+            if (current.plan.key.assistantMessageId !== request.messageId || current.plan.key.sourceFingerprint !== request.sourceFingerprint || current.plan.key.revision !== request.revision) {
+              return null;
+            }
+            const retryChannel = request.channel;
+            return {
+              ...current,
+              plan: {
+                ...current.plan,
+                ...retryChannel === "speechDirections" ? { speechDirections: lore.speechDirections } : {},
+                ...retryChannel === "storyReferences" ? { storyReferences: lore.storyReferences } : {},
+                ...retryChannel === "storyDocuments" ? { storyDocuments: lore.storyDocuments } : {}
+              }
+            };
+          }));
+          if (!mutated || !views.isOpen(userId, request.chatId))
+            return;
+          if (request.channel === "speechDirections") {
+            spindle2.sendToFrontend({
+              type: "vn_turn_lore_patch",
+              chatId: request.chatId,
+              messageId: request.messageId,
+              swipeId: request.swipeId,
+              sourceFingerprint: request.sourceFingerprint,
+              revision: request.revision,
+              speechDirections: lore.speechDirections
+            }, userId);
+          }
+        }
+        if (!views.isOpen(userId, request.chatId))
+          return;
+        const notice = succeeded ? `Retried ${request.channel}: ${lore.acceptedCounts[request.channel]} cue(s) applied.` : `Retry for ${request.channel} was ${channelStatus}; previous valid results were preserved.`;
+        const receipt = deriveSidecarReceipt({
           chatId: request.chatId,
           messageId: request.messageId,
           swipeId: request.swipeId,
           sourceFingerprint: request.sourceFingerprint,
           revision: request.revision,
-          speechDirections: lore.speechDirections
+          channels: lore.channels,
+          acceptedCounts: lore.acceptedCounts,
+          notice
+        });
+        spindle2.sendToFrontend({
+          type: "vn_sidecar_status",
+          chatId: request.chatId,
+          messageId: request.messageId,
+          swipeId: request.swipeId,
+          sourceFingerprint: request.sourceFingerprint,
+          revision: request.revision,
+          notice,
+          receipt
         }, userId);
+      } finally {
+        activeSidecarRetries.delete(retryKey);
       }
-      const notice = succeeded ? `Retried ${request.channel}: ${lore.acceptedCounts[request.channel]} cue(s) applied.` : `Retry for ${request.channel} was ${channelStatus}; previous valid results were preserved.`;
-      const receipt = deriveSidecarReceipt({
-        chatId: request.chatId,
-        messageId: request.messageId,
-        swipeId: request.swipeId,
-        sourceFingerprint: request.sourceFingerprint,
-        revision: request.revision,
-        channels: lore.channels,
-        acceptedCounts: lore.acceptedCounts,
-        notice
-      });
-      spindle2.sendToFrontend({
-        type: "vn_sidecar_status",
-        chatId: request.chatId,
-        messageId: request.messageId,
-        swipeId: request.swipeId,
-        sourceFingerprint: request.sourceFingerprint,
-        revision: request.revision,
-        notice,
-        receipt
-      }, userId);
       return;
     }
     case "vn_preview_text_filter": {

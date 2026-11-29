@@ -33,7 +33,8 @@ describe('CharacterFolio & Character DNA', () => {
     dna.distinguishingFeatures = ['clay packed gray under nails', 'ears and neck pink'];
 
     const clause = formatCharacterDNAToPromptClause(dna);
-    expect(clause).toContain('late 20s petite slender woman human');
+    expect(clause).toContain('late 20s petite slender woman');
+    expect(clause).not.toContain('woman human');
     expect(clause).toContain('with full bust with natural cleavage');
     expect(clause).toContain('curvy hourglass hips');
     expect(clause).toContain('fair with freckles skin');
@@ -45,7 +46,8 @@ describe('CharacterFolio & Character DNA', () => {
 
     const tags = formatCharacterDNAToTags(dna);
     expect(tags).toContain('late 20s');
-    expect(tags).toContain('woman human');
+    expect(tags).toContain('woman');
+    expect(tags).not.toContain('woman human');
     expect(tags).toContain('full bust with natural cleavage');
     expect(tags).toContain('curvy hourglass hips');
     expect(tags).toContain('heart-shaped face, soft full lips');

@@ -30,7 +30,7 @@ export type SpeechDockOptions = {
 const DOCK_CSS = `
 ${VN_SHELL_PRESET_TOKENS_CSS}
 .tts-delivery { margin-top: 8px; font-size: 12px; overflow-wrap: anywhere; }
-.tts-delivery summary { display: list-item; padding: 10px 0; min-height: 40px; box-sizing: border-box; cursor: pointer; }
+.tts-delivery summary { display: list-item; padding: 10px 0; min-height: 44px; box-sizing: border-box; cursor: pointer; }
 .tts-delivery p { margin: 2px 0 6px; }
 .tts-prereq { display: grid; gap: 6px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--vn-shell-border, rgba(220, 238, 173, 0.28)); background: var(--vn-shell-field, rgba(255, 255, 255, 0.05)); font-size: 12px; }
 .tts-prereq[hidden] { display: none; }
@@ -43,12 +43,13 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   z-index: 85;
   width: min(310px, calc(100vw - 24px));
   font: 13px/1.4 var(--vn-shell-family, var(--lumiverse-font-family, system-ui, -apple-system, sans-serif));
-  pointer-events: auto;
+  pointer-events: none;
 }
 :host(:not([data-open="true"])) {
   display: none !important;
 }
 [data-dock] {
+  pointer-events: auto;
   display: flex;
   flex-direction: column;
   gap: 10px;

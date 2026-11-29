@@ -736,6 +736,7 @@ function rememberDebugFlag(userId: string | undefined, config: { debugLogging: b
   debugFlags.set(userId ?? "owner", config.debugLogging);
 }
 
+const activeSidecarRetries = new Set<string>();
 function dbg(spindle: SpindleAPI, userId: string | undefined, message: string): void {
   if (debugFlags.get(userId ?? "owner")) spindle.log.info(`[VN] ${message}`);
 }
@@ -2859,76 +2860,91 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
       return;
     }
     case 'vn_retry_sidecar_channel': {
-      const recordPath = turnPath(request.chatId, request.messageId, request.swipeId);
-      const loaded = await loadTurnRecord(spindle, recordPath, userId).catch(() => null);
-      if (!loaded || loaded.plan.key.assistantMessageId !== request.messageId ||
-          loaded.plan.key.sourceFingerprint !== request.sourceFingerprint ||
-          loaded.plan.key.revision !== request.revision) {
-        throw new Error('This reply is no longer active for a targeted Sidecar retry.');
-      }
-      const config = await loadConfig(spindle, userId);
-      const strippedParagraphs = loaded.plan.paragraphs.map((p) => ({
-        index: p.index,
-        ...(p.sourceIndex !== undefined ? { sourceIndex: p.sourceIndex } : {}),
-        text: stripTextEffectTags(p.text),
-      }));
-      const lore = await extractTurnLoreAsync(spindle, {
-        config,
-        paragraphs: strippedParagraphs,
-        ...(loaded.plan.paragraphSpeakers ? { paragraphSpeakers: loaded.plan.paragraphSpeakers } : {}),
-        onlyChannels: [request.channel],
-        ...(userId ? { userId } : {}),
-      });
-      const channelStatus = lore.channels[request.channel];
-      const succeeded = channelStatus === 'valid' || channelStatus === 'partial';
-      if (succeeded) {
-        await mutateActiveTurnRecord(spindle, request.chatId, recordPath, userId, (current) => {
-          if (current.plan.key.assistantMessageId !== request.messageId ||
-              current.plan.key.sourceFingerprint !== request.sourceFingerprint ||
-              current.plan.key.revision !== request.revision) {
-            return null;
-          }
-          return {
-            ...current,
-            plan: {
-              ...current.plan,
-              speechDirections: lore.speechDirections,
-            },
-          };
+      const retryKey = `${userId ?? ''}:${request.chatId}:${request.channel}`;
+      if (activeSidecarRetries.has(retryKey)) return;
+      activeSidecarRetries.add(retryKey);
+      try {
+        const recordPath = turnPath(request.chatId, request.messageId, request.swipeId);
+        const loaded = await loadTurnRecord(spindle, recordPath, userId).catch(() => null);
+        if (!loaded || loaded.plan.key.assistantMessageId !== request.messageId ||
+            loaded.plan.key.sourceFingerprint !== request.sourceFingerprint ||
+            loaded.plan.key.revision !== request.revision) {
+          throw new Error('This reply is no longer active for a targeted Sidecar retry.');
+        }
+        const config = await loadConfig(spindle, userId);
+        const strippedParagraphs = loaded.plan.paragraphs.map((p) => ({
+          index: p.index,
+          ...(p.sourceIndex !== undefined ? { sourceIndex: p.sourceIndex } : {}),
+          text: stripTextEffectTags(p.text),
+        }));
+        const lore = await extractTurnLoreAsync(spindle, {
+          config,
+          paragraphs: strippedParagraphs,
+          ...(loaded.plan.paragraphSpeakers ? { paragraphSpeakers: loaded.plan.paragraphSpeakers } : {}),
+          onlyChannels: [request.channel],
+          ...(userId ? { userId } : {}),
         });
-        spindle.sendToFrontend({
-          type: 'vn_turn_lore_patch',
+        const channelStatus = lore.channels[request.channel];
+        const succeeded = channelStatus === 'valid' || channelStatus === 'partial';
+        let mutated = true;
+        if (succeeded) {
+          mutated = Boolean(await mutateActiveTurnRecord(spindle, request.chatId, recordPath, userId, (current) => {
+            if (current.plan.key.assistantMessageId !== request.messageId ||
+                current.plan.key.sourceFingerprint !== request.sourceFingerprint ||
+                current.plan.key.revision !== request.revision) {
+              return null;
+            }
+            const retryChannel: string = request.channel;
+            return {
+              ...current,
+              plan: {
+                ...current.plan,
+                ...(retryChannel === 'speechDirections' ? { speechDirections: lore.speechDirections } : {}),
+                ...(retryChannel === 'storyReferences' ? { storyReferences: lore.storyReferences } : {}),
+                ...(retryChannel === 'storyDocuments' ? { storyDocuments: lore.storyDocuments } : {}),
+              },
+            };
+          }));
+          if (!mutated || !views.isOpen(userId, request.chatId)) return;
+          if (request.channel === 'speechDirections') {
+            spindle.sendToFrontend({
+              type: 'vn_turn_lore_patch',
+              chatId: request.chatId,
+              messageId: request.messageId,
+              swipeId: request.swipeId,
+              sourceFingerprint: request.sourceFingerprint,
+              revision: request.revision,
+              speechDirections: lore.speechDirections,
+            }, userId);
+          }
+        }
+        if (!views.isOpen(userId, request.chatId)) return;
+        const notice = succeeded
+          ? `Retried ${request.channel}: ${lore.acceptedCounts[request.channel]} cue(s) applied.`
+          : `Retry for ${request.channel} was ${channelStatus}; previous valid results were preserved.`;
+        const receipt = deriveSidecarReceipt({
           chatId: request.chatId,
           messageId: request.messageId,
           swipeId: request.swipeId,
           sourceFingerprint: request.sourceFingerprint,
           revision: request.revision,
-          speechDirections: lore.speechDirections,
+          channels: lore.channels,
+          acceptedCounts: lore.acceptedCounts,
+          notice,
+        });
+        spindle.sendToFrontend({
+          type: 'vn_sidecar_status',
+          chatId: request.chatId,
+          messageId: request.messageId,
+          swipeId: request.swipeId,
+          sourceFingerprint: request.sourceFingerprint,
+          revision: request.revision,
+          notice,
+          receipt,
         }, userId);
+      } finally {
+        activeSidecarRetries.delete(retryKey);
       }
-      const notice = succeeded
-        ? `Retried ${request.channel}: ${lore.acceptedCounts[request.channel]} cue(s) applied.`
-        : `Retry for ${request.channel} was ${channelStatus}; previous valid results were preserved.`;
-      const receipt = deriveSidecarReceipt({
-        chatId: request.chatId,
-        messageId: request.messageId,
-        swipeId: request.swipeId,
-        sourceFingerprint: request.sourceFingerprint,
-        revision: request.revision,
-        channels: lore.channels,
-        acceptedCounts: lore.acceptedCounts,
-        notice,
-      });
-      spindle.sendToFrontend({
-        type: 'vn_sidecar_status',
-        chatId: request.chatId,
-        messageId: request.messageId,
-        swipeId: request.swipeId,
-        sourceFingerprint: request.sourceFingerprint,
-        revision: request.revision,
-        notice,
-        receipt,
-      }, userId);
       return;
     }
     case 'vn_preview_text_filter': {

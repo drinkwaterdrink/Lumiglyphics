@@ -2889,6 +2889,9 @@ export class VnStage {
       documentCount: this.dossiers.scenePostcardSummary().documents.length,
       expanded: Boolean(this.scenePostcardEl),
     });
+    if (!this.workspace.worldStrip.hidden) {
+      this.workspace.worldStrip.title = "Tap for scene mood, location & present cast";
+    }
     if (!this.sceneHud) return;
     const entries = this.dossiers.sceneHudEntries();
     if (!entries.length || this.narrative.hidden) {

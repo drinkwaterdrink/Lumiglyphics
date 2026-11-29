@@ -22316,7 +22316,7 @@ An expansive cinematic wide-angle establishing shot with multi-plane depth.
 ENVIRONMENT: {{scene}}
 ATMOSPHERE: {{lighting}}
 {{composition}}
-Anchor the frame with foreground framing elements, clear architectural or landscape leading lines into the midground, and a rich atmospheric horizon. Clean vista without focal character obstructions.
+Anchor the frame with foreground framing elements, clear architectural or landscape leading lines into the midground, and a rich atmospheric horizon. Open, unobstructed architectural vista.
 {{suffix}}`,
     negative: "{{negative}}, close-up, cropped horizon, cramped framing, flat depth, blurry backdrop"
   },
@@ -25213,7 +25213,8 @@ function cmToStatureDescriptor(cm, tagMode) {
 }
 function formatGenderSpecies(gender, species) {
   const g = gender?.trim() ?? "";
-  const s = species?.trim() ?? "";
+  const rawS = species?.trim() ?? "";
+  const s = /^human(?:\s+species)?$/i.test(rawS) ? "" : rawS;
   return [g, s].filter(Boolean).join(" ");
 }
 function formatBustClause(rawBust, asWithClause = false) {
@@ -26185,6 +26186,7 @@ var SETTINGS_FIELD_PAGES = {
   builtInAudioEnabled: "music",
   speech: "speech",
   parserConnectionId: "connections",
+  plannerReasoning: "connections",
   sidecarConnectionId: "connections",
   sidecarCollection: "connections",
   sidecarModel: "connections",
@@ -32101,7 +32103,7 @@ var PREVIEW_CSS = `
 [data-preview-stage=active]{color:var(--vn-shell-text,#f9faf6);font-weight:600}
 [data-preview-reasoning-body]{margin:.35rem 0 0;max-height:18dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--vn-shell-text,#e2e8f0)}
 [data-preview-text]{font-size:15px;line-height:1.65;max-height:35dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:.8rem 0;color:var(--vn-shell-text, #f9faf6)}
-[data-vn-preparation-preview] button{min-width:36px;min-height:36px;border:1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.14));border-radius:10px;background:rgba(255,255,255,0.06);color:var(--vn-shell-text, #eaf1e3);cursor:pointer;font:inherit;touch-action:manipulation;transition:background .15s ease,border-color .15s ease}
+[data-vn-preparation-preview] button{min-width:44px;min-height:44px;border:1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.14));border-radius:10px;background:rgba(255,255,255,0.06);color:var(--vn-shell-text, #eaf1e3);cursor:pointer;font:inherit;touch-action:manipulation;transition:background .15s ease,border-color .15s ease}
 [data-vn-preparation-preview] button:hover:not(:disabled){background:rgba(255,255,255,0.12);border-color:var(--accent, #6366f1)}
 [data-preview-sheet] nav{display:flex;gap:.5rem}[data-preview-progress]{font-size:.82rem;color:var(--vn-shell-muted, #94a3b8);font-family:system-ui,-apple-system,sans-serif}
 [data-vn-preparation-preview] button:disabled{opacity:.35;cursor:default}[data-vn-preparation-preview] :focus-visible{outline:2px solid var(--accent, #6366f1);outline-offset:2px}
@@ -36779,6 +36781,49 @@ class StageDossiers {
   tooltipHolding = false;
   occurrenceCorrections = new Map;
   worldLensCheckpoints = new Map;
+  loadedPersistedChats = new Set;
+  pendingWorldLensVisit = null;
+  loadPersistedForChat(chatId) {
+    if (!chatId || this.loadedPersistedChats.has(chatId))
+      return;
+    this.loadedPersistedChats.add(chatId);
+    try {
+      const rawCorr = globalThis.localStorage?.getItem(`lumiglyphics.refCorrections.${chatId}`);
+      if (rawCorr) {
+        const parsed = JSON.parse(rawCorr);
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (item?.anchor?.sourceFingerprint)
+              this.occurrenceCorrections.set(occurrenceCorrectionKey(item.anchor), item);
+          }
+        }
+      }
+      const rawCp = globalThis.localStorage?.getItem(`lumiglyphics.worldLensCheckpoint.${chatId}`);
+      if (rawCp) {
+        const cp = JSON.parse(rawCp);
+        if (cp && typeof cp.branchKey === "string")
+          this.worldLensCheckpoints.set(chatId, cp);
+      }
+    } catch {}
+  }
+  saveOccurrenceCorrections(chatId) {
+    if (!chatId)
+      return;
+    try {
+      const list = [...this.occurrenceCorrections.values()].slice(-200);
+      globalThis.localStorage?.setItem(`lumiglyphics.refCorrections.${chatId}`, JSON.stringify(list));
+    } catch {}
+  }
+  commitPendingWorldLensVisit() {
+    if (!this.pendingWorldLensVisit)
+      return;
+    const { chatId, checkpoint } = this.pendingWorldLensVisit;
+    this.pendingWorldLensVisit = null;
+    this.worldLensCheckpoints.set(chatId, checkpoint);
+    try {
+      globalThis.localStorage?.setItem(`lumiglyphics.worldLensCheckpoint.${chatId}`, JSON.stringify(checkpoint));
+    } catch {}
+  }
   jumpToParagraphHandler;
   trackPill = null;
   trackCleanup = null;
@@ -36873,6 +36918,7 @@ class StageDossiers {
     style.textContent = DOSSIER_CSS;
     root.append(style);
     this.card = new DossierCard(root, () => {
+      this.commitPendingWorldLensVisit();
       this.dossierOpen?.(false);
       this.workspace?.toolClosed("story");
       this.release();
@@ -37154,6 +37200,7 @@ class StageDossiers {
       } } : {},
       ...snapshot ? (() => {
         const chatId = snapshot.at.key.chatId;
+        this.loadPersistedForChat(chatId);
         const branchKey = `${snapshot.at.key.sourceFingerprint}:${snapshot.at.key.revision}`;
         const currentIdx = Math.max(0, this.index);
         const events = [];
@@ -37166,15 +37213,23 @@ class StageDossiers {
             if (outfitFact) {
               events.push({ id: `outfit:${e.id}:${outfitFact.id}`, kind: "outfit", label: e.name, detail: outfitFact.value, paragraphIndex: outfitFact.revealedAt?.paragraphIndex ?? e.firstParagraph ?? 0, sourceFingerprint: snapshot.at.key.sourceFingerprint, revision: snapshot.at.key.revision });
             }
+            const relFact = e.facts.find((f) => f.field === "relationship");
+            if (relFact) {
+              events.push({ id: `rel:${e.id}:${relFact.id}`, kind: "relationship", label: e.name, detail: relFact.value, paragraphIndex: relFact.revealedAt?.paragraphIndex ?? e.firstParagraph ?? 0, sourceFingerprint: snapshot.at.key.sourceFingerprint, revision: snapshot.at.key.revision });
+            }
           } else if (e.kind === "object") {
             events.push({ id: `item:${e.id}`, kind: "item", label: e.name, detail: e.facts[0]?.value ?? "", paragraphIndex: e.firstParagraph ?? 0, sourceFingerprint: snapshot.at.key.sourceFingerprint, revision: snapshot.at.key.revision });
           }
         }
+        for (const clock of Object.values(this.storyDna.worldClocks?.clocks ?? {})) {
+          events.push({ id: `thread:${clock.id}`, kind: "thread", label: clock.title, detail: `${clock.kind} · ${clock.steps} steps${clock.paused ? " (paused)" : ""}`, paragraphIndex: 0, sourceFingerprint: snapshot.at.key.sourceFingerprint, revision: snapshot.at.key.revision });
+        }
         const changesSinceLastVisit = computeWorldLensChanges(events, this.worldLensCheckpoints.get(chatId), currentIdx, branchKey);
-        this.worldLensCheckpoints.set(chatId, advanceWorldLensCheckpoint(chatId, branchKey, currentIdx, events));
+        this.pendingWorldLensVisit = { chatId, checkpoint: advanceWorldLensCheckpoint(chatId, branchKey, currentIdx, events) };
         return {
           changesSinceLastVisit,
           ...this.jumpToParagraphHandler ? { onJumpToParagraph: (paragraphIndex) => {
+            this.commitPendingWorldLensVisit();
             this.card.close();
             this.jumpToParagraphHandler?.(paragraphIndex);
           } } : {}
@@ -37670,10 +37725,12 @@ class StageDossiers {
       this.open(id8, trigger, true);
     }), makeRefBtn("Hide this mention", "data-ref-hide-mention", () => {
       this.occurrenceCorrections.set(occurrenceCorrectionKey(anchor2), { anchor: anchor2, kind: "hide", source: "user", updatedAt: new Date().toISOString() });
+      this.saveOccurrenceCorrections(snapshot.at.key.chatId);
       this.dismissTooltipPopover();
       this.refresh(this.index);
     }), makeRefBtn("Wrong entity", "data-ref-wrong-entity", () => {
       this.occurrenceCorrections.set(occurrenceCorrectionKey(anchor2), { anchor: anchor2, kind: "wrong_entity", source: "user", updatedAt: new Date().toISOString() });
+      this.saveOccurrenceCorrections(snapshot.at.key.chatId);
       this.dismissTooltipPopover();
       this.refresh(this.index);
     }));
@@ -37727,6 +37784,8 @@ class StageDossiers {
     clearEntityAnchors(this.text);
     const snapshot = this.snapshot();
     const eligible = snapshot ? eligibleEntities(snapshot.entities, this.prefs, snapshot.at.key.chatId) : [];
+    if (snapshot)
+      this.loadPersistedForChat(snapshot.at.key.chatId);
     this.tray.hidden = !snapshot || !this.mergedTrayEntries(snapshot).length;
     if (!snapshot || !eligible.length || this.prefs.linking === "menu-only")
       return;
@@ -42640,7 +42699,7 @@ aside[data-vn-workspace] { position:absolute;right:var(--reader-gap);top:calc(va
 [data-vn-reading-focus="true"] [data-reader-focus] { display:inline-flex;pointer-events:auto;background:var(--vn-shell-panel);border-color:var(--vn-shell-border); }
 [data-vn-reader-first="true"][data-vn-reading-focus="true"] [data-vn-exit] { left:12px;bottom:auto;top:10px;width:auto;min-height:44px;padding:10px 12px;flex-direction:row;background:var(--vn-shell-panel);border:1px solid var(--vn-shell-border); }
 [data-vn-reading-focus="true"] [data-vn-exit]::before { margin:0; }
-[data-vn-reader-first="true"] [data-vn-panel-layer], [data-vn-reader-first="true"] [data-vn-speech-dock] { left:calc(var(--reader-rail) + var(--reader-gap));top:calc(var(--reader-header) + var(--reader-gap));right:calc(var(--reader-workspace) + var(--reader-gap));bottom:calc(var(--reader-bottom) + var(--reader-gap));width:auto;height:auto; }
+[data-vn-reader-first="true"] [data-vn-panel-layer], [data-vn-reader-first="true"] [data-vn-speech-dock] { left:calc(var(--reader-rail) + var(--reader-gap));top:calc(var(--reader-header) + var(--reader-gap));right:calc(var(--reader-workspace) + var(--reader-gap));bottom:calc(var(--reader-bottom) + var(--reader-gap));width:auto;height:auto;pointer-events:none; }
 @media(max-width:1100px) and (min-width:761px) {
  [data-vn-reader-first="true"][data-vn-workspace] { --reader-workspace:400px; }
  [data-vn-reader-wordmark],[data-reader-search] kbd { display:none; }
@@ -45927,6 +45986,7 @@ var DEFAULT_CONFIG = {
   referenceSource: "captured",
   generateChoices: true,
   parserConnectionId: null,
+  plannerReasoning: "off",
   sidecarConnectionId: null,
   sidecarCollection: DEFAULT_SIDECAR_COLLECTION,
   sidecarModel: "",
@@ -50686,6 +50746,9 @@ class VnStage {
       documentCount: this.dossiers.scenePostcardSummary().documents.length,
       expanded: Boolean(this.scenePostcardEl)
     });
+    if (!this.workspace.worldStrip.hidden) {
+      this.workspace.worldStrip.title = "Tap for scene mood, location & present cast";
+    }
     if (!this.sceneHud)
       return;
     const entries = this.dossiers.sceneHudEntries();
@@ -58772,6 +58835,7 @@ class VisualNovelSettingsPanel {
                 <select name="parserConnectionId" data-connection-select="planner" aria-label="Story reader connection"><option value="">Lumiverse default</option></select>
                 <small>Reads the conversation to choose pictures and speakers. Saves when changed.</small>
               </div>
+              <label data-field ${find("Planner reasoning", "thinking effort deepseek reasoning off low medium high auto")}><span>Planner reasoning</span><select name="plannerReasoning" aria-label="Planner reasoning"><option value="off">Off (fastest, default)</option><option value="inherit">Inherit connection</option><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select><small>Optional thinking effort for reasoning models (for example DeepSeek Thinking). Not all models support every effort level; higher levels take longer.</small></label>
             `, { find: find("Story reader connection", "planner parser model llm connection") })}
             ${group("Sidecar curator (fast post-reply model)", `
               <label data-field>
@@ -59982,6 +60046,10 @@ class VisualNovelSettingsPanel {
       case "parserConnectionId":
       case "setupParserConnectionId":
         return { parserConnectionId: target2.value.trim() || null };
+      case "plannerReasoning": {
+        const v = target2.value;
+        return { plannerReasoning: v === "inherit" || v === "auto" || v === "low" || v === "medium" || v === "high" ? v : "off" };
+      }
       case "sidecarCollection": {
         return { sidecarCollection: normalizeSidecarCollection({ profile: target2.value, selected: this.config.sidecarCollection.selected }) };
       }
@@ -60495,6 +60563,7 @@ More invalid rows follow.` : ""}` : result.rules.length ? `${result.rules.length
     set2("parserParameters", () => {
       this.control("parserParameters").value = JSON.stringify(config2.parserParameters, null, 2);
     });
+    this.control("plannerReasoning").value = config2.plannerReasoning;
     set2("systemOneMode", () => {
       this.control("systemOneMode").value = config2.systemOneMode;
     });
@@ -62336,12 +62405,15 @@ function formatSpatialPlacements(shotSpec) {
   const staging = shotSpec.composition.stagingNote ? `. ${shotSpec.composition.stagingNote.replace(/\.+$/, "")}` : "";
   return `${descriptions.join("; ")}${staging}`;
 }
-function formatDialogueSafeArea(shotSpec) {
+function formatDialogueSafeArea(shotSpec, subjectMode) {
   if (!shotSpec.safeArea)
     return null;
   const edge = shotSpec.safeArea.edge;
+  if (edge === "bottom") {
+    return subjectMode === "none" ? "Keep primary architectural focal points in the upper three-quarters of the composition, with calm foreground surfaces across the lower quarter." : "Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter.";
+  }
   const pct = Math.round(shotSpec.safeArea.fraction * 100);
-  return `Keep faces, hands and key focal action above the ${edge} ${pct}% of the frame; reserve that region as quiet visual space for the dialogue overlay.`;
+  return `Keep primary focal elements clear of the ${edge} ${pct}% of the frame, leaving calm uncluttered space there.`;
 }
 function formatStyleDNAProse(styleDNA) {
   const parts = [];
@@ -62482,7 +62554,8 @@ function serializeFlux3Klein(input2) {
   const sceneAtmosphere = brief.lighting ? sanitizeQuoteAndUnitNotation(brief.lighting).replace(/\.+$/, "") : "natural ambient lighting";
   const isShallow = shotSpec?.camera?.depthOfField === "shallow" || /\b(?:shallow|bokeh|f\/1\.4|portrait lens)\b/i.test(`${styleDNA?.prefix || ""} ${brief.composition || ""}`);
   const opticsText = isShallow ? "shallow depth of field, shot at f/1.4, background rendered as soft circular bokeh shapes and color silhouettes" : "deep edge-to-edge focus across all depth planes from foreground to background";
-  const realismGrounding = isPhoto ? "Subtle fabric creases, natural skin texture, and fine surface reflections." : "Rich volumetric shading and authentic textural contrast.";
+  const hasSubjects = brief.subjectMode !== "none" && subjects.length > 0;
+  const realismGrounding = isPhoto ? hasSubjects ? "Subtle fabric creases, natural skin texture, and fine surface reflections." : "Subtle architectural textures, weathered materials, and fine surface reflections." : "Rich volumetric shading and authentic textural contrast.";
   const openingClause = `${mediumPrefix}, set in ${cleanScene || "the scene"}. Illuminated by ${sceneAtmosphere}. ${opticsText}. ${realismGrounding}`.replace(/\s+/g, " ").replace(/,\s*\./g, ".").trim();
   sections.push({
     id: "medium-optics-opening",
@@ -63601,12 +63674,30 @@ function serializeRecraftV4(input2) {
       text: `Medium & style: ${styleText}.`
     });
   }
+  const spatialText = formatSpatialPlacements(shotSpec);
+  const cameraText = formatCameraFraming(shotSpec, styleDNA);
+  const safeArea = formatDialogueSafeArea(shotSpec, brief.subjectMode);
+  const framingParts = [
+    cameraText ? `Composition: ${cameraText}.` : "",
+    safeArea ?? "",
+    spatialText ? `Spatial placement: ${spatialText}.` : ""
+  ].filter(Boolean);
+  if (framingParts.length > 0) {
+    sections.push({
+      id: "hierarchy-layout",
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: framingParts.join(" ")
+    });
+  }
   let subjectText = "";
   if (brief.subjectMode === "none") {
-    subjectText = `Primary focus: ${cue?.visualFocus || brief.action || "the scene"}, no people visible.`;
+    subjectText = `Primary focus: ${cue?.visualFocus || brief.action || "the scene"}, an empty, unoccupied setting.`;
   } else if (brief.subjectMode === "ensemble") {
-    const list = subjects.map((s) => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""})`).join("; ");
-    subjectText = `Primary subjects: ${list}. Action: ${brief.action || "together in the scene"}.`;
+    const countLabel = subjects.length === 2 ? "two" : String(subjects.length);
+    const list = subjects.map((s) => `— ${s.name}: ${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""}`).join(" ");
+    subjectText = `Include exactly ${countLabel} characters: ${list}. Action: ${brief.action || "together in the scene"}.`;
   } else {
     const main = subjects[0];
     const attire = main?.attire ? `, wearing ${main.attire}` : "";
@@ -63619,26 +63710,17 @@ function serializeRecraftV4(input2) {
     compressible: false,
     text: subjectText
   });
-  const spatialText = formatSpatialPlacements(shotSpec);
-  const cameraText = formatCameraFraming(shotSpec, styleDNA);
-  const composition = [spatialText ? `Spatial placement: ${spatialText}.` : "", cameraText ? `Composition: ${cameraText}.` : ""].filter(Boolean).join(" ");
-  if (composition) {
-    sections.push({
-      id: "hierarchy-layout",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: composition
-    });
-  }
   if (brief.scene) {
-    sections.push({
-      id: "environment",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Environment: ${brief.scene.trim()}.`
-    });
+    const cleanScene = formatSceneProse(brief.scene);
+    if (cleanScene) {
+      sections.push({
+        id: "environment",
+        priority: 1,
+        required: false,
+        compressible: true,
+        text: `Environment: ${cleanScene}.`
+      });
+    }
   }
   if (brief.lighting) {
     sections.push({
@@ -63646,22 +63728,20 @@ function serializeRecraftV4(input2) {
       priority: 1,
       required: false,
       compressible: true,
-      text: `Lighting & palette: ${brief.lighting.trim()}.`
+      text: `Lighting & palette: ${brief.lighting.trim().replace(/\.+$/, "")}.`
     });
   }
-  const safeArea = formatDialogueSafeArea(shotSpec);
   const refs = formatReferenceDirectives(referencePlan);
-  const extras = [...safeArea ? [safeArea] : [], ...refs];
-  if (extras.length > 0) {
+  if (refs.length > 0) {
     sections.push({
       id: "constraints",
       priority: 2,
       required: false,
       compressible: true,
-      text: extras.join(" ")
+      text: refs.join(" ")
     });
   }
-  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
+  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ").replace(/\.\.+/g, ".");
   const document2 = createPromptDocument(profile.dialect, sections, [], undefined, warnings);
   return { document: document2, prompt, negativePrompt: undefined, warnings };
 }
@@ -63911,7 +63991,7 @@ function serializeZImageTurbo(input2) {
   }
   let subjectText = "";
   if (brief.subjectMode === "none") {
-    subjectText = `A detailed view of ${cue?.visualFocus || brief.action || "the scene"}, free of people.`;
+    subjectText = `A detailed view of ${cue?.visualFocus || brief.action || "the scene"}, an empty, unoccupied architectural setting.`;
   } else if (brief.subjectMode === "ensemble") {
     const list = subjects.map((s) => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""})`).join("; ");
     subjectText = `${list}, ${brief.action || "together in the scene"}.`;
@@ -63959,7 +64039,7 @@ function serializeZImageTurbo(input2) {
   }
   const safeArea = formatDialogueSafeArea(shotSpec);
   const refs = formatReferenceDirectives(referencePlan);
-  const extras = [...safeArea ? [safeArea] : [], ...refs, "Clean composition, free of watermarks or text artifacts."];
+  const extras = [...safeArea ? [safeArea] : [], ...refs, "Clean, sharp, unblemished frame."];
   sections.push({
     id: "positive-constraints",
     priority: 2,
@@ -66459,7 +66539,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.34-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.35-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -76901,6 +76981,7 @@ class SpeechController {
       this.stop("settings-changed");
       this.clearCache();
       this.publishBaseline();
+      this.warmProfileForCursor();
     }
   }
   setActive(active) {
@@ -76946,15 +77027,38 @@ class SpeechController {
       this.cursor = cursor;
       this.publishDelivery();
       this.publishProgress();
+      this.warmProfileForCursor();
       return;
     }
     this.lastDelivery = null;
     this.cursor = cursor;
     this.stop("cursor-changed");
     this.publishBaseline();
+    this.warmProfileForCursor();
     if (cursor && options.autoplay !== false && this.settings.autoplay && this.gestureUnlocked && this.eligible()) {
       this.playCurrent({ auto: true });
     }
+  }
+  warmProfileForCursor() {
+    if (this.disposed || !this.cursor || this.settings.deliveryMode !== "gemini-audio-tags" || !this.eligible())
+      return;
+    const resolved = resolveVoiceForParagraph(this.settings, {
+      chatId: this.cursor.chatId,
+      paragraphSpeaker: this.cursor.paragraphSpeaker,
+      turnSpeaker: this.cursor.turnSpeaker,
+      ...this.cursor.aliases !== undefined ? { aliases: this.cursor.aliases } : {}
+    });
+    const connectionId = resolved.ref?.connectionId;
+    if (!connectionId || this.profileMemo.has(connectionId))
+      return;
+    const capturedEpoch = this.epoch;
+    const warmAbort = new AbortController;
+    this.transport.getProfile(connectionId, warmAbort.signal).then((snapshot) => {
+      if (this.disposed || this.epoch !== capturedEpoch)
+        return;
+      this.profileMemo.set(connectionId, { snapshot, fetchedAt: Date.now() });
+      this.publishDelivery();
+    }).catch(() => {});
   }
   pause() {
     if (this.disposed)
@@ -77474,7 +77578,7 @@ class SpeechController {
 var DOCK_CSS = `
 ${VN_SHELL_PRESET_TOKENS_CSS}
 .tts-delivery { margin-top: 8px; font-size: 12px; overflow-wrap: anywhere; }
-.tts-delivery summary { display: list-item; padding: 10px 0; min-height: 40px; box-sizing: border-box; cursor: pointer; }
+.tts-delivery summary { display: list-item; padding: 10px 0; min-height: 44px; box-sizing: border-box; cursor: pointer; }
 .tts-delivery p { margin: 2px 0 6px; }
 .tts-prereq { display: grid; gap: 6px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--vn-shell-border, rgba(220, 238, 173, 0.28)); background: var(--vn-shell-field, rgba(255, 255, 255, 0.05)); font-size: 12px; }
 .tts-prereq[hidden] { display: none; }
@@ -77487,12 +77591,13 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   z-index: 85;
   width: min(310px, calc(100vw - 24px));
   font: 13px/1.4 var(--vn-shell-family, var(--lumiverse-font-family, system-ui, -apple-system, sans-serif));
-  pointer-events: auto;
+  pointer-events: none;
 }
 :host(:not([data-open="true"])) {
   display: none !important;
 }
 [data-dock] {
+  pointer-events: auto;
   display: flex;
   flex-direction: column;
   gap: 10px;

@@ -316,3 +316,5 @@ test('atmosphere preferences default safely and preserve explicit opt-in policie
 test('relationship tracker defaults off and only explicit booleans enable it',()=>{assert.equal(normalizeConfig({}).relationshipTrackerEnabled,false);assert.equal(normalizeConfig({relationshipTrackerEnabled:true}).relationshipTrackerEnabled,true);assert.equal(normalizeConfig({relationshipTrackerEnabled:'true'}).relationshipTrackerEnabled,false);});
 
 test('data saver defaults off and normalizes only explicit booleans',()=>{assert.equal(normalizeConfig({}).dataSaverMode,false);assert.equal(normalizeConfig({dataSaverMode:true}).dataSaverMode,true);assert.equal(normalizeConfig({dataSaverMode:'true'}).dataSaverMode,false);});
+
+test('plannerReasoning defaults to off and preserves valid effort tiers',()=>{assert.equal(normalizeConfig({}).plannerReasoning,'off');for(const mode of ['off','inherit','auto','low','medium','high'] as const){assert.equal(normalizeConfig({plannerReasoning:mode}).plannerReasoning,mode);}assert.equal(normalizeConfig({plannerReasoning:'invalid'}).plannerReasoning,'off');});

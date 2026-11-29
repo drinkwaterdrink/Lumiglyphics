@@ -134,8 +134,11 @@ export function serializeFlux3Klein(input: SerializerInput): SerializerResult {
     ? 'shallow depth of field, shot at f/1.4, background rendered as soft circular bokeh shapes and color silhouettes'
     : 'deep edge-to-edge focus across all depth planes from foreground to background';
 
+  const hasSubjects = brief.subjectMode !== 'none' && subjects.length > 0;
   const realismGrounding = isPhoto
-    ? 'Subtle fabric creases, natural skin texture, and fine surface reflections.'
+    ? (hasSubjects
+        ? 'Subtle fabric creases, natural skin texture, and fine surface reflections.'
+        : 'Subtle architectural textures, weathered materials, and fine surface reflections.')
     : 'Rich volumetric shading and authentic textural contrast.';
 
   const openingClause = `${mediumPrefix}, set in ${cleanScene || 'the scene'}. Illuminated by ${sceneAtmosphere}. ${opticsText}. ${realismGrounding}`.replace(/\s+/g, ' ').replace(/,\s*\./g, '.').trim();

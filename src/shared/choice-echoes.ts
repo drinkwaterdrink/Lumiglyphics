@@ -38,6 +38,10 @@ const ECHO_STOPWORDS = new Set([
   "upon", "very", "want", "wanted", "well", "went", "were", "what", "whatever", "when",
   "where", "whether", "which", "while", "with", "within", "without", "would", "your",
   "yours", "yourself", "yourselves",
+  "open", "opened", "door", "doors", "room", "rooms", "hand", "hands",
+  "eyes", "face", "head", "turn", "turned", "walk", "walked", "step",
+  "stepped", "voice", "look", "looked", "speak", "spoke", "talk", "talked",
+  "ask", "asked", "move", "moved", "stay", "wait", "check", "find", "help",
 ]);
 
 function extractContentTokens(text: string): string[] {
@@ -113,17 +117,20 @@ export function detectChoiceEchoes(
   if (!paragraphs.length || !confirmedChoices.length) return [];
   const echoes: ChoiceEcho[] = [];
   const recentChoices = [...confirmedChoices].reverse();
+  const echoedChoiceIds = new Set<string>();
 
   for (const p of paragraphs) {
     const lower = p.text.toLowerCase();
     const pTokens = new Set(extractContentTokens(p.text));
     for (const choice of recentChoices) {
+      if (echoedChoiceIds.has(choice.choiceId)) continue;
       const choiceTokens = extractContentTokens(`${choice.choiceLabel} ${choice.choiceSubmission}`);
       if (choiceTokens.length < 2) continue;
       const matched = choiceTokens.filter((tok) => pTokens.has(tok));
       const cleanLabel = choice.choiceLabel.trim().toLowerCase();
       const phraseMatch = cleanLabel.length >= 10 && lower.includes(cleanLabel);
       if (phraseMatch || matched.length >= 2) {
+        echoedChoiceIds.add(choice.choiceId);
         echoes.push({
           paragraphIndex: p.index,
           choiceId: choice.choiceId,

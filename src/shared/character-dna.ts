@@ -300,7 +300,8 @@ export function optimizeAppearanceTextForImagePrompt(rawText: string, tagMode = 
 
 function formatGenderSpecies(gender?: string, species?: string): string {
   const g = gender?.trim() ?? '';
-  const s = species?.trim() ?? '';
+  const rawS = species?.trim() ?? '';
+  const s = /^human(?:\s+species)?$/i.test(rawS) ? '' : rawS;
   return [g, s].filter(Boolean).join(' ');
 }
 
