@@ -13,5 +13,8 @@ test('stale, future, empty and unavailable cursors cannot create a resume card',
 test('resume shows the location at the excerpt and excludes the next scene',()=>{
  const next={...turn,paragraphs:['Station','Apartment','Current unseen'],sceneLocations:[{paragraphIndex:0,location:'Station'},{paragraphIndex:1,location:'Apartment'},{paragraphIndex:2,location:'Future location'}]};
  expect(resumeCardModel({...saved,paragraphIndex:2},next)).toMatchObject({excerpt:'Apartment',location:'Apartment',paragraphIndex:2});
+ const catchUp=resumeCardModel({...saved,paragraphIndex:2},next)!;
+ expect(catchUp.earlierPassages).toEqual([{number:1,text:'Station'}]);
+ expect(JSON.stringify(catchUp)).not.toContain('Current unseen');
 });
 test('excerpt is bounded plain text and cannot include an injected element',()=>{const card=resumeCardModel(saved,{...turn,paragraphs:['<script>secret()</script><b>Read</b> '+ 'a'.repeat(1000),'Current']})!;expect(card.excerpt.length).toBeLessThanOrEqual(240);expect(card.excerpt).not.toContain('<');expect(card.excerpt).not.toContain('secret');});

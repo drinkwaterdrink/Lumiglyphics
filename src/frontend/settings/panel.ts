@@ -150,6 +150,13 @@ const ADVANCED_KEYS = [
   "ignoredTags", "displayRegexRules", "customCss",
 ] as const;
 type AdvancedKey = (typeof ADVANCED_KEYS)[number];
+const DRAFT_IMPACT = {
+  "Reader display after saving": ["customCss", "displayRegexRules"],
+  "Future picture preparation and requests": ["novelAiQualityTags", "novelAiUseDefaultNegative", "imageModel", "imageConcurrency", "imageParameters", "selectedSharedStyleId", "promptPrefix", "promptSuffix", "negativePrompt", "originalReference", "originalCreationName", "promptEngineerOverride", "characterDnaPromptOverride"],
+  "The next reply the reader prepares": ["parserParameters", "systemOneMode", "systemOneApiUrl", "systemOneModel", "includeRecentMessages", "includeCharacterContext", "includePersonaContext", "includeLorebookContext", "customPlannerInstructions", "referencePromptOverride", "activeSystemPromptProfileId", "ignoredTags"],
+  "Future audio lookups": ["audioDirectory"],
+  "Diagnostics after saving": ["debugLogging"],
+} as const satisfies Record<string, readonly AdvancedKey[]>;
 
 const SAMPLE_LINES: ReadonlyArray<{ speaker: string; text: string }> = [
   { speaker: "Mira", text: "The wind picks up as the first stars come out over the valley." },
@@ -1122,7 +1129,7 @@ export class VisualNovelSettingsPanel {
           ${pane("advanced", renderAdvancedRoutes({group,find,more,pageLink:id=>this.pageLink(id)}), " data-advanced-settings")}
 
           <div data-draft-bar hidden>
-            <div><span data-draft-count></span><small>Changes on this page only.</small></div>
+            <div><span data-draft-count></span><small>Changes on this page only.</small><small data-draft-impact></small></div>
             <div data-actions>
               <button type="button" data-discard>Discard</button>
               <button type="submit" data-primary data-apply data-apply-bar>Save changes</button>
@@ -2352,6 +2359,9 @@ export class VisualNovelSettingsPanel {
     this.root.querySelector<HTMLButtonElement>('[data-discard]')!.disabled=saving;
     this.root.querySelector<HTMLElement>("[data-draft-count]")!.textContent =
       `${keys.length} change${keys.length === 1 ? "" : "s"} not applied yet`;
+    const impact=Object.entries(DRAFT_IMPACT).filter(([,fields])=>keys.some(key=>(fields as readonly AdvancedKey[]).includes(key))).map(([label])=>label);
+    this.root.querySelector<HTMLElement>("[data-draft-impact]")!.textContent =
+      impact.length ? `Applies to ${impact.map(label=>label.toLowerCase()).join(" · ")}.` : "";
     // Mark each changed field, and count changes per section for the nav badges.
     const perSection = new Map<string, number>();
     for (const name of ADVANCED_KEYS) {

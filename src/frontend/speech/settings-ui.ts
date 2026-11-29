@@ -561,6 +561,13 @@ export class SpeechSettingsSection {
     deliveryLegend.textContent = "Delivery style (experimental)";
     const deliveryHelp = document.createElement("small");
     deliveryHelp.textContent = "Gemini audio tags guide the spoken performance. Set a manual cue or let the Sidecar choose cues from the scene.";
+    const setupHint = document.createElement("small");
+    setupHint.dataset.speechDeliverySetup = "";
+    if (!settings.enabled) setupHint.textContent = "For scene-aware delivery, turn on Read paragraphs aloud.";
+    else if (settings.deliveryMode !== "gemini-audio-tags") setupHint.textContent = "For scene-aware delivery, select Gemini audio tags below.";
+    else if (settings.deliveryTag.trim()) setupHint.textContent = "Your manual tag takes priority. Clear it to use Sidecar cues.";
+    else if (!settings.sceneAwareDelivery) setupHint.textContent = "Enable Scene-aware delivery below to use Sidecar cues.";
+    else setupHint.textContent = "Scene-aware delivery is enabled. Cues are used when available and supported by the selected voice profile.";
     const deliveryMore = moreDisclosure("Gemini 3.8 uses inline cues such as <sigh> or <short pause>. Earlier Gemini speech models use bracket tags. A manual cue takes priority over the Sidecar.");
     const modeSelect = document.createElement("select");
     modeSelect.setAttribute("data-speech-field", "delivery-mode");
@@ -622,7 +629,7 @@ export class SpeechSettingsSection {
     compatText.innerHTML = "Compatibility: also send the tag to non-Gemini profiles<small>Off by default. Cue checks the selected profile’s model before each Play and only adds the tag for Gemini-family models. On sends the tag to any provider, which may read it aloud.</small>";
     compat.append(compatInput, compatText);
     compat.hidden = settings.deliveryMode !== "gemini-audio-tags";
-    delivery.append(deliveryLegend, deliveryHelp, deliveryMore, modeSelect, tagLabel, sceneAware, compat);
+    delivery.append(deliveryLegend, deliveryHelp, setupHint, deliveryMore, modeSelect, tagLabel, sceneAware, compat);
 
     // Autoplay + volume
     const autoplay = document.createElement("label");

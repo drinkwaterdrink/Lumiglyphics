@@ -6,9 +6,13 @@ Maintenance checkpoint: `0.2.22-beta.185` carries the CI status check, direct ch
 
 Phase 1 checkpoint: `0.2.23-beta.185` adds exact Voice settings search destinations and matches the resume card's location to its excerpt. Setup guidance, save-impact previews, and the catch-up disclosure remain in Phase 1. Art Studio also opens the JSON editor directly when Output settings encounters invalid parameters.
 
+Phase 1 checkpoint: `0.2.24-beta.185` adds speech prerequisite guidance, an impact summary for staged Settings changes, and a disclosure with up to two earlier passages. Image prerequisites and contextual Settings links outside search remain open. The disclosure uses reached prose from the current reply. Reuse wider branch evidence when the World Lens change projection lands.
+
 The reader remains the primary experience. Put frequent decisions within reach of the reading screen, use Settings for durable preferences, and use Image Studio for detailed editing. Keep choices optional and World Lens useful across genres. Saved Artwork and History are the home for existing illustrations.
 
 ## CI baseline before feature work
+
+GitHub Actions passed the unit, typecheck, build, bundle, and status-table job on the [0.2.23 checkpoint](https://github.com/drinkwaterdrink/Lumiglyphics/actions/runs/46207575487). The twelve browser failures still cover Settings and presentation preferences, artwork setup and previews, reader layout and panels, text effects, and dossiers. Use fresh logs for those workflows and keep the checks enabled while triage continues alongside Phase 1.
 
 The GitHub Actions run for `9b05b97` passed unit tests, typecheck, build, and bundle verification. The final status-table comparison failed and 26 browser suites failed across three shards. Regenerate the status table and keep the same freshness check in local verification and CI. Use the [original run logs](https://github.com/drinkwaterdrink/Lumiglyphics/actions/runs/46203997880) as the baseline for distinguishing application defects from tests that target an older UI. Reproduce failures at the actual user entry point, keep intended behavior under test, and verify the complete browser matrix on a new commit before treating it as a release baseline. Start with the failures shared by multiple suites, including reader navigation, reference cards, and artwork controls. Track music gain, Settings persistence, light-theme readability, and narrow-screen overflow by their own observed behavior.
 
@@ -16,13 +20,13 @@ The GitHub Actions run for `9b05b97` passed unit tests, typecheck, build, and bu
 
 | Phase | Proposed version | Scope | Dependency |
 | --- | --- | --- | --- |
-| 1 | `0.2.24-beta.185` | Settings destinations, prerequisite guidance, save impact, and resume accuracy (#9, #10, #11, #13) | Baseline |
-| 2 | `0.2.25-beta.185` | Reader image approval and Studio triage (#2 plus inline review) | Shared Settings destinations |
-| 3 | `0.2.26-beta.185` | Per-person ensemble repair and image-version differences (#1, #3) | Shared draft and approval flow |
-| 4 | `0.2.27-beta.185` | Smart image framing, viewport preview, and approved location references (#4, revised #12) | Prepared request provenance |
-| 5 | `0.2.28-beta.185` | Reader filter workbench, per-reply Sidecar receipt, and AI prompt review (#5, #6 plus prompt audit) | Existing source anchors and reviewable fixtures |
-| 6 | `0.2.29-beta.185` | Reference correction, speech A/B, and World Lens changes (#7, #8, #14) | Source classification and Sidecar receipts |
-| 7 | `0.2.30-beta.185` | Optional choice echoes and end-to-end verification (#17) | Branch-aware change projection |
+| 1 | `0.2.25-beta.185` | Settings destinations, prerequisite guidance, save impact, and resume accuracy (#9, #10, #11, #13) | Baseline |
+| 2 | `0.2.26-beta.185` | Reader image approval and Studio triage (#2 plus inline review) | Shared Settings destinations |
+| 3 | `0.2.27-beta.185` | Per-person ensemble repair and image-version differences (#1, #3) | Shared draft and approval flow |
+| 4 | `0.2.28-beta.185` | Smart image framing, viewport preview, and approved location references (#4, revised #12) | Prepared request provenance |
+| 5 | `0.2.29-beta.185` | Reader filter workbench, per-reply Sidecar receipt, and AI prompt review (#5, #6 plus prompt audit) | Existing source anchors and reviewable fixtures |
+| 6 | `0.2.30-beta.185` | Reference correction, speech A/B, and World Lens changes (#7, #8, #14) | Source classification and Sidecar receipts |
+| 7 | `0.2.31-beta.185` | Optional choice echoes and end-to-end verification (#17) | Branch-aware change projection |
 
 #15, cinematic passage replay, is parked as a future History enhancement. #16, scene sound-mix audition, is parked. #7 is an A/B test of one voice line and remains in scope.
 

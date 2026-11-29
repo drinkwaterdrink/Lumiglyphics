@@ -141,6 +141,8 @@ In `0.2.22-beta.185`, character summaries offer **View reference details** for s
 
 In `0.2.23-beta.185`, search Settings for **Delivery style** or **Scene-aware delivery** to jump to that Voice control. The reader's resume card shows the location of the passage it quotes. In Art Studio, **Output settings** opens the JSON editor if the current parameters contain invalid JSON.
 
+In `0.2.24-beta.185`, Voice settings identify the next step for Sidecar-directed speech, including when a manual tag takes priority. The Settings save bar shows when staged changes will take effect. **Earlier passages** on the resume card expands up to two additional excerpts from the reply you were reading.
+
 The build writes `dist/backend.js` and `dist/frontend.js`, referenced by `spindle.json`. Lumiglyphics has a separate installation identifier and storage from Cue. Run one visual novel extension at a time during host testing.
 
 ## Test in Lumiverse

@@ -6,6 +6,8 @@ The [reader, artwork, and AI roadmap](implementation/2026-11-28-reader-artwork-a
 
 The `0.2.23-beta.185` Phase 1 checkpoint adds direct Voice settings search and scene-aware resume location, along with an Art Studio output-parameter navigation fix.
 
+The `0.2.24-beta.185` checkpoint adds Voice setup cues, Settings save-impact summaries, and an optional disclosure for earlier passages on the resume card.
+
 1. Shipped in `0.2.12-beta.185`: Story DNA, autofill saves, speech consent, host lifecycle, and Director artwork targeting.
 2. Shipped in `0.2.13-beta.185`: source-grounded Sidecar and branch-aware story data.
 3. Shipped in `0.2.14-beta.185`: embedded Settings navigation, artwork lightbox focus, passage timeline and picker, camera intensity, presentation presets, and branch-aware bond banners.

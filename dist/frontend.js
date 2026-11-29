@@ -24717,14 +24717,19 @@ function restoreReadingPosition(saved, current) {
 }
 
 // src/frontend/stage/resume-card.ts
+function resumeExcerpt(text) {
+  return (text ?? "").slice(0, 8000).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 240);
+}
 function resumeCardModel(saved, turn) {
   const parsed = ReadingPositionSchema.safeParse(saved), index = restoreReadingPosition(saved, turn);
   if (!parsed.success || turn.status !== "ready" || index === null || index === 0)
     return null;
   const previous = index - 1;
-  const excerpt = (turn.paragraphs[previous] ?? "").slice(0, 8000).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 240);
+  const excerpt = resumeExcerpt(turn.paragraphs[previous]);
+  const firstEarlier = Math.max(0, previous - 2);
+  const earlierPassages = turn.paragraphs.slice(firstEarlier, previous).map((text, offset) => ({ number: firstEarlier + offset + 1, text: resumeExcerpt(text) })).filter((passage) => passage.text);
   const location = locationForPosition(turn, previous);
-  return { key: parsed.data.key, paragraphIndex: index, excerpt, speaker: (turn.paragraphSpeakers?.[previous] ?? turn.speaker).slice(0, 160), ...location ? { location: location.slice(0, 160) } : {} };
+  return { key: parsed.data.key, paragraphIndex: index, excerpt, speaker: (turn.paragraphSpeakers?.[previous] ?? turn.speaker).slice(0, 160), ...location ? { location: location.slice(0, 160) } : {}, ...earlierPassages.length ? { earlierPassages } : {} };
 }
 
 class ResumeCard {
@@ -24735,8 +24740,8 @@ class ResumeCard {
     this.element.dataset.vnResumeCard = "";
     this.element.hidden = true;
     this.element.setAttribute("aria-label", "Resume reading");
-    this.element.style.cssText = "position:absolute;z-index:25;top:calc(env(safe-area-inset-top,0px) + 76px);left:12px;right:12px;max-width:520px;margin:0 auto;padding:16px;border:1px solid var(--vn-shell-border,#456);border-radius:16px;background:var(--vn-shell-bg,#101824);color:var(--vn-shell-text,#fff);box-shadow:0 12px 32px #0005;overflow-wrap:anywhere";
-    this.element.innerHTML = '<strong>Welcome back</strong><p data-resume-place></p><blockquote data-resume-excerpt style="margin:8px 0;font-size:.9em"></blockquote><button type="button" data-resume-continue style="min-height:44px">Continue reading</button>';
+    this.element.style.cssText = "position:absolute;z-index:25;top:calc(env(safe-area-inset-top,0px) + 76px);left:12px;right:12px;max-width:520px;max-height:calc(100dvh - 88px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));box-sizing:border-box;overflow:auto;margin:0 auto;padding:16px;border:1px solid var(--vn-shell-border,#456);border-radius:16px;background:var(--vn-shell-bg,#101824);color:var(--vn-shell-text,#fff);box-shadow:0 12px 32px #0005;overflow-wrap:anywhere";
+    this.element.innerHTML = '<strong>Welcome back</strong><p data-resume-place></p><blockquote data-resume-excerpt style="margin:8px 0;font-size:.9em"></blockquote><details data-resume-earlier hidden><summary style="min-height:44px;align-content:center">Earlier passages</summary><ul></ul></details><button type="button" data-resume-continue style="min-height:44px">Continue reading</button>';
     this.element.querySelector("button").onclick = () => {
       this.clear();
       this.onContinue();
@@ -24750,12 +24755,21 @@ class ResumeCard {
     }
     this.element.querySelector("[data-resume-place]").textContent = [model.location, model.speaker, `Passage ${model.paragraphIndex + 1}`].filter(Boolean).join(" · ");
     this.element.querySelector("[data-resume-excerpt]").textContent = model.excerpt ? `Previously: ${model.excerpt}` : "Your saved place is ready.";
+    const earlier = this.element.querySelector("[data-resume-earlier]");
+    earlier.open = false;
+    earlier.hidden = !model.earlierPassages?.length;
+    earlier.querySelector("ul").replaceChildren(...(model.earlierPassages ?? []).map((passage) => {
+      const item = document.createElement("li");
+      item.textContent = `Passage ${passage.number} · ${passage.text}`;
+      return item;
+    }));
     this.element.hidden = false;
   }
   clear() {
     this.element.hidden = true;
     this.element.querySelector("[data-resume-excerpt]").textContent = "";
     this.element.querySelector("[data-resume-place]").textContent = "";
+    this.element.querySelector("[data-resume-earlier] ul").replaceChildren();
   }
   destroy() {
     this.clear();
@@ -57243,6 +57257,13 @@ var ADVANCED_KEYS = [
   "displayRegexRules",
   "customCss"
 ];
+var DRAFT_IMPACT = {
+  "Reader display after saving": ["customCss", "displayRegexRules"],
+  "Future picture preparation and requests": ["novelAiQualityTags", "novelAiUseDefaultNegative", "imageModel", "imageConcurrency", "imageParameters", "selectedSharedStyleId", "promptPrefix", "promptSuffix", "negativePrompt", "originalReference", "originalCreationName", "promptEngineerOverride", "characterDnaPromptOverride"],
+  "The next reply the reader prepares": ["parserParameters", "systemOneMode", "systemOneApiUrl", "systemOneModel", "includeRecentMessages", "includeCharacterContext", "includePersonaContext", "includeLorebookContext", "customPlannerInstructions", "referencePromptOverride", "activeSystemPromptProfileId", "ignoredTags"],
+  "Future audio lookups": ["audioDirectory"],
+  "Diagnostics after saving": ["debugLogging"]
+};
 var SAMPLE_LINES = [
   { speaker: "Mira", text: "The wind picks up as the first stars come out over the valley." },
   { speaker: "Mira", text: "“You came back,” she says, not quite hiding a smile." }
@@ -58189,7 +58210,7 @@ class VisualNovelSettingsPanel {
           ${pane("advanced", renderAdvancedRoutes({ group, find, more, pageLink: (id9) => this.pageLink(id9) }), " data-advanced-settings")}
 
           <div data-draft-bar hidden>
-            <div><span data-draft-count></span><small>Changes on this page only.</small></div>
+            <div><span data-draft-count></span><small>Changes on this page only.</small><small data-draft-impact></small></div>
             <div data-actions>
               <button type="button" data-discard>Discard</button>
               <button type="submit" data-primary data-apply data-apply-bar>Save changes</button>
@@ -59614,6 +59635,8 @@ More invalid rows follow.` : ""}` : result.rules.length ? `${result.rules.length
     this.root.querySelector("[data-apply]").disabled = saving;
     this.root.querySelector("[data-discard]").disabled = saving;
     this.root.querySelector("[data-draft-count]").textContent = `${keys.length} change${keys.length === 1 ? "" : "s"} not applied yet`;
+    const impact = Object.entries(DRAFT_IMPACT).filter(([, fields2]) => keys.some((key) => fields2.includes(key))).map(([label]) => label);
+    this.root.querySelector("[data-draft-impact]").textContent = impact.length ? `Applies to ${impact.map((label) => label.toLowerCase()).join(" · ")}.` : "";
     const perSection = new Map;
     for (const name2 of ADVANCED_KEYS) {
       const element = this.root.querySelector(`[name="${name2}"]`);
@@ -64826,7 +64849,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.23-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.24-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -76024,6 +76047,18 @@ class SpeechSettingsSection {
     deliveryLegend.textContent = "Delivery style (experimental)";
     const deliveryHelp = document.createElement("small");
     deliveryHelp.textContent = "Gemini audio tags guide the spoken performance. Set a manual cue or let the Sidecar choose cues from the scene.";
+    const setupHint = document.createElement("small");
+    setupHint.dataset.speechDeliverySetup = "";
+    if (!settings.enabled)
+      setupHint.textContent = "For scene-aware delivery, turn on Read paragraphs aloud.";
+    else if (settings.deliveryMode !== "gemini-audio-tags")
+      setupHint.textContent = "For scene-aware delivery, select Gemini audio tags below.";
+    else if (settings.deliveryTag.trim())
+      setupHint.textContent = "Your manual tag takes priority. Clear it to use Sidecar cues.";
+    else if (!settings.sceneAwareDelivery)
+      setupHint.textContent = "Enable Scene-aware delivery below to use Sidecar cues.";
+    else
+      setupHint.textContent = "Scene-aware delivery is enabled. Cues are used when available and supported by the selected voice profile.";
     const deliveryMore = moreDisclosure("Gemini 3.8 uses inline cues such as <sigh> or <short pause>. Earlier Gemini speech models use bracket tags. A manual cue takes priority over the Sidecar.");
     const modeSelect = document.createElement("select");
     modeSelect.setAttribute("data-speech-field", "delivery-mode");
@@ -76093,7 +76128,7 @@ class SpeechSettingsSection {
     compatText.innerHTML = "Compatibility: also send the tag to non-Gemini profiles<small>Off by default. Cue checks the selected profile’s model before each Play and only adds the tag for Gemini-family models. On sends the tag to any provider, which may read it aloud.</small>";
     compat2.append(compatInput, compatText);
     compat2.hidden = settings.deliveryMode !== "gemini-audio-tags";
-    delivery.append(deliveryLegend, deliveryHelp, deliveryMore, modeSelect, tagLabel, sceneAware, compat2);
+    delivery.append(deliveryLegend, deliveryHelp, setupHint, deliveryMore, modeSelect, tagLabel, sceneAware, compat2);
     const autoplay = document.createElement("label");
     autoplay.className = "check";
     const autoplayInput = document.createElement("input");
