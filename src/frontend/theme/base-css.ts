@@ -1074,6 +1074,66 @@ button[data-vn-badge]:active {
   backdrop-filter: blur(1rem);
 }
 
+[data-vn-steering-chips] {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding: 0.05rem 0;
+}
+
+[data-vn-steering-chips]::-webkit-scrollbar {
+  display: none;
+}
+
+[data-vn-steering-chip] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  flex: 0 0 auto;
+  min-height: 2rem;
+  padding: 0.3rem 0.68rem;
+  border: 1px solid var(--vn-chrome-border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--vn-chrome-bg, rgba(255, 255, 255, 0.06)) 85%, transparent);
+  color: var(--vn-muted-text);
+  font: 600 0.78rem/1.2 var(--vn-font-family, system-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease, transform 120ms ease;
+}
+
+[data-vn-steering-chip]:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--vn-accent) 65%, transparent);
+  color: var(--vn-text);
+}
+
+[data-vn-steering-chip][aria-pressed="true"] {
+  border-color: var(--vn-accent);
+  background: color-mix(in srgb, var(--vn-accent) 22%, transparent);
+  color: var(--vn-accent);
+}
+
+[data-vn-steering-chip]:focus-visible {
+  outline: 2px solid var(--vn-focus-ring);
+  outline-offset: 2px;
+}
+
+[data-vn-steering-chip]:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+@media (pointer: coarse) {
+  [data-vn-steering-chip] {
+    min-height: 2.75rem;
+    padding: 0.4rem 0.82rem;
+    font-size: 0.82rem;
+  }
+}
+
 [data-vn-input] {
   width: 100%;
   min-height: 6rem;

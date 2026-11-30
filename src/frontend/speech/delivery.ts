@@ -89,6 +89,14 @@ export function inferAutoDeliveryTag(text: string, poseExpressionId?: string | n
   return "";
 }
 
+/** Whether angle-bracket Gemini 3.x delivery tags should be emitted for this model. */
+export function usesAngleDeliveryTags(settings: SpeechSettings, model: string): boolean {
+  const syntax = settings.deliveryTagSyntax ?? "auto";
+  if (syntax === "angle") return true;
+  if (syntax === "brackets") return false;
+  return /(?:^|[/:])gemini-3\.\d+[\w.-]*tts/i.test(model.trim());
+}
+
 export function formatSpeechDelivery(
   spoken: string,
   original: string,
@@ -103,12 +111,7 @@ export function formatSpeechDelivery(
     const text = formatOutboundText(spoken, settings.deliveryMode, hint);
     return text === spoken ? plain : { text, tag: text.slice(0, text.indexOf("]") + 1) };
   };
-  const syntax = settings.deliveryTagSyntax ?? "auto";
-  const modern = syntax === "angle"
-    ? true
-    : syntax === "brackets"
-      ? false
-      : /(?:^|[/:])gemini-3\.\d+[\w.-]*tts/i.test(model.trim());
+  const modern = usesAngleDeliveryTags(settings, model);
   const manual = settings.deliveryTag.trim();
   if (manual) {
     if (!modern) return prefix(manual);

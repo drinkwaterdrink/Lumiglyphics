@@ -60,3 +60,61 @@ export function mergeInteractionDraft(current:string,text:string,mode:DraftMerge
  const merged=mode==='replace'||!current.trim()?text:`${current}\n\n${text}`;
  return merged.length<=12000?merged:null;
 }
+
+export interface StorySteeringChip {
+ readonly id: string;
+ readonly icon: string;
+ readonly label: string;
+ readonly note: string;
+}
+
+/** Curated one-tap Director chips for the VN composer. Never auto-submits. */
+export const STORY_STEERING_CHIPS: readonly StorySteeringChip[] = [
+ {
+  id: 'slow-down',
+  icon: '🕯️',
+  label: 'Slow down',
+  note: '[Director note: Slow down the pacing and savor the atmosphere, subtle body language, and dialogue.]',
+ },
+ {
+  id: 'escalate',
+  icon: '⚡',
+  label: 'Escalate',
+  note: '[Director note: Escalate the dramatic tension, stakes, or emotional conflict in this beat.]',
+ },
+ {
+  id: 'sensory',
+  icon: '👁️',
+  label: 'Sensory',
+  note: '[Director note: Ground the scene with vivid sensory details—lighting, textures, ambient sounds, and physical reactions.]',
+ },
+ {
+  id: 'advance',
+  icon: '⏩',
+  label: 'Advance',
+  note: '[Director note: Move the scene forward smoothly toward the next beat or transition.]',
+ },
+];
+
+export function hasSteeringNote(draft: string, note: string): boolean {
+ const clean = note.trim();
+ return Boolean(clean) && draft.includes(clean);
+}
+
+/**
+ * Toggle a visible `[Director note: ...]` line cleanly in/out of the editable
+ * reply draft without ever auto-submitting.
+ */
+export function toggleSteeringNote(draft: string, note: string): string {
+ const cleanNote = note.trim();
+ if (!cleanNote) return draft;
+ if (draft.includes(cleanNote)) {
+  const lines = draft
+   .split(/\r?\n/)
+   .filter((line) => line.trim() !== cleanNote);
+  return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+ }
+ const trimmed = draft.trim();
+ const next = trimmed ? `${trimmed}\n\n${cleanNote}` : cleanNote;
+ return next.length <= 12000 ? next : draft;
+}

@@ -1,7 +1,7 @@
 import {speechPlaybackProgress,type SpeechPlaybackProgress} from './read-along.js';
 import type { SpeechSettings } from "../../speech-config.js";
 import { DEFAULT_SPEECH_SETTINGS } from "../../speech-config.js";
-import { DELIVERY_ADAPTER_VERSION, formatSpeechDelivery } from "./delivery.js";
+import { DELIVERY_ADAPTER_VERSION, deliveryTagAllowedForModel, formatSpeechDelivery, usesAngleDeliveryTags } from "./delivery.js";
 import { sceneSpeechEnabled, type SpeechDirection } from "../../shared/speech-direction.js";
 import { resolveVoiceForParagraph } from "./voice-resolution.js";
 import { prepareSpeechText } from "../../shared/text-effects.js";
@@ -155,6 +155,7 @@ export class SpeechController {
   private lastDelivery: SpeechDeliveryReadout["last"] = null;
   private lastAuditionMeta: { script?: string; mode?: "plain" | "directed" } | null = null;
   private lastTagMarker: SpeechTagMarker | undefined;
+  private lastSpokenTurn: { chatId: string; messageId: string; swipeId: number; paragraphIndex: number; speaker: string } | null = null;
   private readonly createAudio: () => SpeechAudioElement;
   private readonly createObjectUrl: (blob: Blob) => string;
   private readonly revokeObjectUrl: (url: string) => void;
@@ -213,6 +214,7 @@ export class SpeechController {
       !== JSON.stringify({ ...next, volume: 0, autoplay: false });
     if (voicesChanged) {
       this.lastDelivery = null;
+      this.lastSpokenTurn = null;
       // A profile/voice/delivery change invalidates everything synthesized so far.
       this.profileMemo.clear();
       this.stop("settings-changed");
@@ -226,6 +228,7 @@ export class SpeechController {
     if (this.disposed || this.active === active) return;
     this.active = active;
     if (!active) {
+      this.lastSpokenTurn = null;
       this.stop("deactivated");
       this.clearCache();
     }
@@ -249,6 +252,7 @@ export class SpeechController {
     if (this.disposed) return;
     this.cursor = null;
     this.lastDelivery = null;
+    this.lastSpokenTurn = null;
     this.stop("chat-changed");
     this.clearCache();
     this.publishBaseline();
@@ -396,9 +400,12 @@ export class SpeechController {
     if (this.disposed || myEpoch !== this.epoch) return;
 
     const spoken = prepareSpeechText(cursor.text);
-    const formatted = options.deliveryOverride === "plain"
+    const baseFormatted = options.deliveryOverride === "plain"
       ? { text: spoken, tag: null }
       : formatSpeechDelivery(spoken, cursor.text, this.settings, snapshot.model, cursor.speechDirection, cursor.poseExpressionId);
+    const formatted = options.deliveryOverride === "plain"
+      ? baseFormatted
+      : this.applySpeakerHandoff(cursor, snapshot.model, baseFormatted);
     const outbound = formatted.text;
     const tag = formatted.tag;
     const effectiveVoice = resolved.ref.voice || snapshot.voice;
@@ -430,6 +437,7 @@ export class SpeechController {
       // LRU touch.
       this.cache.delete(key);
       this.cache.set(key, cached);
+      this.recordSpokenTurn(cursor);
       await this.playUrl(cached.url, key, myEpoch, options.auto === true);
       return;
     }
@@ -464,6 +472,7 @@ export class SpeechController {
     // Protect the entry being played: eviction must take older entries first
     // and never revoke this URL before the element loads it.
     this.evictOverflow(key);
+    this.recordSpokenTurn(cursor);
     await this.playUrl(url, key, myEpoch, options.auto === true);
   }
 
@@ -578,11 +587,54 @@ export class SpeechController {
     }
     this.playState = "stopped";
     this.loadedKey = null;
+    this.lastSpokenTurn = null;
     this.clearCache();
     this.disposed = true;
   }
 
   /* ----------------------------------------------------------------------- */
+
+  private resolvedSpeakerKey(cursor: SpeechCursor): string {
+    const attributed = cursor.paragraphSpeaker;
+    const name = attributed === undefined || attributed === null ? cursor.turnSpeaker : attributed;
+    return name.trim().toLocaleLowerCase() || "__narrator__";
+  }
+
+  private recordSpokenTurn(cursor: SpeechCursor): void {
+    this.lastSpokenTurn = {
+      chatId: cursor.chatId,
+      messageId: cursor.messageId,
+      swipeId: cursor.swipeId ?? 0,
+      paragraphIndex: cursor.paragraphIndex,
+      speaker: this.resolvedSpeakerKey(cursor),
+    };
+  }
+
+  /**
+   * Gemini 3.x multi-speaker acoustic reset: when switching speakers between
+   * paragraphs in the same turn, prepend `<breath> ` if the passage does not
+   * already open with an inline tag, reducing voice bleed across turns.
+   */
+  private applySpeakerHandoff(
+    cursor: SpeechCursor,
+    model: string,
+    formatted: { text: string; tag: string | null },
+  ): { text: string; tag: string | null } {
+    if (!this.lastSpokenTurn) return formatted;
+    if (!deliveryTagAllowedForModel(this.settings.deliveryMode, model, this.settings.deliveryAllProviders)) return formatted;
+    if (!usesAngleDeliveryTags(this.settings, model)) return formatted;
+    const prev = this.lastSpokenTurn;
+    const sameTurn = prev.chatId === cursor.chatId
+      && prev.messageId === cursor.messageId
+      && prev.swipeId === (cursor.swipeId ?? 0);
+    if (!sameTurn || prev.paragraphIndex === cursor.paragraphIndex) return formatted;
+    if (prev.speaker === this.resolvedSpeakerKey(cursor)) return formatted;
+    if (/^\s*[<\[]/.test(formatted.text)) return formatted;
+    return {
+      text: `<breath> ${formatted.text}`,
+      tag: formatted.tag ?? "<breath>",
+    };
+  }
 
   private eligible(): boolean {
     return !this.disposed
@@ -622,7 +674,7 @@ export class SpeechController {
       });
       const snapshot = resolved.ref ? this.profileMemo.get(resolved.ref.connectionId)?.snapshot : undefined;
       const plainScript = prepareSpeechText(this.cursor.text);
-      const directed = formatSpeechDelivery(
+      const baseDirected = formatSpeechDelivery(
         plainScript,
         this.cursor.text,
         this.settings,
@@ -630,6 +682,7 @@ export class SpeechController {
         this.cursor.speechDirection,
         this.cursor.poseExpressionId,
       );
+      const directed = this.applySpeakerHandoff(this.cursor, snapshot?.model ?? "", baseDirected);
       if (directed.tag) {
         previewMarker = {
           paragraphId: `${this.cursor.sourceFingerprint}:${this.cursor.paragraphIndex}`,

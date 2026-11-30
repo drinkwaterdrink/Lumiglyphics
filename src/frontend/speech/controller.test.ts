@@ -315,6 +315,57 @@ describe("delivery tag gating by actual profile model", () => {
     expect(deliveries.at(-1)?.last).toBeNull();
     controller.dispose();
   });
+  test("Gemini 3.8 prepends <breath> on speaker switch within the same turn without stacking tags", async () => {
+    const { transport, controller, audio } = rig({ settings: enabledSettings({ deliveryMode: "gemini-audio-tags", sceneAwareDelivery: true }) });
+    transport.profiles.set("conn-n", snapshot("conn-n", { model: "gemini-3.8-flash-tts" }));
+    transport.profiles.set("conn-d", snapshot("conn-d", { model: "gemini-3.8-flash-tts", voice: "Aoede" }));
+
+    const p0 = cursor({ paragraphIndex: 0, paragraphSpeaker: "", text: "Rain tapped the shutters." });
+    controller.setCursor(p0);
+    const { done: d0 } = await dispatchPlay(controller);
+    expect(transport.requests[0]!.input.text).toBe("Rain tapped the shutters.");
+    transport.requests[0]!.resolve(audioBlob());
+    await d0;
+    audio.emit("ended");
+
+    // Switching from Narrator -> Alice injects <breath> reset.
+    const p1 = cursor({ paragraphIndex: 1, paragraphSpeaker: "Alice", text: "You left the lantern lit." });
+    controller.setCursor(p1);
+    const { done: d1 } = await dispatchPlay(controller);
+    expect(transport.requests[1]!.input.text).toBe("<breath> You left the lantern lit.");
+    transport.requests[1]!.resolve(audioBlob());
+    await d1;
+    audio.emit("ended");
+
+    // Continuing with Alice (same speaker) does NOT inject <breath>.
+    const p2 = cursor({ paragraphIndex: 2, paragraphSpeaker: "Alice", text: "Come inside before it pours." });
+    controller.setCursor(p2);
+    const { done: d2 } = await dispatchPlay(controller);
+    expect(transport.requests[2]!.input.text).toBe("Come inside before it pours.");
+    transport.requests[2]!.resolve(audioBlob());
+    await d2;
+    audio.emit("ended");
+
+    // Switching back to Narrator when the line already opens with an inline cue does NOT stack <breath>.
+    const p3 = cursor({
+      paragraphIndex: 3,
+      paragraphSpeaker: "",
+      text: "The floorboards creaked.",
+      poseExpressionId: "sigh",
+    });
+    controller.setCursor(p3);
+    const { done: d3 } = await dispatchPlay(controller);
+    expect(transport.requests[3]!.input.text).toBe("<sighs> The floorboards creaked.");
+    transport.requests[3]!.resolve(audioBlob());
+    await d3;
+    controller.dispose();
+  });
+  test("READER_STAGE_CSS styles inline [data-vn-speech-tag] inside the stage Shadow DOM", async () => {
+    const { READER_STAGE_CSS } = await import("../theme/reader-shell-css.js");
+    expect(READER_STAGE_CSS).toContain("[data-vn-speech-tag]");
+    expect(READER_STAGE_CSS).toContain("[data-vn-speech-tag]::before");
+    expect(READER_STAGE_CSS).toContain("attr(data-vn-speech-tag)");
+  });
   test("Gemini-family model on the selected profile gets the tag", async () => {
     const { transport, controller } = rig({ settings: enabledSettings({ deliveryMode: "gemini-audio-tags", deliveryTag: "whispers" }) });
     controller.setCursor(cursor());

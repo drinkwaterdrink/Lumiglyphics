@@ -23,7 +23,7 @@ import { inferredSceneOutfits, type StoryDnaRequester, type StoryDNASet } from "
 import type { LocationArtAction, LocationArtLibrary } from "../../shared/stage-assets.js";
 import { findCharacterDNA, type CharacterDNA } from "../../shared/character-dna.js";
 import { gameMoveKey, type GameMoveSnapshot } from '../../shared/game-moves.js';
-import { mergeInteractionDraft } from '../../shared/scene-interactions.js';
+import { hasSteeringNote, mergeInteractionDraft, STORY_STEERING_CHIPS, toggleSteeringNote } from '../../shared/scene-interactions.js';
 import { ReplyDraftEditor } from './interaction-tray.js';
 import {
   escapeHtml,
@@ -266,6 +266,8 @@ export class VnStage {
   private gameBusy = false;
   private gameBusyTimedOut = false;
   private readonly inputForm: HTMLFormElement;
+  private readonly steeringBar: HTMLElement;
+  private readonly steeringButtons: Array<{ chip: (typeof STORY_STEERING_CHIPS)[number]; button: HTMLButtonElement }> = [];
   private readonly input: HTMLTextAreaElement;
   private readonly submitButton: HTMLButtonElement;
   private readonly exitButton: HTMLButtonElement;
@@ -443,6 +445,29 @@ export class VnStage {
     this.gameChoiceList.parentElement!.insertBefore(this.gameMoves,this.gameChoiceList);this.gameMoves.append(this.gameMovesSummary,this.gameChoiceList);
     this.inputForm = queryRequired(this.themeRoot, "[data-vn-input-form]");
     this.input = queryRequired(this.themeRoot, "[data-vn-input]");
+    this.steeringBar = document.createElement("div");
+    this.steeringBar.dataset.vnSteeringChips = "";
+    this.steeringBar.setAttribute("role", "group");
+    this.steeringBar.setAttribute("aria-label", "Story direction chips");
+    for (const chip of STORY_STEERING_CHIPS) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.vnSteeringChip = chip.id;
+      btn.setAttribute("aria-pressed", "false");
+      btn.title = `${chip.note} (appends to draft; never auto-sends)`;
+      btn.textContent = `${chip.icon} ${chip.label}`;
+      btn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const nextDraft = toggleSteeringNote(this.state.draft, chip.note);
+        if (this.storeReplyDraft(nextDraft)) {
+          this.syncSteeringChips();
+          this.input.focus();
+        }
+      });
+      this.steeringBar.append(btn);
+      this.steeringButtons.push({ chip, button: btn });
+    }
+    this.inputForm.insertBefore(this.steeringBar, this.input);
     this.submitButton = queryRequired(this.themeRoot, "[data-vn-submit]");
     this.moveDraftEditor=new ReplyDraftEditor(()=>this.state.draft,(text,mode)=>{
       const selection=this.moveDraftSelection;
@@ -2731,6 +2756,7 @@ export class VnStage {
       if (this.input.value !== this.state.draft) this.input.value = this.state.draft;
       const view = selectVnStageView(this.state);
       this.submitButton.disabled = view.isBusy || this.state.draft.trim().length === 0;
+      this.syncSteeringChips(view.isBusy);
       return;
     }
     const previousPhase = this.state.phase;
@@ -4065,6 +4091,14 @@ export class VnStage {
     this.input.placeholder = this.state.inputPlaceholder;
     if (this.input.value !== this.state.draft) this.input.value = this.state.draft;
     this.input.disabled = isBusy;
+    this.syncSteeringChips(isBusy);
     this.submitButton.disabled = isBusy || this.state.draft.trim().length === 0;
+  }
+
+  private syncSteeringChips(isBusy = selectVnStageView(this.state).isBusy): void {
+    for (const { chip, button } of this.steeringButtons) {
+      button.disabled = isBusy;
+      button.setAttribute("aria-pressed", String(hasSteeringNote(this.state.draft, chip.note)));
+    }
   }
 }

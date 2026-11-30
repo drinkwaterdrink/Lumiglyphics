@@ -92,6 +92,8 @@ aside[data-vn-workspace] { position:absolute;right:var(--reader-gap);top:calc(va
 
 /** Added to base, BEFORE presets and custom CSS. No palette override. */
 export const READER_STAGE_CSS = `
+[data-vn-speech-tag] { display:inline-flex; align-items:center; margin-inline:.3em; padding:.08em .42em; border:1px solid color-mix(in srgb,var(--vn-accent,var(--vn-shell-accent,#97c9fa)) 65%,transparent); border-radius:999px; background:color-mix(in srgb,var(--vn-accent,var(--vn-shell-accent,#97c9fa)) 16%,transparent); color:var(--vn-accent,var(--vn-shell-accent,#97c9fa)); font:600 .74em/1.35 var(--vn-font-family,var(--vn-shell-family,system-ui)); vertical-align:middle; overflow-wrap:anywhere; }
+[data-vn-speech-tag]::before { content:attr(data-vn-speech-tag); }
 [data-vn-root][data-vn-reader-first="true"] { min-height:0; }
 [data-vn-root][data-vn-reader-first="true"] [data-vn-dialogue] { max-width:100%; }
 [data-vn-root][data-vn-reader-first="true"] [data-vn-narrative] { max-width:100%;min-width:0;grid-template-columns:minmax(0,1fr); }

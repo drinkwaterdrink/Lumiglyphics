@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { availableInteractionVerbs, buildInteractionDraft, mergeInteractionDraft } from './scene-interactions.js';
+import { availableInteractionVerbs, buildInteractionDraft, hasSteeringNote, mergeInteractionDraft, STORY_STEERING_CHIPS, toggleSteeringNote } from './scene-interactions.js';
 import type { PresentationSnapshot } from './presentation-entities.js';
 const key={chatId:'chat',assistantMessageId:'m1',swipeId:0,sourceFingerprint:'12345678',revision:0};
 const npc={id:'n',kind:'npc' as const,name:'Mira',aliases:[],firstParagraph:0,facts:[]};
@@ -23,4 +23,21 @@ test('insert preserves a typed reply and replace is explicit',()=>{
  expect(mergeInteractionDraft('My reply','I examine the key.','insert')).toBe('My reply\n\nI examine the key.');
  expect(mergeInteractionDraft('My reply','I examine the key.','replace')).toBe('I examine the key.');
  expect(mergeInteractionDraft('My reply',' ','replace')).toBeNull();
+});
+test('story steering chips toggle visible director notes in the draft cleanly',()=>{
+ expect(STORY_STEERING_CHIPS.length).toBeGreaterThanOrEqual(4);
+ const slow = STORY_STEERING_CHIPS[0]!.note;
+ const sensory = STORY_STEERING_CHIPS[2]!.note;
+ const added = toggleSteeringNote('I open the cedar door.', slow);
+ expect(added).toBe(`I open the cedar door.\n\n${slow}`);
+ expect(hasSteeringNote(added, slow)).toBe(true);
+ const both = toggleSteeringNote(added, sensory);
+ expect(hasSteeringNote(both, slow)).toBe(true);
+ expect(hasSteeringNote(both, sensory)).toBe(true);
+ const removedFirst = toggleSteeringNote(both, slow);
+ expect(hasSteeringNote(removedFirst, slow)).toBe(false);
+ expect(hasSteeringNote(removedFirst, sensory)).toBe(true);
+ expect(removedFirst).toContain('I open the cedar door.');
+ const backToBase = toggleSteeringNote(removedFirst, sensory);
+ expect(backToBase).toBe('I open the cedar door.');
 });

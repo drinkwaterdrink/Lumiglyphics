@@ -30473,6 +30473,53 @@ function mergeInteractionDraft(current, text, mode) {
 ${text}`;
   return merged.length <= 12000 ? merged : null;
 }
+var STORY_STEERING_CHIPS = [
+  {
+    id: "slow-down",
+    icon: "\uD83D\uDD6F️",
+    label: "Slow down",
+    note: "[Director note: Slow down the pacing and savor the atmosphere, subtle body language, and dialogue.]"
+  },
+  {
+    id: "escalate",
+    icon: "⚡",
+    label: "Escalate",
+    note: "[Director note: Escalate the dramatic tension, stakes, or emotional conflict in this beat.]"
+  },
+  {
+    id: "sensory",
+    icon: "\uD83D\uDC41️",
+    label: "Sensory",
+    note: "[Director note: Ground the scene with vivid sensory details—lighting, textures, ambient sounds, and physical reactions.]"
+  },
+  {
+    id: "advance",
+    icon: "⏩",
+    label: "Advance",
+    note: "[Director note: Move the scene forward smoothly toward the next beat or transition.]"
+  }
+];
+function hasSteeringNote(draft, note) {
+  const clean = note.trim();
+  return Boolean(clean) && draft.includes(clean);
+}
+function toggleSteeringNote(draft, note) {
+  const cleanNote = note.trim();
+  if (!cleanNote)
+    return draft;
+  if (draft.includes(cleanNote)) {
+    const lines = draft.split(/\r?\n/).filter((line) => line.trim() !== cleanNote);
+    return lines.join(`
+`).replace(/\n{3,}/g, `
+
+`).trim();
+  }
+  const trimmed = draft.trim();
+  const next = trimmed ? `${trimmed}
+
+${cleanNote}` : cleanNote;
+  return next.length <= 12000 ? next : draft;
+}
 
 // src/shared/reference-history.ts
 var digest = exports_external.string().regex(/^[a-f0-9]{64}$/);
@@ -41644,6 +41691,8 @@ aside[data-vn-workspace] { position:absolute;right:var(--reader-gap);top:calc(va
 }
 `;
 var READER_STAGE_CSS = `
+[data-vn-speech-tag] { display:inline-flex; align-items:center; margin-inline:.3em; padding:.08em .42em; border:1px solid color-mix(in srgb,var(--vn-accent,var(--vn-shell-accent,#97c9fa)) 65%,transparent); border-radius:999px; background:color-mix(in srgb,var(--vn-accent,var(--vn-shell-accent,#97c9fa)) 16%,transparent); color:var(--vn-accent,var(--vn-shell-accent,#97c9fa)); font:600 .74em/1.35 var(--vn-font-family,var(--vn-shell-family,system-ui)); vertical-align:middle; overflow-wrap:anywhere; }
+[data-vn-speech-tag]::before { content:attr(data-vn-speech-tag); }
 [data-vn-root][data-vn-reader-first="true"] { min-height:0; }
 [data-vn-root][data-vn-reader-first="true"] [data-vn-dialogue] { max-width:100%; }
 [data-vn-root][data-vn-reader-first="true"] [data-vn-narrative] { max-width:100%;min-width:0;grid-template-columns:minmax(0,1fr); }
@@ -43024,6 +43073,66 @@ button[data-vn-badge]:active {
   background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 40%);
   box-shadow: 0 1rem 2.6rem rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   backdrop-filter: blur(1rem);
+}
+
+[data-vn-steering-chips] {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding: 0.05rem 0;
+}
+
+[data-vn-steering-chips]::-webkit-scrollbar {
+  display: none;
+}
+
+[data-vn-steering-chip] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  flex: 0 0 auto;
+  min-height: 2rem;
+  padding: 0.3rem 0.68rem;
+  border: 1px solid var(--vn-chrome-border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--vn-chrome-bg, rgba(255, 255, 255, 0.06)) 85%, transparent);
+  color: var(--vn-muted-text);
+  font: 600 0.78rem/1.2 var(--vn-font-family, system-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease, transform 120ms ease;
+}
+
+[data-vn-steering-chip]:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--vn-accent) 65%, transparent);
+  color: var(--vn-text);
+}
+
+[data-vn-steering-chip][aria-pressed="true"] {
+  border-color: var(--vn-accent);
+  background: color-mix(in srgb, var(--vn-accent) 22%, transparent);
+  color: var(--vn-accent);
+}
+
+[data-vn-steering-chip]:focus-visible {
+  outline: 2px solid var(--vn-focus-ring);
+  outline-offset: 2px;
+}
+
+[data-vn-steering-chip]:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+@media (pointer: coarse) {
+  [data-vn-steering-chip] {
+    min-height: 2.75rem;
+    padding: 0.4rem 0.82rem;
+    font-size: 0.82rem;
+  }
 }
 
 [data-vn-input] {
@@ -46990,6 +47099,8 @@ class VnStage {
   gameBusy = false;
   gameBusyTimedOut = false;
   inputForm;
+  steeringBar;
+  steeringButtons = [];
   input;
   submitButton;
   exitButton;
@@ -47149,6 +47260,29 @@ class VnStage {
     this.gameMoves.append(this.gameMovesSummary, this.gameChoiceList);
     this.inputForm = queryRequired(this.themeRoot, "[data-vn-input-form]");
     this.input = queryRequired(this.themeRoot, "[data-vn-input]");
+    this.steeringBar = document.createElement("div");
+    this.steeringBar.dataset.vnSteeringChips = "";
+    this.steeringBar.setAttribute("role", "group");
+    this.steeringBar.setAttribute("aria-label", "Story direction chips");
+    for (const chip of STORY_STEERING_CHIPS) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.vnSteeringChip = chip.id;
+      btn.setAttribute("aria-pressed", "false");
+      btn.title = `${chip.note} (appends to draft; never auto-sends)`;
+      btn.textContent = `${chip.icon} ${chip.label}`;
+      btn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const nextDraft = toggleSteeringNote(this.state.draft, chip.note);
+        if (this.storeReplyDraft(nextDraft)) {
+          this.syncSteeringChips();
+          this.input.focus();
+        }
+      });
+      this.steeringBar.append(btn);
+      this.steeringButtons.push({ chip, button: btn });
+    }
+    this.inputForm.insertBefore(this.steeringBar, this.input);
     this.submitButton = queryRequired(this.themeRoot, "[data-vn-submit]");
     this.moveDraftEditor = new ReplyDraftEditor(() => this.state.draft, (text, mode) => {
       const selection = this.moveDraftSelection;
@@ -49513,6 +49647,7 @@ class VnStage {
         this.input.value = this.state.draft;
       const view = selectVnStageView(this.state);
       this.submitButton.disabled = view.isBusy || this.state.draft.trim().length === 0;
+      this.syncSteeringChips(view.isBusy);
       return;
     }
     const previousPhase = this.state.phase;
@@ -50825,7 +50960,14 @@ class VnStage {
     if (this.input.value !== this.state.draft)
       this.input.value = this.state.draft;
     this.input.disabled = isBusy;
+    this.syncSteeringChips(isBusy);
     this.submitButton.disabled = isBusy || this.state.draft.trim().length === 0;
+  }
+  syncSteeringChips(isBusy = selectVnStageView(this.state).isBusy) {
+    for (const { chip, button: button2 } of this.steeringButtons) {
+      button2.disabled = isBusy;
+      button2.setAttribute("aria-pressed", String(hasSteeringNote(this.state.draft, chip.note)));
+    }
   }
 }
 // src/frontend/stage/ambient-synth.ts
@@ -66404,7 +66546,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.39-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.40-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -76234,6 +76376,14 @@ function inferAutoDeliveryTag(text2, poseExpressionId) {
   }
   return "";
 }
+function usesAngleDeliveryTags(settings, model) {
+  const syntax = settings.deliveryTagSyntax ?? "auto";
+  if (syntax === "angle")
+    return true;
+  if (syntax === "brackets")
+    return false;
+  return /(?:^|[/:])gemini-3\.\d+[\w.-]*tts/i.test(model.trim());
+}
 function formatSpeechDelivery(spoken, original, settings, model, direction, pose) {
   const plain = { text: spoken, tag: null };
   if (!deliveryTagAllowedForModel(settings.deliveryMode, model, settings.deliveryAllProviders))
@@ -76242,8 +76392,7 @@ function formatSpeechDelivery(spoken, original, settings, model, direction, pose
     const text2 = formatOutboundText(spoken, settings.deliveryMode, hint);
     return text2 === spoken ? plain : { text: text2, tag: text2.slice(0, text2.indexOf("]") + 1) };
   };
-  const syntax = settings.deliveryTagSyntax ?? "auto";
-  const modern = syntax === "angle" ? true : syntax === "brackets" ? false : /(?:^|[/:])gemini-3\.\d+[\w.-]*tts/i.test(model.trim());
+  const modern = usesAngleDeliveryTags(settings, model);
   const manual = settings.deliveryTag.trim();
   if (manual) {
     if (!modern)
@@ -76418,6 +76567,7 @@ class SpeechController {
   lastDelivery = null;
   lastAuditionMeta = null;
   lastTagMarker;
+  lastSpokenTurn = null;
   createAudio;
   createObjectUrl;
   revokeObjectUrl;
@@ -76473,6 +76623,7 @@ class SpeechController {
     const voicesChanged = JSON.stringify({ ...previous, volume: 0, autoplay: false }) !== JSON.stringify({ ...next, volume: 0, autoplay: false });
     if (voicesChanged) {
       this.lastDelivery = null;
+      this.lastSpokenTurn = null;
       this.profileMemo.clear();
       this.stop("settings-changed");
       this.clearCache();
@@ -76485,6 +76636,7 @@ class SpeechController {
       return;
     this.active = active;
     if (!active) {
+      this.lastSpokenTurn = null;
       this.stop("deactivated");
       this.clearCache();
     }
@@ -76512,6 +76664,7 @@ class SpeechController {
       return;
     this.cursor = null;
     this.lastDelivery = null;
+    this.lastSpokenTurn = null;
     this.stop("chat-changed");
     this.clearCache();
     this.publishBaseline();
@@ -76648,7 +76801,8 @@ class SpeechController {
     if (this.disposed || myEpoch !== this.epoch)
       return;
     const spoken = prepareSpeechText(cursor.text);
-    const formatted = options.deliveryOverride === "plain" ? { text: spoken, tag: null } : formatSpeechDelivery(spoken, cursor.text, this.settings, snapshot.model, cursor.speechDirection, cursor.poseExpressionId);
+    const baseFormatted = options.deliveryOverride === "plain" ? { text: spoken, tag: null } : formatSpeechDelivery(spoken, cursor.text, this.settings, snapshot.model, cursor.speechDirection, cursor.poseExpressionId);
+    const formatted = options.deliveryOverride === "plain" ? baseFormatted : this.applySpeakerHandoff(cursor, snapshot.model, baseFormatted);
     const outbound = formatted.text;
     const tag = formatted.tag;
     const effectiveVoice = resolved.ref.voice || snapshot.voice;
@@ -76679,6 +76833,7 @@ class SpeechController {
         this.inflight = null;
       this.cache.delete(key);
       this.cache.set(key, cached2);
+      this.recordSpokenTurn(cursor);
       await this.playUrl(cached2.url, key, myEpoch, options.auto === true);
       return;
     }
@@ -76713,6 +76868,7 @@ class SpeechController {
     this.cache.set(key, { url: url3, bytes: blob.size });
     this.cacheBytes += blob.size;
     this.evictOverflow(key);
+    this.recordSpokenTurn(cursor);
     await this.playUrl(url3, key, myEpoch, options.auto === true);
   }
   setPlaybackRate(rate) {
@@ -76823,8 +76979,43 @@ class SpeechController {
     }
     this.playState = "stopped";
     this.loadedKey = null;
+    this.lastSpokenTurn = null;
     this.clearCache();
     this.disposed = true;
+  }
+  resolvedSpeakerKey(cursor) {
+    const attributed = cursor.paragraphSpeaker;
+    const name2 = attributed === undefined || attributed === null ? cursor.turnSpeaker : attributed;
+    return name2.trim().toLocaleLowerCase() || "__narrator__";
+  }
+  recordSpokenTurn(cursor) {
+    this.lastSpokenTurn = {
+      chatId: cursor.chatId,
+      messageId: cursor.messageId,
+      swipeId: cursor.swipeId ?? 0,
+      paragraphIndex: cursor.paragraphIndex,
+      speaker: this.resolvedSpeakerKey(cursor)
+    };
+  }
+  applySpeakerHandoff(cursor, model, formatted) {
+    if (!this.lastSpokenTurn)
+      return formatted;
+    if (!deliveryTagAllowedForModel(this.settings.deliveryMode, model, this.settings.deliveryAllProviders))
+      return formatted;
+    if (!usesAngleDeliveryTags(this.settings, model))
+      return formatted;
+    const prev = this.lastSpokenTurn;
+    const sameTurn = prev.chatId === cursor.chatId && prev.messageId === cursor.messageId && prev.swipeId === (cursor.swipeId ?? 0);
+    if (!sameTurn || prev.paragraphIndex === cursor.paragraphIndex)
+      return formatted;
+    if (prev.speaker === this.resolvedSpeakerKey(cursor))
+      return formatted;
+    if (/^\s*[<\[]/.test(formatted.text))
+      return formatted;
+    return {
+      text: `<breath> ${formatted.text}`,
+      tag: formatted.tag ?? "<breath>"
+    };
   }
   eligible() {
     return !this.disposed && this.settings.enabled && this.active && this.visible && this.cursor !== null && prepareSpeechText(this.cursor.text).length > 0;
@@ -76857,7 +77048,8 @@ class SpeechController {
       });
       const snapshot = resolved.ref ? this.profileMemo.get(resolved.ref.connectionId)?.snapshot : undefined;
       const plainScript = prepareSpeechText(this.cursor.text);
-      const directed = formatSpeechDelivery(plainScript, this.cursor.text, this.settings, snapshot?.model ?? "", this.cursor.speechDirection, this.cursor.poseExpressionId);
+      const baseDirected = formatSpeechDelivery(plainScript, this.cursor.text, this.settings, snapshot?.model ?? "", this.cursor.speechDirection, this.cursor.poseExpressionId);
+      const directed = this.applySpeakerHandoff(this.cursor, snapshot?.model ?? "", baseDirected);
       if (directed.tag) {
         previewMarker = {
           paragraphId: `${this.cursor.sourceFingerprint}:${this.cursor.paragraphIndex}`,
