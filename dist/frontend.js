@@ -21523,7 +21523,48 @@ function prepareSpeechText(text) {
 }
 
 // src/shared/speech-direction.ts
-var SPEECH_EVENTS = ["short pause", "long pause", "breath", "sigh", "gasp", "chuckle", "laugh"];
+var SPEECH_EVENTS = [
+  "short pause",
+  "long pause",
+  "breath",
+  "heavy breath",
+  "exhales",
+  "pant",
+  "phew",
+  "pff",
+  "laugh",
+  "laughter",
+  "chuckle",
+  "chuckles",
+  "giggle",
+  "snicker",
+  "cackle",
+  "sigh",
+  "sighs",
+  "gasp",
+  "groan",
+  "tsk",
+  "snort",
+  "argh",
+  "grr",
+  "growl",
+  "grunt",
+  "hiss",
+  "whispers",
+  "whispering",
+  "shout",
+  "scream",
+  "shriek",
+  "cheer",
+  "cough",
+  "sneeze",
+  "yawn",
+  "throat-clearing",
+  "cry",
+  "sob",
+  "whimper",
+  "moan"
+];
 var SpeechDirectionSchema = exports_external.object({
   paragraphIndex: exports_external.number().int().nonnegative(),
   anchor: exports_external.string().trim().min(4).max(160),
@@ -52770,6 +52811,33 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   flex-wrap: wrap;
   gap: 6px;
 }
+.sheet-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.16));
+}
+.sheet-tab {
+  min-height: 44px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--vn-shell-muted, #9cb5a8);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.sheet-tab[aria-selected="true"] {
+  background: var(--vn-shell-button, rgba(255, 255, 255, 0.14));
+  color: var(--vn-shell-accent, #dcebad);
+  border-color: color-mix(in srgb, var(--vn-shell-accent, #dcebad) 45%, transparent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
 .tuner-pill {
   min-height: 44px;
   min-width: 44px;
@@ -52894,17 +52962,19 @@ class QuickTunerDrawer {
     this.closeBtn.addEventListener("click", () => this.close());
     head.append(title, this.closeBtn);
     const tabs = document.createElement("div");
-    tabs.className = "tuner-presets";
+    tabs.className = "sheet-tabs";
     tabs.setAttribute("role", "tablist");
     const lookTab = document.createElement("button");
     lookTab.type = "button";
-    lookTab.className = "tuner-pill";
-    lookTab.setAttribute("aria-pressed", "true");
+    lookTab.className = "sheet-tab";
+    lookTab.setAttribute("role", "tab");
+    lookTab.setAttribute("aria-selected", "true");
     lookTab.textContent = "Look & Audio";
     const steerTab = document.createElement("button");
     steerTab.type = "button";
-    steerTab.className = "tuner-pill";
-    steerTab.setAttribute("aria-pressed", "false");
+    steerTab.className = "sheet-tab";
+    steerTab.setAttribute("role", "tab");
+    steerTab.setAttribute("aria-selected", "false");
     steerTab.textContent = "Steer Scene";
     steerTab.hidden = !this.options.onSwitchToDirector;
     steerTab.addEventListener("click", () => {
@@ -53422,6 +53492,33 @@ ${REHEARSAL_CSS}
   flex-wrap: wrap;
   gap: 6px;
 }
+.sheet-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.16));
+}
+.sheet-tab {
+  min-height: 44px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--vn-shell-muted, #9cb5a8);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.sheet-tab[aria-selected="true"] {
+  background: var(--vn-shell-button, rgba(255, 255, 255, 0.14));
+  color: var(--vn-shell-accent, #dcebad);
+  border-color: color-mix(in srgb, var(--vn-shell-accent, #dcebad) 45%, transparent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
 .dir-pill {
   min-height: 44px;
   min-width: 44px;
@@ -53532,12 +53629,13 @@ class QuickDirectorPopover {
     this.closeBtn.addEventListener("click", () => this.close());
     head.append(title, this.closeBtn);
     const tabs = document.createElement("div");
-    tabs.className = "dir-row";
+    tabs.className = "sheet-tabs";
     tabs.setAttribute("role", "tablist");
     const lookTab = document.createElement("button");
     lookTab.type = "button";
-    lookTab.className = "dir-pill";
-    lookTab.setAttribute("aria-pressed", "false");
+    lookTab.className = "sheet-tab";
+    lookTab.setAttribute("role", "tab");
+    lookTab.setAttribute("aria-selected", "false");
     lookTab.textContent = "Look & Audio";
     lookTab.hidden = !this.options.onSwitchToTuner;
     lookTab.addEventListener("click", () => {
@@ -53546,8 +53644,9 @@ class QuickDirectorPopover {
     });
     const steerTab = document.createElement("button");
     steerTab.type = "button";
-    steerTab.className = "dir-pill";
-    steerTab.setAttribute("aria-pressed", "true");
+    steerTab.className = "sheet-tab";
+    steerTab.setAttribute("role", "tab");
+    steerTab.setAttribute("aria-selected", "true");
     steerTab.textContent = "Steer Scene";
     tabs.append(lookTab, steerTab);
     const target2 = document.createElement("div");
@@ -58572,7 +58671,7 @@ class VisualNovelSettingsPanel {
       const section = SETTINGS_SECTIONS.find((s) => s.id === id9);
       return `<button type="button" data-page-link="${id9 === "sound" ? "audio" : id9}">${icon(ICONS[id9])}<span><b>${escapeHtml2(section.label)}</b><small>${escapeHtml2(section.blurb)}</small></span><span aria-hidden="true">›</span></button>`;
     }).join("")}</div></section>`).join("")}</div>
-            <div style="margin-top:16px"><button type="button" data-open-preview>Open reader</button><small style="display:block;margin-top:6px;opacity:0.75">Opening the reader can prepare the current reply using your existing settings.</small></div>
+            <div style="margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><button type="button" data-open-preview>Open reader</button><button type="button" data-quiet data-cleanup-lore-home>Rescan &amp; clean up dangling lore</button></div><small data-cleanup-lore-status role="status" style="display:block;margin-top:6px;opacity:0.8"></small><small style="display:block;margin-top:4px;opacity:0.75">Opening the reader can prepare the current reply using your existing settings. Rescan prunes deleted-message or swiped-away NPCs and lore.</small>
           </section>
           ${pane("reading", `
             <label data-check ${find("Relationship & presence history", "relationships connections presence history evidence tracker")}><input name="relationshipTrackerEnabled" type="checkbox"><span>Relationship &amp; presence history<small>Off by default. Adds recorded relationship quotes and separate presence/location history to History. No scores, canon changes or extra generation.</small></span></label>
@@ -59699,14 +59798,15 @@ class VisualNovelSettingsPanel {
         picker.click();
       });
     }
-    const cleanupLoreBtn = this.root.querySelector("[data-cleanup-lore]");
-    cleanupLoreBtn?.addEventListener("click", () => {
-      const status = this.root.querySelector("[data-cleanup-lore-status]");
-      if (status)
-        status.textContent = "Scanning active chat branch for dangling lore…";
-      cleanupLoreBtn.disabled = true;
-      this.options.onCleanupChatLore?.();
-    });
+    for (const cleanupLoreBtn of this.root.querySelectorAll("[data-cleanup-lore], [data-cleanup-lore-home]")) {
+      cleanupLoreBtn.addEventListener("click", () => {
+        for (const status of this.root.querySelectorAll("[data-cleanup-lore-status]")) {
+          status.textContent = "Scanning active chat branch for dangling lore…";
+        }
+        cleanupLoreBtn.disabled = true;
+        this.options.onCleanupChatLore?.();
+      });
+    }
     const resetButton = this.root.querySelector("[data-reset]");
     resetButton.addEventListener("click", () => {
       if (!resetButton.hasAttribute("data-confirming")) {
@@ -61053,12 +61153,12 @@ ${override || MASTER_LORE_REFERENCE_PROMPT}`;
     receiptEl.hidden = receiptEl.childElementCount === 0;
   }
   setCleanupLoreStatus(summary) {
-    const btn = this.root.querySelector("[data-cleanup-lore]");
-    if (btn)
+    for (const btn of this.root.querySelectorAll("[data-cleanup-lore], [data-cleanup-lore-home]")) {
       btn.disabled = false;
-    const status = this.root.querySelector("[data-cleanup-lore-status]");
-    if (status)
+    }
+    for (const status of this.root.querySelectorAll("[data-cleanup-lore-status]")) {
       status.textContent = summary;
+    }
   }
   setTextFilterPreview(preview) {
     const el = this.root.querySelector("[data-text-filter-preview]");
@@ -66718,7 +66818,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.37-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.38-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -68041,18 +68141,6 @@ class ImageStudio {
       btn.onclick = () => this.switchTab(tab.id);
       tabs.append(btn);
     }
-    const layoutToggle = document.createElement("button");
-    layoutToggle.type = "button";
-    layoutToggle.className = "studio-layout-toggle";
-    layoutToggle.dataset.layoutModeToggle = "";
-    layoutToggle.textContent = this.studioLayoutMode === "unified" ? "\uD83C\uDF1F All in One" : "\uD83D\uDCD1 Focus Sheets";
-    layoutToggle.title = "Toggle between all-in-one unified view and Focus Sheet mode";
-    layoutToggle.onclick = () => {
-      this.studioLayoutMode = this.studioLayoutMode === "unified" ? "tabs" : "unified";
-      layoutToggle.textContent = this.studioLayoutMode === "unified" ? "\uD83C\uDF1F All in One" : "\uD83D\uDCD1 Focus Sheets";
-      this.switchTab(this.activeTab);
-    };
-    tabs.append(layoutToggle);
     const syncTabHeight = () => {
       const measured = typeof tabs.getBoundingClientRect === "function" ? tabs.getBoundingClientRect().height : 52;
       const height = Math.max(44, Math.ceil(measured || 52));
@@ -68292,7 +68380,12 @@ class ImageStudio {
     budgetBreakdown.setAttribute("role", "status");
     budgetBreakdown.style.cssText = "display:block;margin:6px 0;padding:6px 10px;border-radius:8px;background:var(--vn-shell-field,rgba(255,255,255,.04));border:1px solid color-mix(in srgb,var(--edge) 60%,transparent);";
     budgetBreakdown.hidden = true;
-    panelPicture.append(cardHeader("\uD83C\uDFE0", "Director’s Command Hub", "Tap any focus card below"), context, hubBox, budgetBreakdown, fixEnsembleBtn, versionsContainer, explanation, corrections, detail, prereq, this.brief.element, this.el("[data-recovery]").closest("details"));
+    const hubDialectTip = document.createElement("small");
+    hubDialectTip.dataset.hubDialectTip = "";
+    hubDialectTip.setAttribute("role", "status");
+    hubDialectTip.style.cssText = "display:block;margin:4px 0 6px;padding:6px 10px;border-radius:8px;background:var(--vn-shell-field,rgba(255,255,255,.04));border:1px solid color-mix(in srgb,var(--edge) 60%,transparent);opacity:0.9;";
+    hubDialectTip.hidden = true;
+    panelPicture.append(cardHeader("\uD83C\uDFE0", "Director’s Command Hub", "Tap any focus card below"), context, hubBox, budgetBreakdown, hubDialectTip, fixEnsembleBtn, versionsContainer, explanation, corrections, detail, prereq, this.brief.element, this.el("[data-recovery]").closest("details"));
     const panelModel = document.createElement("div");
     panelModel.className = "studio-tab-panel";
     panelModel.dataset.tabPanel = "model";
@@ -69990,13 +70083,19 @@ ${metadata.presentationRuleTrace.summary}`;
     this.el("[data-reference]").textContent = record2?.referenceSummary ?? "";
     const modelHelp = this.el("[data-model-help]");
     const dialect = record2?.promptProfileV2?.dialect;
-    const dialectHint = dialect === "z-image-turbo" ? "Z-Image Turbo tip: 8 steps, CFG 1.0, positive-only (no negative prompt)." : dialect === "ideogram-v4" ? "Ideogram v4 tip: Direct JSON mode works best with Magic Prompt off and short quoted text." : dialect === "recraft-v4" ? "Recraft V4 tip: front-loaded style & cast layout; positive-only up to 10,000 chars." : dialect === "seedream-5" ? "Seedream 5 tip: natural creative brief with quoted lettering (5,000 chars, up to 10 refs)." : dialect === "flux3-klein" ? "FLUX.3 Klein tip: medium-first BFL prose + layout boxes; positive-only." : "";
+    const modelIdLower = (record2?.model ?? "").toLowerCase();
+    const dialectHint = dialect === "z-image-turbo" || /z-image/i.test(modelIdLower) ? "Z-Image Turbo tip: 8 steps, CFG 1.0, positive-only (1,200 chars)." : dialect === "ideogram-v4" || /ideogram/i.test(modelIdLower) ? "Ideogram v4 tip: Direct JSON mode works best with Magic Prompt off and short quoted text (10,000 chars)." : dialect === "recraft-v4" || /recraft/i.test(modelIdLower) ? "Recraft V4 tip: front-loaded style & cast layout; positive-only up to 10,000 chars." : dialect === "seedream-5" || /seedream/i.test(modelIdLower) ? "Seedream 5 tip: natural creative brief with quoted lettering (5,000 chars, up to 10 refs)." : dialect === "flux3-klein" || /flux/i.test(modelIdLower) && /klein/i.test(modelIdLower) ? "FLUX.3 Klein tip: medium-first BFL prose + layout boxes; positive-only (up to 10,000 chars)." : /grok/i.test(modelIdLower) ? "Grok Imagine tip: natural descriptive prose with clear lighting & framing (8,000 chars)." : /qwen/i.test(modelIdLower) ? "Qwen Image tip: concise scene-first phrasing within 800 chars." : /minimax/i.test(modelIdLower) ? "MiniMax-H3 tip: structured scene & subject brief up to 6,000 chars." : /krea/i.test(modelIdLower) ? "Krea 2 Turbo tip: crisp visual focus & material detail (5,000 chars)." : /muse/i.test(modelIdLower) ? "Muse tip: rich natural-language scene brief up to 10,000 chars." : "";
     modelHelp.textContent = [modelOutputHelp(record2?.provider, record2?.model, record2?.parameters ?? {}), record2?.promptProfile?.outputSummary, dialectHint].filter(Boolean).join(" ");
     modelHelp.hidden = !modelHelp.textContent;
+    const hubTipEl = this.root.querySelector("[data-hub-dialect-tip]");
+    if (hubTipEl) {
+      hubTipEl.textContent = dialectHint;
+      hubTipEl.hidden = !dialectHint;
+    }
     const breakdownEl = this.root.querySelector("[data-budget-breakdown]");
     if (breakdownEl) {
       const assets = this.turn?.assets ?? [];
-      if (assets.length > 0 && (this.maxImagesPerTurn ?? 0) > 0) {
+      if (assets.length > 0) {
         let cached2 = 0, held2 = 0, generated = 0, skipped = 0;
         const latestReq = new Map(this.turn?.imageRequests?.map((r) => [r.jobId, r]));
         for (const a of assets) {
@@ -70010,7 +70109,7 @@ ${metadata.presentationRuleTrace.summary}`;
           else if (r?.state === "skipped")
             skipped += 1;
         }
-        const parts = [`Budget ${this.maxImagesPerTurn}`];
+        const parts = [(this.maxImagesPerTurn ?? 0) > 0 ? `Budget ${this.maxImagesPerTurn}` : "Budget: Unlimited"];
         if (cached2)
           parts.push(`${cached2} cached`);
         if (held2)
@@ -77024,8 +77123,7 @@ function formatSpeechDelivery(spoken, original, settings, model, direction, pose
     if (!modern)
       return prefix(manual);
     const event = manual.toLowerCase().replace(/^[\[<]|[\]>]$/g, "").trim();
-    const allowed = [...SPEECH_EVENTS, "cough", "giggle", "whispers", "whispering"];
-    return allowed.includes(event) ? { text: `<${event}> ${spoken}`, tag: `<${event}>` } : plain;
+    return SPEECH_EVENTS.includes(event) ? { text: `<${event}> ${spoken}`, tag: `<${event}>` } : plain;
   }
   if (sceneSpeechEnabled(settings)) {
     const validated = SpeechDirectionSchema.safeParse(direction);
@@ -77038,7 +77136,14 @@ function formatSpeechDelivery(spoken, original, settings, model, direction, pose
       return text3 === spoken ? plain : { text: text3, tag };
     }
   }
-  return modern ? plain : prefix(inferAutoDeliveryTag(original, pose));
+  if (!modern)
+    return prefix(inferAutoDeliveryTag(original, pose));
+  const autoHint = inferAutoDeliveryTag(original, pose).toLowerCase();
+  if (!autoHint)
+    return plain;
+  const legacyToModern = { laughs: "laugh" };
+  const mapped = legacyToModern[autoHint] ?? autoHint;
+  return SPEECH_EVENTS.includes(mapped) ? { text: `<${mapped}> ${spoken}`, tag: `<${mapped}>` } : plain;
 }
 
 // src/frontend/speech/voice-resolution.ts

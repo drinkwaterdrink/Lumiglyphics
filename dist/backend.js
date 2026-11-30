@@ -22932,7 +22932,48 @@ var SPEECH_EVENTS, SpeechDirectionSchema;
 var init_speech_direction = __esm(() => {
   init_zod();
   init_text_effects();
-  SPEECH_EVENTS = ["short pause", "long pause", "breath", "sigh", "gasp", "chuckle", "laugh"];
+  SPEECH_EVENTS = [
+    "short pause",
+    "long pause",
+    "breath",
+    "heavy breath",
+    "exhales",
+    "pant",
+    "phew",
+    "pff",
+    "laugh",
+    "laughter",
+    "chuckle",
+    "chuckles",
+    "giggle",
+    "snicker",
+    "cackle",
+    "sigh",
+    "sighs",
+    "gasp",
+    "groan",
+    "tsk",
+    "snort",
+    "argh",
+    "grr",
+    "growl",
+    "grunt",
+    "hiss",
+    "whispers",
+    "whispering",
+    "shout",
+    "scream",
+    "shriek",
+    "cheer",
+    "cough",
+    "sneeze",
+    "yawn",
+    "throat-clearing",
+    "cry",
+    "sob",
+    "whimper",
+    "moan"
+  ];
   SpeechDirectionSchema = exports_external.object({
     paragraphIndex: exports_external.number().int().nonnegative(),
     anchor: exports_external.string().trim().min(4).max(160),
@@ -44757,7 +44798,7 @@ function buildSidecarSystemPrompt(selected, referencePromptOverride) {
     npcBeliefs: 'Only explicitly stated knowledge anchored to the paragraph where it is revealed. Shape: [{npc,topic,belief,status:"knows"|"suspects"|"unaware",paragraphIndex}].',
     threadUpdates: 'Only meaningful narrative threads anchored to the paragraph where they change. Shape: [{title,action:"open"|"advance"|"resolve",summary?,paragraphIndex}].',
     wardrobeDeltas: "Only visible outfit changes anchored to the exact paragraph where the change appears. Shape: [{character,activeOutfit,paragraphIndex}].",
-    speechDirections: "Act as a restrained voice director. Return [{paragraphIndex,anchor,event}], at most one event per passage, only when it materially improves playback. Most passages need none. Copy an exact unique phrase including any adjacent punctuation from the speech transcript. The cue plays immediately after that phrase. Use only " + JSON.stringify(SPEECH_EVENTS) + ". Vocal events must belong to the audible speaker and be clearly evidenced in the scene. Skip character vocalizations on mixed narration or ambiguous dialogue, and skip a vocalization if the prose already says it aloud. Never rewrite the transcript, infer sounds from visual emotion alone, or add environment sounds."
+    speechDirections: "Act as an expressive voice director. Return [{paragraphIndex,anchor,event}], at most one event per passage, whenever the passage has a clear vocal beat, breath, pause, sigh, gasp, laugh, whisper, groan, or emotional shift evidenced by the scene. Copy an exact unique phrase including any adjacent punctuation from the speech transcript. The cue plays immediately after that phrase. Use only " + JSON.stringify(SPEECH_EVENTS) + ". Vocal events must belong to the audible speaker and be clearly evidenced in the scene. Skip character vocalizations on ambiguous speakers, and never rewrite the transcript or invent non-vocal sound effects (like applause or door slams)."
   };
   const selectedKeys = SIDECAR_CHANNELS.filter((key) => selected.has(key));
   const refOverride = referencePromptOverride?.trim();
@@ -66038,7 +66079,7 @@ async function handleFrontendMessage(spindle2, request, userId) {
         const rawRes = await Promise.race([
           spindle2.generate.raw({
             type: "raw",
-            connection_id: connection.id,
+            ...{ connection_id: connection.id, provider: connection.provider, model: connection.model },
             userId,
             reasoning: { source: "off" },
             parameters: structuredJsonParametersFor(connection, 800),

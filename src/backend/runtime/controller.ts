@@ -3114,7 +3114,7 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
         const rawRes = await Promise.race([
           spindle.generate.raw({
             type: 'raw',
-            connection_id: connection.id,
+            ...{ connection_id: connection.id, provider: connection.provider, model: connection.model },
             userId,
             reasoning: { source: 'off' },
             parameters: structuredJsonParametersFor(connection, 800),

@@ -995,18 +995,6 @@ export class ImageStudio {
       tabs.append(btn);
     }
 
-    const layoutToggle = document.createElement('button');
-    layoutToggle.type = 'button';
-    layoutToggle.className = 'studio-layout-toggle';
-    layoutToggle.dataset.layoutModeToggle = '';
-    layoutToggle.textContent = this.studioLayoutMode === 'unified' ? '🌟 All in One' : '📑 Focus Sheets';
-    layoutToggle.title = 'Toggle between all-in-one unified view and Focus Sheet mode';
-    layoutToggle.onclick = () => {
-      this.studioLayoutMode = this.studioLayoutMode === 'unified' ? 'tabs' : 'unified';
-      layoutToggle.textContent = this.studioLayoutMode === 'unified' ? '🌟 All in One' : '📑 Focus Sheets';
-      this.switchTab(this.activeTab);
-    };
-    tabs.append(layoutToggle);
     const syncTabHeight = () => {
       const measured = typeof tabs.getBoundingClientRect === 'function' ? tabs.getBoundingClientRect().height : 52;
       const height = Math.max(44, Math.ceil(measured || 52));
@@ -1229,7 +1217,12 @@ export class ImageStudio {
     budgetBreakdown.setAttribute('role', 'status');
     budgetBreakdown.style.cssText = 'display:block;margin:6px 0;padding:6px 10px;border-radius:8px;background:var(--vn-shell-field,rgba(255,255,255,.04));border:1px solid color-mix(in srgb,var(--edge) 60%,transparent);';
     budgetBreakdown.hidden = true;
-    panelPicture.append(cardHeader('🏠', 'Director’s Command Hub', 'Tap any focus card below'), context, hubBox, budgetBreakdown, fixEnsembleBtn, versionsContainer, explanation, corrections, detail, prereq, this.brief.element, this.el('[data-recovery]').closest('details')!);
+    const hubDialectTip = document.createElement('small');
+    hubDialectTip.dataset.hubDialectTip = '';
+    hubDialectTip.setAttribute('role', 'status');
+    hubDialectTip.style.cssText = 'display:block;margin:4px 0 6px;padding:6px 10px;border-radius:8px;background:var(--vn-shell-field,rgba(255,255,255,.04));border:1px solid color-mix(in srgb,var(--edge) 60%,transparent);opacity:0.9;';
+    hubDialectTip.hidden = true;
+    panelPicture.append(cardHeader('🏠', 'Director’s Command Hub', 'Tap any focus card below'), context, hubBox, budgetBreakdown, hubDialectTip, fixEnsembleBtn, versionsContainer, explanation, corrections, detail, prereq, this.brief.element, this.el('[data-recovery]').closest('details')!);
 
     const panelModel = document.createElement('div');
     panelModel.className = 'studio-tab-panel';
@@ -2627,23 +2620,39 @@ export class ImageStudio {
     this.el<HTMLElement>("[data-reference]").textContent = record?.referenceSummary ?? "";
     const modelHelp = this.el<HTMLElement>('[data-model-help]');
     const dialect = record?.promptProfileV2?.dialect;
-    const dialectHint = dialect === 'z-image-turbo'
-      ? 'Z-Image Turbo tip: 8 steps, CFG 1.0, positive-only (no negative prompt).'
-      : dialect === 'ideogram-v4'
-        ? 'Ideogram v4 tip: Direct JSON mode works best with Magic Prompt off and short quoted text.'
-        : dialect === 'recraft-v4'
+    const modelIdLower = (record?.model ?? '').toLowerCase();
+    const dialectHint = dialect === 'z-image-turbo' || /z-image/i.test(modelIdLower)
+      ? 'Z-Image Turbo tip: 8 steps, CFG 1.0, positive-only (1,200 chars).'
+      : dialect === 'ideogram-v4' || /ideogram/i.test(modelIdLower)
+        ? 'Ideogram v4 tip: Direct JSON mode works best with Magic Prompt off and short quoted text (10,000 chars).'
+        : dialect === 'recraft-v4' || /recraft/i.test(modelIdLower)
           ? 'Recraft V4 tip: front-loaded style & cast layout; positive-only up to 10,000 chars.'
-          : dialect === 'seedream-5'
+          : dialect === 'seedream-5' || /seedream/i.test(modelIdLower)
             ? 'Seedream 5 tip: natural creative brief with quoted lettering (5,000 chars, up to 10 refs).'
-            : dialect === 'flux3-klein'
-              ? 'FLUX.3 Klein tip: medium-first BFL prose + layout boxes; positive-only.'
-              : '';
+            : dialect === 'flux3-klein' || (/flux/i.test(modelIdLower) && /klein/i.test(modelIdLower))
+              ? 'FLUX.3 Klein tip: medium-first BFL prose + layout boxes; positive-only (up to 10,000 chars).'
+              : /grok/i.test(modelIdLower)
+                ? 'Grok Imagine tip: natural descriptive prose with clear lighting & framing (8,000 chars).'
+                : /qwen/i.test(modelIdLower)
+                  ? 'Qwen Image tip: concise scene-first phrasing within 800 chars.'
+                  : /minimax/i.test(modelIdLower)
+                    ? 'MiniMax-H3 tip: structured scene & subject brief up to 6,000 chars.'
+                    : /krea/i.test(modelIdLower)
+                      ? 'Krea 2 Turbo tip: crisp visual focus & material detail (5,000 chars).'
+                      : /muse/i.test(modelIdLower)
+                        ? 'Muse tip: rich natural-language scene brief up to 10,000 chars.'
+                        : '';
     modelHelp.textContent = [modelOutputHelp(record?.provider, record?.model, record?.parameters ?? {}), record?.promptProfile?.outputSummary, dialectHint].filter(Boolean).join(' ');
     modelHelp.hidden = !modelHelp.textContent;
+    const hubTipEl = this.root.querySelector<HTMLElement>('[data-hub-dialect-tip]');
+    if (hubTipEl) {
+      hubTipEl.textContent = dialectHint;
+      hubTipEl.hidden = !dialectHint;
+    }
     const breakdownEl = this.root.querySelector<HTMLElement>('[data-budget-breakdown]');
     if (breakdownEl) {
       const assets = this.turn?.assets ?? [];
-      if (assets.length > 0 && (this.maxImagesPerTurn ?? 0) > 0) {
+      if (assets.length > 0) {
         let cached = 0, held = 0, generated = 0, skipped = 0;
         const latestReq = new Map(this.turn?.imageRequests?.map(r => [r.jobId, r]));
         for (const a of assets) {
@@ -2653,7 +2662,7 @@ export class ImageStudio {
           else if (r?.state === 'review') held += 1;
           else if (r?.state === 'skipped') skipped += 1;
         }
-        const parts = [`Budget ${this.maxImagesPerTurn}`];
+        const parts = [(this.maxImagesPerTurn ?? 0) > 0 ? `Budget ${this.maxImagesPerTurn}` : 'Budget: Unlimited'];
         if (cached) parts.push(`${cached} cached`);
         if (held) parts.push(`${held} waiting review`);
         if (generated) parts.push(`${generated} generated`);

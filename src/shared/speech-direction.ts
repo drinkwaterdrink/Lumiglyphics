@@ -2,7 +2,15 @@ import { z } from "zod";
 import { prepareSpeechText } from "./text-effects.js";
 import type { SpeechSettings } from "../speech-config.js";
 
-export const SPEECH_EVENTS = ["short pause", "long pause", "breath", "sigh", "gasp", "chuckle", "laugh"] as const;
+export const SPEECH_EVENTS = [
+  "short pause", "long pause",
+  "breath", "heavy breath", "exhales", "pant", "phew", "pff",
+  "laugh", "laughter", "chuckle", "chuckles", "giggle", "snicker", "cackle",
+  "sigh", "sighs", "gasp", "groan", "tsk", "snort", "argh", "grr", "growl", "grunt", "hiss",
+  "whispers", "whispering", "shout", "scream", "shriek", "cheer",
+  "cough", "sneeze", "yawn", "throat-clearing",
+  "cry", "sob", "whimper", "moan",
+] as const;
 export const SpeechDirectionSchema = z.object({
   paragraphIndex: z.number().int().nonnegative(),
   anchor: z.string().trim().min(4).max(160),

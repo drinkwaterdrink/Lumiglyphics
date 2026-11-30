@@ -113,8 +113,7 @@ export function formatSpeechDelivery(
   if (manual) {
     if (!modern) return prefix(manual);
     const event = manual.toLowerCase().replace(/^[\[<]|[\]>]$/g, "").trim();
-    const allowed = [...SPEECH_EVENTS, "cough", "giggle", "whispers", "whispering"];
-    return allowed.includes(event) ? { text: `<${event}> ${spoken}`, tag: `<${event}>` } : plain;
+    return (SPEECH_EVENTS as readonly string[]).includes(event) ? { text: `<${event}> ${spoken}`, tag: `<${event}>` } : plain;
   }
   if (sceneSpeechEnabled(settings)) {
     const validated = SpeechDirectionSchema.safeParse(direction);
@@ -127,5 +126,12 @@ export function formatSpeechDelivery(
       return text === spoken ? plain : { text, tag };
     }
   }
-  return modern ? plain : prefix(inferAutoDeliveryTag(original, pose));
+  if (!modern) return prefix(inferAutoDeliveryTag(original, pose));
+  const autoHint = inferAutoDeliveryTag(original, pose).toLowerCase();
+  if (!autoHint) return plain;
+  const legacyToModern: Record<string, string> = { laughs: "laugh" };
+  const mapped = legacyToModern[autoHint] ?? autoHint;
+  return (SPEECH_EVENTS as readonly string[]).includes(mapped)
+    ? { text: `<${mapped}> ${spoken}`, tag: `<${mapped}>` }
+    : plain;
 }

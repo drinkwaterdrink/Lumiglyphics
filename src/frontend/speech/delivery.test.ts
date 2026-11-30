@@ -87,4 +87,17 @@ describe("delivery tag sanitizing (audit remediation)", () => {
     expect(formatSpeechDelivery("Wait there.", "Wait there.", { ...base, deliveryTagSyntax: "brackets" }, "google/gemini-2.5-flash-tts", cue))
       .toEqual({ text: "Wait [gasp] there.", tag: "[gasp]" });
   });
+
+  test("Gemini 3.8 TTS supports all 40 official angle tags and pose fallback", async () => {
+    const { formatSpeechDelivery } = await import("./delivery.js");
+    const { normalizeSpeechSettings } = await import("../../speech-config.js");
+    const base = { ...normalizeSpeechSettings(undefined), enabled: true, deliveryMode: "gemini-audio-tags" as const, sceneAwareDelivery: true };
+
+    expect(formatSpeechDelivery("Listen closely.", "Listen closely.", base, "gemini-3.8-flash-tts", { paragraphIndex: 0, anchor: "Listen", event: "heavy breath" }))
+      .toEqual({ text: "Listen <heavy breath> closely.", tag: "<heavy breath>" });
+    expect(formatSpeechDelivery("Listen closely.", "Listen closely.", { ...base, deliveryTag: "throat-clearing" }, "gemini-3.8-flash-tts"))
+      .toEqual({ text: "<throat-clearing> Listen closely.", tag: "<throat-clearing>" });
+    expect(formatSpeechDelivery("Look out!", "<whisper>Look out!</whisper>", base, "gemini-3.8-flash-tts", undefined, "nervous"))
+      .toEqual({ text: "<whispers> Look out!", tag: "<whispers>" });
+  });
 });

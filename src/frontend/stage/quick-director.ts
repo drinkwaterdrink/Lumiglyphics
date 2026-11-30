@@ -107,6 +107,33 @@ ${REHEARSAL_CSS}
   flex-wrap: wrap;
   gap: 6px;
 }
+.sheet-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.16));
+}
+.sheet-tab {
+  min-height: 44px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--vn-shell-muted, #9cb5a8);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.sheet-tab[aria-selected="true"] {
+  background: var(--vn-shell-button, rgba(255, 255, 255, 0.14));
+  color: var(--vn-shell-accent, #dcebad);
+  border-color: color-mix(in srgb, var(--vn-shell-accent, #dcebad) 45%, transparent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
 .dir-pill {
   min-height: 44px;
   min-width: 44px;
@@ -222,12 +249,13 @@ export class QuickDirectorPopover {
     head.append(title, this.closeBtn);
 
     const tabs = document.createElement("div");
-    tabs.className = "dir-row";
+    tabs.className = "sheet-tabs";
     tabs.setAttribute("role", "tablist");
     const lookTab = document.createElement("button");
     lookTab.type = "button";
-    lookTab.className = "dir-pill";
-    lookTab.setAttribute("aria-pressed", "false");
+    lookTab.className = "sheet-tab";
+    lookTab.setAttribute("role", "tab");
+    lookTab.setAttribute("aria-selected", "false");
     lookTab.textContent = "Look & Audio";
     lookTab.hidden = !this.options.onSwitchToTuner;
     lookTab.addEventListener("click", () => {
@@ -236,8 +264,9 @@ export class QuickDirectorPopover {
     });
     const steerTab = document.createElement("button");
     steerTab.type = "button";
-    steerTab.className = "dir-pill";
-    steerTab.setAttribute("aria-pressed", "true");
+    steerTab.className = "sheet-tab";
+    steerTab.setAttribute("role", "tab");
+    steerTab.setAttribute("aria-selected", "true");
     steerTab.textContent = "Steer Scene";
     tabs.append(lookTab, steerTab);
 

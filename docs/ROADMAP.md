@@ -22,6 +22,8 @@ The `0.2.36-beta.185` Wave 2 Council & Swipe Isolation checkpoint (`Testing-(Ant
 
 The `0.2.37-beta.185` Wave 3 Council checkpoint (`Testing-(Antigravity)`) completes the Review Council menu (`#15` opt-in `Suggest classification` in Text Filtering via `vn_suggest_text_filter`, `#13` unified `09 Scene & Look` sheet with `Look & Audio` / `Steer Scene` tabs, `#22` `demo/demo.js` freshness check in `verify-extension-build.ts`, and `#5` migrating 17 browser test scripts to `node --experimental-strip-types` with `src/shared/theme-preset-ids.ts`).
 
+The `0.2.38-beta.185` Live-Test Polish checkpoint (`Testing-(Antigravity)`) fixes `vn_suggest_text_filter` provider/model forwarding for OpenRouter/NanoGPT, upgrades Gemini 3.8 TTS to all 40 official `<angle>` inline tags (with expressive Sidecar prompting and `<angle>` pose fallback), styles `09 Scene & Look` tabs as a distinct segmented control, removes the Art Studio `Focus Sheets / All in One` toggle while surfacing the budget breakdown + model dialect tip directly on the Hub tab, and promotes **Rescan & clean up dangling lore** onto Settings Home.
+
 1. Shipped in `0.2.12-beta.185`: Story DNA, autofill saves, speech consent, host lifecycle, and Director artwork targeting.
 2. Shipped in `0.2.13-beta.185`: source-grounded Sidecar and branch-aware story data.
 3. Shipped in `0.2.14-beta.185`: embedded Settings navigation, artwork lightbox focus, passage timeline and picker, camera intensity, presentation presets, and branch-aware bond banners.

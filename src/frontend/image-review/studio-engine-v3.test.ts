@@ -228,7 +228,7 @@ describe("ImageStudio Engine V3 Features (Phase 2)", () => {
     studio.destroy();
   });
 
-  test("supports unified all-in-one artwork studio layout with quick navigation", () => {
+  test("keeps Focus Sheets tab layout active without All-in-One toggle", () => {
     const sent: FrontendRequest[] = [];
     const mount = new FakeNode("div") as unknown as HTMLElement;
     const studio = new ImageStudio(mount, (req) => sent.push(req), () => {});
@@ -237,18 +237,13 @@ describe("ImageStudio Engine V3 Features (Phase 2)", () => {
     studio.open();
 
     const root = (studio as any).root;
-    const toggleBtn = root.querySelector("[data-layout-mode-toggle]");
-    expect(toggleBtn).not.toBeNull();
+    expect(root.querySelector("[data-layout-mode-toggle]")).toBeNull();
 
-    // Toggle to unified mode
-    toggleBtn.click();
-    expect(toggleBtn.textContent).toContain("All in One");
-
-    // In unified mode, all panels are accessible and visible simultaneously
     const panels = root.querySelectorAll(".studio-tab-panel");
     expect(panels.length).toBe(6);
-    for (const panel of panels) {
-      expect(panel.hidden).toBe(false);
+    expect(panels[0].hidden).toBe(false);
+    for (let i = 1; i < panels.length; i++) {
+      expect(panels[i].hidden).toBe(true);
     }
 
     // Quick-jump pill navigation updates active tab state
