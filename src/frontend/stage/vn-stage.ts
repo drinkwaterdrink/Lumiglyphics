@@ -2411,6 +2411,7 @@ export class VnStage {
       this.incomingImageEl.alt = "";
       this.sceneImage = this.activeImageEl;
       this.crossfadeTimer = null;
+      this.updateChromaticRim();
     }, 350);
   }
 

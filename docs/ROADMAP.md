@@ -28,6 +28,8 @@ The `0.2.39-beta.185` Summit Wave A checkpoint (`Testing-(Antigravity)`) fixes t
 
 The `0.2.40-beta.185` Summit Wave B checkpoint (`Testing-(Antigravity)`) fixes the root-cause Shadow DOM CSS bug that kept inline `[data-vn-speech-tag]` pills invisible inside the dialogue box (`READER_STAGE_CSS` in `reader-shell-css.ts`), adds 1-tap Guided Story-Steering Chips (`Slow down`, `Escalate`, `Sensory`, `Advance`) to the VN reply composer that toggle editable `[Director note: ...]` lines without auto-submitting, and adds automatic Gemini 3.x `<breath>` speaker-handoff resets in `SpeechController` when speakers switch between passages in the same turn.
 
+The `0.2.41-beta.185` Summit Wave C checkpoint (`Testing-(Antigravity)`) adds Auto-Framing Rhythm anti-repetition in `ShotDirector` (`recentShots` / `cross-beat` shot-size & angle cycling that still honors explicit hints and overrides), deepens the generic built-in Visual Styles (`Anime`, `35mm Film`, `Watercolor`, `Painterly`) and adds category filter tabs (`All`, `Anime & VN`, `Painterly & Print`, `Photo & Film`, `Cinema & Noir`) to the Settings Style Library, and upgrades Stage Palette Accent Polish so the dialogue box border, header divider, speaker avatar ring, and speaker nameplate harmonize smoothly with each crossfaded scene's `--vn-scene-rim-tint`.
+
 1. Shipped in `0.2.12-beta.185`: Story DNA, autofill saves, speech consent, host lifecycle, and Director artwork targeting.
 2. Shipped in `0.2.13-beta.185`: source-grounded Sidecar and branch-aware story data.
 3. Shipped in `0.2.14-beta.185`: embedded Settings navigation, artwork lightbox focus, passage timeline and picker, camera intensity, presentation presets, and branch-aware bond banners.

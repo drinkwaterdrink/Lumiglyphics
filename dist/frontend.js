@@ -21802,28 +21802,35 @@ var BUILTIN_STYLE_DNA = Object.freeze({
 });
 
 // src/shared/image-styles.ts
+var STYLE_CATEGORY_TABS = [
+  { id: "all", label: "All" },
+  { id: "anime", label: "Anime & VN" },
+  { id: "painterly", label: "Painterly & Print" },
+  { id: "photo", label: "Photo & Film" },
+  { id: "cinema", label: "Cinema & Noir" }
+];
 var BUILTIN_SHARED_STYLES = [
-  { id: "builtin-style:neutral", name: "Neutral / follow the scene", description: "No added medium or style. Useful for your own template wording.", positive: "", suffix: "", negative: "" },
-  { id: "builtin-style:anime", name: "Anime — clean cel shading", description: "Crisp animation drawing with readable expressions and painted scenery.", positive: "A polished 2D anime illustration.", suffix: "Precise ink contours, flat cel-shaded color regions, expressive but consistent facial construction, and carefully painted background details. Let the scene's lighting determine the palette and shadows.", negative: "3D render, plastic surfaces, inconsistent linework, watermark, logo" },
-  { id: "builtin-style:hunter-hand-drawn", name: "Hunter × Hunter — hand-drawn adventure", description: "Adventure anime-inspired drawing with lively linework and grounded scenery; preserves your own cast.", positive: "A Hunter x Hunter-inspired hand-drawn adventure anime illustration.", suffix: "Lively tapered pencil-and-ink contours, angular expressive faces, economical cel shading, and subtly textured painted scenery. Preserve the supplied subject's own identity, clothing and proportions. Let the scene determine the mood and colors.", negative: "3D CGI, glossy plastic shading, inconsistent identity, watermark, logo" },
-  { id: "builtin-style:retro-cel", name: "Retro anime — painted cels", description: "Traditional cel-animation texture with understated analog softness.", positive: "A traditional hand-painted anime cel illustration.", suffix: "Confident ink outlines, limited layers of opaque cel shading, painted background texture, restrained colors, subtle analog grain and gentle softness at color boundaries. Keep the important details legible.", negative: "3D render, glossy digital gradients, heavy blur, watermark, logo" },
-  { id: "builtin-style:ink-manga", name: "Manga — black-and-white ink", description: "Monochrome ink and screentones; works for one illustration or a page template.", positive: "A black-and-white manga ink illustration.", suffix: "Varied pen weight, clean silhouettes, deliberate black shapes, fine hatching and selective screentone. Use white paper as negative space and retain readable expressions and object details. Follow the template's panel and lettering instructions.", negative: "muddy grayscale, inconsistent ink weight, watermark, logo" },
-  { id: "builtin-style:photoreal", name: "Photorealistic — natural detail", description: "Believable textures and optics without beauty retouching or forced cinematic lighting.", positive: "A lifelike natural photograph.", suffix: "Believable optics and perspective; realistic material texture, surface wear and fine detail. For visible people, preserve natural skin texture, small asymmetries and the supplied appearance. Follow the existing scene light, with plausible exposure and restrained color processing.", negative: "illustration, CGI, waxy skin, excessive beauty retouching, artificial edge halos, watermark, logo" },
-  { id: "builtin-style:phone-candid", name: "Candid phone photo — everyday imperfections", description: "An informal handheld snapshot with subtle sensor noise and imperfect framing.", positive: "An unposed candid snapshot taken with a cellphone camera.", suffix: "Casual slightly imperfect framing, ordinary phone-wide perspective and mostly deep focus. Natural scene lighting, modest dynamic range, mild shadow noise, subtle JPEG compression and slight exposure or white-balance variation. Preserve real textures; keep the main subject recognizable and important details readable. Let motion softness occur only where movement warrants it.", negative: "studio glamour lighting, exaggerated cinematic bokeh, beauty filter, plastic skin, severe motion blur, watermark, logo" },
-  { id: "builtin-style:phone-flash", name: "Phone photo — direct flash", description: "A deliberate flash snapshot look; adds flash lighting to the scene.", positive: "A casual handheld cellphone photograph with direct on-camera flash.", suffix: "Close flash falloff, small specular highlights, candid framing and phone-wide perspective. Ambient scene detail remains visible where exposure permits. Modest sensor noise and compression, believable skin and material textures, and restrained sharpening.", negative: "fashion editorial retouching, plastic skin, exaggerated lens flare, severe blur, watermark, logo" },
-  { id: "builtin-style:documentary", name: "Documentary — observational realism", description: "Unstaged visual storytelling with surroundings kept readable.", positive: "An observational documentary photograph.", suffix: "A believable witness viewpoint, purposeful but unposed framing, authentic surface detail and restrained color correction. Keep the setting legible with moderate depth of field; preserve the scene's actual light and the subject's established appearance.", negative: "glamour retouching, artificial posing, CGI, excessively blurred surroundings, watermark, logo" },
-  { id: "builtin-style:film", name: "35 mm film — organic color", description: "Subtle film grain and gentle highlight rolloff while retaining the scene's mood.", positive: "A natural color photograph captured on 35 mm film.", suffix: "Fine organic grain, gentle highlight rolloff, restrained color separation and subtle optical softness. Plausible photographic perspective and natural textures. Preserve the scene's lighting, time and mood rather than imposing a new color cast.", negative: "heavy grain obscuring detail, exaggerated light leaks, waxy textures, watermark, logo" },
-  { id: "builtin-style:watercolor", name: "Watercolor — paper and pigment", description: "Transparent washes, tactile paper and selective line detail.", positive: "A hand-painted watercolor illustration on textured paper.", suffix: "Transparent layered washes, subtle pigment pooling, softly broken edges and fine pencil or ink accents around important details. Use the scene's colors and light, leaving intentional areas of untouched paper. Retain recognizable subject and object shapes.", negative: "glossy 3D rendering, muddy washes, illegible subject shapes, watermark, logo" },
-  { id: "builtin-style:painterly", name: "Painterly fantasy — gouache and brushwork", description: "Opaque painted color, selective brush texture and coherent scene light.", positive: "A hand-painted narrative illustration in gouache.", suffix: "Opaque layered pigment, visible but controlled brushwork, simplified value shapes and carefully rendered focal details. Keep the scene's established mood, clothing and objects; use its lighting to organize depth and color.", negative: "plastic CGI surfaces, uniform airbrush smoothing, muddy values, watermark, logo" },
-  { id: "builtin-style:fullmetal-alchemy", name: "Anime — alchemical studio cel (FMA style)", description: "Fullmetal Alchemist-inspired 2000s cel animation over rich European gouache backgrounds.", positive: "A Fullmetal Alchemist-inspired high-budget 2000s Japanese studio anime frame with crisp dark sepia ink linework and sculpted cel shading.", suffix: "Expressive angular anime anatomy and fierce readable eyes with crisp dual highlights; clean tapered dark-umber outlines, strong two-tone cast shadows, rich gouache-painted European stonework, ironwork and brass backdrops with atmospheric steam, and warm amber-gold versus steel-slate contrast.", negative: "3D CGI, glossy plastic anime skin, chibi proportions, blurry mushy lineart, watercolor bleed, flat sterile vector fill, watermark, logo" },
-  { id: "builtin-style:ghibli-pastoral", name: "Anime — painted storybook pastoral", description: "Sunlit hand-painted watercolor-gouache nature backdrops with delicate brown ink character cels.", positive: "A nostalgic hand-painted theatrical anime frame uniting expressive cel characters with luminous watercolor-gouache scenery.", suffix: "Warm dappled sunlight, painterly cumulus clouds and botanical brushwork in the environment, fine dark-brown ink contours and soft organic bounced shadow on figures, gentle analog warmth and breathable open sky composition.", negative: "neon cyberpunk bloom, heavy black comics ink, harsh plastic 3D shading, sterile digital vector look, watermark, logo" },
-  { id: "builtin-style:dark-academia-oil", name: "Fine art — dark academia chiaroscuro oil", description: "Old-master oil on linen with deep umber shadows, candlelit impasto and scholarly patina.", positive: "A classic chiaroscuro oil painting on woven linen canvas with luminous focal impasto and deep umber shadows.", suffix: "Controlled visible oil brushwork carving planes of light across faces, wool, parchment and tarnished brass; warm candlelight against cool shadowed stone, subtle crackle patina and rich tonal depth without muddy blacks.", negative: "flat digital airbrushing, neon oversaturation, anime lineart, smooth CGI plastic, modern flash glare, watermark, logo" },
-  { id: "builtin-style:ukiyo-neo-ink", name: "Print — neo-ukiyo woodblock & sumi ink", description: "Bold carved keyblock lines, mineral pigment bokashi gradients and handmade paper fiber.", positive: "A refined neo-ukiyo-e woodblock print combining bold calligraphic sumi keylines with flat mineral-pigment tonal planes.", suffix: "Authentic carved block registration, subtle vertical bokashi color fades on handmade kozo paper texture, disciplined indigo, vermilion and warm ochre color harmony, clean silhouette choreography and rhythmic negative space.", negative: "photorealistic 3D rendering, glossy airbrush gradients, soft photographic bokeh, noisy digital grain, watermark, logo" },
-  { id: "builtin-style:cinematic-anamorphic", name: "Cinema — 35mm anamorphic film still", description: "Theatrical widescreen 35mm frame with grounded practical light, halation and film grain.", positive: "An unretouched 35mm theatrical anamorphic film still with grounded practical lighting and organic optical depth.", suffix: "Balanced tungsten-and-twilight color separation, gentle amber halation around practical light sources, subtle oval background bokeh, fine photochemical grain, tactile fabric and natural unvarnished skin texture. Preserve scene staging and continuity.", negative: "glossy fashion retouching, plastic poreless skin, CGI sheen, flat smartphone HDR, artificial neon bloom, watermark, logo" },
-  { id: "builtin-style:noir-chiaroscuro", name: "Cinema — silver-gelatin monochrome noir", description: "Stark black-and-white silver-halide contrast with Venetian shadows and slick reflections.", positive: "A classic black-and-white silver-gelatin film noir still sculpted by stark directional key light and ink-deep shadow.", suffix: "Hard architectural shadow geometry, gleaming wet-pavement or glass specular highlights, curling haze catching beams of light, authentic medium silver-halide film grain and legible silhouette readability across foreground and midground.", negative: "color photography, pastel tinting, flat low-contrast gray wash, cartoon outlines, CGI plasticity, watermark, logo" },
-  { id: "builtin-style:prestige-vn-cg", name: "Visual Novel — prestige painterly CG", description: "Modern theatrical VN event CG fusing delicate anime linework with luminous painterly lighting.", positive: "A high-budget modern theatrical visual novel event CG illustration blending delicate colored anime linework with luminous painterly rendering.", suffix: "Expressive luminous eyes, tactile layered fabric folds, sculptural rim lighting, delicate atmospheric light bloom and rich cinematic color depth while keeping the scene lighting and subject identity completely faithful.", negative: "cheap flat cel fill, 3D CGI plastic, muddy grey shadows, cluttered UI overlays, watermark, logo" },
-  { id: "builtin-style:disposable-90s", name: "90s Disposable Camera — 35mm flash", description: "Authentic 1990s point-and-shoot disposable film with xenon flash falloff, 400-ISO grain and vintage color cast.", positive: "An authentic 1990s disposable 35mm point-and-shoot film camera photograph with direct built-in xenon flash.", suffix: "Fixed-focus 32mm plastic lens softness toward the corners, punchy close flash falloff with crisp background shadows, organic 400-ISO consumer film grain, subtle nostalgic warm-highlight and cool-green shadow color cast, and candid unposed snapshot timing.", negative: "modern studio glamour lighting, clinical digital HDR sharpness, artificial cinematic bokeh, CGI polish, watermark, logo" },
-  { id: "builtin-style:kinetic-ink-anime", name: "Anime — kinetic expressive ink (Trigger style)", description: "Bold brush-pen ink contours, graphic shadow blocks, angular silhouettes and electric rim highlights.", positive: "A high-energy stylized studio anime illustration with bold calligraphic brush-pen ink work and razor-sharp graphic cel shading.", suffix: "Dynamic angular silhouettes, heavy varied ink contours, bold graphic shadow blocks, electric rim-light accents and kinetic perspective energy while keeping character identity and wardrobe distinct.", negative: "soft muddy airbrushing, photorealistic rendering, stiff static posing, 3D CGI, watermark, logo" }
+  { id: "builtin-style:neutral", category: "neutral", name: "Neutral / follow the scene", description: "No added medium or style. Useful for your own template wording.", positive: "", suffix: "", negative: "" },
+  { id: "builtin-style:anime", category: "anime", name: "Anime — clean cel shading", description: "Crisp theatrical 2D anime drawing with expressive eyes, sculpted two-tone cel shadows and painted scenery.", positive: "A polished theatrical 2D Japanese anime illustration with crisp tapered ink linework and luminous cel shading.", suffix: "Clean expressive facial construction with clear eye highlights, disciplined two-tone cel shadows with subtle bounced rim light, tactile hair and clothing folds, and richly painted atmospheric background layers. Let the scene's lighting determine the palette and shadows.", negative: "3D render, plastic surfaces, inconsistent linework, flat sterile vector fill, watermark, logo" },
+  { id: "builtin-style:hunter-hand-drawn", category: "anime", name: "Hunter × Hunter — hand-drawn adventure", description: "Adventure anime-inspired drawing with lively linework and grounded scenery; preserves your own cast.", positive: "A Hunter x Hunter-inspired hand-drawn adventure anime illustration.", suffix: "Lively tapered pencil-and-ink contours, angular expressive faces, economical cel shading, and subtly textured painted scenery. Preserve the supplied subject's own identity, clothing and proportions. Let the scene determine the mood and colors.", negative: "3D CGI, glossy plastic shading, inconsistent identity, watermark, logo" },
+  { id: "builtin-style:retro-cel", category: "anime", name: "Retro anime — painted cels", description: "Traditional cel-animation texture with understated analog softness.", positive: "A traditional hand-painted anime cel illustration.", suffix: "Confident ink outlines, limited layers of opaque cel shading, painted background texture, restrained colors, subtle analog grain and gentle softness at color boundaries. Keep the important details legible.", negative: "3D render, glossy digital gradients, heavy blur, watermark, logo" },
+  { id: "builtin-style:ink-manga", category: "anime", name: "Manga — black-and-white ink", description: "Monochrome ink and screentones; works for one illustration or a page template.", positive: "A black-and-white manga ink illustration.", suffix: "Varied pen weight, clean silhouettes, deliberate black shapes, fine hatching and selective screentone. Use white paper as negative space and retain readable expressions and object details. Follow the template's panel and lettering instructions.", negative: "muddy grayscale, inconsistent ink weight, watermark, logo" },
+  { id: "builtin-style:photoreal", category: "photo", name: "Photorealistic — natural detail", description: "Believable textures and optics without beauty retouching or forced cinematic lighting.", positive: "A lifelike natural photograph.", suffix: "Believable optics and perspective; realistic material texture, surface wear and fine detail. For visible people, preserve natural skin texture, small asymmetries and the supplied appearance. Follow the existing scene light, with plausible exposure and restrained color processing.", negative: "illustration, CGI, waxy skin, excessive beauty retouching, artificial edge halos, watermark, logo" },
+  { id: "builtin-style:phone-candid", category: "photo", name: "Candid phone photo — everyday imperfections", description: "An informal handheld snapshot with subtle sensor noise and imperfect framing.", positive: "An unposed candid snapshot taken with a cellphone camera.", suffix: "Casual slightly imperfect framing, ordinary phone-wide perspective and mostly deep focus. Natural scene lighting, modest dynamic range, mild shadow noise, subtle JPEG compression and slight exposure or white-balance variation. Preserve real textures; keep the main subject recognizable and important details readable. Let motion softness occur only where movement warrants it.", negative: "studio glamour lighting, exaggerated cinematic bokeh, beauty filter, plastic skin, severe motion blur, watermark, logo" },
+  { id: "builtin-style:phone-flash", category: "photo", name: "Phone photo — direct flash", description: "A deliberate flash snapshot look; adds flash lighting to the scene.", positive: "A casual handheld cellphone photograph with direct on-camera flash.", suffix: "Close flash falloff, small specular highlights, candid framing and phone-wide perspective. Ambient scene detail remains visible where exposure permits. Modest sensor noise and compression, believable skin and material textures, and restrained sharpening.", negative: "fashion editorial retouching, plastic skin, exaggerated lens flare, severe blur, watermark, logo" },
+  { id: "builtin-style:documentary", category: "photo", name: "Documentary — observational realism", description: "Unstaged visual storytelling with surroundings kept readable.", positive: "An observational documentary photograph.", suffix: "A believable witness viewpoint, purposeful but unposed framing, authentic surface detail and restrained color correction. Keep the setting legible with moderate depth of field; preserve the scene's actual light and the subject's established appearance.", negative: "glamour retouching, artificial posing, CGI, excessively blurred surroundings, watermark, logo" },
+  { id: "builtin-style:film", category: "photo", name: "35 mm film — organic color", description: "Photochemical 35mm emulsion with fine organic grain, highlight halation and truthful scene color.", positive: "A natural color photograph shot on fine-grain 35 mm photochemical film.", suffix: "Organic silver-halide film grain, smooth highlight rolloff with subtle warm halation around bright practicals, rich uncrushed shadow detail, truthful skin and fabric texture, and natural optical micro-contrast. Preserve the scene's lighting, time and mood without imposing artificial color casts.", negative: "heavy grain obscuring detail, exaggerated light leaks, digital HDR sharpening, waxy textures, watermark, logo" },
+  { id: "builtin-style:watercolor", category: "painterly", name: "Watercolor — paper and pigment", description: "Cold-pressed cotton paper, luminous wet-on-wet pigment blooms, granulation and delicate ink accents.", positive: "A luminous hand-painted watercolor illustration on cold-pressed cotton paper.", suffix: "Transparent layered washes, organic wet-on-wet pigment blooms and mineral granulation, softly broken edges, crisp graphite or fine sepia-ink accents defining faces and key objects, and intentional untouched paper highlights. Follow the scene's light and keep subject silhouettes legible.", negative: "glossy 3D rendering, muddy overworked washes, heavy digital airbrushing, illegible subject shapes, watermark, logo" },
+  { id: "builtin-style:painterly", category: "painterly", name: "Painterly fantasy — gouache and brushwork", description: "Opaque matte gouache and alla prima brushwork with warm/cool value structure and crisp focal detail.", positive: "A rich hand-painted narrative illustration in opaque matte gouache and expressive alla prima brushwork.", suffix: "Layered opaque pigment, visible confident brush planes carving light and form, deliberate warm-key versus cool-shadow temperature contrast, simplified atmospheric background masses and finely rendered focal details on faces and hands. Keep the scene's established mood, clothing and objects coherent.", negative: "plastic CGI surfaces, uniform airbrush smoothing, muddy flat values, sterile vector lines, watermark, logo" },
+  { id: "builtin-style:fullmetal-alchemy", category: "anime", name: "Anime — alchemical studio cel (FMA style)", description: "Fullmetal Alchemist-inspired 2000s cel animation over rich European gouache backgrounds.", positive: "A Fullmetal Alchemist-inspired high-budget 2000s Japanese studio anime frame with crisp dark sepia ink linework and sculpted cel shading.", suffix: "Expressive angular anime anatomy and fierce readable eyes with crisp dual highlights; clean tapered dark-umber outlines, strong two-tone cast shadows, rich gouache-painted European stonework, ironwork and brass backdrops with atmospheric steam, and warm amber-gold versus steel-slate contrast.", negative: "3D CGI, glossy plastic anime skin, chibi proportions, blurry mushy lineart, watercolor bleed, flat sterile vector fill, watermark, logo" },
+  { id: "builtin-style:ghibli-pastoral", category: "anime", name: "Anime — painted storybook pastoral", description: "Sunlit hand-painted watercolor-gouache nature backdrops with delicate brown ink character cels.", positive: "A nostalgic hand-painted theatrical anime frame uniting expressive cel characters with luminous watercolor-gouache scenery.", suffix: "Warm dappled sunlight, painterly cumulus clouds and botanical brushwork in the environment, fine dark-brown ink contours and soft organic bounced shadow on figures, gentle analog warmth and breathable open sky composition.", negative: "neon cyberpunk bloom, heavy black comics ink, harsh plastic 3D shading, sterile digital vector look, watermark, logo" },
+  { id: "builtin-style:dark-academia-oil", category: "painterly", name: "Fine art — dark academia chiaroscuro oil", description: "Old-master oil on linen with deep umber shadows, candlelit impasto and scholarly patina.", positive: "A classic chiaroscuro oil painting on woven linen canvas with luminous focal impasto and deep umber shadows.", suffix: "Controlled visible oil brushwork carving planes of light across faces, wool, parchment and tarnished brass; warm candlelight against cool shadowed stone, subtle crackle patina and rich tonal depth without muddy blacks.", negative: "flat digital airbrushing, neon oversaturation, anime lineart, smooth CGI plastic, modern flash glare, watermark, logo" },
+  { id: "builtin-style:ukiyo-neo-ink", category: "painterly", name: "Print — neo-ukiyo woodblock & sumi ink", description: "Bold carved keyblock lines, mineral pigment bokashi gradients and handmade paper fiber.", positive: "A refined neo-ukiyo-e woodblock print combining bold calligraphic sumi keylines with flat mineral-pigment tonal planes.", suffix: "Authentic carved block registration, subtle vertical bokashi color fades on handmade kozo paper texture, disciplined indigo, vermilion and warm ochre color harmony, clean silhouette choreography and rhythmic negative space.", negative: "photorealistic 3D rendering, glossy airbrush gradients, soft photographic bokeh, noisy digital grain, watermark, logo" },
+  { id: "builtin-style:cinematic-anamorphic", category: "cinema", name: "Cinema — 35mm anamorphic film still", description: "Theatrical widescreen 35mm frame with grounded practical light, halation and film grain.", positive: "An unretouched 35mm theatrical anamorphic film still with grounded practical lighting and organic optical depth.", suffix: "Balanced tungsten-and-twilight color separation, gentle amber halation around practical light sources, subtle oval background bokeh, fine photochemical grain, tactile fabric and natural unvarnished skin texture. Preserve scene staging and continuity.", negative: "glossy fashion retouching, plastic poreless skin, CGI sheen, flat smartphone HDR, artificial neon bloom, watermark, logo" },
+  { id: "builtin-style:noir-chiaroscuro", category: "cinema", name: "Cinema — silver-gelatin monochrome noir", description: "Stark black-and-white silver-halide contrast with Venetian shadows and slick reflections.", positive: "A classic black-and-white silver-gelatin film noir still sculpted by stark directional key light and ink-deep shadow.", suffix: "Hard architectural shadow geometry, gleaming wet-pavement or glass specular highlights, curling haze catching beams of light, authentic medium silver-halide film grain and legible silhouette readability across foreground and midground.", negative: "color photography, pastel tinting, flat low-contrast gray wash, cartoon outlines, CGI plasticity, watermark, logo" },
+  { id: "builtin-style:prestige-vn-cg", category: "anime", name: "Visual Novel — prestige painterly CG", description: "Modern theatrical VN event CG fusing delicate anime linework with luminous painterly lighting.", positive: "A high-budget modern theatrical visual novel event CG illustration blending delicate colored anime linework with luminous painterly rendering.", suffix: "Expressive luminous eyes, tactile layered fabric folds, sculptural rim lighting, delicate atmospheric light bloom and rich cinematic color depth while keeping the scene lighting and subject identity completely faithful.", negative: "cheap flat cel fill, 3D CGI plastic, muddy grey shadows, cluttered UI overlays, watermark, logo" },
+  { id: "builtin-style:disposable-90s", category: "photo", name: "90s Disposable Camera — 35mm flash", description: "Authentic 1990s point-and-shoot disposable film with xenon flash falloff, 400-ISO grain and vintage color cast.", positive: "An authentic 1990s disposable 35mm point-and-shoot film camera photograph with direct built-in xenon flash.", suffix: "Fixed-focus 32mm plastic lens softness toward the corners, punchy close flash falloff with crisp background shadows, organic 400-ISO consumer film grain, subtle nostalgic warm-highlight and cool-green shadow color cast, and candid unposed snapshot timing.", negative: "modern studio glamour lighting, clinical digital HDR sharpness, artificial cinematic bokeh, CGI polish, watermark, logo" },
+  { id: "builtin-style:kinetic-ink-anime", category: "anime", name: "Anime — kinetic expressive ink (Trigger style)", description: "Bold brush-pen ink contours, graphic shadow blocks, angular silhouettes and electric rim highlights.", positive: "A high-energy stylized studio anime illustration with bold calligraphic brush-pen ink work and razor-sharp graphic cel shading.", suffix: "Dynamic angular silhouettes, heavy varied ink contours, bold graphic shadow blocks, electric rim-light accents and kinetic perspective energy while keeping character identity and wardrobe distinct.", negative: "soft muddy airbrushing, photorealistic rendering, stiff static posing, 3D CGI, watermark, logo" }
 ];
 function applySharedStyle(preset, currentSuffix) {
   return { promptPrefix: preset.positive, promptSuffix: preset.suffix ?? currentSuffix, negativePrompt: preset.negative };
@@ -28318,12 +28325,12 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
 }
 
 :where([data-vn-root]) [data-vn-dialogue] {
-  border: 1px solid color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 28%, var(--aperture-dialogue-border, var(--vn-dialogue-border, rgba(255, 255, 255, 0.16))));
+  border: 1px solid color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 38%, var(--aperture-dialogue-border, var(--vn-dialogue-border, rgba(255, 255, 255, 0.16))));
   border-radius: min(var(--vn-shell-radius, 20px), 22px);
   background: var(--aperture-dialogue-bg, var(--vn-dialogue-bg, rgba(8, 14, 22, var(--caption-opacity, 0.84))));
   -webkit-backdrop-filter: blur(var(--caption-blur, 18px));
   backdrop-filter: blur(var(--caption-blur, 18px));
-  box-shadow: var(--vn-dialogue-shadow, 0 18px 46px rgba(0, 0, 0, 0.45)), 0 4px 28px var(--vn-atmosphere-glow, rgba(0, 0, 0, 0.32)), inset 0 1px 0 color-mix(in srgb, var(--vn-scene-rim-tint, #ffffff) 32%, rgba(255, 255, 255, 0.22));
+  box-shadow: var(--vn-dialogue-shadow, 0 18px 46px rgba(0, 0, 0, 0.45)), 0 4px 28px var(--vn-atmosphere-glow, rgba(0, 0, 0, 0.32)), 0 0 22px color-mix(in srgb, var(--vn-scene-rim-tint, transparent) 16%, transparent), inset 0 1px 0 color-mix(in srgb, var(--vn-scene-rim-tint, #ffffff) 42%, rgba(255, 255, 255, 0.22));
 }
 
 /* Draggable Top Resize Grip — narrow centered handle so it never blocks top-right Play/Hide tools */
@@ -28363,7 +28370,8 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
   width: 32px !important;
   height: 3px !important;
   border-radius: var(--vn-scrubber-radius, 999px) !important;
-  background: color-mix(in srgb, var(--aperture-accent, #c4b5fd) 48%, transparent) !important;
+  background: color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 56%, transparent) !important;
+  transition: background-color 0.4s ease;
 }
 
 /* Dialogue Header (Speaker Avatar, Speaker Name, Location Pin & Scene, Play/Hide Pill) */
@@ -28380,8 +28388,9 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
   margin-top: 0 !important;
   margin-bottom: 2px !important;
   padding-bottom: 6px !important;
-  border-bottom: 1px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) 14%, rgba(255, 255, 255, 0.08)) !important;
+  border-bottom: 1px solid color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 24%, rgba(255, 255, 255, 0.08)) !important;
   flex: none !important;
+  transition: border-color 0.4s ease;
 }
 
 .caption-head .speaker {
@@ -28406,12 +28415,13 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
   display: inline-grid !important;
   place-items: center !important;
   cursor: pointer !important;
-  background: color-mix(in srgb, var(--aperture-accent, #c4b5fd) 18%, var(--vn-shell-panel, rgba(15, 23, 42, 0.85))) !important;
-  border: 1.5px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) 68%, var(--vn-shell-border-strong, rgba(255, 255, 255, 0.45))) !important;
-  box-shadow: 0 0 12px color-mix(in srgb, var(--aperture-accent, #c4b5fd) 34%, transparent) !important;
-  color: var(--aperture-accent, #c4b5fd) !important;
+  background: color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 18%, var(--vn-shell-panel, rgba(15, 23, 42, 0.85))) !important;
+  border: 1.5px solid color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 68%, var(--vn-shell-border-strong, rgba(255, 255, 255, 0.45))) !important;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 34%, transparent) !important;
+  color: var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) !important;
   font-size: 13px !important;
   font-weight: 750 !important;
+  transition: border-color 0.4s ease, box-shadow 0.4s ease, color 0.4s ease;
 }
 
 [data-vn-speaker-avatar]::after {
@@ -28455,9 +28465,11 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
   border: 0 !important;
   font-size: 13.5px !important;
   font-weight: 700 !important;
-  color: var(--aperture-text, #f8fafc) !important;
+  color: color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-text, #f8fafc)) 22%, var(--aperture-text, #f8fafc)) !important;
+  text-shadow: 0 0 12px color-mix(in srgb, var(--vn-scene-rim-tint, transparent) 28%, transparent);
   letter-spacing: 0.01em !important;
   text-transform: none !important;
+  transition: color 0.4s ease, text-shadow 0.4s ease;
 }
 
 .caption-head .caption-split {
@@ -50538,6 +50550,7 @@ class VnStage {
       this.incomingImageEl.alt = "";
       this.sceneImage = this.activeImageEl;
       this.crossfadeTimer = null;
+      this.updateChromaticRim();
     }, 350);
   }
   bindEvents() {
@@ -58591,6 +58604,10 @@ label[data-check] small { margin-top: .1rem; }
 
 [data-preset-row] { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto auto; gap: .5rem; align-items: center; }
 [data-preset-row] button { white-space: nowrap; }
+[data-style-category-tabs] { display: flex; flex-wrap: wrap; gap: .38rem; margin-bottom: .45rem; }
+[data-style-category-tab] { min-height: 2rem; padding: .24rem .68rem; border: 1px solid var(--set-border); border-radius: 999px; background: transparent; color: var(--set-muted); font: 600 .78rem/1.2 inherit; cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease; }
+[data-style-category-tab]:hover { border-color: color-mix(in srgb, var(--set-accent) 60%, transparent); color: var(--set-text); }
+[data-style-category-tab][aria-selected="true"] { border-color: var(--set-accent); background: color-mix(in srgb, var(--set-accent) 18%, transparent); color: var(--set-accent); }
 [data-sound-empty] { display: grid; gap: .6rem; padding: 1.1rem 1rem; border: 1px dashed var(--set-border); border-radius: .75rem; text-align: center; justify-items: center; }
 [data-sound-empty] svg { width: 1.8rem; height: 1.8rem; color: var(--set-accent); }
 [data-sound-empty] p, [data-sound-counts] { font-weight: 600; }
@@ -58742,6 +58759,7 @@ class VisualNovelSettingsPanel {
   tooltipSettingsPanel;
   presentationRules;
   templateEditor;
+  styleCategoryFilter = "all";
   constructor(options) {
     this.options = options;
     this.storage = options.setupStorage === undefined ? safeStorage() : options.setupStorage;
@@ -58828,6 +58846,9 @@ class VisualNovelSettingsPanel {
     const sharedStyle = group("Shared style", `
               <div data-field ${find("Prompt presets", "preset save delete positive negative")}>
                 <span>Preset</span>
+                <div data-style-category-tabs role="tablist" aria-label="Filter built-in styles by category">
+                  ${STYLE_CATEGORY_TABS.map((tab, idx) => `<button type="button" role="tab" data-style-category-tab="${tab.id}" aria-selected="${idx === 0 ? "true" : "false"}">${escapeHtml2(tab.label)}</button>`).join("")}
+                </div>
                 <div data-preset-row>
                   <input type="hidden" name="selectedSharedStyleId"><select name="promptPresetSelect" aria-label="Prompt preset"><option value="">Custom (no preset)</option></select>
                   <input name="promptPresetName" type="text" placeholder="Preset name" aria-label="Preset name" />
@@ -60232,6 +60253,18 @@ class VisualNovelSettingsPanel {
     });
     const presetSelect = this.control("promptPresetSelect");
     const presetName = this.control("promptPresetName");
+    this.root.querySelectorAll("[data-style-category-tab]").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const next = tab.dataset.styleCategoryTab ?? "all";
+        if (this.styleCategoryFilter === next)
+          return;
+        this.styleCategoryFilter = next;
+        this.root.querySelectorAll("[data-style-category-tab]").forEach((btn) => {
+          btn.setAttribute("aria-selected", String(btn.dataset.styleCategoryTab === next));
+        });
+        this.renderPromptPresetOptions(presetSelect.value);
+      });
+    });
     presetSelect.addEventListener("change", () => {
       this.control("selectedSharedStyleId").value = presetSelect.value;
       this.markDraft("selectedSharedStyleId");
@@ -61750,9 +61783,10 @@ ${override || MASTER_LORE_REFERENCE_PROMPT}`;
   renderPromptPresetOptions(selectedId) {
     const select = this.control("promptPresetSelect");
     const previousSelection = select.value;
+    const filteredBuiltins = this.styleCategoryFilter === "all" ? BUILTIN_SHARED_STYLES : BUILTIN_SHARED_STYLES.filter((preset) => preset.category === this.styleCategoryFilter || preset.category === "neutral" || preset.id === selectedId);
     const options = [
       { value: "", label: "Custom (no preset)" },
-      ...BUILTIN_SHARED_STYLES.map((preset) => ({ value: preset.id, label: `Built-in: ${preset.name}` })),
+      ...filteredBuiltins.map((preset) => ({ value: preset.id, label: `Built-in: ${preset.name}` })),
       ...this.promptPresets.map((preset) => ({ value: preset.id, label: preset.name }))
     ];
     select.replaceChildren(...options.map((item) => {
@@ -67145,7 +67179,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.40-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.41-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;

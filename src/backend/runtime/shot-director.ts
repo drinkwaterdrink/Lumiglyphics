@@ -21,6 +21,8 @@ export interface ShotDirectorInput {
   template?: ImageTemplate | undefined;
   cue?: VisualCue | undefined;
   previousShot?: ImageShotSpec | undefined;
+  /** Optional recent shots (oldest -> newest) for multi-turn Auto-Framing Rhythm anti-repetition. */
+  recentShots?: readonly ImageShotSpec[] | undefined;
   shotTransitionMode?: 'same-picture' | 'cross-beat' | 'reframe' | undefined;
   manualOverrides?: Partial<ImageShotSpec['camera'] & {
     intent?: ShotIntent;
@@ -193,6 +195,7 @@ export function resolveShotSpec(input: ShotDirectorInput): ImageShotSpec {
     template,
     cue,
     previousShot,
+    recentShots,
     shotTransitionMode = 'same-picture',
     manualOverrides = {},
     styleDNA,
@@ -395,30 +398,61 @@ export function resolveShotSpec(input: ShotDirectorInput): ImageShotSpec {
       }
     }
 
-    // Shot Continuity & Cross-Beat / Reframe Choreography
-    if (previousShot) {
+    // Shot Continuity, Auto-Framing Rhythm & Cross-Beat / Reframe Choreography
+    const shotHistory: ImageShotSpec[] = [
+      ...(recentShots ?? []),
+      ...(previousShot ? [previousShot] : []),
+    ];
+    const lastShot = shotHistory[shotHistory.length - 1];
+    if (lastShot) {
       if (shotTransitionMode === 'reframe') {
-        lens = previousShot.camera.lens;
-        depthOfField = previousShot.camera.depthOfField;
-        if (previousShot.camera.angle === 'eye-level') angle = 'three-quarter';
-        else if (previousShot.camera.angle === 'three-quarter') angle = 'profile';
+        lens = lastShot.camera.lens;
+        depthOfField = lastShot.camera.depthOfField;
+        if (lastShot.camera.angle === 'eye-level') angle = 'three-quarter';
+        else if (lastShot.camera.angle === 'three-quarter') angle = 'profile';
         else angle = 'eye-level';
-        if (previousShot.camera.shotSize === shotSize) {
+        if (lastShot.camera.shotSize === shotSize) {
           shotSize = shotSize === 'medium' ? 'medium-close-up' : shotSize === 'medium-close-up' ? 'close-up' : 'medium';
         }
       } else if (
         shotTransitionMode === 'cross-beat' ||
-        (revision === previousShot.revision && cue?.character && previousShot.intent === intent)
+        (revision === lastShot.revision && cue?.character && lastShot.intent === intent) ||
+        shotHistory.length >= 2
       ) {
         // Maintain consistent lens and depth across matching beats within the scene
-        lens = previousShot.camera.lens;
-        depthOfField = previousShot.camera.depthOfField;
-        if (previousShot.camera.shotSize === shotSize && previousShot.camera.angle === angle) {
-          angle = angle === 'eye-level' ? 'three-quarter' : 'eye-level';
-          if (shotSize === 'medium') shotSize = 'medium-close-up';
-          else if (shotSize === 'medium-close-up' && shotTransitionMode === 'cross-beat') shotSize = 'medium';
-        } else if (shotTransitionMode === 'cross-beat' && previousShot.camera.angle === angle) {
-          angle = angle === 'eye-level' ? 'three-quarter' : 'eye-level';
+        if (shotTransitionMode === 'cross-beat' || (revision === lastShot.revision && cue?.character && lastShot.intent === intent)) {
+          lens = lastShot.camera.lens;
+          depthOfField = lastShot.camera.depthOfField;
+        }
+        // Auto-Framing Rhythm: prevent consecutive portraits/beats from repeating the same shot size or angle
+        const recentSizes = new Set(shotHistory.slice(-2).map(s => s.camera.shotSize));
+        const recentAngles = new Set(shotHistory.slice(-2).map(s => s.camera.angle));
+        const sizeCycle: readonly ShotSize[] =
+          intent === 'environment' || intent === 'establishing' || intent === 'ensemble'
+            ? ['wide', 'medium-wide', 'establishing']
+            : intent === 'action' || intent === 'confrontation' || intent === 'two-shot'
+              ? ['medium-wide', 'medium', 'full-body', 'medium-close-up']
+              : intent === 'detail'
+                ? ['close-up', 'macro', 'medium-close-up']
+                : ['medium', 'medium-close-up', 'close-up', 'medium-wide'];
+        const angleCycle: readonly CameraAngle[] =
+          intent === 'dialogue' || intent === 'two-shot' || intent === 'confrontation'
+            ? ['three-quarter', 'over-the-shoulder', 'eye-level', 'low-angle']
+            : intent === 'environment' || intent === 'establishing' || intent === 'ensemble'
+              ? ['eye-level', 'high-angle', 'three-quarter']
+              : ['three-quarter', 'eye-level', 'profile'];
+
+        if (!cue?.shotHint?.preferredShotSize && (lastShot.camera.shotSize === shotSize || (shotHistory.length >= 2 && recentSizes.size === 1 && recentSizes.has(shotSize)))) {
+          const freshSize =
+            sizeCycle.find((candidate, i) => !recentSizes.has(candidate) && ((seed + i) >= 0)) ??
+            sizeCycle.find(candidate => candidate !== lastShot.camera.shotSize);
+          if (freshSize) shotSize = freshSize;
+        }
+        if (!cue?.shotHint?.preferredAngle && lastShot.camera.angle === angle) {
+          const freshAngle =
+            angleCycle.find(candidate => !recentAngles.has(candidate)) ??
+            angleCycle.find(candidate => candidate !== lastShot.camera.angle);
+          if (freshAngle) angle = freshAngle;
         }
       }
     }

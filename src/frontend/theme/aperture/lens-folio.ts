@@ -265,12 +265,12 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
 }
 
 :where([data-vn-root]) [data-vn-dialogue] {
-  border: 1px solid color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 28%, var(--aperture-dialogue-border, var(--vn-dialogue-border, rgba(255, 255, 255, 0.16))));
+  border: 1px solid color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 38%, var(--aperture-dialogue-border, var(--vn-dialogue-border, rgba(255, 255, 255, 0.16))));
   border-radius: min(var(--vn-shell-radius, 20px), 22px);
   background: var(--aperture-dialogue-bg, var(--vn-dialogue-bg, rgba(8, 14, 22, var(--caption-opacity, 0.84))));
   -webkit-backdrop-filter: blur(var(--caption-blur, 18px));
   backdrop-filter: blur(var(--caption-blur, 18px));
-  box-shadow: var(--vn-dialogue-shadow, 0 18px 46px rgba(0, 0, 0, 0.45)), 0 4px 28px var(--vn-atmosphere-glow, rgba(0, 0, 0, 0.32)), inset 0 1px 0 color-mix(in srgb, var(--vn-scene-rim-tint, #ffffff) 32%, rgba(255, 255, 255, 0.22));
+  box-shadow: var(--vn-dialogue-shadow, 0 18px 46px rgba(0, 0, 0, 0.45)), 0 4px 28px var(--vn-atmosphere-glow, rgba(0, 0, 0, 0.32)), 0 0 22px color-mix(in srgb, var(--vn-scene-rim-tint, transparent) 16%, transparent), inset 0 1px 0 color-mix(in srgb, var(--vn-scene-rim-tint, #ffffff) 42%, rgba(255, 255, 255, 0.22));
 }
 
 /* Draggable Top Resize Grip — narrow centered handle so it never blocks top-right Play/Hide tools */
@@ -310,7 +310,8 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   width: 32px !important;
   height: 3px !important;
   border-radius: var(--vn-scrubber-radius, 999px) !important;
-  background: color-mix(in srgb, var(--aperture-accent, #c4b5fd) 48%, transparent) !important;
+  background: color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 56%, transparent) !important;
+  transition: background-color 0.4s ease;
 }
 
 /* Dialogue Header (Speaker Avatar, Speaker Name, Location Pin & Scene, Play/Hide Pill) */
@@ -327,8 +328,9 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   margin-top: 0 !important;
   margin-bottom: 2px !important;
   padding-bottom: 6px !important;
-  border-bottom: 1px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) 14%, rgba(255, 255, 255, 0.08)) !important;
+  border-bottom: 1px solid color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 24%, rgba(255, 255, 255, 0.08)) !important;
   flex: none !important;
+  transition: border-color 0.4s ease;
 }
 
 .caption-head .speaker {
@@ -353,12 +355,13 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   display: inline-grid !important;
   place-items: center !important;
   cursor: pointer !important;
-  background: color-mix(in srgb, var(--aperture-accent, #c4b5fd) 18%, var(--vn-shell-panel, rgba(15, 23, 42, 0.85))) !important;
-  border: 1.5px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) 68%, var(--vn-shell-border-strong, rgba(255, 255, 255, 0.45))) !important;
-  box-shadow: 0 0 12px color-mix(in srgb, var(--aperture-accent, #c4b5fd) 34%, transparent) !important;
-  color: var(--aperture-accent, #c4b5fd) !important;
+  background: color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 18%, var(--vn-shell-panel, rgba(15, 23, 42, 0.85))) !important;
+  border: 1.5px solid color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 68%, var(--vn-shell-border-strong, rgba(255, 255, 255, 0.45))) !important;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 34%, transparent) !important;
+  color: var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) !important;
   font-size: 13px !important;
   font-weight: 750 !important;
+  transition: border-color 0.4s ease, box-shadow 0.4s ease, color 0.4s ease;
 }
 
 [data-vn-speaker-avatar]::after {
@@ -402,9 +405,11 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   border: 0 !important;
   font-size: 13.5px !important;
   font-weight: 700 !important;
-  color: var(--aperture-text, #f8fafc) !important;
+  color: color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-text, #f8fafc)) 22%, var(--aperture-text, #f8fafc)) !important;
+  text-shadow: 0 0 12px color-mix(in srgb, var(--vn-scene-rim-tint, transparent) 28%, transparent);
   letter-spacing: 0.01em !important;
   text-transform: none !important;
+  transition: color 0.4s ease, text-shadow 0.4s ease;
 }
 
 .caption-head .caption-split {

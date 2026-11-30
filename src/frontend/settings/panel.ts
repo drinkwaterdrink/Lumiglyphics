@@ -25,7 +25,7 @@ import { IMAGE_OUTPUT_RATIOS, normalizeImageOutputRatio } from "../../shared/ima
 import { isFluxKleinModel } from "../../shared/image-model-output.js";
 import { ContextSourcesPanel } from './context-sources.js';
 import type { ContextSourceReport } from '../../shared/context-sources.js';
-import { BUILTIN_SHARED_STYLES, applySharedStyle, restoredSharedStyleId } from "../../shared/image-styles.js";
+import { BUILTIN_SHARED_STYLES, STYLE_CATEGORY_TABS, applySharedStyle, restoredSharedStyleId } from "../../shared/image-styles.js";
 import { ImageTemplateEditor } from "./image-templates.js";
 import { normalizeReaderPreferences, type ReaderPreferences } from "../../shared/reader-preferences.js";
 import { THEME_PALETTE_SPECS } from "../theme/palette-tokens.js";
@@ -360,6 +360,10 @@ label[data-check] small { margin-top: .1rem; }
 
 [data-preset-row] { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto auto; gap: .5rem; align-items: center; }
 [data-preset-row] button { white-space: nowrap; }
+[data-style-category-tabs] { display: flex; flex-wrap: wrap; gap: .38rem; margin-bottom: .45rem; }
+[data-style-category-tab] { min-height: 2rem; padding: .24rem .68rem; border: 1px solid var(--set-border); border-radius: 999px; background: transparent; color: var(--set-muted); font: 600 .78rem/1.2 inherit; cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease; }
+[data-style-category-tab]:hover { border-color: color-mix(in srgb, var(--set-accent) 60%, transparent); color: var(--set-text); }
+[data-style-category-tab][aria-selected="true"] { border-color: var(--set-accent); background: color-mix(in srgb, var(--set-accent) 18%, transparent); color: var(--set-accent); }
 [data-sound-empty] { display: grid; gap: .6rem; padding: 1.1rem 1rem; border: 1px dashed var(--set-border); border-radius: .75rem; text-align: center; justify-items: center; }
 [data-sound-empty] svg { width: 1.8rem; height: 1.8rem; color: var(--set-accent); }
 [data-sound-empty] p, [data-sound-counts] { font-weight: 600; }
@@ -536,6 +540,7 @@ export class VisualNovelSettingsPanel {
   private tooltipSettingsPanel!: TooltipSettingsPanel;
   private presentationRules!: PresentationRulesPanel;
   private templateEditor!: ImageTemplateEditor;
+  private styleCategoryFilter: "all" | "anime" | "painterly" | "photo" | "cinema" = "all";
 
   constructor(options: SettingsPanelOptions) {
     this.options = options;
@@ -622,6 +627,9 @@ export class VisualNovelSettingsPanel {
     const sharedStyle = group("Shared style", `
               <div data-field ${find("Prompt presets", "preset save delete positive negative")}>
                 <span>Preset</span>
+                <div data-style-category-tabs role="tablist" aria-label="Filter built-in styles by category">
+                  ${STYLE_CATEGORY_TABS.map((tab, idx) => `<button type="button" role="tab" data-style-category-tab="${tab.id}" aria-selected="${idx === 0 ? "true" : "false"}">${esc(tab.label)}</button>`).join("")}
+                </div>
                 <div data-preset-row>
                   <input type="hidden" name="selectedSharedStyleId"><select name="promptPresetSelect" aria-label="Prompt preset"><option value="">Custom (no preset)</option></select>
                   <input name="promptPresetName" type="text" placeholder="Preset name" aria-label="Preset name" />
@@ -1908,6 +1916,17 @@ export class VisualNovelSettingsPanel {
     // Prompt presets keep their immediate save: they are a small library, not a draft.
     const presetSelect = this.control<HTMLSelectElement>("promptPresetSelect");
     const presetName = this.control<HTMLInputElement>("promptPresetName");
+    this.root.querySelectorAll<HTMLButtonElement>("[data-style-category-tab]").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const next = (tab.dataset.styleCategoryTab ?? "all") as typeof this.styleCategoryFilter;
+        if (this.styleCategoryFilter === next) return;
+        this.styleCategoryFilter = next;
+        this.root.querySelectorAll<HTMLButtonElement>("[data-style-category-tab]").forEach((btn) => {
+          btn.setAttribute("aria-selected", String(btn.dataset.styleCategoryTab === next));
+        });
+        this.renderPromptPresetOptions(presetSelect.value);
+      });
+    });
     presetSelect.addEventListener("change", () => {
       this.control<HTMLInputElement>("selectedSharedStyleId").value=presetSelect.value;
       this.markDraft("selectedSharedStyleId");
@@ -3303,9 +3322,14 @@ export class VisualNovelSettingsPanel {
   private renderPromptPresetOptions(selectedId: string): void {
     const select = this.control<HTMLSelectElement>("promptPresetSelect");
     const previousSelection=select.value;
+    const filteredBuiltins = this.styleCategoryFilter === "all"
+      ? BUILTIN_SHARED_STYLES
+      : BUILTIN_SHARED_STYLES.filter(
+        (preset) => preset.category === this.styleCategoryFilter || preset.category === "neutral" || preset.id === selectedId,
+      );
     const options = [
       { value: "", label: "Custom (no preset)" },
-      ...BUILTIN_SHARED_STYLES.map(preset => ({ value: preset.id, label: `Built-in: ${preset.name}` })),
+      ...filteredBuiltins.map(preset => ({ value: preset.id, label: `Built-in: ${preset.name}` })),
       ...this.promptPresets.map((preset) => ({ value: preset.id, label: preset.name })),
     ];
     select.replaceChildren(...options.map((item) => {

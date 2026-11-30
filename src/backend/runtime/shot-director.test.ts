@@ -771,3 +771,53 @@ test('Wave A cinema angles, lenses, and 3 new StyleDNA presets resolve cleanly',
   }
   expect(BUILTIN_STYLE_DNA['builtin-style:disposable-90s']?.lightingOverlay?.intentional).toBe(true);
 });
+
+test('Wave C Auto-Framing Rhythm varies consecutive beats while honoring explicit hints', async () => {
+  const outputPlan = resolveImageOutputPlan({ requestedRatio: '16:9' });
+  const brief = createMockBrief({ action: 'She listens quietly by the window' });
+  const cue = createMockCue({ character: 'Mira' });
+  const shot1 = resolveShotSpec({ brief, outputPlan, cue, revision: 0 });
+  const shot2 = resolveShotSpec({
+    brief,
+    outputPlan,
+    cue,
+    previousShot: shot1,
+    shotTransitionMode: 'cross-beat',
+    revision: 0,
+  });
+  expect(shot2.camera.shotSize !== shot1.camera.shotSize || shot2.camera.angle !== shot1.camera.angle).toBe(true);
+  const shot3 = resolveShotSpec({
+    brief,
+    outputPlan,
+    cue,
+    recentShots: [shot1, shot2],
+    shotTransitionMode: 'cross-beat',
+    revision: 0,
+  });
+  expect(new Set([shot1.camera.shotSize, shot2.camera.shotSize, shot3.camera.shotSize]).size).toBeGreaterThanOrEqual(2);
+
+  // Explicit planner hint still wins over Auto-Framing Rhythm
+  const locked = resolveShotSpec({
+    brief,
+    outputPlan,
+    cue: createMockCue({ character: 'Mira', shotHint: { preferredShotSize: shot1.camera.shotSize, preferredAngle: shot1.camera.angle } }),
+    previousShot: shot1,
+    shotTransitionMode: 'cross-beat',
+    revision: 0,
+  });
+  expect(locked.camera.shotSize).toBe(shot1.camera.shotSize);
+  expect(locked.camera.angle).toBe(shot1.camera.angle);
+});
+
+test('Wave C style categories cover every built-in style and stage accent uses rim tint', async () => {
+  const { BUILTIN_SHARED_STYLES, STYLE_CATEGORY_TABS } = await import('../../shared/image-styles.js');
+  const { APERTURE_CSS_LENS_FOLIO } = await import('../../frontend/theme/aperture/lens-folio.js');
+  const tabIds = new Set<string>(STYLE_CATEGORY_TABS.map(t => t.id));
+  for (const style of BUILTIN_SHARED_STYLES) {
+    expect(style.category === 'neutral' || tabIds.has(style.category)).toBe(true);
+  }
+  expect(BUILTIN_SHARED_STYLES.find(s => s.id === 'builtin-style:watercolor')?.positive).toContain('cold-pressed cotton paper');
+  expect(BUILTIN_SHARED_STYLES.find(s => s.id === 'builtin-style:painterly')?.positive).toContain('alla prima');
+  expect(APERTURE_CSS_LENS_FOLIO).toContain('--vn-scene-rim-tint');
+  expect(APERTURE_CSS_LENS_FOLIO).toContain('.caption-head [data-vn-speaker]');
+});
