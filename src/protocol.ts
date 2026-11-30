@@ -75,6 +75,11 @@ export const PreviewTextFilterRequestSchema = z.object({
   ignoredTags: z.string().max(4096),
   displayRegexRules: z.string().max(32768),
 }).strict();
+export const SuggestTextFilterRequestSchema = z.object({
+  type: z.literal("vn_suggest_text_filter"),
+  chatId: z.string().min(1).max(256),
+  requestId: z.string().min(1).max(160),
+}).strict();
 export const GenerateDocumentImageRequestSchema = z.object({
   type: z.literal("vn_generate_document_image"),
   chatId: z.string().min(1).max(200),
@@ -99,6 +104,7 @@ export type FrontendRequest =
   | z.infer<typeof RetrySidecarChannelRequestSchema>
   | z.infer<typeof CleanupChatLoreRequestSchema>
   | z.infer<typeof PreviewTextFilterRequestSchema>
+  | z.infer<typeof SuggestTextFilterRequestSchema>
   | GenerateDocumentImageRequest
   | z.infer<typeof CastGalleryRequestSchema>
   | z.infer<typeof CastArtRequestSchema>
@@ -376,6 +382,7 @@ export type BackendResponse =
       error?: string;
       requestId?: string;
     }
+| { type: "vn_text_filter_suggestion"; chatId: string; requestId: string; ignoredTags: string[]; displayRegexRules: string[]; rationale: string; error?: string }
 | { type: "vn_error"; chatId?: string; requestId?:string; operation: string; error: string };
 
 export function isFrontendRequest(value: unknown): value is FrontendRequest {
@@ -402,6 +409,7 @@ export function isFrontendRequest(value: unknown): value is FrontendRequest {
   if ((value as {type?:unknown}).type === "vn_retry_sidecar_channel") return RetrySidecarChannelRequestSchema.safeParse(value).success;
   if ((value as {type?:unknown}).type === "vn_cleanup_chat_lore") return CleanupChatLoreRequestSchema.safeParse(value).success;
   if ((value as {type?:unknown}).type === "vn_preview_text_filter") return PreviewTextFilterRequestSchema.safeParse(value).success;
+  if ((value as {type?:unknown}).type === "vn_suggest_text_filter") return SuggestTextFilterRequestSchema.safeParse(value).success;
   if ((value as {type?:unknown}).type === "vn_generate_document_image") return GenerateDocumentImageRequestSchema.safeParse(value).success;
   if ((value as { type?: unknown }).type === "vn_get_turn_snapshot") return z.object({ type: z.literal("vn_get_turn_snapshot"), chatId: z.string().min(1).max(128), messageId: z.string().min(1).max(128), swipeId: z.number().int().min(0).optional(), requestId: z.string().min(1).max(128).optional() }).strict().safeParse(value).success;
   if ((value as { type?: unknown }).type === "vn_submit" && "choiceScope" in value) {

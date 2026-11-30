@@ -1,8 +1,7 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
-const build=await Bun.build({entrypoints:['scripts/host-lifecycle-fixture.ts'],target:'browser'});
-assert.ok(build.success,String(build.logs));const bundle=await build.outputs[0]!.text();
-const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:request=>new URL(request.url).pathname==='/fixture.js'?new Response(bundle,{headers:{'Content-Type':'application/javascript'}}):new Response('<html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0"><script type="module" src="/fixture.js"></script></body></html>',{headers:{'Content-Type':'text/html'}})});
+import {browserFixtureServer} from './browser-fixture-server.ts';
+const server=await browserFixtureServer('scripts/host-lifecycle-fixture.ts');
 const browser=await chromium.launch({headless:true});
 try{
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});const errors:string[]=[];
@@ -31,4 +30,4 @@ try{
  assert.match(await surface.locator('small').innerText(),/still being prepared/,'retry restores the preparation status');
  await page.evaluate(()=>(window as any).hostFixture.open());assert.equal(await surface.isVisible(),false,'closing the reader clears temporary prose');
  assert.deepEqual(errors,[]);console.log('Preparation preview: safe preset text, native touch controls, no read acknowledgment, exact-source cursor transfer, final/closed/old-session rejection passed.');
-}finally{await browser.close();server.stop(true);}
+}finally{await browser.close();await server.stop();}

@@ -1,10 +1,9 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
-import {THEME_PRESET_IDS} from '../src/config.js';
-const build=await Bun.build({entrypoints:['scripts/reader-first-browser-fixture.ts'],target:'browser'});
-assert.ok(build.success);const bundle=await build.outputs[0]!.text();
-const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:r=>new URL(r.url).pathname==='/fixture.js'?new Response(bundle,{headers:{'Content-Type':'application/javascript'}}):new Response('<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0"><script type="module" src="/fixture.js"></script></body></html>',{headers:{'Content-Type':'text/html'}})});
+import {THEME_PRESET_IDS} from '../src/shared/theme-preset-ids.ts';
+import {browserFixtureServer} from './browser-fixture-server.ts';
+const server=await browserFixtureServer('scripts/reader-first-browser-fixture.ts');
 await mkdir(".cache/dossiers",{recursive:true});
 const browser=await chromium.launch({headless:true});
 try {
@@ -94,4 +93,4 @@ try {
   await page.close();
  }
  console.log('Scene actions, composer gates, stale guards and themed error dismissal passed.');
-} finally {await browser.close();server.stop(true);}
+} finally {await browser.close();await server.stop();}

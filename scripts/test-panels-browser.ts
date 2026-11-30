@@ -1,11 +1,9 @@
 import { chromium, type Browser } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
+import { browserFixtureServer } from "./browser-fixture-server.ts";
 
-const build = await Bun.build({ entrypoints: ["scripts/panel-browser-fixture.ts"], target: "browser" });
-if (!build.success) throw new Error(String(build.logs));
-const bundle = await build.outputs[0]!.text();
-const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => new URL(request.url).pathname === "/fixture.js" ? new Response(bundle, { headers: { "Content-Type": "application/javascript" } }) : new Response('<html><body style="margin:0"><script type="module" src="/fixture.js"></script></body></html>', { headers: { "Content-Type": "text/html" } }) });
+const server = await browserFixtureServer("scripts/panel-browser-fixture.ts");
 let browser: Browser | undefined;
 try {
   browser = await chromium.launch({ headless: true });
@@ -143,4 +141,4 @@ try {
   assert.ok(controlsBounds && speakerBounds && controlsBounds.y + controlsBounds.height <= speakerBounds.y, "mobile controls do not cover the nameplate");
   await page.screenshot({ path: ".cache/navigation-mobile.png" });
   console.log("Browser checks passed: backward navigation, read-only skip, playback pause; basic/advanced disclosure, hidden-value preservation, validation recovery, mobile settings; reveal timing, CSS checkbox, script and network isolation, keyboard movement, mobile bounds, swipe/chat isolation, worker timeout.");
-} finally { await browser?.close(); server.stop(); }
+} finally { await browser?.close(); await server.stop(); }

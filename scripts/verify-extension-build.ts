@@ -9,7 +9,7 @@ assert.equal(manifest.identifier, "lumiglyphics");
 assert.equal(manifest.github, "https://github.com/drinkwaterdrink/Lumiglyphics");
 assert.equal(manifest.homepage, "https://github.com/drinkwaterdrink/Lumiglyphics#readme");
 assert.equal(manifest.version, JSON.parse(readFileSync("package.json", "utf8")).version);
-for (const entry of [manifest.entry_backend, manifest.entry_frontend]) assert.ok(existsSync(entry), `Missing entry ${entry}`);
+for (const entry of [manifest.entry_backend, manifest.entry_frontend, "demo/demo.js"]) assert.ok(existsSync(entry), `Missing entry ${entry}`);
 const validatorVersion=JSON.parse(readFileSync('package.json','utf8')).dependencies.zod;
 assert.match(validatorVersion,/^\d+\.\d+\.\d+$/,'Pin the runtime validator to an exact tested version.');
 assert.equal(JSON.parse(readFileSync('node_modules/zod/package.json','utf8')).version,validatorVersion,'Installed validator differs from the release pin.');
@@ -35,7 +35,7 @@ assert.ok(!base64Decode || declaredCapabilities.includes("base64_decode"),
   "Backend bundles base64 decoding; declare base64_decode in spindle.json");
 const evidence = {
   checkedAt: new Date().toISOString(), identifier: manifest.identifier, version: manifest.version,
-  entries: [manifest.entry_backend, manifest.entry_frontend].map((entry: string) => { const data = readFileSync(entry); return { entry, bytes: data.length, sha256: createHash("sha256").update(data).digest("hex") }; }),
+  entries: [manifest.entry_backend, manifest.entry_frontend, "demo/demo.js"].map((entry: string) => { const data = readFileSync(entry); return { entry, bytes: data.length, sha256: createHash("sha256").update(data).digest("hex") }; }),
   localStaticPatterns: { checked: Object.keys(patterns), matches },
   capabilities: { declared: declaredCapabilities, base64Decode },
   limitation: "Local text checks only; not the host install-time scanner or a live Lumiverse runtime test.",

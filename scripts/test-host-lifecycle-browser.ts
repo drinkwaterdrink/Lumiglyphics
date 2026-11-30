@@ -116,7 +116,8 @@ try{
   }, { pictures, draft });
   const openDirector = async () => {
     await page.locator('[data-aperture-open]').click();
-    await page.locator('[data-action="quick-director"]').click();
+    await page.locator('[data-action="quick-tuner"]').click();
+    await page.getByRole('dialog', { name: 'Quick Look and Audio Tuner' }).getByRole('button', { name: 'Steer Scene' }).click();
   };
   const director = page.getByRole('dialog', { name: 'Quick Director' });
   const preparations = () => page.evaluate(() => (window as any).hostFixture.sent.filter((m: any) => m.type === 'vn_prepare_image'));

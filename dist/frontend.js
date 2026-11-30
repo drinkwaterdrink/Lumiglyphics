@@ -25790,6 +25790,11 @@ var PreviewTextFilterRequestSchema = exports_external.object({
   ignoredTags: exports_external.string().max(4096),
   displayRegexRules: exports_external.string().max(32768)
 }).strict();
+var SuggestTextFilterRequestSchema = exports_external.object({
+  type: exports_external.literal("vn_suggest_text_filter"),
+  chatId: exports_external.string().min(1).max(256),
+  requestId: exports_external.string().min(1).max(160)
+}).strict();
 var GenerateDocumentImageRequestSchema = exports_external.object({
   type: exports_external.literal("vn_generate_document_image"),
   chatId: exports_external.string().min(1).max(200),
@@ -30758,8 +30763,7 @@ class ReaderWorkspace {
           <button type="button" data-aperture-route="settings" class="aperture-link"><span class="number">06</span><span>Settings</span>${APERTURE_ICONS.settings}</button>
           <button type="button" data-aperture-route="workspace" class="aperture-link"><span class="number">07</span><span>Workspace</span>${APERTURE_ICONS.layers}</button>
           <button type="button" data-action="cast-toggle" class="aperture-link" style="min-height:44px"><span class="number">08</span><span>Toggle cast portraits</span>${APERTURE_ICONS.cast}</button>
-          <button type="button" data-action="quick-tuner" class="aperture-link" style="min-height:44px"><span class="number">09</span><span>Quick Look &amp; Audio</span>${APERTURE_ICONS.settings}</button>
-          <button type="button" data-action="quick-director" class="aperture-link" style="min-height:44px"><span class="number">10</span><span>Director: Steer Scene</span>${APERTURE_ICONS.image}</button>
+          <button type="button" data-action="quick-tuner" class="aperture-link" style="min-height:44px"><span class="number">09</span><span>Scene &amp; Look</span>${APERTURE_ICONS.settings}</button>
           <button type="button" data-aperture-route="chat" class="aperture-link"><span class="number">→</span><span>Back to Lumiverse chat</span>${APERTURE_ICONS.chat}</button>
         </div>
         <div class="aperture-foot"><span data-aperture-chapter>CURRENT SCENE</span><span>EVERY DETAIL HAS A PLACE</span></div>
@@ -45927,13 +45931,7 @@ var DEFAULT_SPEECH_SETTINGS = {
   deliveryAllProviders: false
 };
 
-// src/config.ts
-var SCENE_IMAGE_FITS = ["cover", "contain", "fill", "none", "scale-down"];
-var EFFECT_INTENSITIES = ["off", "gentle", "full"];
-var TEXT_EFFECT_MODES = ["animated", "static", "off"];
-var REFERENCE_SOURCES = ["captured", "card"];
-var TEXT_SCALE_MIN = 0.8;
-var TEXT_SCALE_MAX = 1.6;
+// src/shared/theme-preset-ids.ts
 var THEME_PRESET_IDS = [
   "lumiverse",
   "golden-hour",
@@ -45946,6 +45944,14 @@ var THEME_PRESET_IDS = [
   "neon-rain",
   "obsidian-reliquary"
 ];
+
+// src/config.ts
+var SCENE_IMAGE_FITS = ["cover", "contain", "fill", "none", "scale-down"];
+var EFFECT_INTENSITIES = ["off", "gentle", "full"];
+var TEXT_EFFECT_MODES = ["animated", "static", "off"];
+var REFERENCE_SOURCES = ["captured", "card"];
+var TEXT_SCALE_MIN = 0.8;
+var TEXT_SCALE_MAX = 1.6;
 var DEFAULT_CONFIG = {
   themePreset: "lumiverse",
   enabled: true,
@@ -52879,7 +52885,7 @@ class QuickTunerDrawer {
     head.className = "tuner-head";
     const title = document.createElement("span");
     title.className = "tuner-title";
-    title.textContent = "Quick Look & Audio";
+    title.textContent = "Scene & Look";
     this.closeBtn = document.createElement("button");
     this.closeBtn.type = "button";
     this.closeBtn.className = "tuner-close";
@@ -52887,6 +52893,25 @@ class QuickTunerDrawer {
     this.closeBtn.textContent = "×";
     this.closeBtn.addEventListener("click", () => this.close());
     head.append(title, this.closeBtn);
+    const tabs = document.createElement("div");
+    tabs.className = "tuner-presets";
+    tabs.setAttribute("role", "tablist");
+    const lookTab = document.createElement("button");
+    lookTab.type = "button";
+    lookTab.className = "tuner-pill";
+    lookTab.setAttribute("aria-pressed", "true");
+    lookTab.textContent = "Look & Audio";
+    const steerTab = document.createElement("button");
+    steerTab.type = "button";
+    steerTab.className = "tuner-pill";
+    steerTab.setAttribute("aria-pressed", "false");
+    steerTab.textContent = "Steer Scene";
+    steerTab.hidden = !this.options.onSwitchToDirector;
+    steerTab.addEventListener("click", () => {
+      this.close();
+      this.options.onSwitchToDirector?.();
+    });
+    tabs.append(lookTab, steerTab);
     const presetsWrap = document.createElement("div");
     presetsWrap.className = "tuner-presets";
     presetsWrap.setAttribute("role", "group");
@@ -52988,7 +53013,7 @@ class QuickTunerDrawer {
       this.options.onPatch({ readerPreferences: nextPrefs });
     });
     rimLabel.append(rimText, this.rimCheckbox);
-    sheet.append(head, presetsWrap, op.wrap, ts.wrap, amb.wrap, tts.wrap, rimLabel);
+    sheet.append(head, tabs, presetsWrap, op.wrap, ts.wrap, amb.wrap, tts.wrap, rimLabel);
     backdrop.appendChild(sheet);
     this.shadow.append(style, backdrop);
     options.mount.appendChild(this.host);
@@ -53498,7 +53523,7 @@ class QuickDirectorPopover {
     head.className = "dir-head";
     const title = document.createElement("span");
     title.className = "dir-title";
-    title.textContent = "Quick Director";
+    title.textContent = "Scene & Look";
     this.closeBtn = document.createElement("button");
     this.closeBtn.type = "button";
     this.closeBtn.className = "dir-close";
@@ -53506,6 +53531,25 @@ class QuickDirectorPopover {
     this.closeBtn.textContent = "×";
     this.closeBtn.addEventListener("click", () => this.close());
     head.append(title, this.closeBtn);
+    const tabs = document.createElement("div");
+    tabs.className = "dir-row";
+    tabs.setAttribute("role", "tablist");
+    const lookTab = document.createElement("button");
+    lookTab.type = "button";
+    lookTab.className = "dir-pill";
+    lookTab.setAttribute("aria-pressed", "false");
+    lookTab.textContent = "Look & Audio";
+    lookTab.hidden = !this.options.onSwitchToTuner;
+    lookTab.addEventListener("click", () => {
+      this.close(false);
+      this.options.onSwitchToTuner?.();
+    });
+    const steerTab = document.createElement("button");
+    steerTab.type = "button";
+    steerTab.className = "dir-pill";
+    steerTab.setAttribute("aria-pressed", "true");
+    steerTab.textContent = "Steer Scene";
+    tabs.append(lookTab, steerTab);
     const target2 = document.createElement("div");
     target2.className = "dir-target";
     this.picture = document.createElement("img");
@@ -53593,7 +53637,7 @@ class QuickDirectorPopover {
       this.options.onDirect(command);
     });
     this.controls.append(regenRow, shotGroup, relightGroup, outfitWrap, this.direction, this.prepareBtn);
-    sheet.append(head, target2, this.controls, this.openArtworkBtn);
+    sheet.append(head, tabs, target2, this.controls, this.openArtworkBtn);
     if (options.onRehearsalPreset) {
       this.rehearsal = new SceneRehearsal(options.onRehearsalPreset);
       sheet.append(this.rehearsal.element);
@@ -53886,7 +53930,7 @@ function renderAdvancedRoutes({ group, find, more, pageLink }) {
             <section data-workspace-page="filtering">${group("Text filtering", `
               <label data-field ${find("Ignored tags", "status inventory hide strip blocks filter")}><span>Ignored tags</span><input name="ignoredTags" type="text" placeholder="status, stats, system, inventory" /><small>Comma-separated tag names. Removes the whole matching block from dialogue and image planning.</small>${more("For example status, inventory, WORLD_VOICE. Multiline blocks are removed too. Recognized status blocks stay available as plain-text cards in Panels. The chat message is not edited.")}</label>
               <label data-field ${find("Display regex rules", "regex replace formatting dialogue pattern")}><span>Display regex rules</span><textarea name="displayRegexRules" spellcheck="false" placeholder="/§([^§]+)§/g => <em class=&quot;vn-transmission&quot;>$1</em>"></textarea><small>One rule per line: <code>/pattern/flags =&gt; replacement</code>. Dialogue formatting only.</small>${more("<code>pattern =&gt; replacement</code> also works. An empty replacement hides a match from dialogue, not from image planning. Only safe inline formatting renders here. For full HTML/SVG cards, open Panels in the novel view.")}</label>
-              <div data-actions><button type="button" data-try-text-filter>Try on this reply</button></div>
+              <div data-actions><button type="button" data-try-text-filter>Try on this reply</button><button type="button" data-suggest-text-filter>Suggest classification</button></div>
               <div data-text-filter-preview hidden aria-live="polite"></div>
             `, { id: "filtering", apply: true })}</section>
             <section data-workspace-page="parameters">${group("Models and parameters", `
@@ -58304,6 +58348,18 @@ class VisualNovelSettingsPanel {
         });
       });
     }
+    const suggestFilterBtn = this.root.querySelector("[data-suggest-text-filter]");
+    if (suggestFilterBtn) {
+      suggestFilterBtn.addEventListener("click", () => {
+        suggestFilterBtn.disabled = true;
+        const previewEl = this.root.querySelector("[data-text-filter-preview]");
+        if (previewEl) {
+          previewEl.hidden = false;
+          previewEl.textContent = "Analyzing latest reply for tags & formatting rules…";
+        }
+        this.options.onSuggestTextFilter?.();
+      });
+    }
     options.mount.append(this.host);
     this.form = this.root.querySelector("form");
     this.status = this.root.querySelector("[data-status]");
@@ -61029,6 +61085,67 @@ ${override || MASTER_LORE_REFERENCE_PROMPT}`;
       excerpt.textContent = block.excerpt;
       row.append(head, excerpt);
       el.append(row);
+    }
+    el.hidden = false;
+  }
+  setTextFilterSuggestion(result) {
+    const btn = this.root.querySelector("[data-suggest-text-filter]");
+    if (btn)
+      btn.disabled = false;
+    const el = this.root.querySelector("[data-text-filter-preview]");
+    if (!el)
+      return;
+    el.replaceChildren();
+    if (result.error) {
+      const errEl = document.createElement("p");
+      errEl.textContent = result.error;
+      errEl.style.cssText = "margin:6px 0;font-size:12px;color:var(--set-danger-ink);";
+      el.append(errEl);
+      el.hidden = false;
+      return;
+    }
+    const summaryEl = document.createElement("p");
+    summaryEl.textContent = result.rationale || "Suggested text-filtering rules:";
+    summaryEl.style.cssText = "margin:6px 0;font-size:12px;font-weight:600;";
+    el.append(summaryEl);
+    if (result.ignoredTags.length > 0) {
+      const tagsEl = document.createElement("p");
+      tagsEl.textContent = `Ignored tags: ${result.ignoredTags.join(", ")}`;
+      tagsEl.style.cssText = "margin:4px 0;font-size:12px;";
+      el.append(tagsEl);
+    }
+    if (result.displayRegexRules.length > 0) {
+      const pre = document.createElement("pre");
+      pre.textContent = result.displayRegexRules.join(`
+`);
+      pre.style.cssText = "margin:4px 0;padding:6px;font-size:11px;background:rgba(0,0,0,0.28);border-radius:4px;overflow:auto;";
+      el.append(pre);
+    }
+    if (result.ignoredTags.length > 0 || result.displayRegexRules.length > 0) {
+      const applyBtn = document.createElement("button");
+      applyBtn.type = "button";
+      applyBtn.dataset.applyFilterSuggestions = "";
+      applyBtn.textContent = "Apply suggestions to draft";
+      applyBtn.onclick = () => {
+        if (result.ignoredTags.length > 0) {
+          const input2 = this.control("ignoredTags");
+          const existing = input2.value.split(",").map((s) => s.trim()).filter(Boolean);
+          const merged = Array.from(new Set([...existing, ...result.ignoredTags]));
+          input2.value = merged.join(", ");
+          this.markDraft("ignoredTags");
+        }
+        if (result.displayRegexRules.length > 0) {
+          const area = this.control("displayRegexRules");
+          const existing = area.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+          const merged = Array.from(new Set([...existing, ...result.displayRegexRules]));
+          area.value = merged.join(`
+`);
+          this.markDraft("displayRegexRules");
+        }
+        applyBtn.textContent = "Applied to draft (click Apply to save)";
+        applyBtn.disabled = true;
+      };
+      el.append(applyBtn);
     }
     el.hidden = false;
   }
@@ -66601,7 +66718,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.36-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.37-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -79664,7 +79781,8 @@ function setupVisualNovelFrontend(baseContext) {
           speech?.setSettings(next.speech);
       }
       ctx.sendToBackend({ type: "vn_set_config", patch, chatId: chatId() });
-    }
+    },
+    onSwitchToDirector: () => onQuickDirectorEvent(new CustomEvent("lumiglyphics:quick-director"))
   });
   const onQuickTunerEvent = (event) => {
     const opener = event.detail?.opener ?? null;
@@ -79682,6 +79800,7 @@ function setupVisualNovelFrontend(baseContext) {
   };
   const directorOutfits = (source, jobId) => directorDnaChat === source.chatId ? stage.getDirectorOutfits(directorSubject(source, jobId)) : [];
   quickDirector = new QuickDirectorPopover({
+    onSwitchToTuner: () => onQuickTunerEvent(new CustomEvent("lumiglyphics:quick-tuner")),
     onRehearsalPreset: (command, finish) => {
       if (rehearsalWrite) {
         finish(undefined, "A preset save is still in progress.");
@@ -80265,6 +80384,11 @@ function setupVisualNovelFrontend(baseContext) {
       requestId: createUiId(),
       ignoredTags: draft.ignoredTags,
       displayRegexRules: draft.displayRegexRules
+    }),
+    onSuggestTextFilter: () => ctx.sendToBackend({
+      type: "vn_suggest_text_filter",
+      chatId: chatId(),
+      requestId: createUiId()
     }),
     onCleanupChatLore: () => ctx.sendToBackend({
       type: "vn_cleanup_chat_lore",
@@ -81123,6 +81247,12 @@ function setupVisualNovelFrontend(baseContext) {
     if (type === "vn_text_filter_preview" && message.type === "vn_text_filter_preview") {
       if (message.chatId === chatId()) {
         settingsPanel?.setTextFilterPreview(message);
+      }
+      return;
+    }
+    if (type === "vn_text_filter_suggestion" && message.type === "vn_text_filter_suggestion") {
+      if (message.chatId === chatId()) {
+        settingsPanel?.setTextFilterSuggestion(message);
       }
       return;
     }

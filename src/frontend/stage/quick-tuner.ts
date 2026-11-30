@@ -5,6 +5,7 @@ import { VN_SHELL_PRESET_TOKENS_CSS } from "../theme/palette-tokens.js";
 export type QuickTunerDrawerOptions = {
   mount: HTMLElement;
   onPatch: (patch: Partial<VisualNovelConfig>) => void;
+  onSwitchToDirector?: () => void;
 };
 
 const PRESET_SHORT_LABELS: Record<VisualNovelThemePreset, string> = {
@@ -210,7 +211,7 @@ export class QuickTunerDrawer {
     head.className = "tuner-head";
     const title = document.createElement("span");
     title.className = "tuner-title";
-    title.textContent = "Quick Look & Audio";
+    title.textContent = "Scene & Look";
     this.closeBtn = document.createElement("button");
     this.closeBtn.type = "button";
     this.closeBtn.className = "tuner-close";
@@ -218,6 +219,26 @@ export class QuickTunerDrawer {
     this.closeBtn.textContent = "×";
     this.closeBtn.addEventListener("click", () => this.close());
     head.append(title, this.closeBtn);
+
+    const tabs = document.createElement("div");
+    tabs.className = "tuner-presets";
+    tabs.setAttribute("role", "tablist");
+    const lookTab = document.createElement("button");
+    lookTab.type = "button";
+    lookTab.className = "tuner-pill";
+    lookTab.setAttribute("aria-pressed", "true");
+    lookTab.textContent = "Look & Audio";
+    const steerTab = document.createElement("button");
+    steerTab.type = "button";
+    steerTab.className = "tuner-pill";
+    steerTab.setAttribute("aria-pressed", "false");
+    steerTab.textContent = "Steer Scene";
+    steerTab.hidden = !this.options.onSwitchToDirector;
+    steerTab.addEventListener("click", () => {
+      this.close();
+      this.options.onSwitchToDirector?.();
+    });
+    tabs.append(lookTab, steerTab);
 
     const presetsWrap = document.createElement("div");
     presetsWrap.className = "tuner-presets";
@@ -321,7 +342,7 @@ export class QuickTunerDrawer {
     });
     rimLabel.append(rimText, this.rimCheckbox);
 
-    sheet.append(head, presetsWrap, op.wrap, ts.wrap, amb.wrap, tts.wrap, rimLabel);
+    sheet.append(head, tabs, presetsWrap, op.wrap, ts.wrap, amb.wrap, tts.wrap, rimLabel);
     backdrop.appendChild(sheet);
     this.shadow.append(style, backdrop);
     options.mount.appendChild(this.host);

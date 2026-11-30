@@ -60,18 +60,8 @@ export const TEXT_SCALE_MAX = 1.6;
  * settings wiring. They deliberately live here — not in the frontend `theme`
  * module — so the shared config never imports browser or frontend code.
  */
-export const THEME_PRESET_IDS = [
-  "lumiverse",
-  "golden-hour",
-  "boxed-console",
-  "paper-novel",
-  "midnight-noir",
-  "yamaku-classic",
-  "literature-club",
-  "astral-glass",
-  "neon-rain",
-  "obsidian-reliquary",
-] as const;
+import { THEME_PRESET_IDS } from "./shared/theme-preset-ids.js";
+export { THEME_PRESET_IDS };
 
 export type VisualNovelThemePreset = (typeof THEME_PRESET_IDS)[number];
 

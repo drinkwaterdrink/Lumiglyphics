@@ -19,3 +19,33 @@ export async function browserFixtureServer(entrypoint:string){
  await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  return {port:(server.address() as {port:number}).port,stop:()=>new Promise<void>((resolve,reject)=>{server.close(e=>e?reject(e):resolve());server.closeAllConnections();})};
 }
+
+export async function browserMultiFixtureServer(
+  jsRoutes: Record<string, string>,
+  htmlRoutes: Record<string, string> = {},
+) {
+  mkdirSync('.cache/browser-fixtures', { recursive: true });
+  const bundles = new Map<string, string>();
+  for (const [route, entrypoint] of Object.entries(jsRoutes)) {
+    const output = `.cache/browser-fixtures/${basename(entrypoint, '.ts')}-${randomUUID()}.js`;
+    execFileSync('bun', ['build', entrypoint, '--target', 'browser', '--outfile', output], { windowsHide: true, stdio: 'pipe', timeout: 60000 });
+    bundles.set(route, readFileSync(output, 'utf8'));
+  }
+  const defaultHtml = '<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0"><script type="module" src="/fixture.js"></script></body></html>';
+  const server = createServer((request, response) => {
+    const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
+    const js = bundles.get(pathname);
+    if (js !== undefined) {
+      response.setHeader('Content-Type', 'application/javascript');
+      response.end(js);
+      return;
+    }
+    response.setHeader('Content-Type', 'text/html');
+    response.end(htmlRoutes[pathname] ?? defaultHtml);
+  });
+  await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  return {
+    port: (server.address() as { port: number }).port,
+    stop: () => new Promise<void>((resolve, reject) => { server.close(e => e ? reject(e) : resolve()); server.closeAllConnections(); }),
+  };
+}

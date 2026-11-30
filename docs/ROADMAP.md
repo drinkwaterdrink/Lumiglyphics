@@ -20,6 +20,8 @@ The `0.2.35-beta.185` Wave 1 Council checkpoint (`Testing-(Antigravity)`) adds a
 
 The `0.2.36-beta.185` Wave 2 Council & Swipe Isolation checkpoint (`Testing-(Antigravity)`) adds swipe-branch isolation to `loadCharacterAppearance`, adds **Rescan & clean up dangling lore** (`vn_cleanup_chat_lore`) in Settings → Advanced → Reset and setup (preserving manual/locked entries), and delivers Wave 2 (`#7` TTS `deliveryTagSyntax` selector, `#10` live Sidecar prompt preview & conflict warning, `#12`/`#16` Art Studio 4-picture budget breakdown & per-dialect hints, `#14` Image Library → portrait maintenance link, `#19` verified outfit lock, `#20` 24h hiatus auto-expand catch-up, `#21` Quick Review Solo/Group shot toggle, and `A4` non-visual audio clause stripping in `formatSceneProse`).
 
+The `0.2.37-beta.185` Wave 3 Council checkpoint (`Testing-(Antigravity)`) completes the Review Council menu (`#15` opt-in `Suggest classification` in Text Filtering via `vn_suggest_text_filter`, `#13` unified `09 Scene & Look` sheet with `Look & Audio` / `Steer Scene` tabs, `#22` `demo/demo.js` freshness check in `verify-extension-build.ts`, and `#5` migrating 17 browser test scripts to `node --experimental-strip-types` with `src/shared/theme-preset-ids.ts`).
+
 1. Shipped in `0.2.12-beta.185`: Story DNA, autofill saves, speech consent, host lifecycle, and Director artwork targeting.
 2. Shipped in `0.2.13-beta.185`: source-grounded Sidecar and branch-aware story data.
 3. Shipped in `0.2.14-beta.185`: embedded Settings navigation, artwork lightbox focus, passage timeline and picker, camera intensity, presentation presets, and branch-aware bond banners.

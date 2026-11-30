@@ -1,7 +1,7 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
-const build=await Bun.build({entrypoints:['scripts/reading-browser-fixture.ts'],target:'browser'});assert.ok(build.success,String(build.logs));const bundle=await build.outputs[0]!.text();
-const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:r=>new URL(r.url).pathname==='/fixture.js'?new Response(bundle,{headers:{'Content-Type':'application/javascript'}}):new Response('<html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0"><script type="module" src="/fixture.js"></script></body></html>',{headers:{'Content-Type':'text/html'}})});
+import {browserFixtureServer} from './browser-fixture-server.ts';
+const server=await browserFixtureServer('scripts/reading-browser-fixture.ts');
 const browser=await chromium.launch({headless:true});
 try{
  for(const viewport of [{width:360,height:640},{width:390,height:844},{width:844,height:390}])for(const preset of ['lumiverse','paper-novel','boxed-console','midnight-noir','literature-club']){
@@ -31,4 +31,4 @@ try{
  await unified.getByRole('button',{name:'Close workspace and return to reader',exact:true}).tap();
  assert.equal(await unified.locator('[data-vn-progress]').textContent(),before);assert.equal(await unified.locator('[data-vn-workspace]').isVisible(),false,'close returns to the same reader passage');await unified.close();
  console.log('History exits remain visible and tappable across mobile sizes and themes.');
-}finally{await browser.close();server.stop(true);}
+}finally{await browser.close();await server.stop();}

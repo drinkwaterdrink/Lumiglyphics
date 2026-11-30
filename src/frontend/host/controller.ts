@@ -811,6 +811,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       }
       ctx.sendToBackend({ type: "vn_set_config", patch, chatId: chatId() });
     },
+    onSwitchToDirector: () => onQuickDirectorEvent(new CustomEvent("lumiglyphics:quick-director")),
   });
   const onQuickTunerEvent = (event: Event) => {
     const opener = (event as CustomEvent<{ opener?: HTMLElement }>).detail?.opener ?? null;
@@ -833,6 +834,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   const directorOutfits = (source: TurnView, jobId: string) => directorDnaChat === source.chatId
     ? stage.getDirectorOutfits(directorSubject(source, jobId)) : [];
   quickDirector = new QuickDirectorPopover({
+    onSwitchToTuner: () => onQuickTunerEvent(new CustomEvent("lumiglyphics:quick-tuner")),
     onRehearsalPreset: (command, finish) => {
       if (rehearsalWrite) { finish(undefined, 'A preset save is still in progress.'); return; }
       const checked = RehearsalRequestSchema.safeParse({
@@ -1285,6 +1287,11 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       requestId: createUiId(),
       ignoredTags: draft.ignoredTags,
       displayRegexRules: draft.displayRegexRules,
+    }),
+    onSuggestTextFilter: () => ctx.sendToBackend({
+      type: "vn_suggest_text_filter",
+      chatId: chatId(),
+      requestId: createUiId(),
     }),
     onCleanupChatLore: () => ctx.sendToBackend({
       type: "vn_cleanup_chat_lore",
@@ -1977,6 +1984,12 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     if (type === "vn_text_filter_preview" && message.type === "vn_text_filter_preview") {
       if (message.chatId === chatId()) {
         settingsPanel?.setTextFilterPreview(message);
+      }
+      return;
+    }
+    if (type === "vn_text_filter_suggestion" && message.type === "vn_text_filter_suggestion") {
+      if (message.chatId === chatId()) {
+        settingsPanel?.setTextFilterSuggestion(message);
       }
       return;
     }

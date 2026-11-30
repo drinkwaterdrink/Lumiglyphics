@@ -8,6 +8,9 @@ import {resolveSceneAmbient} from '../../shared/scene-atmosphere.js';
 import { createEmptyCharacterDNA, findCharacterDNA, formatCharacterDNAForImagePrompt, isCharacterActiveOnBranch, scrubCharacterDNASwipes, swipeTurnTag } from '../../shared/character-dna.js';
 import { scrubStoryDNASwipes } from '../../shared/story-dna.js';
 import { purgeDeletedCharacterFromStorage } from './storage.js';
+import { resolvePlannerConnection } from './connections.js';
+import { structuredJsonParametersFor } from './planner.js';
+import { jsonObject } from './planner/json-repair.js';
 import { filterStrictStoryDocuments, mergeStoryDocuments, validateStoryDocuments } from '../../shared/story-documents.js';
 import { stripTextEffectTags } from '../../shared/text-effects.js';
 import { characterAppearanceKey } from '../../shared/identity.js';
@@ -3082,6 +3085,78 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
         requestId: request.requestId,
         ...preview,
       }, userId);
+      return;
+    }
+    case 'vn_suggest_text_filter': {
+      const sendErr = (error: string) => spindle.sendToFrontend({
+        type: 'vn_text_filter_suggestion',
+        chatId: request.chatId,
+        requestId: request.requestId,
+        ignoredTags: [],
+        displayRegexRules: [],
+        rationale: '',
+        error,
+      }, userId);
+      try {
+        const chat = await spindle.chats.get(request.chatId, userId).catch(() => null);
+        if (!chat) { sendErr('This chat is unavailable.'); return; }
+        const config = await loadConfig(spindle, userId);
+        const messages = await spindle.chat.getMessages(request.chatId).catch(() => []) as NormalizedChatMessage[];
+        const latestMsg = [...messages].reverse().find((m) => !m.is_user && m.content.trim());
+        const rawContent = typeof latestMsg?.content === 'string' ? latestMsg.content.trim() : '';
+        if (!rawContent) { sendErr('No assistant reply is available in this chat yet to analyze.'); return; }
+        const connection = await resolvePlannerConnection(spindle, config, userId);
+        if (!connection || typeof spindle.generate?.raw !== 'function') {
+          sendErr('Configure a story-reader connection in Settings → Connections first.');
+          return;
+        }
+        const sample = rawContent.slice(0, 6000);
+        const rawRes = await Promise.race([
+          spindle.generate.raw({
+            type: 'raw',
+            connection_id: connection.id,
+            userId,
+            reasoning: { source: 'off' },
+            parameters: structuredJsonParametersFor(connection, 800),
+            messages: [
+              {
+                role: 'system',
+                content: 'Analyze the sample roleplay reply and propose minimal, safe text-filtering rules for a visual-novel reader. Identify XML/HTML wrapper tags that contain OOC/HUD/status/thinking/metadata blocks (ignoredTags: tag names only, no angle brackets) and optional displayRegexRules in "/pattern/flags => replacement" form for inline decorative markup. Ignore normal story prose and standard <p>/<em>/<strong>. Return strict JSON only: {"ignoredTags":["tag"],"displayRegexRules":["/pattern/g => $1"],"rationale":"short summary"}.',
+              },
+              { role: 'user', content: sample },
+            ],
+          }),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Classification request timed out.')), 25000)),
+        ]);
+        const r = rawRes as { content?: unknown; text?: unknown; choices?: Array<{ message?: { content?: unknown } }> };
+        const rawText = typeof r === 'string' ? r : typeof r?.content === 'string' ? r.content : typeof r?.text === 'string' ? r.text : typeof r?.choices?.[0]?.message?.content === 'string' ? r.choices[0].message.content : '';
+        const parsed = jsonObject(rawText) as { ignoredTags?: unknown; displayRegexRules?: unknown; rationale?: unknown };
+        const ignoredTags = Array.from(new Set(
+          (Array.isArray(parsed.ignoredTags) ? parsed.ignoredTags : [])
+            .map((t) => String(t ?? '').trim().replace(/^[<\/]+|[>]+$/g, ''))
+            .filter((t) => /^[a-zA-Z0-9_-]{1,40}$/.test(t)),
+        )).slice(0, 12);
+        const displayRegexRules = Array.from(new Set(
+          (Array.isArray(parsed.displayRegexRules) ? parsed.displayRegexRules : [])
+            .map((rule) => String(rule ?? '').trim())
+            .filter((rule) => rule.includes('=>') && rule.length <= 200),
+        )).slice(0, 8);
+        const rationale = typeof parsed.rationale === 'string' && parsed.rationale.trim()
+          ? parsed.rationale.trim().slice(0, 300)
+          : ignoredTags.length || displayRegexRules.length
+            ? 'Proposed rules from the latest assistant reply.'
+            : 'No noisy wrapper tags or markup patterns detected in the latest reply.';
+        spindle.sendToFrontend({
+          type: 'vn_text_filter_suggestion',
+          chatId: request.chatId,
+          requestId: request.requestId,
+          ignoredTags,
+          displayRegexRules,
+          rationale,
+        }, userId);
+      } catch (err) {
+        sendErr(err instanceof Error ? err.message : 'Unable to analyze the latest reply.');
+      }
       return;
     }
     case 'vn_replan_turn':

@@ -1,9 +1,9 @@
-import {THEME_PRESET_IDS} from '../src/config.js';
+import {THEME_PRESET_IDS} from '../src/shared/theme-preset-ids.ts';
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
-const build=await Bun.build({entrypoints:['scripts/reading-browser-fixture.ts'],target:'browser'});assert.ok(build.success);const bundle=await build.outputs[0]!.text();
-const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:r=>new URL(r.url).pathname==='/fixture.js'?new Response(bundle,{headers:{'Content-Type':'application/javascript'}}):new Response('<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0"><script type="module" src="/fixture.js"></script></body></html>',{headers:{'Content-Type':'text/html'}})});
+import {browserFixtureServer} from './browser-fixture-server.ts';
+const server=await browserFixtureServer('scripts/reading-browser-fixture.ts');
 await mkdir('.cache/error-notices',{recursive:true});const browser=await chromium.launch({headless:true});
 try{for(const viewport of [{width:360,height:800},{width:844,height:390}]){
  const page=await browser.newPage({viewport,reducedMotion:'reduce'});await page.goto(`http://127.0.0.1:${server.port}/`);
@@ -19,4 +19,4 @@ try{for(const viewport of [{width:360,height:800},{width:844,height:390}]){
   await page.evaluate(()=>(window as any).readingFixture.stage.setError({source:'other',message:'New failure',detail:'Different operation',retryable:false}));assert.equal(await card.count(),1);
  }
  await page.close();
-}console.log('General error dismissal, retained failure state and all-theme mobile touch controls passed.');}finally{await browser.close();server.stop(true);}
+}console.log('General error dismissal, retained failure state and all-theme mobile touch controls passed.');}finally{await browser.close();await server.stop();}

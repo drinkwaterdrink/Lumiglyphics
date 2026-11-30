@@ -28,6 +28,7 @@ export type QuickDirectorPopoverOptions = {
   onOpenArtwork: () => void;
   onVisibility?: (open: boolean) => void;
   onRehearsalPreset?: (command: RehearsalCommand, finish: (prefs?: ReaderPreferences, error?: string) => void) => void;
+  onSwitchToTuner?: () => void;
 };
 
 const DIRECTOR_CSS = `
@@ -211,7 +212,7 @@ export class QuickDirectorPopover {
     head.className = "dir-head";
     const title = document.createElement("span");
     title.className = "dir-title";
-    title.textContent = "Quick Director";
+    title.textContent = "Scene & Look";
     this.closeBtn = document.createElement("button");
     this.closeBtn.type = "button";
     this.closeBtn.className = "dir-close";
@@ -219,6 +220,26 @@ export class QuickDirectorPopover {
     this.closeBtn.textContent = "×";
     this.closeBtn.addEventListener("click", () => this.close());
     head.append(title, this.closeBtn);
+
+    const tabs = document.createElement("div");
+    tabs.className = "dir-row";
+    tabs.setAttribute("role", "tablist");
+    const lookTab = document.createElement("button");
+    lookTab.type = "button";
+    lookTab.className = "dir-pill";
+    lookTab.setAttribute("aria-pressed", "false");
+    lookTab.textContent = "Look & Audio";
+    lookTab.hidden = !this.options.onSwitchToTuner;
+    lookTab.addEventListener("click", () => {
+      this.close(false);
+      this.options.onSwitchToTuner?.();
+    });
+    const steerTab = document.createElement("button");
+    steerTab.type = "button";
+    steerTab.className = "dir-pill";
+    steerTab.setAttribute("aria-pressed", "true");
+    steerTab.textContent = "Steer Scene";
+    tabs.append(lookTab, steerTab);
 
     const target = document.createElement("div");
     target.className = "dir-target";
@@ -310,7 +331,7 @@ export class QuickDirectorPopover {
       this.options.onDirect(command);
     });
     this.controls.append(regenRow, shotGroup, relightGroup, outfitWrap, this.direction, this.prepareBtn);
-    sheet.append(head, target, this.controls, this.openArtworkBtn);
+    sheet.append(head, tabs, target, this.controls, this.openArtworkBtn);
     if (options.onRehearsalPreset) {
       this.rehearsal = new SceneRehearsal(options.onRehearsalPreset);
       sheet.append(this.rehearsal.element);

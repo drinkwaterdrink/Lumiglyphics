@@ -12,12 +12,9 @@ import assert from "node:assert/strict";
  * if anything tries to leave the page.
  */
 
-const build = await Bun.build({ entrypoints: ["scripts/speech-browser-fixture.ts"], target: "browser" });
-if (!build.success) throw new Error(String(build.logs));
-const bundle = await build.outputs[0]!.text();
-const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => new URL(request.url).pathname === "/fixture.js"
-  ? new Response(bundle, { headers: { "Content-Type": "application/javascript" } })
-  : new Response('<html><body><script type="module" src="/fixture.js"></script></body></html>', { headers: { "Content-Type": "text/html" } }) });
+import { browserFixtureServer } from "./browser-fixture-server.ts";
+
+const server = await browserFixtureServer("scripts/speech-browser-fixture.ts");
 
 type Snapshot = {
   requests: Array<{ method: string; url: string; body: Record<string, unknown> | null }>;
@@ -173,5 +170,5 @@ try {
   console.log("Speech browser checks passed: default-disabled zero requests, explicit profile listing, selection save echo, manual Play/Pause/Stop, narrator vs named fallback, Gemini-route tag gating, updated_at cache keying, stale completion after close, no external requests.");
 } finally {
   await browser?.close();
-  server.stop(true);
+  await server.stop();
 }

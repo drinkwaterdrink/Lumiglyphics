@@ -1,23 +1,17 @@
 import { chromium, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { THEME_PRESET_IDS } from "../src/config.js";
+import { THEME_PRESET_IDS } from "../src/shared/theme-preset-ids.ts";
+import { browserMultiFixtureServer } from "./browser-fixture-server.ts";
 
 const resizeGrip = (page: Page) => page.getByRole("separator", { name: "Drag to resize dialogue panel", exact: true });
 const hideText = (page: Page) => page.getByRole("button", { name: "Hide text reader to view full artwork", exact: true });
 const paragraphIndex = (page: Page) => page.evaluate(() => (window as any).readingFixture.stage.getState().currentParagraphIndex as number);
 
-const build = await Bun.build({ entrypoints: ["scripts/reading-browser-fixture.ts"], target: "browser" });
-assert.ok(build.success, String(build.logs));
-const bundle = await build.outputs[0]!.text();
-const settingsBuild = await Bun.build({ entrypoints: ["scripts/settings-browser-fixture.ts"], target: "browser" });
-assert.ok(settingsBuild.success, String(settingsBuild.logs));
-const settingsBundle = await settingsBuild.outputs[0]!.text();
-const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: request => new URL(request.url).pathname === "/fixture.js"
-  ? new Response(bundle, { headers: { "Content-Type": "application/javascript" } })
-  : new URL(request.url).pathname === "/settings.js" ? new Response(settingsBundle, { headers: { "Content-Type": "application/javascript" } })
-  : new URL(request.url).pathname === "/settings" ? new Response('<html><body><script type="module" src="/settings.js"></script></body></html>', { headers: { "Content-Type": "text/html" } })
-  : new Response('<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0"><script type="module" src="/fixture.js"></script></body></html>', { headers: { "Content-Type": "text/html" } }) });
+const server = await browserMultiFixtureServer(
+  { "/fixture.js": "scripts/reading-browser-fixture.ts", "/settings.js": "scripts/settings-browser-fixture.ts" },
+  { "/settings": '<html><body><script type="module" src="/settings.js"></script></body></html>' },
+);
 const browser = await chromium.launch({ headless: true, timeout: 30000 });
 await mkdir(".cache/mobile-reader", { recursive: true });
 try {
@@ -247,4 +241,4 @@ try {
   assert.equal(await manga.locator('[data-vn-scene-image][data-vn-layer="active"]').evaluate(el => getComputedStyle(el).objectFit), "cover", "ordinary scene fit returns");
   await manga.close();
   console.log("mobile reader browser checks passed");
-} finally { await browser.close(); server.stop(true); }
+} finally { await browser.close(); await server.stop(); }

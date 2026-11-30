@@ -49724,6 +49724,23 @@ var init_reader_preferences = __esm(() => {
   };
 });
 
+// src/shared/theme-preset-ids.ts
+var THEME_PRESET_IDS;
+var init_theme_preset_ids = __esm(() => {
+  THEME_PRESET_IDS = [
+    "lumiverse",
+    "golden-hour",
+    "boxed-console",
+    "paper-novel",
+    "midnight-noir",
+    "yamaku-classic",
+    "literature-club",
+    "astral-glass",
+    "neon-rain",
+    "obsidian-reliquary"
+  ];
+});
+
 // src/config.ts
 function record3(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -49936,7 +49953,7 @@ function normalizeConfigUncached(input2) {
     speech: normalizeSpeechSettings(input2.speech)
   };
 }
-var SCENE_IMAGE_FITS, EFFECT_INTENSITIES, TEXT_EFFECT_MODES, REFERENCE_SOURCES, TEXT_SCALE_MIN = 0.8, TEXT_SCALE_MAX = 1.6, THEME_PRESET_IDS, DEFAULT_CONFIG2, LEGACY_DEFAULT_PROMPT_SUFFIX = "wide composition, centered subject, stable eye-level camera, dialogue-safe lower frame", CONFIG_MEMO_LIMIT = 16, configMemo;
+var SCENE_IMAGE_FITS, EFFECT_INTENSITIES, TEXT_EFFECT_MODES, REFERENCE_SOURCES, TEXT_SCALE_MIN = 0.8, TEXT_SCALE_MAX = 1.6, DEFAULT_CONFIG2, LEGACY_DEFAULT_PROMPT_SUFFIX = "wide composition, centered subject, stable eye-level camera, dialogue-safe lower frame", CONFIG_MEMO_LIMIT = 16, configMemo;
 var init_config = __esm(() => {
   init_sidecar_collection();
   init_dossiers();
@@ -49947,22 +49964,11 @@ var init_config = __esm(() => {
   init_reader_preferences();
   init_image_templates();
   init_rpg_state();
+  init_theme_preset_ids();
   SCENE_IMAGE_FITS = ["cover", "contain", "fill", "none", "scale-down"];
   EFFECT_INTENSITIES = ["off", "gentle", "full"];
   TEXT_EFFECT_MODES = ["animated", "static", "off"];
   REFERENCE_SOURCES = ["captured", "card"];
-  THEME_PRESET_IDS = [
-    "lumiverse",
-    "golden-hour",
-    "boxed-console",
-    "paper-novel",
-    "midnight-noir",
-    "yamaku-classic",
-    "literature-club",
-    "astral-glass",
-    "neon-rain",
-    "obsidian-reliquary"
-  ];
   DEFAULT_CONFIG2 = {
     themePreset: "lumiverse",
     enabled: true,
@@ -56821,6 +56827,8 @@ function isFrontendRequest(value) {
     return CleanupChatLoreRequestSchema.safeParse(value).success;
   if (value.type === "vn_preview_text_filter")
     return PreviewTextFilterRequestSchema.safeParse(value).success;
+  if (value.type === "vn_suggest_text_filter")
+    return SuggestTextFilterRequestSchema.safeParse(value).success;
   if (value.type === "vn_generate_document_image")
     return GenerateDocumentImageRequestSchema.safeParse(value).success;
   if (value.type === "vn_get_turn_snapshot")
@@ -56838,7 +56846,7 @@ function isFrontendRequest(value) {
     return ReadingPositionSchema.safeParse(value.position).success;
   return typeof value.type === "string" && String(value.type).startsWith("vn_");
 }
-var recoveryScope, CorrectImageSubjectRequestSchema, SetCardRoleRequestSchema, ReplanTurnRequestSchema, ContextSourcesRequestSchema, RecoverImagesRequestSchema, imageOperationScope, imageOperationEdits, imagePromptOperation, RewriteImagePromptRequestSchema, ManualLightingSchema, PrepareImageRequestSchema, RestorePreviousImageRequestSchema, DeleteImageRequestSchema, SetLocationArtRequestSchema, RetrySidecarChannelRequestSchema, CleanupChatLoreRequestSchema, PreviewTextFilterRequestSchema, GenerateDocumentImageRequestSchema, REFERENCE_IMAGE_MAX_BYTES, REFERENCE_IMAGE_MIMES;
+var recoveryScope, CorrectImageSubjectRequestSchema, SetCardRoleRequestSchema, ReplanTurnRequestSchema, ContextSourcesRequestSchema, RecoverImagesRequestSchema, imageOperationScope, imageOperationEdits, imagePromptOperation, RewriteImagePromptRequestSchema, ManualLightingSchema, PrepareImageRequestSchema, RestorePreviousImageRequestSchema, DeleteImageRequestSchema, SetLocationArtRequestSchema, RetrySidecarChannelRequestSchema, CleanupChatLoreRequestSchema, PreviewTextFilterRequestSchema, SuggestTextFilterRequestSchema, GenerateDocumentImageRequestSchema, REFERENCE_IMAGE_MAX_BYTES, REFERENCE_IMAGE_MIMES;
 var init_protocol = __esm(() => {
   init_turn_key();
   init_image_output();
@@ -56900,6 +56908,11 @@ var init_protocol = __esm(() => {
     requestId: exports_external.string().min(1).max(160),
     ignoredTags: exports_external.string().max(4096),
     displayRegexRules: exports_external.string().max(32768)
+  }).strict();
+  SuggestTextFilterRequestSchema = exports_external.object({
+    type: exports_external.literal("vn_suggest_text_filter"),
+    chatId: exports_external.string().min(1).max(256),
+    requestId: exports_external.string().min(1).max(160)
   }).strict();
   GenerateDocumentImageRequestSchema = exports_external.object({
     type: exports_external.literal("vn_generate_document_image"),
@@ -59770,6 +59783,8 @@ init_scene_atmosphere();
 init_character_dna();
 init_story_dna();
 init_storage();
+init_planner();
+init_json_repair();
 init_story_documents();
 init_text_effects();
 init_identity();
@@ -65988,6 +66003,72 @@ async function handleFrontendMessage(spindle2, request, userId) {
         requestId: request.requestId,
         ...preview
       }, userId);
+      return;
+    }
+    case "vn_suggest_text_filter": {
+      const sendErr = (error61) => spindle2.sendToFrontend({
+        type: "vn_text_filter_suggestion",
+        chatId: request.chatId,
+        requestId: request.requestId,
+        ignoredTags: [],
+        displayRegexRules: [],
+        rationale: "",
+        error: error61
+      }, userId);
+      try {
+        const chat = await spindle2.chats.get(request.chatId, userId).catch(() => null);
+        if (!chat) {
+          sendErr("This chat is unavailable.");
+          return;
+        }
+        const config2 = await loadConfig(spindle2, userId);
+        const messages = await spindle2.chat.getMessages(request.chatId).catch(() => []);
+        const latestMsg = [...messages].reverse().find((m) => !m.is_user && m.content.trim());
+        const rawContent = typeof latestMsg?.content === "string" ? latestMsg.content.trim() : "";
+        if (!rawContent) {
+          sendErr("No assistant reply is available in this chat yet to analyze.");
+          return;
+        }
+        const connection = await resolvePlannerConnection(spindle2, config2, userId);
+        if (!connection || typeof spindle2.generate?.raw !== "function") {
+          sendErr("Configure a story-reader connection in Settings \u2192 Connections first.");
+          return;
+        }
+        const sample = rawContent.slice(0, 6000);
+        const rawRes = await Promise.race([
+          spindle2.generate.raw({
+            type: "raw",
+            connection_id: connection.id,
+            userId,
+            reasoning: { source: "off" },
+            parameters: structuredJsonParametersFor(connection, 800),
+            messages: [
+              {
+                role: "system",
+                content: 'Analyze the sample roleplay reply and propose minimal, safe text-filtering rules for a visual-novel reader. Identify XML/HTML wrapper tags that contain OOC/HUD/status/thinking/metadata blocks (ignoredTags: tag names only, no angle brackets) and optional displayRegexRules in "/pattern/flags => replacement" form for inline decorative markup. Ignore normal story prose and standard <p>/<em>/<strong>. Return strict JSON only: {"ignoredTags":["tag"],"displayRegexRules":["/pattern/g => $1"],"rationale":"short summary"}.'
+              },
+              { role: "user", content: sample }
+            ]
+          }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("Classification request timed out.")), 25000))
+        ]);
+        const r = rawRes;
+        const rawText = typeof r === "string" ? r : typeof r?.content === "string" ? r.content : typeof r?.text === "string" ? r.text : typeof r?.choices?.[0]?.message?.content === "string" ? r.choices[0].message.content : "";
+        const parsed = jsonObject(rawText);
+        const ignoredTags = Array.from(new Set((Array.isArray(parsed.ignoredTags) ? parsed.ignoredTags : []).map((t) => String(t ?? "").trim().replace(/^[<\/]+|[>]+$/g, "")).filter((t) => /^[a-zA-Z0-9_-]{1,40}$/.test(t)))).slice(0, 12);
+        const displayRegexRules = Array.from(new Set((Array.isArray(parsed.displayRegexRules) ? parsed.displayRegexRules : []).map((rule) => String(rule ?? "").trim()).filter((rule) => rule.includes("=>") && rule.length <= 200))).slice(0, 8);
+        const rationale = typeof parsed.rationale === "string" && parsed.rationale.trim() ? parsed.rationale.trim().slice(0, 300) : ignoredTags.length || displayRegexRules.length ? "Proposed rules from the latest assistant reply." : "No noisy wrapper tags or markup patterns detected in the latest reply.";
+        spindle2.sendToFrontend({
+          type: "vn_text_filter_suggestion",
+          chatId: request.chatId,
+          requestId: request.requestId,
+          ignoredTags,
+          displayRegexRules,
+          rationale
+        }, userId);
+      } catch (err) {
+        sendErr(err instanceof Error ? err.message : "Unable to analyze the latest reply.");
+      }
       return;
     }
     case "vn_replan_turn":

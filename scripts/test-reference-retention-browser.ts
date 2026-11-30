@@ -1,9 +1,11 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
-const build=await Bun.build({entrypoints:['scripts/reader-reference-workspace-browser-fixture.ts'],target:'browser'});assert.ok(build.success,String(build.logs));const bundle=await build.outputs[0]!.text();
-const hostBuild=await Bun.build({entrypoints:['scripts/host-lifecycle-fixture.ts'],target:'browser'});assert.ok(hostBuild.success,String(hostBuild.logs));const hostBundle=await hostBuild.outputs[0]!.text();
-const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:r=>{const path=new URL(r.url).pathname;return path==='/fixture.js'||path==='/host-fixture.js'?new Response(path==='/fixture.js'?bundle:hostBundle,{headers:{'Content-Type':'application/javascript'}}):new Response(`<html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0"><script type="module" src="${path==='/host'?'/host-fixture.js':'/fixture.js'}"></script></body></html>`,{headers:{'Content-Type':'text/html'}});}});
+import {browserMultiFixtureServer} from './browser-fixture-server.ts';
+const server=await browserMultiFixtureServer(
+  {'/fixture.js':'scripts/reader-reference-workspace-browser-fixture.ts','/host-fixture.js':'scripts/host-lifecycle-fixture.ts'},
+  {'/host':'<html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0"><script type="module" src="/host-fixture.js"></script></body></html>'},
+);
 const browser=await chromium.launch({headless:true});
 try{
  await mkdir('.cache/reference-retention',{recursive:true});
@@ -52,4 +54,4 @@ try{
  await host.evaluate(()=>{const f=(window as any).hostFixture;f.state(f.referenceView);});await host.getByRole('button',{name:'Open Lumiglyphics APERTURE navigation',exact:true}).click();await host.locator('[data-aperture-route="world"]').click();assert.equal(await liveMenu.getByRole('button',{name:'Old Harbor',exact:true}).count(),1);await host.keyboard.press('Escape');
  const paid=await host.evaluate(()=>(window as any).hostFixture.sent.filter((m:any)=>['vn_retry_turn','vn_replan_turn','vn_prepare_image','vn_submit'].includes(m.type)));assert.equal(paid.length,0);assert.deepEqual(hostErrors,[]);await host.close();
  console.log('Verified earlier reference cards: source quotes, separate scene state, earlier-only menu, category/opt-out/revision boundaries, Back/focus, mobile bounds and zero generation passed.');
-}finally{await browser.close();server.stop(true);}
+}finally{await browser.close();await server.stop();}

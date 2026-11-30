@@ -29,3 +29,9 @@ test('vn_delete_image validates chat and image references', () => {
   expect(isFrontendRequest({ type: 'vn_delete_image', chatId: '' })).toBe(false);
   expect(isFrontendRequest({ type: 'vn_delete_image' })).toBe(false);
 });
+
+test('vn_suggest_text_filter validates chatId and requestId', () => {
+  expect(isFrontendRequest({ type: 'vn_suggest_text_filter', chatId: 'chat-1', requestId: 'req-1' })).toBe(true);
+  expect(isFrontendRequest({ type: 'vn_suggest_text_filter', chatId: '', requestId: 'req-1' })).toBe(false);
+  expect(isFrontendRequest({ type: 'vn_suggest_text_filter', chatId: 'chat-1' })).toBe(false);
+});

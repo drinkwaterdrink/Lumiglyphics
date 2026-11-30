@@ -1,17 +1,15 @@
 import { chromium, type Browser, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
+import { browserFixtureServer } from "./browser-fixture-server.ts";
 
 /**
  * Inline text effects in a real browser: real CSS (modes, reduced motion,
  * composition), the typewriter, line wrapping, history, light-theme
  * contrast, and the standalone reference card.
- * Run: bun run ./scripts/test-text-effects-browser.ts
+ * Run: node --experimental-strip-types ./scripts/test-text-effects-browser.ts
  */
-const build = await Bun.build({ entrypoints: ["scripts/text-effects-browser-fixture.ts"], target: "browser" });
-if (!build.success) throw new Error(String(build.logs));
-const bundle = await build.outputs[0]!.text();
-const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => new URL(request.url).pathname === "/fixture.js" ? new Response(bundle, { headers: { "Content-Type": "application/javascript" } }) : new Response('<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0"><script type="module" src="/fixture.js"></script></body></html>', { headers: { "Content-Type": "text/html" } }) });
+const server = await browserFixtureServer("scripts/text-effects-browser-fixture.ts");
 const url = (query: Record<string, string>) => `http://127.0.0.1:${server.port}/?${new URLSearchParams(query)}`;
 await mkdir(".cache/text-effects", { recursive: true });
 
@@ -256,5 +254,5 @@ try {
   console.log("text effects browser checks passed");
 } finally {
   await browser?.close();
-  server.stop(true);
+  await server.stop();
 }

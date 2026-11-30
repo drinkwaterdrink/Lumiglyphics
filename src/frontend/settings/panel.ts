@@ -132,6 +132,7 @@ export type SettingsPanelOptions = {
   onLocationArt?: (chatId:string,requestId:string,action:LocationArtAction)=>void;
   onRetrySidecarChannel?: (receipt: import("../../shared/sidecar-receipt.js").SidecarReceipt, channel: "speechDirections") => void;
   onPreviewTextFilter?: (draft: { ignoredTags: string; displayRegexRules: string }) => void;
+  onSuggestTextFilter?: () => void;
   onCleanupChatLore?: () => void;
   onRefreshContextSources?: (chatId:string,requestId:string)=>void;
   getChatId?: ()=>string;
@@ -559,6 +560,18 @@ export class VisualNovelSettingsPanel {
           ignoredTags: this.control<HTMLInputElement>("ignoredTags").value,
           displayRegexRules: this.control<HTMLTextAreaElement>("displayRegexRules").value,
         });
+      });
+    }
+    const suggestFilterBtn = this.root.querySelector<HTMLButtonElement>("[data-suggest-text-filter]");
+    if (suggestFilterBtn) {
+      suggestFilterBtn.addEventListener("click", () => {
+        suggestFilterBtn.disabled = true;
+        const previewEl = this.root.querySelector<HTMLElement>("[data-text-filter-preview]");
+        if (previewEl) {
+          previewEl.hidden = false;
+          previewEl.textContent = "Analyzing latest reply for tags & formatting rules…";
+        }
+        this.options.onSuggestTextFilter?.();
       });
     }
     options.mount.append(this.host);
@@ -3027,6 +3040,69 @@ export class VisualNovelSettingsPanel {
       excerpt.textContent = block.excerpt;
       row.append(head, excerpt);
       el.append(row);
+    }
+    el.hidden = false;
+  }
+
+  setTextFilterSuggestion(result: {
+    ignoredTags: string[];
+    displayRegexRules: string[];
+    rationale: string;
+    error?: string;
+  }): void {
+    const btn = this.root.querySelector<HTMLButtonElement>("[data-suggest-text-filter]");
+    if (btn) btn.disabled = false;
+    const el = this.root.querySelector<HTMLElement>("[data-text-filter-preview]");
+    if (!el) return;
+    el.replaceChildren();
+    if (result.error) {
+      const errEl = document.createElement("p");
+      errEl.textContent = result.error;
+      errEl.style.cssText = "margin:6px 0;font-size:12px;color:var(--set-danger-ink);";
+      el.append(errEl);
+      el.hidden = false;
+      return;
+    }
+    const summaryEl = document.createElement("p");
+    summaryEl.textContent = result.rationale || "Suggested text-filtering rules:";
+    summaryEl.style.cssText = "margin:6px 0;font-size:12px;font-weight:600;";
+    el.append(summaryEl);
+    if (result.ignoredTags.length > 0) {
+      const tagsEl = document.createElement("p");
+      tagsEl.textContent = `Ignored tags: ${result.ignoredTags.join(", ")}`;
+      tagsEl.style.cssText = "margin:4px 0;font-size:12px;";
+      el.append(tagsEl);
+    }
+    if (result.displayRegexRules.length > 0) {
+      const pre = document.createElement("pre");
+      pre.textContent = result.displayRegexRules.join("\n");
+      pre.style.cssText = "margin:4px 0;padding:6px;font-size:11px;background:rgba(0,0,0,0.28);border-radius:4px;overflow:auto;";
+      el.append(pre);
+    }
+    if (result.ignoredTags.length > 0 || result.displayRegexRules.length > 0) {
+      const applyBtn = document.createElement("button");
+      applyBtn.type = "button";
+      applyBtn.dataset.applyFilterSuggestions = "";
+      applyBtn.textContent = "Apply suggestions to draft";
+      applyBtn.onclick = () => {
+        if (result.ignoredTags.length > 0) {
+          const input = this.control<HTMLInputElement>("ignoredTags");
+          const existing = input.value.split(",").map((s) => s.trim()).filter(Boolean);
+          const merged = Array.from(new Set([...existing, ...result.ignoredTags]));
+          input.value = merged.join(", ");
+          this.markDraft("ignoredTags");
+        }
+        if (result.displayRegexRules.length > 0) {
+          const area = this.control<HTMLTextAreaElement>("displayRegexRules");
+          const existing = area.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+          const merged = Array.from(new Set([...existing, ...result.displayRegexRules]));
+          area.value = merged.join("\n");
+          this.markDraft("displayRegexRules");
+        }
+        applyBtn.textContent = "Applied to draft (click Apply to save)";
+        applyBtn.disabled = true;
+      };
+      el.append(applyBtn);
     }
     el.hidden = false;
   }

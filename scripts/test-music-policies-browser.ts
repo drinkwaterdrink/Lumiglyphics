@@ -1,6 +1,6 @@
 import {chromium} from 'playwright';import assert from 'node:assert/strict';
-const build=await Bun.build({entrypoints:['scripts/music-policies-fixture.ts'],target:'browser'});assert.ok(build.success,String(build.logs));const bundle=await build.outputs[0]!.text();
-const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:r=>new URL(r.url).pathname==='/fixture.js'?new Response(bundle,{headers:{'Content-Type':'application/javascript'}}):new Response('<html><meta name="viewport" content="width=device-width,initial-scale=1"><body><script type="module" src="/fixture.js"></script></body></html>',{headers:{'Content-Type':'text/html'}})});
+import {browserFixtureServer} from './browser-fixture-server.ts';
+const server=await browserFixtureServer('scripts/music-policies-fixture.ts');
 const browser=await chromium.launch({headless:true});
 try{
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(`http://127.0.0.1:${server.port}`);
@@ -13,4 +13,4 @@ try{
  assert.equal(previous.after,previous.before,'backward navigation changes gain without restarting the same track');
  const changed=await page.evaluate(()=>{const f=(window as any).hostFixture,m=(window as any).musicFixture;f.receive({type:'vn_config',config:{...f.config,bgmVolume:0}});const muted=m.calls.at(-1);f.changeChat('B');f.state(f.turn('B'));return {muted,factor:m.factor};});assert.equal(changed.muted.volume,0);assert.equal(changed.muted.factor,.35);assert.equal(changed.factor,1,'another chat cannot inherit the previous cap');
  await page.getByRole('button',{name:'Back to Lumiverse chat',exact:true}).click();assert.deepEqual(errors,[]);console.log('PASS music policies: cue-free forward and backward gain, live global mute, SFX isolation, chat reset and close.');
-}finally{await browser.close();server.stop(true);}
+}finally{await browser.close();await server.stop();}

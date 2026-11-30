@@ -6,10 +6,9 @@ import { mkdir } from "node:fs/promises";
  * Reading UX browser regression: real CSS, real focus, real touch targets.
  * Run: bun run ./scripts/test-reading-browser.ts
  */
-const build = await Bun.build({ entrypoints: ["scripts/reading-browser-fixture.ts"], target: "browser" });
-if (!build.success) throw new Error(String(build.logs));
-const bundle = await build.outputs[0]!.text();
-const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => new URL(request.url).pathname === "/fixture.js" ? new Response(bundle, { headers: { "Content-Type": "application/javascript" } }) : new Response('<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0"><script type="module" src="/fixture.js"></script></body></html>', { headers: { "Content-Type": "text/html" } }) });
+import { browserFixtureServer } from "./browser-fixture-server.ts";
+
+const server = await browserFixtureServer("scripts/reading-browser-fixture.ts");
 const url = (query: string) => `http://127.0.0.1:${server.port}/?readerControls&${query}`;
 await mkdir(".cache/ux-redesign", { recursive: true });
 
@@ -245,4 +244,4 @@ try {
   }
 
   console.log("Reading browser checks passed: touch targets, toolbar bounds, keyboard focus, History focus return, Your turn hand-off, draft preservation, status labels, error card details/retry, custom CSS order, text scale, reduced motion, preset toolbars, Lumiverse UI scale coverage.");
-} finally { await browser?.close(); server.stop(); }
+} finally { await browser?.close(); await server.stop(); }
