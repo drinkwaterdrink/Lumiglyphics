@@ -1,30 +1,41 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { chromium, type Browser } from "playwright";
 
 // Browser plugin not available. Exercise the actual formatter and browser CSS
 // parser with Playwright; intercept every request so no external traffic leaves.
-// Run: bun run ./scripts/test-story-css-browser.ts
-const build = await Bun.build({ entrypoints: ["src/frontend/stage/rich-text.ts"], target: "browser" });
-if (!build.success) throw new Error(String(build.logs));
-const bundle = await build.outputs[0]!.text();
+// Run: node --experimental-strip-types ./scripts/test-story-css-browser.ts
+const bundle = execFileSync("bun", ["build", "src/frontend/stage/rich-text.ts", "--target=browser", "--format=esm"], {
+  encoding: "utf8",
+  maxBuffer: 16 * 1024 * 1024,
+  windowsHide: true,
+});
 const html = `<!doctype html><html><head><title>Story CSS security regression</title>
 <style>
 @font-face { font-family: AuditRemote; src: url(https://audit.invalid/font.woff2); }
 .remote { background-image: url(https://audit.invalid/class-pixel); }
 .vn-transmission { font-style: italic; }
 </style></head><body><main id="story"></main></body></html>`;
-const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => {
-  const path = new URL(request.url).pathname;
-  return path === "/fixture.js"
-    ? new Response(bundle, { headers: { "Content-Type": "application/javascript" } })
-    : new Response(html, { headers: { "Content-Type": "text/html" } });
-} });
+const server = createServer((req, res) => {
+  const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+  if (path === "/fixture.js") {
+    res.writeHead(200, { "Content-Type": "application/javascript" });
+    res.end(bundle);
+  } else {
+    res.writeHead(200, { "Content-Type": "text/html" });
+    res.end(html);
+  }
+});
+await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+const { port } = server.address() as AddressInfo;
 let browser: Browser | undefined;
 try {
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ serviceWorkers: "block" });
   const unexpected: string[] = [];
-  const origin = `http://127.0.0.1:${server.port}`;
+  const origin = `http://127.0.0.1:${port}`;
   await context.route("**/*", async (route) => {
     const requestUrl = route.request().url();
     if (requestUrl === `${origin}/` || requestUrl === `${origin}/fixture.js`) return route.continue();
@@ -99,5 +110,5 @@ try {
   console.log("PASS story CSS: raw escaped fetch control intercepted; 11 CSS attack variants plus class/font attacks made zero sanitized requests; safe formatting preserved.");
 } finally {
   await browser?.close();
-  server.stop(true);
+  await new Promise<void>((resolve) => server.close(() => resolve()));
 }

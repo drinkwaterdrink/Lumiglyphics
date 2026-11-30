@@ -27604,8 +27604,8 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
   display: none !important;
 }
 
-/* Hide desktop-only focus shortcut from mobile header */
-[data-reader-focus] {
+/* Hide focus-exit control outside Focus Reading mode; show it when active so users can always restore navigation */
+[data-vn-reader-first="true"]:not([data-vn-reading-focus="true"]) [data-reader-focus] {
   display: none !important;
   visibility: hidden !important;
   pointer-events: none !important;
@@ -28900,12 +28900,6 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
   z-index: 26 !important;
 }
 
-[data-vn-root][data-vn-phase="awaiting-input"]:has([data-vn-input]:focus) [data-vn-dialogue],
-[data-vn-root][data-vn-phase="awaiting-input"]:has([data-vn-input]:focus) .reader-progress {
-  opacity: 0 !important;
-  pointer-events: none !important;
-}
-
 [data-vn-bond-banner] {
   position: absolute;
   top: calc(64px + env(safe-area-inset-top, 0px));
@@ -29051,11 +29045,17 @@ body[data-vn-gallery-open="true"] [data-vn-reader-header] {
 }
 
 /* Reserve reply space without changing the saved reading-panel size. */
-[data-vn-root][data-vn-phase="awaiting-input"]{
+[data-vn-root][data-vn-phase="awaiting-input"],
+[data-vn-root][data-vn-phase="awaiting-input"] .reader-caption[data-vn-dialogue]{
  --caption-height:max(114px,min(var(--vn-sheet-height,142px),calc((var(--vn-reader-height,100dvh) - 180px) * .45)))!important;
 }
-[data-vn-root][data-vn-phase="awaiting-input"][data-vn-reply-compact="true"] .reader-caption[data-vn-dialogue]:not([hidden]):not([data-hidden="true"]){display:none!important}
-[data-vn-root][data-vn-phase="awaiting-input"][data-vn-reply-compact="true"] [data-vn-interaction]:not([hidden]){bottom:104px!important}
+[data-vn-root][data-vn-phase="awaiting-input"] .reader-caption[data-vn-dialogue]:not([hidden]):not([data-hidden="true"]){
+ height:var(--caption-height)!important;
+ max-height:var(--caption-height)!important;
+}
+[data-vn-root][data-vn-phase="awaiting-input"][data-vn-reply-compact="true"] .reader-caption[data-vn-dialogue]:not([hidden]):not([data-hidden="true"]){height:38px!important;min-height:38px!important;max-height:38px!important;padding:2px 12px!important;justify-content:center!important}
+[data-vn-root][data-vn-phase="awaiting-input"][data-vn-reply-compact="true"] .reader-caption[data-vn-dialogue] :is(.caption-head,.scroll-copy){display:none!important}
+[data-vn-root][data-vn-phase="awaiting-input"][data-vn-reply-compact="true"] [data-vn-interaction]:not([hidden]){bottom:108px!important;padding:2px 0!important}
 [data-vn-interaction]:not([hidden]) {
   position: absolute !important;
   inset: calc(70px + env(safe-area-inset-top, 0px)) 14px calc(var(--caption-height, 142px) + 104px + env(safe-area-inset-bottom, 0px)) 14px !important;
@@ -29525,8 +29525,8 @@ var THEME_PALETTE_SPECS = {
     ringColor: "rgba(232, 80, 124, 0.095)",
     accentSurface: "#ffd8e6",
     ghostBg: "rgba(255, 242, 247, 0.92)",
-    accent: "#e8507c",
-    accentHover: "#f46891",
+    accent: "#c73262",
+    accentHover: "#d94373",
     accentContrast: "#ffffff",
     accentGlow: "rgba(232, 80, 124, 0.3)",
     text: "#4a152b",
@@ -29759,9 +29759,9 @@ var APERTURE_CSS_SHEETS_STAGE_PALETTES = `/* ===================================
 /* Ensure workspace covers full viewport */
 aside[data-vn-workspace] {
   position: absolute !important;
-  inset: 0 !important;
+  inset: 0 0 var(--reader-keyboard-inset, 0px) 0 !important;
   width: 100% !important;
-  height: 100% !important;
+  height: calc(100% - var(--reader-keyboard-inset, 0px)) !important;
   margin: 0 !important;
   border: 0 !important;
   border-radius: 0 !important;
@@ -34430,6 +34430,7 @@ class DossierCard {
   folioOpener = null;
   documentOptionsResolver = null;
   activeDocumentRecord = null;
+  unsavedNoteDrafts = new Map;
   setFolioOpener(fn) {
     this.folioOpener = fn;
   }
@@ -34502,7 +34503,15 @@ class DossierCard {
     this.documentState(true);
     this.host.replaceChildren(reader);
     this.host.hidden = false;
-    reader.querySelector("button")?.focus();
+    const focusTarget = Array.from(reader.querySelectorAll("button")).find((btn) => !btn.hidden && !btn.disabled && (typeof btn.getClientRects !== "function" || btn.getClientRects().length > 0)) ?? reader.querySelector("h2, [data-document-body]");
+    if (focusTarget) {
+      if (focusTarget.tagName !== "BUTTON" && focusTarget.tabIndex < 0)
+        focusTarget.tabIndex = -1;
+      focusTarget.focus();
+    } else {
+      reader.tabIndex = -1;
+      reader.focus();
+    }
   }
   refreshDocumentStage(documentId) {
     if (this.host.hidden || !this.activeDocumentRecord || this.activeDocumentRecord.id !== documentId)
@@ -34575,6 +34584,11 @@ class DossierCard {
       event.stopPropagation();
       if (event.key === "Escape") {
         event.preventDefault();
+        const backBtn = this.host.querySelector('[aria-label="Back to item"], [aria-label="Go back to previous screen"], [aria-label="Back to World Lens"], [data-vn-dossier-back]');
+        if (backBtn && !backBtn.hidden && !backBtn.disabled) {
+          backBtn.click();
+          return;
+        }
         this.close();
       }
       if (event.key === "Tab" && !this.host.dataset.vnWorkspaceTool) {
@@ -35163,6 +35177,8 @@ class DossierCard {
     };
     localActions.append(pin, suppress);
     panel.append(localActions);
+    const noteDraftKey = `${chatId}:${dossier.entity.kind}:${dossier.entity.id}`;
+    const savedNote = override?.note ?? "";
     const notes = document.createElement("details");
     const noteSummary = document.createElement("summary");
     notes.dataset.referenceNotes = "";
@@ -35171,7 +35187,16 @@ class DossierCard {
     noteLabel.textContent = "Your note (does not change the story)";
     const input2 = document.createElement("textarea");
     input2.maxLength = 600;
-    input2.value = override?.note ?? "";
+    const pendingDraft = this.unsavedNoteDrafts.get(noteDraftKey);
+    input2.value = pendingDraft ?? savedNote;
+    if (pendingDraft !== undefined)
+      notes.open = true;
+    input2.oninput = () => {
+      if (input2.value === savedNote)
+        this.unsavedNoteDrafts.delete(noteDraftKey);
+      else
+        this.unsavedNoteDrafts.set(noteDraftKey, input2.value);
+    };
     noteLabel.append(input2);
     const noteDisplay = document.createElement("p");
     noteDisplay.dataset.referenceSavedNote = "";
@@ -35183,6 +35208,7 @@ class DossierCard {
     save.textContent = "Save note";
     save.onclick = () => {
       if (commit({ note: input2.value })) {
+        this.unsavedNoteDrafts.delete(noteDraftKey);
         const trimmed = input2.value.trim();
         noteDisplay.hidden = !trimmed;
         noteDisplay.textContent = trimmed ? `Your note: ${input2.value}` : "";
@@ -49575,6 +49601,10 @@ class VnStage {
     for (const child of this.panelMount.querySelectorAll?.("[data-vn-settings], [data-image-library], [data-image-studio], [data-vn-panel-layer], [data-vn-speech-dock], [data-vn-workspace], [data-vn-dossier], [data-vn-reference-sheet], [data-vn-dossier-card], [data-character-folio], .vn-speech-settings") ?? []) {
       child.dataset.vnPreset = preset;
       delete child.dataset.apertureMode;
+      for (const nested of child.shadowRoot?.querySelectorAll(".vn-speech-settings") ?? []) {
+        nested.dataset.vnPreset = preset;
+        delete nested.dataset.apertureMode;
+      }
     }
   }
   setGameChoices(choices, busy = false) {
@@ -58333,6 +58363,7 @@ var SETTINGS_TOKENS_CSS = `${VN_SHELL_PRESET_TOKENS_CSS}
   --set-display-font: var(--vn-shell-display-font, inherit);
   --set-control: 2.75rem;
   display: block;
+  background-color: var(--vn-shell-panel, #111a1e);
   color: var(--set-text);
   font: 15px/1.5 var(--vn-shell-family, var(--lumiverse-font-family, system-ui, sans-serif));
 }
@@ -67179,7 +67210,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.41-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.42-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;

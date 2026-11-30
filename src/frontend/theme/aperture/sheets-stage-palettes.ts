@@ -8,9 +8,9 @@ export const APERTURE_CSS_SHEETS_STAGE_PALETTES = `/* ==========================
 /* Ensure workspace covers full viewport */
 aside[data-vn-workspace] {
   position: absolute !important;
-  inset: 0 !important;
+  inset: 0 0 var(--reader-keyboard-inset, 0px) 0 !important;
   width: 100% !important;
-  height: 100% !important;
+  height: calc(100% - var(--reader-keyboard-inset, 0px)) !important;
   margin: 0 !important;
   border: 0 !important;
   border-radius: 0 !important;

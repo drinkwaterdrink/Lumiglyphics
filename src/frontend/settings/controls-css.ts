@@ -29,6 +29,7 @@ export const SETTINGS_TOKENS_CSS = `${VN_SHELL_PRESET_TOKENS_CSS}
   --set-display-font: var(--vn-shell-display-font, inherit);
   --set-control: 2.75rem;
   display: block;
+  background-color: var(--vn-shell-panel, #111a1e);
   color: var(--set-text);
   font: 15px/1.5 var(--vn-shell-family, var(--lumiverse-font-family, system-ui, sans-serif));
 }

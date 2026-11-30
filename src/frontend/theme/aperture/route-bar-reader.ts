@@ -843,8 +843,8 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   display: none !important;
 }
 
-/* Hide desktop-only focus shortcut from mobile header */
-[data-reader-focus] {
+/* Hide focus-exit control outside Focus Reading mode; show it when active so users can always restore navigation */
+[data-vn-reader-first="true"]:not([data-vn-reading-focus="true"]) [data-reader-focus] {
   display: none !important;
   visibility: hidden !important;
   pointer-events: none !important;

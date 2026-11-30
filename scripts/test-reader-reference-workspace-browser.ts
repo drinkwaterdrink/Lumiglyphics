@@ -8,8 +8,8 @@ try{
  await mkdir('.cache/reader-reference-workspace',{recursive:true});
  for(const viewport of [{width:360,height:800},{width:1200,height:900}]){
   const page=await browser.newPage({viewport,reducedMotion:'reduce'}),errors:string[]=[];let external=0;page.setDefaultTimeout(8000);
-  page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:41983'))external++;});
-  await page.goto('http://127.0.0.1:41983');assert.equal(await page.title(),'Reader reference workspace');
+  page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(!r.url().startsWith(`http://127.0.0.1:${server.port}`))external++;});
+  await page.goto(`http://127.0.0.1:${server.port}`);assert.equal(await page.title(),'Reader reference workspace');
   await page.evaluate(()=>{
    const f=(window as any).readingFixture,key={chatId:'chat',assistantMessageId:'message',swipeId:0,sourceFingerprint:'12345678',revision:0};
    const fact=(field:string,value:string)=>({id:field,entityId:'m',field,value,visibility:'observed',source:{provider:'story',recordId:'message',chatId:'chat',messageId:'message',sourceFingerprint:'12345678',observedAt:'2026-10-18'},revealedAt:{key,paragraphIndex:0}});

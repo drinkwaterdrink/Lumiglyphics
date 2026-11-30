@@ -167,6 +167,7 @@ export class DossierCard {
   private folioOpener: ((characterName: string) => void) | null = null;
   private documentOptionsResolver: ((docId: string) => DocumentReaderOptions) | null = null;
   private activeDocumentRecord: StoryDocument | null = null;
+  private readonly unsavedNoteDrafts = new Map<string, string>();
 
   setFolioOpener(fn: (characterName: string) => void): void {
     this.folioOpener = fn;
@@ -248,7 +249,17 @@ export class DossierCard {
     this.documentState(true);
     this.host.replaceChildren(reader);
     this.host.hidden = false;
-    reader.querySelector<HTMLElement>('button')?.focus();
+    const focusTarget =
+      Array.from(reader.querySelectorAll<HTMLButtonElement>('button')).find(
+        (btn) => !btn.hidden && !btn.disabled && (typeof btn.getClientRects !== 'function' || btn.getClientRects().length > 0),
+      ) ?? reader.querySelector<HTMLElement>('h2, [data-document-body]');
+    if (focusTarget) {
+      if (focusTarget.tagName !== 'BUTTON' && focusTarget.tabIndex < 0) focusTarget.tabIndex = -1;
+      focusTarget.focus();
+    } else {
+      reader.tabIndex = -1;
+      reader.focus();
+    }
   }
 
   refreshDocumentStage(documentId: string): void {
@@ -326,6 +337,13 @@ export class DossierCard {
       event.stopPropagation();
       if (event.key === 'Escape') {
         event.preventDefault();
+        const backBtn = this.host.querySelector<HTMLButtonElement>(
+          '[aria-label="Back to item"], [aria-label="Go back to previous screen"], [aria-label="Back to World Lens"], [data-vn-dossier-back]'
+        );
+        if (backBtn && !backBtn.hidden && !backBtn.disabled) {
+          backBtn.click();
+          return;
+        }
         this.close();
       }
       if (event.key === 'Tab' && !this.host.dataset.vnWorkspaceTool) {
@@ -986,6 +1004,8 @@ export class DossierCard {
     localActions.append(pin, suppress);
     panel.append(localActions);
 
+    const noteDraftKey = `${chatId}:${dossier.entity.kind}:${dossier.entity.id}`;
+    const savedNote = override?.note ?? '';
     const notes = document.createElement('details');
     const noteSummary = document.createElement('summary');
     notes.dataset.referenceNotes = '';
@@ -994,7 +1014,13 @@ export class DossierCard {
     noteLabel.textContent = 'Your note (does not change the story)';
     const input = document.createElement('textarea');
     input.maxLength = 600;
-    input.value = override?.note ?? '';
+    const pendingDraft = this.unsavedNoteDrafts.get(noteDraftKey);
+    input.value = pendingDraft ?? savedNote;
+    if (pendingDraft !== undefined) notes.open = true;
+    input.oninput = () => {
+      if (input.value === savedNote) this.unsavedNoteDrafts.delete(noteDraftKey);
+      else this.unsavedNoteDrafts.set(noteDraftKey, input.value);
+    };
     noteLabel.append(input);
     const noteDisplay = document.createElement('p');
     noteDisplay.dataset.referenceSavedNote = '';
@@ -1005,6 +1031,7 @@ export class DossierCard {
     save.textContent = 'Save note';
     save.onclick = () => {
       if (commit({ note: input.value })) {
+        this.unsavedNoteDrafts.delete(noteDraftKey);
         const trimmed = input.value.trim();
         noteDisplay.hidden = !trimmed;
         noteDisplay.textContent = trimmed ? `Your note: ${input.value}` : '';

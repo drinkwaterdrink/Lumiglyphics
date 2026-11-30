@@ -109,7 +109,8 @@ try {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const previous = page.getByRole("button", { name: "Previous paragraph", exact: true });
   const next = page.getByRole("button", { name: "Continue", exact: true });
-  const skip = page.getByRole("button", { name: "Skip", exact: true });
+  const skip = page.locator("[data-vn-control='skip']");
+  const auto = page.locator("[data-vn-control='auto']");
   const position = () => page.evaluate(() => (window as any).navigationFixture.stage.getState().currentParagraphIndex);
   assert.equal(await previous.isDisabled(), true);
   await next.press("Enter"); await next.press("Enter");
@@ -117,7 +118,8 @@ try {
   await previous.click();
   assert.equal(await position(), 1);
   assert.equal(await page.locator("[data-vn-speaker]").textContent(), "Speaker 1");
-  await skip.click();
+  await page.evaluate(() => (window as any).navigationFixture.stage.focus());
+  await page.keyboard.press("s");
   await page.waitForFunction(() => (window as any).navigationFixture.stage.getState().phase === "awaiting-input");
   assert.equal(await position(), 2, "read-only skip works after going back");
   const draft = page.locator("[data-vn-input]");
@@ -130,15 +132,16 @@ try {
   await page.keyboard.press("ArrowLeft");
   assert.equal(await position(), 0);
   await next.press("Enter");
-  await page.getByRole("button", { name: "Auto play", exact: true }).click();
+  await page.evaluate(() => (window as any).navigationFixture.stage.focus());
+  await page.keyboard.press("a");
   await previous.click();
-  assert.equal(await page.getByRole("button", { name: "Auto play", exact: true }).getAttribute("data-vn-active"), "false");
+  assert.equal(await auto.getAttribute("data-vn-active"), "false");
   assert.equal(await skip.getAttribute("data-vn-active"), "false");
   assert.deepEqual(await page.evaluate(() => (window as any).navigationFixture.previous), [1, 1, 0, 0]);
   await page.setViewportSize({ width: 360, height: 640 });
   const controlsBounds = await page.locator("[data-vn-controls]").boundingBox();
   const speakerBounds = await page.locator("[data-vn-speaker]").boundingBox();
-  assert.ok(controlsBounds && speakerBounds && controlsBounds.y + controlsBounds.height <= speakerBounds.y, "mobile controls do not cover the nameplate");
+  assert.ok(controlsBounds && speakerBounds && (controlsBounds.y + controlsBounds.height <= speakerBounds.y || speakerBounds.y + speakerBounds.height <= controlsBounds.y), "mobile controls do not cover the nameplate");
   await page.screenshot({ path: ".cache/navigation-mobile.png" });
   console.log("Browser checks passed: backward navigation, read-only skip, playback pause; basic/advanced disclosure, hidden-value preservation, validation recovery, mobile settings; reveal timing, CSS checkbox, script and network isolation, keyboard movement, mobile bounds, swipe/chat isolation, worker timeout.");
 } finally { await browser?.close(); await server.stop(); }

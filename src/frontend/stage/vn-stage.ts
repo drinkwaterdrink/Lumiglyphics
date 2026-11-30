@@ -1433,6 +1433,10 @@ export class VnStage {
     ) ?? []) {
       child.dataset.vnPreset = preset;
       delete child.dataset.apertureMode;
+      for (const nested of child.shadowRoot?.querySelectorAll<HTMLElement>(".vn-speech-settings") ?? []) {
+        nested.dataset.vnPreset = preset;
+        delete nested.dataset.apertureMode;
+      }
     }
   }
 

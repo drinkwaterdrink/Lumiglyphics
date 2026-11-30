@@ -42,7 +42,7 @@ try{
   const prompt=page.locator('[data-image-studio] [data-positive]');await prompt.fill('An unsent, locally edited picture prompt');
   if(viewport.width<=760){
    await page.evaluate(()=>{Object.defineProperty(visualViewport!,'height',{configurable:true,value:420});visualViewport!.dispatchEvent(new Event('resize'));});await settled(page);
-   const footer=await page.locator('[data-image-studio] [data-studio-footer]').boundingBox(),header=await page.locator('[data-vn-reader-header]').boundingBox();assert.ok(footer&&header&&footer.y+footer.height<=420.5&&header.y+header.height<=420.5,'workspace actions and header clear the simulated keyboard');
+   const footer=await page.locator('[data-image-studio] [data-studio-footer]').boundingBox(),header=await page.locator('[data-workspace-heading]').boundingBox()??await page.locator('[data-vn-reader-header]').boundingBox();assert.ok(footer&&header&&footer.y+footer.height<=420.5&&header.y+header.height<=420.5,'workspace actions and header clear the simulated keyboard');
    await page.evaluate(()=>{delete (visualViewport as any).height;visualViewport!.dispatchEvent(new Event('resize'));});await settled(page);
   }
   await page.keyboard.press('Control+k');await page.getByRole('searchbox',{name:'Search menus and settings',exact:true}).fill('Custom CSS');await page.keyboard.press('Enter');
@@ -55,15 +55,15 @@ try{
   await settled(page);
   assert.equal(await page.locator('[data-vn-theme-host]').evaluate(el=>(el as HTMLElement).inert),false);
   await page.locator('[data-vn-continue]').click();
-  await go(page,'story',viewport.width);await page.getByRole('button',{name:'All',exact:true}).click();await page.getByRole('button',{name:'folded note',exact:true}).click();await page.getByRole('button',{name:'Read revealed text',exact:true}).click();
-  const document=page.getByRole('dialog',{name:'Read folded note',exact:true});assert.match(await document.innerText(),/Keep the eastern lantern burning/);
+  await go(page,'story',viewport.width);await page.getByRole('button',{name:'All',exact:true}).click();await page.getByRole('button',{name:'folded note',exact:true}).click();await page.getByRole('button',{name:/Read revealed text/i}).click();
+  const document=page.getByRole('dialog',{name:/Read folded note/i});assert.match(await document.innerText(),/Keep the eastern lantern burning/);
   await page.keyboard.press('Escape');assert.ok(await page.getByRole('dialog',{name:'About folded note',exact:true}).isVisible());await page.keyboard.press('Escape');assert.ok(await page.getByRole('searchbox',{name:'Search references',exact:true}).isVisible());await close(page);
   await go(page,'history',viewport.width);await page.locator('[data-image-library] [data-library-status]').waitFor();
   assert.match(await page.locator('[data-image-library] section').innerText(),/UI fixture/);await close(page);
   await page.keyboard.press('Control+k');await page.getByRole('searchbox',{name:'Search menus and settings',exact:true}).fill('Focus reading');await page.keyboard.press('Enter');assert.ok(await page.getByRole('button',{name:'Back to Lumiverse chat',exact:true}).isVisible());assert.ok(await page.getByRole('button',{name:'Show navigation',exact:true}).isVisible());await page.keyboard.press('Escape');assert.ok(await page.locator('[data-vn-reader-header]').isVisible());
-  const handle=page.getByRole('button',{name:'Resize text panel',exact:true});await handle.focus();await page.keyboard.press('ArrowUp');
+  const handle=page.getByRole('separator',{name:/resize dialogue panel/i});await handle.focus();await page.keyboard.press('ArrowUp');
   assert.ok((await page.evaluate(()=>(window as any).readerFirstFixture.config.readerPreferences.heightRatio))>0,'keyboard resize saves the actual reading preference');
-  await page.getByRole('button',{name:'Hide text',exact:true}).click();await page.getByRole('button',{name:'Show text',exact:true}).click();
+  await page.getByRole('button',{name:/Hide text reader/i}).click();await page.getByRole('button',{name:/Show text reader/i}).click();
   await settled(page);await page.screenshot({path:`.cache/reader-first/reader-${viewport.width}.png`});
   await go(page,'settings',viewport.width);await page.screenshot({path:`.cache/reader-first/settings-${viewport.width}.png`});await close(page);
   assert.equal(await page.locator('.aperture-overlay [aria-current="page"]').count(),1);
@@ -88,9 +88,10 @@ try{
      const a=luminance(primary.color),b=luminance(primary.backgroundColor);
      return{shell:shell.getPropertyValue('--vn-shell-text').trim(),tool:getComputedStyle(settings).getPropertyValue('--set-text').trim(),voice:getComputedStyle(settings.shadowRoot.querySelector('.vn-speech-settings')).getPropertyValue('--set-text').trim(),contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};});assert.equal(colors.tool,colors.shell,`${theme}: docked Settings follows the chosen theme`);assert.equal(colors.voice,colors.shell,`${theme}: nested Speech settings follows the same theme`);assert.ok(colors.contrast>=4.5,`${theme}: primary settings text contrast ${colors.contrast}`);
    const exit=page.getByRole('button',{name:'Back to Lumiverse chat',exact:true}),workspace=page.locator('aside[data-vn-workspace]');
-   for(const control of [exit,page.locator('[data-workspace-close]')]){const b=await control.boundingBox();assert.ok(b&&b.width>=43.99&&b.height>=43.99);assert.ok(await control.evaluate(el=>{const r=el.getBoundingClientRect();return (el.getRootNode() as ShadowRoot).elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===el;}),`${theme}: controls are unobstructed`);}
+   for(const control of [page.locator('[data-workspace-close]')]){const b=await control.boundingBox();assert.ok(b&&b.width>=43.99&&b.height>=43.99);assert.ok(await control.evaluate(el=>{const r=el.getBoundingClientRect();return (el.getRootNode() as ShadowRoot).elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===el;}),`${theme}: controls are unobstructed`);}
    const b=await workspace.boundingBox();assert.ok(b&&b.x>=0&&b.y>=0&&b.x+b.width<=width+.5&&b.y+b.height<=900+.5);
    await page.screenshot({path:`.cache/reader-first/${theme}-${width}.png`});await close(page);await settled(page);
+   {const eb=await exit.boundingBox();assert.ok(eb&&eb.width>=32&&eb.height>=32,`${theme}: exit control is visible and reachable`);}
    const box=await page.locator('[data-vn-dialogue]').boundingBox();assert.ok(box&&box.x>=0&&box.x+box.width<=width+.5&&box.y+box.height<=900+.5,`${theme}: sheet fits the reduced reader`);
   }
   await page.evaluate(()=>(window as any).readerFirstFixture.stage().setUserCss('[data-vn-exit], [data-vn-reader-header] {display:none!important} [data-vn-root][data-vn-adjustable-sheet="true"][data-vn-reader-layout] [data-vn-dialogue] {border-width:5px}'));

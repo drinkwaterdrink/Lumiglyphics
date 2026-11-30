@@ -1,6 +1,6 @@
 {
   "name": "lumiglyphics",
-  "version": "0.2.41-beta.185",
+  "version": "0.2.42-beta.185",
   "private": true,
   "type": "module",
   "packageManager": "bun@1.4.0",
@@ -25,7 +25,7 @@
     "test:image-inspector": "node --experimental-strip-types ./scripts/test-image-inspector-browser.ts",
     "test:reader-reference-workspace": "node --experimental-strip-types ./scripts/test-reader-reference-workspace-browser.ts",
     "test:reference-retention": "node --experimental-strip-types ./scripts/test-reference-retention-browser.ts",
-    "test:story-css": "bun run ./scripts/test-story-css-browser.ts",
+    "test:story-css": "node --experimental-strip-types ./scripts/test-story-css-browser.ts",
     "test:validation-sandbox": "bun test --preload ./scripts/validation-sandbox-preload.ts src/shared/contracts.test.ts src/backend/runtime/storage.test.ts src/backend/runtime/controller.test.ts",
     "test:error-notices": "node --experimental-strip-types ./scripts/test-error-notices-browser.ts",
     "test:image-retry-queue": "node --experimental-strip-types ./scripts/test-image-retry-queue-browser.ts",

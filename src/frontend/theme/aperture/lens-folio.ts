@@ -840,12 +840,6 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   z-index: 26 !important;
 }
 
-[data-vn-root][data-vn-phase="awaiting-input"]:has([data-vn-input]:focus) [data-vn-dialogue],
-[data-vn-root][data-vn-phase="awaiting-input"]:has([data-vn-input]:focus) .reader-progress {
-  opacity: 0 !important;
-  pointer-events: none !important;
-}
-
 [data-vn-bond-banner] {
   position: absolute;
   top: calc(64px + env(safe-area-inset-top, 0px));
@@ -991,11 +985,17 @@ body[data-vn-gallery-open="true"] [data-vn-reader-header] {
 }
 
 /* Reserve reply space without changing the saved reading-panel size. */
-[data-vn-root][data-vn-phase="awaiting-input"]{
+[data-vn-root][data-vn-phase="awaiting-input"],
+[data-vn-root][data-vn-phase="awaiting-input"] .reader-caption[data-vn-dialogue]{
  --caption-height:max(114px,min(var(--vn-sheet-height,142px),calc((var(--vn-reader-height,100dvh) - 180px) * .45)))!important;
 }
-[data-vn-root][data-vn-phase="awaiting-input"][data-vn-reply-compact="true"] .reader-caption[data-vn-dialogue]:not([hidden]):not([data-hidden="true"]){display:none!important}
-[data-vn-root][data-vn-phase="awaiting-input"][data-vn-reply-compact="true"] [data-vn-interaction]:not([hidden]){bottom:104px!important}
+[data-vn-root][data-vn-phase="awaiting-input"] .reader-caption[data-vn-dialogue]:not([hidden]):not([data-hidden="true"]){
+ height:var(--caption-height)!important;
+ max-height:var(--caption-height)!important;
+}
+[data-vn-root][data-vn-phase="awaiting-input"][data-vn-reply-compact="true"] .reader-caption[data-vn-dialogue]:not([hidden]):not([data-hidden="true"]){height:38px!important;min-height:38px!important;max-height:38px!important;padding:2px 12px!important;justify-content:center!important}
+[data-vn-root][data-vn-phase="awaiting-input"][data-vn-reply-compact="true"] .reader-caption[data-vn-dialogue] :is(.caption-head,.scroll-copy){display:none!important}
+[data-vn-root][data-vn-phase="awaiting-input"][data-vn-reply-compact="true"] [data-vn-interaction]:not([hidden]){bottom:108px!important;padding:2px 0!important}
 [data-vn-interaction]:not([hidden]) {
   position: absolute !important;
   inset: calc(70px + env(safe-area-inset-top, 0px)) 14px calc(var(--caption-height, 142px) + 104px + env(safe-area-inset-bottom, 0px)) 14px !important;
