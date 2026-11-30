@@ -19945,10 +19945,11 @@ var SETTINGS_FIELD_PAGES = {
   audioDirectory: "storage"
 };
 var SETTINGS_HOME_GROUPS = [
-  { title: "Reading", sections: ["reading"] },
-  { title: "Look & sound", sections: ["look", "sound"] },
-  { title: "Artwork", sections: ["pictures"] },
-  { title: "Setup & advanced", sections: ["connections", "advanced"] }
+  { title: "AI & Connections", sections: ["connections"] },
+  { title: "Reader & Look", sections: ["reading", "look"] },
+  { title: "Artwork & Cast", sections: ["pictures", "characters"] },
+  { title: "Voice & Audio", sections: ["sound"] },
+  { title: "Maintenance & Tools", sections: ["advanced"] }
 ];
 function resolveSettingsDestination(destination) {
   if (destination.field) {
@@ -55951,6 +55952,19 @@ label[data-check] small { margin-top: .1rem; }
 [data-swatch] i { display: block; height: 1.85rem; padding: .22rem .42rem; border-radius: calc(var(--swatch-radius, .35rem) * .6); border: 1px solid var(--swatch-border); background: var(--swatch-bg); color: var(--swatch-text); font: 600 .62rem/1.2 var(--swatch-font); font-style: normal; white-space: nowrap; overflow: hidden; }
 [data-swatch] i::before { content: "Mira"; display: block; color: var(--swatch-accent); font-size: .55rem; letter-spacing: .04em; }
 
+/* Font preview cards & Home quick actions / pillar chips */
+[data-typography-cards] { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: .5rem; margin-top: .45rem; }
+[data-typography-card] { display: grid; gap: .18rem; text-align: left; min-height: 44px; padding: .6rem .75rem; border-radius: min(var(--set-radius, .75rem), .9rem); border: 1px solid var(--set-border); background: var(--set-field); color: inherit; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s; }
+[data-typography-card]:hover { border-color: color-mix(in srgb, var(--set-accent) 55%, var(--set-border)); transform: translateY(-1px); }
+[data-typography-card][aria-checked="true"] { border-color: var(--set-accent); background: color-mix(in srgb, var(--set-accent) 13%, var(--set-field)); box-shadow: 0 0 0 1px var(--set-accent); }
+[data-typography-card] > b { font-size: .95rem; font-weight: 650; line-height: 1.25; }
+[data-typography-card] > small { font-size: .74rem; opacity: .78; line-height: 1.25; }
+[data-quick-actions] { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .85rem 0 .25rem; }
+[data-quick-actions] button { min-height: 44px; }
+[data-home-chips] { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
+[data-home-chip] { min-height: 44px; padding: .35rem .75rem; border-radius: 999px; border: 1px solid var(--set-border); background: var(--set-field); color: inherit; font: inherit; font-size: .78rem; font-weight: 600; cursor: pointer; }
+[data-home-chip]:hover { border-color: color-mix(in srgb, var(--set-accent) 55%, var(--set-border)); background: var(--set-hover); }
+
 /* Setup guide */
 [data-setup] { display: grid; gap: 1rem; padding: 1.1rem 1.15rem 1.15rem; border: 1px solid color-mix(in srgb, var(--set-accent) 55%, var(--set-border)); border-radius: calc(var(--set-radius) + .1rem); background: linear-gradient(180deg, color-mix(in srgb, var(--set-accent) 10%, transparent), transparent 9rem), var(--set-surface); }
 [data-setup] header { display: grid; gap: .2rem; }
@@ -56064,6 +56078,45 @@ function themeTiles(name2 = "themePreset") {
     return `<label><input type="radio" name="${name2}" value="${value}" /><span data-swatch style="${escapeHtml2(style)}"><i>The wind picks up…</i></span><span>${escapeHtml2(label.replace(/ \(.*\)$/, ""))}</span></label>`;
   }).join("")}</div>`;
 }
+var TYPOGRAPHY_OPTIONS = [
+  { value: "modern", title: "Modern Clean", subtitle: "Outfit / Inter", fontFamily: '-apple-system, BlinkMacSystemFont, "Outfit", "Inter", "Segoe UI", Roboto, sans-serif' },
+  { value: "novelist", title: "Classic Novelist", subtitle: "Georgia / Serif", fontFamily: 'Georgia, "Times New Roman", Garamond, serif' },
+  { value: "cinematic", title: "Cinematic Drama", subtitle: "Cinzel / Baskerville", fontFamily: '"Cinzel", "Baskerville", "Palatino Linotype", "Palatino", serif' },
+  { value: "retro", title: "Arcade Monospace", subtitle: "Pixel / JetBrains", fontFamily: '"Courier New", "JetBrains Mono", Consolas, ui-monospace, monospace' },
+  { value: "terminal", title: "Cyberpunk Terminal", subtitle: "Share Tech / Fira", fontFamily: '"Share Tech Mono", "Fira Code", "Source Code Pro", Consolas, monospace' },
+  { value: "manga", title: "Anime & Manga", subtitle: "Comic Neue / Casual", fontFamily: '"Comic Neue", "Chalkboard SE", "Chalkboard", "Comic Sans MS", -apple-system, sans-serif' },
+  { value: "fantasy", title: "Dark Fantasy Gothic", subtitle: "Merriweather / Antiqua", fontFamily: '"Merriweather", "Crimson Text", "Book Antiqua", Georgia, serif' },
+  { value: "accessible", title: "Accessible Sans", subtitle: "High Legibility", fontFamily: "-apple-system, BlinkMacSystemFont, Arial, sans-serif" }
+];
+function typographyCards() {
+  return `<div data-typography-cards role="radiogroup" aria-label="Reading typography previews">${TYPOGRAPHY_OPTIONS.map((opt) => `<button type="button" data-typography-card="${escapeHtml2(opt.value)}" role="radio" aria-checked="false"><b style="font-family:${escapeHtml2(opt.fontFamily)}">${escapeHtml2(opt.title)}</b><small>${escapeHtml2(opt.subtitle)}</small></button>`).join("")}</div>`;
+}
+var PILLAR_CHIPS = {
+  "AI & Connections": [
+    { page: "context", label: "Story context & prompts" },
+    { page: "parameters", label: "Raw parameters (JSON)" },
+    { page: "system-one", label: "System One" }
+  ],
+  "Reader & Look": [
+    { page: "filtering", label: "Text filtering & Suggest" },
+    { page: "css", label: "Custom CSS" }
+  ],
+  "Artwork & Cast": [
+    { page: "style", label: "Shared style" },
+    { page: "templates", label: "Scene templates" },
+    { page: "consistency", label: "Consistency & reuse" },
+    { page: "rules", label: "Presentation rules" }
+  ],
+  "Voice & Audio": [
+    { page: "speech", label: "Speech / TTS" },
+    { page: "music", label: "Music & SFX" },
+    { page: "storage", label: "Music folder" }
+  ],
+  "Maintenance & Tools": [
+    { page: "storage", label: "Storage & logs" },
+    { page: "reset", label: "Reset & setup" }
+  ]
+};
 var ICONS = {
   characters: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 5"/>',
   reading: '<path d="M4 5.5C6.5 4.5 9.5 4.6 12 6.3c2.5-1.7 5.5-1.8 8-.8v13c-2.5-1-5.5-.9-8 .8-2.5-1.7-5.5-1.8-8-.8z"/><path d="M12 6.3v13"/>',
@@ -56405,21 +56458,30 @@ class VisualNovelSettingsPanel {
               <div class="settings-intro-foot"><span data-aperture-theme-status>LIGHT MODE / ACTIVE</span><span>THE WORLD IS YOURS TO FRAME ✦</span></div>
             </div>
             <label data-check><input type="checkbox" name="enabled"><span>Enable Lumiglyphics<small>All chats</small></span></label>
-            <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;margin:12px 0 16px;background:var(--set-surface-2,rgba(255,255,255,0.05));border:1px solid var(--set-border,rgba(255,255,255,0.12));border-radius:10px;">
+            <div data-quick-actions>
+              <button type="button" data-primary data-open-preview>Open reader</button>
+              <button type="button" data-quiet data-cleanup-lore-home>Rescan &amp; clean up dangling lore</button>
+              <button type="button" data-quiet data-show-setup-home>Show setup guide</button>
+            </div>
+            <small data-cleanup-lore-status role="status" style="display:block;margin:2px 0 10px;opacity:0.85"></small>
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;margin:10px 0 16px;background:var(--set-surface-2,rgba(255,255,255,0.05));border:1px solid var(--set-border,rgba(255,255,255,0.12));border-radius:10px;">
               <div>
                 <div style="font-weight:650;font-size:0.95rem;display:flex;align-items:center;gap:6px;"><span>\uD83C\uDFB2</span> <b>Adventure Time RPG Mode</b></div>
                 <small style="opacity:0.8;display:block;margin-top:2px;">d20 skill checks, party vitals, quest deadlines &amp; node atlas.</small>
               </div>
-              <button type="button" data-goto="reading" data-goto-target="rpgMode" style="font-size:0.82rem;padding:6px 12px;border-radius:6px;cursor:pointer;font-weight:600;">Configure &rarr;</button>
+              <button type="button" data-goto="reading" data-goto-target="rpgMode" style="font-size:0.82rem;padding:6px 12px;border-radius:6px;cursor:pointer;font-weight:600;min-height:44px;">Configure &rarr;</button>
             </div>
-            <div class="section-head" style="margin: 20px 0 11px; font-weight:650; font-size:12px;">Adjust your experience <span class="micro" style="opacity:0.7;">4 GROUPS</span></div>
-            <div data-home-categories>${SETTINGS_HOME_GROUPS.map((group2) => `<section data-settings-home-group><h2 style="font-size:1rem;margin:1.2rem 0 .5rem">${escapeHtml2(group2.title)}</h2><div class="settings-menu">${group2.sections.map((id6) => {
-      const section = SETTINGS_SECTIONS.find((s) => s.id === id6);
-      return `<button type="button" data-page-link="${id6 === "sound" ? "audio" : id6}">${icon(ICONS[id6])}<span><b>${escapeHtml2(section.label)}</b><small>${escapeHtml2(section.blurb)}</small></span><span aria-hidden="true">›</span></button>`;
-    }).join("")}</div></section>`).join("")}</div>
-            <div style="margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><button type="button" data-open-preview>Open reader</button><button type="button" data-quiet data-cleanup-lore-home>Rescan &amp; clean up dangling lore</button></div><small data-cleanup-lore-status role="status" style="display:block;margin-top:6px;opacity:0.8"></small><small style="display:block;margin-top:4px;opacity:0.75">Opening the reader can prepare the current reply using your existing settings. Rescan prunes deleted-message or swiped-away NPCs and lore.</small>
+            <div class="section-head" style="margin: 20px 0 11px; font-weight:650; font-size:12px;">Settings Pillars <span class="micro" style="opacity:0.7;">5 PILLARS</span></div>
+            <div data-home-categories>${SETTINGS_HOME_GROUPS.map((group2) => {
+      const chips = PILLAR_CHIPS[group2.title] ?? [];
+      return `<section data-settings-home-group><h2 style="font-size:1rem;margin:1.2rem 0 .5rem">${escapeHtml2(group2.title)}</h2><div class="settings-menu">${group2.sections.map((id6) => {
+        const section = SETTINGS_SECTIONS.find((s) => s.id === id6);
+        return `<button type="button" data-page-link="${id6 === "sound" ? "audio" : id6}">${icon(ICONS[id6])}<span><b>${escapeHtml2(section.label)}</b><small>${escapeHtml2(section.blurb)}</small></span><span aria-hidden="true">›</span></button>`;
+      }).join("")}</div>${chips.length ? `<div data-home-chips>${chips.map((c) => `<button type="button" data-home-chip="${escapeHtml2(c.page)}">${escapeHtml2(c.label)}</button>`).join("")}</div>` : ""}</section>`;
+    }).join("")}</div>
           </section>
           ${pane("reading", `
+            <div data-page-links>${this.pageLink("filtering")}</div>
             <label data-check ${find("Relationship & presence history", "relationships connections presence history evidence tracker")}><input name="relationshipTrackerEnabled" type="checkbox"><span>Relationship &amp; presence history<small>Off by default. Adds recorded relationship quotes and separate presence/location history to History. No scores, canon changes or extra generation.</small></span></label>
             ${group("Pace", `
               <fieldset ${find("Text speed", "typing typewriter letters milliseconds")}>
@@ -56473,6 +56535,7 @@ class VisualNovelSettingsPanel {
           `)}
 
           ${pane("look", `
+            <div data-page-links>${this.pageLink("css")}</div>
             <div data-sample-slot style="margin: 14px 0 20px;"></div>
             ${group("Theme", themeTiles(), { find: find("Theme", "preset style colours colors skin golden paper noir console yamaku literature") })}
             ${group("Text", `
@@ -56480,7 +56543,7 @@ class VisualNovelSettingsPanel {
               <label data-field ${find("Reader layout", "layout overlay text over picture image first")}><span>Reader layout</span><select name="readerLayout"><option value="overlay">Text over picture</option><option value="image-first">Image first</option></select></label>
               <label data-field ${find("Text panel size", "panel size compact reading expanded sheet")}><span>Text panel size</span><select name="readerSheetSize"><option value="custom" disabled>Custom (dragged)</option><option value="compact">Compact</option><option value="reading">Reading</option><option value="expanded">Expanded</option></select></label>
               <label data-field ${find("Dialogue background opacity", "opacity transparent solid subtitle background")}><span>Dialogue background opacity <output data-opacity-output style="font:11px ui-monospace,monospace;margin-left:6px;"></output></span><input name="readerBackgroundOpacity" type="range" min="0" max="1" step="0.01" /></label>
-              <label data-field ${find("Reading typography", "font typography typeface serif sans dyslexic font size style novelist modern retro accessible cinematic terminal manga fantasy")}><span>Reading typography</span><select name="readerTypography"><option value="modern">Modern Clean (Outfit / Inter)</option><option value="novelist">Classic Novelist (Georgia / Serif)</option><option value="cinematic">Cinematic Drama (Cinzel / Baskerville)</option><option value="retro">Arcade Monospace (Pixel / JetBrains)</option><option value="terminal">Cyberpunk Terminal (Share Tech / Fira)</option><option value="manga">Anime &amp; Manga (Comic Neue / Casual)</option><option value="fantasy">Dark Fantasy Gothic (Merriweather / Antiqua)</option><option value="accessible">Accessible Sans (High Legibility)</option></select></label>
+              <label data-field ${find("Reading typography", "font typography typeface serif sans dyslexic font size style novelist modern retro accessible cinematic terminal manga fantasy")}><span>Reading typography</span><select name="readerTypography"><option value="modern">Modern Clean (Outfit / Inter)</option><option value="novelist">Classic Novelist (Georgia / Serif)</option><option value="cinematic">Cinematic Drama (Cinzel / Baskerville)</option><option value="retro">Arcade Monospace (Pixel / JetBrains)</option><option value="terminal">Cyberpunk Terminal (Share Tech / Fira)</option><option value="manga">Anime &amp; Manga (Comic Neue / Casual)</option><option value="fantasy">Dark Fantasy Gothic (Merriweather / Antiqua)</option><option value="accessible">Accessible Sans (High Legibility)</option></select>${typographyCards()}</label>
               <label data-field ${find("Text viewer style", "dialogue box viewer style frame subtitle cinema bar editorial bookplate terminal hud glass card")}><span>Text viewer style</span><select name="readerDialogueStyle"><option value="preset">Theme signature (crafted borders &amp; framing)</option><option value="glass-card">Frosted glass slab (rounded prism edge)</option><option value="cinema-bar">Cinema subtitle ribbon (full-width edge gradient)</option><option value="editorial-page">Editorial bookplate (margin rule &amp; double ink line)</option><option value="terminal-hud">Tactical console HUD (scanlines &amp; crisp frame)</option></select></label>
               <fieldset ${find("Text size", "font scale bigger smaller large")}>
                 <legend>Text size</legend>
@@ -56709,7 +56772,7 @@ class VisualNovelSettingsPanel {
           `)}
           ${pane("characters", `<p>Use Character Folio for character DNA and wardrobe, and World Lens for places, items, and documents. Use this page for saved portrait assignments, variant preferences, and location artwork management.</p><div data-character-tabs><button type="button" data-entity-tab="cast" aria-pressed="true">Characters</button><button type="button" data-entity-tab="places" aria-pressed="false">Places</button></div><div data-cast-mount ${find("Saved cast & location artwork", "characters places cast appearance outfits portrait gallery scan context voice")}></div><div data-places-mount hidden></div>`)}
           ${pane("sound", `
-            <section data-workspace-page="audio"><div data-page-links>${this.pageLink("speech")}${this.pageLink("music")}</div></section>
+            <section data-workspace-page="audio"><div data-page-links>${this.pageLink("speech")}${this.pageLink("music")}${this.pageLink("storage")}</div></section>
             ${group("Typewriter sound effects", `
               <label data-field ${find("Typewriter sound", "typewriter audio click blip pip typing sfx sound effect sound synthesizer")}><span>Typewriter sound</span><select name="typewriterAudio"><option value="blip">Soft Game Blip</option><option value="click">Tactile Key Click</option><option value="pip">Crystal Digital Pip</option><option value="off">Off (Silent)</option></select></label>
               <label data-field ${find("Typewriter sound volume", "typewriter volume loudness audio typing sound effect")}><span>Typewriter sound volume <output data-typewriter-volume-output style="font:11px ui-monospace,monospace;margin-left:6px;"></output></span><input name="typewriterVolume" type="range" min="0" max="1" step="0.05" /></label>
@@ -56744,7 +56807,7 @@ class VisualNovelSettingsPanel {
           `)}
 
           ${pane("connections", `
-            <div data-page-links>${this.pageLink("context")}${this.pageLink("system-one")}</div>
+            <div data-page-links>${this.pageLink("context")}${this.pageLink("parameters")}${this.pageLink("system-one")}</div>
             <div data-actions><button type="button" data-refresh-connections>Refresh connection list</button><small>Refreshing is free. Connections are listed, not tested.</small></div>
             ${group("Story reader", `
               <div data-field>
@@ -57507,10 +57570,12 @@ class VisualNovelSettingsPanel {
       });
     }
     this.root.querySelector("[data-setup-done]")?.addEventListener("click", () => this.setSetupDone(true));
-    this.root.querySelector("[data-show-setup]")?.addEventListener("click", () => {
-      this.setSetupDone(false);
-      this.root.querySelector("[data-setup]")?.scrollIntoView({ block: "start" });
-    });
+    for (const showSetupBtn of this.root.querySelectorAll("[data-show-setup], [data-show-setup-home]")) {
+      showSetupBtn.addEventListener("click", () => {
+        this.setSetupDone(false);
+        this.root.querySelector("[data-setup]")?.scrollIntoView({ block: "start" });
+      });
+    }
     this.root.querySelector("[data-sample-replay]")?.addEventListener("click", () => this.restartSample());
     for (const button2 of this.root.querySelectorAll("[data-scan-audio]")) {
       button2.addEventListener("click", async () => {
@@ -57542,6 +57607,24 @@ class VisualNovelSettingsPanel {
           this.options.onImportAudio?.(files);
         });
         picker.click();
+      });
+    }
+    for (const chip of this.root.querySelectorAll("[data-home-chip]")) {
+      chip.addEventListener("click", () => {
+        const pageId = chip.dataset.homeChip;
+        if (pageId)
+          this.openPage(pageId, { focus: true });
+      });
+    }
+    for (const fontBtn of this.root.querySelectorAll("[data-typography-card]")) {
+      fontBtn.addEventListener("click", () => {
+        const val = fontBtn.dataset.typographyCard;
+        if (!val)
+          return;
+        const select = this.control("readerTypography");
+        select.value = val;
+        this.syncTypographyCards(val);
+        this.handleLiveChange(select);
       });
     }
     for (const cleanupLoreBtn of this.root.querySelectorAll("[data-cleanup-lore], [data-cleanup-lore-home]")) {
@@ -58656,7 +58739,9 @@ More invalid rows follow.` : ""}` : result.rules.length ? `${result.rules.length
     const mini = this.root.querySelector("[data-mini-caption-preview]");
     if (mini)
       mini.style.setProperty("--caption-opacity", String(config2.readerPreferences.backgroundOpacity));
-    this.control("readerTypography").value = config2.readerPreferences.typography ?? "modern";
+    const activeTypo = config2.readerPreferences.typography ?? "modern";
+    this.control("readerTypography").value = activeTypo;
+    this.syncTypographyCards(activeTypo);
     const dialogueStyleSelect = this.root.querySelector('select[name="readerDialogueStyle"]');
     if (dialogueStyleSelect)
       dialogueStyleSelect.value = config2.readerPreferences.dialogueStyle ?? "preset";
@@ -58898,6 +58983,11 @@ ${override || MASTER_LORE_REFERENCE_PROMPT}`;
     }
     receiptEl.hidden = receiptEl.childElementCount === 0;
   }
+  syncTypographyCards(activeValue) {
+    for (const card of this.root.querySelectorAll("[data-typography-card]")) {
+      card.setAttribute("aria-checked", card.dataset.typographyCard === activeValue ? "true" : "false");
+    }
+  }
   setCleanupLoreStatus(summary) {
     for (const btn of this.root.querySelectorAll("[data-cleanup-lore], [data-cleanup-lore-home]")) {
       btn.disabled = false;
@@ -59133,7 +59223,9 @@ ${override || MASTER_LORE_REFERENCE_PROMPT}`;
   renderSetupVisibility() {
     const card = this.root.querySelector("[data-setup]");
     card.hidden = this.sessionSetupHidden || this.setupDone();
-    this.root.querySelector("[data-show-setup]").hidden = !card.hidden;
+    for (const btn of this.root.querySelectorAll("[data-show-setup], [data-show-setup-home]")) {
+      btn.hidden = !card.hidden;
+    }
     this.root.querySelector("[data-shell]").toggleAttribute("data-show-onboarding", !card.hidden && this.page === "reset");
   }
   setStatus(text, kind, clearAfterMs) {
@@ -66219,7 +66311,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.38-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.39-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
