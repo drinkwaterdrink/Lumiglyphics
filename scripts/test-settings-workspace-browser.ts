@@ -11,9 +11,9 @@ try{
  const settings=page.locator('[data-vn-settings]');await settings.waitFor();
  assert.equal(await settings.locator('[data-home]').isVisible(),true);
  assert.equal(await settings.locator('[data-section-select]').count(),0);
- assert.deepEqual(await settings.locator('[data-home-categories] [data-page-link]').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('data-page-link'))),
-  ['connections','reading','look','pictures','characters','audio','advanced']);
- assert.deepEqual(await settings.locator('[data-settings-home-group] h2').allTextContents(),['AI & Connections','Reader & Look','Artwork & Cast','Voice & Audio','Maintenance & Tools']);
+ assert.deepEqual(await settings.locator('[data-home-categories] button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('data-page-link'))),
+  ['reading','look','audio','pictures','connections','advanced']);
+ assert.deepEqual(await settings.locator('[data-settings-home-group] h2').allTextContents(),['Reading','Look & sound','Artwork','Setup & advanced']);
  assert.equal(await settings.locator('[data-tablist] [data-tab="characters"]').count(),0);
  assert.equal(await settings.locator('[data-category-options] [data-page-link="characters"]').count(),0);
  await settings.locator('[data-home-categories] [data-page-link="advanced"]').click();

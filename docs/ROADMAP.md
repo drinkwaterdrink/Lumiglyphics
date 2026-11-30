@@ -24,8 +24,6 @@ The `0.2.37-beta.185` Wave 3 Council checkpoint (`Testing-(Antigravity)`) comple
 
 The `0.2.38-beta.185` Live-Test Polish checkpoint (`Testing-(Antigravity)`) fixes `vn_suggest_text_filter` provider/model forwarding for OpenRouter/NanoGPT, upgrades Gemini 3.8 TTS to all 40 official `<angle>` inline tags (with expressive Sidecar prompting and `<angle>` pose fallback), styles `09 Scene & Look` tabs as a distinct segmented control, removes the Art Studio `Focus Sheets / All in One` toggle while surfacing the budget breakdown + model dialect tip directly on the Hub tab, and promotes **Rescan & clean up dangling lore** onto Settings Home.
 
-The `0.2.39-beta.185` Settings Overhaul & Typography Preview checkpoint (`Testing-(Antigravity)`) reorganizes Settings Home into 5 clear pillars (**AI & Connections**, **Reader & Look**, **Artwork & Cast**, **Voice & Audio**, **Maintenance & Tools**) with a top Quick Actions bar (`Open reader`, `Rescan & clean up dangling lore`, `Show setup guide`), 1-tap pillar quick-jump chips and in-pillar shortcuts, and a live **Reading typography** card grid where each font title renders in its actual typeface alongside the color-accurate theme swatches.
-
 1. Shipped in `0.2.12-beta.185`: Story DNA, autofill saves, speech consent, host lifecycle, and Director artwork targeting.
 2. Shipped in `0.2.13-beta.185`: source-grounded Sidecar and branch-aware story data.
 3. Shipped in `0.2.14-beta.185`: embedded Settings navigation, artwork lightbox focus, passage timeline and picker, camera intensity, presentation presets, and branch-aware bond banners.

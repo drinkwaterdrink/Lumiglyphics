@@ -44,11 +44,10 @@ export const SETTINGS_FIELD_PAGES={
 
 /** Home organization only: existing page aliases and ownership remain stable. */
 export const SETTINGS_HOME_GROUPS = [
- {title:'AI & Connections', sections:['connections']},
- {title:'Reader & Look', sections:['reading','look']},
- {title:'Artwork & Cast', sections:['pictures','characters']},
- {title:'Voice & Audio', sections:['sound']},
- {title:'Maintenance & Tools', sections:['advanced']},
+ {title:'Reading', sections:['reading']},
+ {title:'Look & sound', sections:['look','sound']},
+ {title:'Artwork', sections:['pictures']},
+ {title:'Setup & advanced', sections:['connections','advanced']},
 ] as const;
 
 export const SPEECH_SETTINGS_FIELDS = [
