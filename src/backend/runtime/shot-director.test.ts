@@ -750,3 +750,24 @@ test('formatSceneProse strips non-visual auditory clauses', async () => {
   expect(cleaned).toContain('Rain streaks the window');
   expect(cleaned).toContain('lantern glows');
 });
+
+test('Wave A cinema angles, lenses, and 3 new StyleDNA presets resolve cleanly', async () => {
+  const { formatCameraFraming } = await import('./prompt-serializers/helpers.js');
+  const { BUILTIN_SHARED_STYLES } = await import('../../shared/image-styles.js');
+  const spec = resolveShotSpec({
+    brief: createMockBrief({ action: 'The spinning room feels tilted and off-kilter' }),
+    outputPlan: resolveImageOutputPlan({ requestedRatio: '16:9' }),
+    manualOverrides: { angle: 'dutch-angle', lens: 'anamorphic' }
+  });
+  expect(spec.camera.angle).toBe('dutch-angle');
+  expect(spec.camera.lens).toBe('anamorphic');
+  const framing = formatCameraFraming(spec);
+  expect(framing).toContain('Dutch-angle');
+  expect(framing).toContain('anamorphic');
+
+  for (const id of ['builtin-style:prestige-vn-cg', 'builtin-style:disposable-90s', 'builtin-style:kinetic-ink-anime'] as const) {
+    expect(BUILTIN_STYLE_DNA[id]).toBeDefined();
+    expect(BUILTIN_SHARED_STYLES.some(s => s.id === id)).toBe(true);
+  }
+  expect(BUILTIN_STYLE_DNA['builtin-style:disposable-90s']?.lightingOverlay?.intentional).toBe(true);
+});

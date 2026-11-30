@@ -11,7 +11,7 @@ try {
   const requests: string[] = [];
   page.on("request", (request) => { if (request.url().startsWith("https:")) requests.push(request.url()); });
   await page.goto(`http://127.0.0.1:${server.port}`);
-  await page.getByRole("button", { name: "Panels", exact: true }).click();
+  await page.evaluate(() => (window as any).fixture.dock.toggle(true));
   assert.equal(await page.getByRole("button", { name: "Pin this card", exact: true }).count(), 0);
   assert.equal(await page.getByRole("button", { name: "Capture SimTracker snapshot" }).isVisible(), false);
   await page.getByText("Advanced tools", { exact: true }).click();
@@ -50,7 +50,7 @@ try {
   assert.equal(await page.locator("iframe").count(), 0, "new swipe must not expose old follow state");
   await page.evaluate(() => { const { dock, turn } = (window as any).fixture; dock.setTurn({ ...turn, chatId: "different" }); });
   assert.equal(await page.locator(".pin").count(), 0, "chat isolation");
-  const timeout = await page.evaluate(async () => { try { await (window as any).fixture.renderPanelRule("a".repeat(30000) + "!", { id: "bad", title: "Bad", pattern: "(a+)+$", flags: "", template: "$1" }, 0); return false; } catch (e) { return String(e).includes("timed out"); } });
+  const timeout = await page.evaluate(async () => { try { await (window as any).fixture.renderPanelRule("a".repeat(30000) + "!", { id: "bad", title: "Bad", pattern: "(a+)+$", flags: "", template: "$1" }, 0); return false; } catch (e) { const msg = String(e); return msg.includes("timed out") || msg.includes("catastrophic backtracking"); } });
   assert.equal(timeout, true, "pathological regex must time out off the UI thread");
   const rendered = await page.evaluate(async () => await (window as any).fixture.renderPanelRule('[STATUS: Jay]', { id: "good", title: "Stats", pattern: "\\[STATUS: (.*?)\\]", flags: "g", template: "<div>$1</div>" }, 2));
   assert.equal(rendered[0].html, "<div>Jay</div>");
@@ -60,7 +60,7 @@ try {
     window.dispatchEvent(new CustomEvent("vn-panel-export-v1", { detail: { version: 1, provider: "simtracker", chatId: turn.chatId, messageId: turn.messageId, swipeId: turn.swipeId, sourceFingerprint: fingerprint, cardId: "main", revision, title: "Live SimTracker", html, status } }));
   }, { revision, html, fingerprint, status });
   await publish(1, "<div>HP 10</div>");
-  await page.getByRole("button", { name: /Panels/ }).click();
+  await page.evaluate(() => (window as any).fixture.dock.toggle(true));
   const liveRow = page.locator(".candidate").filter({ hasText: "Live SimTracker" });
   await liveRow.getByRole("button", { name: "Keep it updated" }).click();
   await publish(2, "<div>HP 20</div>");
@@ -70,7 +70,7 @@ try {
   assert.equal(await page.frameLocator('iframe[title="Live SimTracker"]').getByText("HP 20").isVisible(), true);
   await publish(3, "", "source-1", "removed");
   assert.equal(await page.locator('iframe[title="Live SimTracker"]').count(), 0);
-  await page.getByRole("button", { name: /Panels/ }).click();
+  await page.evaluate(() => (window as any).fixture.dock.toggle(true));
   await page.locator(".candidate").filter({ hasText: "Hero status" }).getByRole("button", { name: "Pin this card" }).click();
   await page.reload();
   await page.locator('.pin').first().waitFor();

@@ -200,7 +200,12 @@ export function formatCameraFraming(shotSpec: ImageShotSpec, styleDNA?: StyleDNA
       'ground-level': 'ground-level low perspective',
       'three-quarter': 'three-quarter view',
       'profile': 'side profile view',
-      'over-the-shoulder': 'over-the-shoulder perspective'
+      'over-the-shoulder': 'over-the-shoulder perspective',
+      'dutch-angle': 'tilted Dutch-angle frame for dramatic tension',
+      'worms-eye': 'dramatic worm\'s-eye view looking upward',
+      'birds-eye': 'high bird\'s-eye aerial viewpoint',
+      'first-person-pov': 'immersive first-person POV perspective',
+      'back-view': 'rear back-view silhouette perspective looking into the scene'
     };
     parts.push(angleMap[shotSpec.camera.angle] || shotSpec.camera.angle);
   }
@@ -212,7 +217,9 @@ export function formatCameraFraming(shotSpec: ImageShotSpec, styleDNA?: StyleDNA
       'normal': 'natural 50mm lens perspective',
       'portrait': 'portrait focal length',
       'telephoto': 'telephoto lens compression',
-      'macro': 'macro lens magnification'
+      'macro': 'macro lens magnification',
+      'anamorphic': 'widescreen anamorphic cinema lens',
+      '35mm-street': 'natural 35mm documentary street lens'
     };
     parts.push(lensMap[shotSpec.camera.lens] || `${shotSpec.camera.lens} lens`);
   }

@@ -229,6 +229,37 @@ export const BUILTIN_STYLE_DNA: Readonly<Record<string, StyleDNA>> = Object.free
     palette: ['monochrome silver gelatin', 'ink-deep black', 'luminous chalk highlight'],
     preserve: ['silhouette clarity and dramatic light beams'],
     avoidIntent: ['color tinting', 'flat low-contrast gray wash', 'cartoon outlines', 'CGI plasticity']
+  },
+  'builtin-style:prestige-vn-cg': {
+    medium: 'modern theatrical visual novel event CG illustration',
+    rendering: ['delicate anime linework fused with luminous painterly rendering', 'crisp expressive eyes and detailed fabric folds'],
+    linework: ['fine colored ink contours blending softly into lit edges'],
+    shading: ['layered rim lighting', 'translucent subsurface warmth', 'rich tonal depth'],
+    atmosphere: ['cinematic floating dust motes or ambient light bloom matched to scene'],
+    preserve: ['subject likeness, outfit fidelity and emotional micro-expressions', 'scene-defined color harmony'],
+    avoidIntent: ['flat cheap cel fill', '3D CGI plastic', 'muddy grey shadows', 'cluttered UI overlays']
+  },
+  'builtin-style:disposable-90s': {
+    medium: '1990s disposable 35mm point-and-shoot film camera flash photograph',
+    cameraHints: ['fixed-focus 32mm plastic lens optics', 'candid unposed handheld snapshot framing', 'deep focus'],
+    lightingOverlay: {
+      type: 'punchy direct built-in point-and-shoot xenon flash with rapid foreground falloff and crisp flash shadows',
+      intentional: true
+    },
+    texture: ['authentic 400-ISO consumer color film grain', 'subtle corner vignetting and soft plastic-lens edge falloff'],
+    palette: ['nostalgic 1990s consumer film color cast with slightly warm highlights and cool greenish shadow tint'],
+    realism: ['unretouched candid skin and fabric textures', 'natural imperfect snapshot timing'],
+    preserve: ['authentic unposed character likeness and lived-in surroundings'],
+    avoidIntent: ['modern studio glamour lighting', 'clinical digital HDR sharpness', 'artificial cinematic bokeh', 'CGI polish']
+  },
+  'builtin-style:kinetic-ink-anime': {
+    medium: 'high-energy stylized studio anime illustration with bold kinetic ink work',
+    rendering: ['sharp graphic silhouettes', 'stylized angular anatomy and expressive dynamic posture'],
+    linework: ['bold high-contrast brush-pen ink contours with dramatic weight variation'],
+    shading: ['razor-sharp graphic shadow blocks', 'electric high-contrast rim highlights'],
+    palette: ['bold saturated accent highlights anchored against deep ink shadows'],
+    preserve: ['subject identity, silhouette clarity and explosive directional energy'],
+    avoidIntent: ['soft muddy airbrushing', 'photorealistic rendering', 'stiff static posing', '3D CGI']
   }
 });
 
@@ -303,6 +334,18 @@ const BUILTIN_STYLE_DEFAULT_AFFIXES: Readonly<Record<string, { positive: string;
   'builtin-style:noir-chiaroscuro': {
     positive: 'A classic black-and-white silver-gelatin film noir still sculpted by stark directional key light and ink-deep shadow.',
     suffix: 'Hard architectural shadow geometry, gleaming wet-pavement or glass specular highlights, curling haze catching beams of light, authentic medium silver-halide film grain and legible silhouette readability across foreground and midground.'
+  },
+  'builtin-style:prestige-vn-cg': {
+    positive: 'A high-budget modern theatrical visual novel event CG illustration blending delicate colored anime linework with luminous painterly rendering.',
+    suffix: 'Expressive luminous eyes, tactile layered fabric folds, sculptural rim lighting, delicate atmospheric light bloom and rich cinematic color depth while keeping the scene lighting and subject identity completely faithful.'
+  },
+  'builtin-style:disposable-90s': {
+    positive: 'An authentic 1990s disposable 35mm point-and-shoot film camera photograph with direct built-in xenon flash.',
+    suffix: 'Fixed-focus 32mm plastic lens softness toward the corners, punchy close flash falloff with crisp background shadows, organic 400-ISO consumer film grain, subtle nostalgic warm-highlight and cool-green shadow color cast, and candid unposed snapshot timing.'
+  },
+  'builtin-style:kinetic-ink-anime': {
+    positive: 'A high-energy stylized studio anime illustration with bold calligraphic brush-pen ink work and razor-sharp graphic cel shading.',
+    suffix: 'Dynamic angular silhouettes, heavy varied ink contours, bold graphic shadow blocks, electric rim-light accents and kinetic perspective energy while keeping character identity and wardrobe distinct.'
   }
 };
 

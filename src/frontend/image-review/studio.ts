@@ -894,6 +894,11 @@ export class ImageStudio {
               <option value="three-quarter">Three-quarter</option>
               <option value="profile">Profile</option>
               <option value="over-the-shoulder">Over-the-shoulder</option>
+              <option value="dutch-angle">Dutch angle (tilted)</option>
+              <option value="worms-eye">Worm’s-eye (looking up)</option>
+              <option value="birds-eye">Bird’s-eye (aerial)</option>
+              <option value="first-person-pov">First-person POV</option>
+              <option value="back-view">Back-view / silhouette</option>
             </select></label>
             <label>Lens feel<select data-camera-lens disabled>
               <option value="">Auto</option>
@@ -903,6 +908,8 @@ export class ImageStudio {
               <option value="portrait">Portrait (85mm)</option>
               <option value="telephoto">Telephoto</option>
               <option value="macro">Macro</option>
+              <option value="anamorphic">Anamorphic cinema</option>
+              <option value="35mm-street">35mm street</option>
             </select></label>
             <label>Composition<select data-camera-composition disabled>
               <option value="">Auto</option>
@@ -913,6 +920,8 @@ export class ImageStudio {
               <option value="leading-lines">Leading lines</option>
               <option value="negative-space">Negative space</option>
               <option value="lateral-ensemble">Lateral ensemble</option>
+              <option value="frame-within-frame">Frame-within-frame</option>
+              <option value="foreground-obstruction">Foreground obstruction</option>
             </select></label>
             <label>Depth of field<select data-camera-depth disabled>
               <option value="">Auto</option>

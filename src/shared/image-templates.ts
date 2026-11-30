@@ -186,7 +186,27 @@ Strong ink contours, manga shading, halftones, expressive contrast, coherent col
     useWhen: "An unposed, lived-in slice-of-life beat captured mid-gesture, mid-thought, or mid-conversation without theatrical posing.",
     subjectMode: "one", framing: "portrait", referencePolicy: "character", cameraPolicy: "directed", intent: "dialogue", safeAreaPolicy: "auto",
     positive: "{{style}}\nAn unposed candid narrative frame catching an authentic mid-moment beat.\nSUBJECT: {{subjects}}\nGESTURE & MOMENT: {{action}}\nENVIRONMENT: {{scene}}\n{{composition}}\n{{lighting}}\nRelaxed weight distribution, natural glance or mid-action posture, lived-in environmental details, and spontaneous atmospheric lighting.\n{{suffix}}",
-    negative: "{{negative}}, stiff mannequin pose, artificial looking straight at camera, extreme fisheye, harsh flash" }
+    negative: "{{negative}}, stiff mannequin pose, artificial looking straight at camera, extreme fisheye, harsh flash" },
+  { id: "over-the-shoulder", name: "Over-the-shoulder dialogue", category: "action", enabled: true,
+    useWhen: "An intimate or tense two-person exchange framed past one character's shoulder toward the speaker's face and reaction.",
+    subjectMode: "ensemble", framing: "upper body", referencePolicy: "character", cameraPolicy: "directed", intent: "two-shot", safeAreaPolicy: "auto",
+    positive: "{{style}}\nA cinematic over-the-shoulder dialogue frame looking past the foreground listener's shoulder onto the speaking subject.\nCAST:\n{{subjects}}\nSETTING: {{scene}}\nINTERACTION: {{action}}\n{{composition}}\n{{lighting}}\nSoft foreground shoulder framing on one edge, sharp expressive focus on the facing speaker's eyes and gesture, layered room depth.\n{{suffix}}",
+    negative: "{{negative}}, flat side-by-side lineup, staring into lens, obscured facing speaker, split screen" },
+  { id: "first-person-pov", name: "First-person POV", category: "portrait", enabled: true,
+    useWhen: "Direct subjective immersion where the character leans in, hands something over, speaks straight to the viewer, or makes intense eye contact.",
+    subjectMode: "one", framing: "portrait", referencePolicy: "character", cameraPolicy: "directed", intent: "reaction", safeAreaPolicy: "auto",
+    positive: "{{style}}\nAn immersive first-person POV frame placing the viewer directly inside the scene facing the character.\nSUBJECT: {{subjects}}\nMOMENT & DIRECT GAZE: {{action}}\nENVIRONMENT: {{scene}}\n{{composition}}\n{{lighting}}\nNatural eye-level proximity, believable direct eyeline and interactive gesture toward the camera's viewpoint, tactile foreground depth.\n{{suffix}}",
+    negative: "{{negative}}, detached wide shot, third-person spectator view, stiff mannequin stare" },
+  { id: "back-view-silhouette", name: "Back-view / Silhouette reveal", category: "environment", enabled: true,
+    useWhen: "A solitary departure, overlooking a vista, standing at a threshold, or atmospheric silhouette reveal from behind.",
+    subjectMode: "one", framing: "wide", referencePolicy: "character", cameraPolicy: "directed", intent: "establishing", safeAreaPolicy: "auto",
+    positive: "{{style}}\nA poignant rear back-view composition looking over the character's silhouette into an expansive environment.\nSUBJECT: {{subjects}}\nSTANCE & GAZE: {{action}}\nVISTA & SETTING: {{scene}}\n{{composition}}\n{{lighting}}\nStrong rim-lit silhouette from behind, sweeping architectural or landscape depth ahead, rich atmospheric perspective.\n{{suffix}}",
+    negative: "{{negative}}, frontal mugshot, flat backdrop, cropped scenery" },
+  { id: "dutch-tension", name: "Dutch-angle tension", category: "action", enabled: true,
+    useWhen: "Sudden dread, psychological vertigo, ambush, betrayal, or off-kilter confrontation where unease tilts the frame.",
+    subjectMode: "one", framing: "upper body", referencePolicy: "character", cameraPolicy: "directed", intent: "confrontation", safeAreaPolicy: "auto",
+    positive: "{{style}}\nA taut tilted Dutch-angle frame amplifying psychological unease and sudden tension.\nSUBJECT: {{subjects}}\nTENSION & ACTION: {{action}}\nENVIRONMENT: {{scene}}\n{{composition}}\n{{lighting}}\nDeliberately canted horizon line, dramatic angular shadow geometry, tight expressive tension in posture and eyes.\n{{suffix}}",
+    negative: "{{negative}}, serene level horizon, casual relaxed pose, flat even lighting" }
 ];
 
 export function validateImageTemplates(value: unknown): ImageTemplate[] {

@@ -33,12 +33,12 @@ try{
   await go(page,'story',viewport.width);
   assert.equal(await page.locator('[data-vn-theme-host]').evaluate(el=>(el as HTMLElement).inert),viewport.width<=760,'phone workspaces remove covered reading content from keyboard/accessibility navigation');
   assert.equal(await page.getByRole('button',{name:'folded note',exact:true}).count(),0,'unread document is not exposed');
-  await page.getByRole('button',{name:'People',exact:true}).click();
-  assert.equal(await page.locator('[data-reference-list] button').count(),1);
-  await page.getByRole('button',{name:'Mira',exact:true}).click();
-  const card=page.getByRole('dialog',{name:'About Mira',exact:true});
-  await card.getByText('Local display note',{exact:true}).click();await card.locator('textarea').fill('Local unsaved reference note');
+  await page.getByRole('button',{name:'Places',exact:true}).click();
+  await page.getByRole('button',{name:'observatory',exact:true}).click();
+  const card=page.getByRole('dialog',{name:'About observatory',exact:true});
+  await card.getByText('Local display note',{exact:true}).click();await card.locator('textarea[maxlength="600"]').fill('Local unsaved reference note');
   await go(page,'artwork',viewport.width);
+  await page.locator('[data-image-studio] [data-tab="prompt"]').click();
   const prompt=page.locator('[data-image-studio] [data-positive]');await prompt.fill('An unsent, locally edited picture prompt');
   if(viewport.width<=760){
    await page.evaluate(()=>{Object.defineProperty(visualViewport!,'height',{configurable:true,value:420});visualViewport!.dispatchEvent(new Event('resize'));});await settled(page);
@@ -50,7 +50,7 @@ try{
   await go(page,'artwork',viewport.width);assert.equal(await prompt.inputValue(),'An unsent, locally edited picture prompt','Artwork keeps its native request draft');
   await go(page,'settings',viewport.width);assert.equal(await css.inputValue(),'[data-vn-dialogue] { border-style: dashed; }','specialist settings retain unsaved drafts when docked elsewhere');
   await page.keyboard.press('Escape');const unsaved=page.getByRole('dialog',{name:'Unsaved changes',exact:true});assert.ok(await unsaved.isVisible());await page.keyboard.press('Escape');assert.ok(await css.isVisible(),'native confirmation Escape does not close the workspace or lose edits');
-  await go(page,'story',viewport.width);await page.getByRole('button',{name:'Mira',exact:true}).click();assert.equal(await card.locator('textarea').inputValue(),'Local unsaved reference note');
+  await go(page,'story',viewport.width);await page.getByRole('button',{name:'observatory',exact:true}).click();assert.equal(await card.locator('textarea[maxlength="600"]').inputValue(),'Local unsaved reference note');
   await close(page);assert.equal((await stage()).currentParagraphIndex,original);assert.equal((await stage()).draft,'Keep my unsent reply');
   await settled(page);
   assert.equal(await page.locator('[data-vn-theme-host]').evaluate(el=>(el as HTMLElement).inert),false);

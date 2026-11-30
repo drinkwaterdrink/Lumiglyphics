@@ -24313,7 +24313,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  *:not([data-vn-text-fx-ch]):not([data-vn-text-fx-word]), *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -28027,6 +28027,37 @@ var BUILTIN_STYLE_DNA = Object.freeze({
     palette: ["monochrome silver gelatin", "ink-deep black", "luminous chalk highlight"],
     preserve: ["silhouette clarity and dramatic light beams"],
     avoidIntent: ["color tinting", "flat low-contrast gray wash", "cartoon outlines", "CGI plasticity"]
+  },
+  "builtin-style:prestige-vn-cg": {
+    medium: "modern theatrical visual novel event CG illustration",
+    rendering: ["delicate anime linework fused with luminous painterly rendering", "crisp expressive eyes and detailed fabric folds"],
+    linework: ["fine colored ink contours blending softly into lit edges"],
+    shading: ["layered rim lighting", "translucent subsurface warmth", "rich tonal depth"],
+    atmosphere: ["cinematic floating dust motes or ambient light bloom matched to scene"],
+    preserve: ["subject likeness, outfit fidelity and emotional micro-expressions", "scene-defined color harmony"],
+    avoidIntent: ["flat cheap cel fill", "3D CGI plastic", "muddy grey shadows", "cluttered UI overlays"]
+  },
+  "builtin-style:disposable-90s": {
+    medium: "1990s disposable 35mm point-and-shoot film camera flash photograph",
+    cameraHints: ["fixed-focus 32mm plastic lens optics", "candid unposed handheld snapshot framing", "deep focus"],
+    lightingOverlay: {
+      type: "punchy direct built-in point-and-shoot xenon flash with rapid foreground falloff and crisp flash shadows",
+      intentional: true
+    },
+    texture: ["authentic 400-ISO consumer color film grain", "subtle corner vignetting and soft plastic-lens edge falloff"],
+    palette: ["nostalgic 1990s consumer film color cast with slightly warm highlights and cool greenish shadow tint"],
+    realism: ["unretouched candid skin and fabric textures", "natural imperfect snapshot timing"],
+    preserve: ["authentic unposed character likeness and lived-in surroundings"],
+    avoidIntent: ["modern studio glamour lighting", "clinical digital HDR sharpness", "artificial cinematic bokeh", "CGI polish"]
+  },
+  "builtin-style:kinetic-ink-anime": {
+    medium: "high-energy stylized studio anime illustration with bold kinetic ink work",
+    rendering: ["sharp graphic silhouettes", "stylized angular anatomy and expressive dynamic posture"],
+    linework: ["bold high-contrast brush-pen ink contours with dramatic weight variation"],
+    shading: ["razor-sharp graphic shadow blocks", "electric high-contrast rim highlights"],
+    palette: ["bold saturated accent highlights anchored against deep ink shadows"],
+    preserve: ["subject identity, silhouette clarity and explosive directional energy"],
+    avoidIntent: ["soft muddy airbrushing", "photorealistic rendering", "stiff static posing", "3D CGI"]
   }
 });
 
@@ -28049,7 +28080,10 @@ var BUILTIN_SHARED_STYLES = [
   { id: "builtin-style:dark-academia-oil", name: "Fine art — dark academia chiaroscuro oil", description: "Old-master oil on linen with deep umber shadows, candlelit impasto and scholarly patina.", positive: "A classic chiaroscuro oil painting on woven linen canvas with luminous focal impasto and deep umber shadows.", suffix: "Controlled visible oil brushwork carving planes of light across faces, wool, parchment and tarnished brass; warm candlelight against cool shadowed stone, subtle crackle patina and rich tonal depth without muddy blacks.", negative: "flat digital airbrushing, neon oversaturation, anime lineart, smooth CGI plastic, modern flash glare, watermark, logo" },
   { id: "builtin-style:ukiyo-neo-ink", name: "Print — neo-ukiyo woodblock & sumi ink", description: "Bold carved keyblock lines, mineral pigment bokashi gradients and handmade paper fiber.", positive: "A refined neo-ukiyo-e woodblock print combining bold calligraphic sumi keylines with flat mineral-pigment tonal planes.", suffix: "Authentic carved block registration, subtle vertical bokashi color fades on handmade kozo paper texture, disciplined indigo, vermilion and warm ochre color harmony, clean silhouette choreography and rhythmic negative space.", negative: "photorealistic 3D rendering, glossy airbrush gradients, soft photographic bokeh, noisy digital grain, watermark, logo" },
   { id: "builtin-style:cinematic-anamorphic", name: "Cinema — 35mm anamorphic film still", description: "Theatrical widescreen 35mm frame with grounded practical light, halation and film grain.", positive: "An unretouched 35mm theatrical anamorphic film still with grounded practical lighting and organic optical depth.", suffix: "Balanced tungsten-and-twilight color separation, gentle amber halation around practical light sources, subtle oval background bokeh, fine photochemical grain, tactile fabric and natural unvarnished skin texture. Preserve scene staging and continuity.", negative: "glossy fashion retouching, plastic poreless skin, CGI sheen, flat smartphone HDR, artificial neon bloom, watermark, logo" },
-  { id: "builtin-style:noir-chiaroscuro", name: "Cinema — silver-gelatin monochrome noir", description: "Stark black-and-white silver-halide contrast with Venetian shadows and slick reflections.", positive: "A classic black-and-white silver-gelatin film noir still sculpted by stark directional key light and ink-deep shadow.", suffix: "Hard architectural shadow geometry, gleaming wet-pavement or glass specular highlights, curling haze catching beams of light, authentic medium silver-halide film grain and legible silhouette readability across foreground and midground.", negative: "color photography, pastel tinting, flat low-contrast gray wash, cartoon outlines, CGI plasticity, watermark, logo" }
+  { id: "builtin-style:noir-chiaroscuro", name: "Cinema — silver-gelatin monochrome noir", description: "Stark black-and-white silver-halide contrast with Venetian shadows and slick reflections.", positive: "A classic black-and-white silver-gelatin film noir still sculpted by stark directional key light and ink-deep shadow.", suffix: "Hard architectural shadow geometry, gleaming wet-pavement or glass specular highlights, curling haze catching beams of light, authentic medium silver-halide film grain and legible silhouette readability across foreground and midground.", negative: "color photography, pastel tinting, flat low-contrast gray wash, cartoon outlines, CGI plasticity, watermark, logo" },
+  { id: "builtin-style:prestige-vn-cg", name: "Visual Novel — prestige painterly CG", description: "Modern theatrical VN event CG fusing delicate anime linework with luminous painterly lighting.", positive: "A high-budget modern theatrical visual novel event CG illustration blending delicate colored anime linework with luminous painterly rendering.", suffix: "Expressive luminous eyes, tactile layered fabric folds, sculptural rim lighting, delicate atmospheric light bloom and rich cinematic color depth while keeping the scene lighting and subject identity completely faithful.", negative: "cheap flat cel fill, 3D CGI plastic, muddy grey shadows, cluttered UI overlays, watermark, logo" },
+  { id: "builtin-style:disposable-90s", name: "90s Disposable Camera — 35mm flash", description: "Authentic 1990s point-and-shoot disposable film with xenon flash falloff, 400-ISO grain and vintage color cast.", positive: "An authentic 1990s disposable 35mm point-and-shoot film camera photograph with direct built-in xenon flash.", suffix: "Fixed-focus 32mm plastic lens softness toward the corners, punchy close flash falloff with crisp background shadows, organic 400-ISO consumer film grain, subtle nostalgic warm-highlight and cool-green shadow color cast, and candid unposed snapshot timing.", negative: "modern studio glamour lighting, clinical digital HDR sharpness, artificial cinematic bokeh, CGI polish, watermark, logo" },
+  { id: "builtin-style:kinetic-ink-anime", name: "Anime — kinetic expressive ink (Trigger style)", description: "Bold brush-pen ink contours, graphic shadow blocks, angular silhouettes and electric rim highlights.", positive: "A high-energy stylized studio anime illustration with bold calligraphic brush-pen ink work and razor-sharp graphic cel shading.", suffix: "Dynamic angular silhouettes, heavy varied ink contours, bold graphic shadow blocks, electric rim-light accents and kinetic perspective energy while keeping character identity and wardrobe distinct.", negative: "soft muddy airbrushing, photorealistic rendering, stiff static posing, 3D CGI, watermark, logo" }
 ];
 function applySharedStyle(preset, currentSuffix) {
   return { promptPrefix: preset.positive, promptSuffix: preset.suffix ?? currentSuffix, negativePrompt: preset.negative };
@@ -28120,7 +28154,12 @@ var CameraAngleSchema = exports_external.enum([
   "ground-level",
   "three-quarter",
   "profile",
-  "over-the-shoulder"
+  "over-the-shoulder",
+  "dutch-angle",
+  "worms-eye",
+  "birds-eye",
+  "first-person-pov",
+  "back-view"
 ]);
 var LensFeelSchema = exports_external.enum([
   "ultrawide",
@@ -28129,6 +28168,8 @@ var LensFeelSchema = exports_external.enum([
   "portrait",
   "telephoto",
   "macro",
+  "anamorphic",
+  "35mm-street",
   "unspecified"
 ]);
 var CompositionModeSchema = exports_external.enum([
@@ -28689,6 +28730,99 @@ ENVIRONMENT: {{scene}}
 Relaxed weight distribution, natural glance or mid-action posture, lived-in environmental details, and spontaneous atmospheric lighting.
 {{suffix}}`,
     negative: "{{negative}}, stiff mannequin pose, artificial looking straight at camera, extreme fisheye, harsh flash"
+  },
+  {
+    id: "over-the-shoulder",
+    name: "Over-the-shoulder dialogue",
+    category: "action",
+    enabled: true,
+    useWhen: "An intimate or tense two-person exchange framed past one character's shoulder toward the speaker's face and reaction.",
+    subjectMode: "ensemble",
+    framing: "upper body",
+    referencePolicy: "character",
+    cameraPolicy: "directed",
+    intent: "two-shot",
+    safeAreaPolicy: "auto",
+    positive: `{{style}}
+A cinematic over-the-shoulder dialogue frame looking past the foreground listener's shoulder onto the speaking subject.
+CAST:
+{{subjects}}
+SETTING: {{scene}}
+INTERACTION: {{action}}
+{{composition}}
+{{lighting}}
+Soft foreground shoulder framing on one edge, sharp expressive focus on the facing speaker's eyes and gesture, layered room depth.
+{{suffix}}`,
+    negative: "{{negative}}, flat side-by-side lineup, staring into lens, obscured facing speaker, split screen"
+  },
+  {
+    id: "first-person-pov",
+    name: "First-person POV",
+    category: "portrait",
+    enabled: true,
+    useWhen: "Direct subjective immersion where the character leans in, hands something over, speaks straight to the viewer, or makes intense eye contact.",
+    subjectMode: "one",
+    framing: "portrait",
+    referencePolicy: "character",
+    cameraPolicy: "directed",
+    intent: "reaction",
+    safeAreaPolicy: "auto",
+    positive: `{{style}}
+An immersive first-person POV frame placing the viewer directly inside the scene facing the character.
+SUBJECT: {{subjects}}
+MOMENT & DIRECT GAZE: {{action}}
+ENVIRONMENT: {{scene}}
+{{composition}}
+{{lighting}}
+Natural eye-level proximity, believable direct eyeline and interactive gesture toward the camera's viewpoint, tactile foreground depth.
+{{suffix}}`,
+    negative: "{{negative}}, detached wide shot, third-person spectator view, stiff mannequin stare"
+  },
+  {
+    id: "back-view-silhouette",
+    name: "Back-view / Silhouette reveal",
+    category: "environment",
+    enabled: true,
+    useWhen: "A solitary departure, overlooking a vista, standing at a threshold, or atmospheric silhouette reveal from behind.",
+    subjectMode: "one",
+    framing: "wide",
+    referencePolicy: "character",
+    cameraPolicy: "directed",
+    intent: "establishing",
+    safeAreaPolicy: "auto",
+    positive: `{{style}}
+A poignant rear back-view composition looking over the character's silhouette into an expansive environment.
+SUBJECT: {{subjects}}
+STANCE & GAZE: {{action}}
+VISTA & SETTING: {{scene}}
+{{composition}}
+{{lighting}}
+Strong rim-lit silhouette from behind, sweeping architectural or landscape depth ahead, rich atmospheric perspective.
+{{suffix}}`,
+    negative: "{{negative}}, frontal mugshot, flat backdrop, cropped scenery"
+  },
+  {
+    id: "dutch-tension",
+    name: "Dutch-angle tension",
+    category: "action",
+    enabled: true,
+    useWhen: "Sudden dread, psychological vertigo, ambush, betrayal, or off-kilter confrontation where unease tilts the frame.",
+    subjectMode: "one",
+    framing: "upper body",
+    referencePolicy: "character",
+    cameraPolicy: "directed",
+    intent: "confrontation",
+    safeAreaPolicy: "auto",
+    positive: `{{style}}
+A taut tilted Dutch-angle frame amplifying psychological unease and sudden tension.
+SUBJECT: {{subjects}}
+TENSION & ACTION: {{action}}
+ENVIRONMENT: {{scene}}
+{{composition}}
+{{lighting}}
+Deliberately canted horizon line, dramatic angular shadow geometry, tight expressive tension in posture and eyes.
+{{suffix}}`,
+    negative: "{{negative}}, serene level horizon, casual relaxed pose, flat even lighting"
   }
 ];
 function validateImageTemplates(value) {
@@ -43769,6 +43903,21 @@ ${VN_TEXT_EFFECTS_CSS}
 [data-vn-root][data-vn-preset] [data-vn-controls] > [data-vn-control] {
   min-height: 44px; min-width: 44px; padding: .2rem .45rem; font-size: .7rem; gap: .25rem;
 }
+[data-vn-root][data-vn-letterbox="true"] [data-vn-scene]::before,
+[data-vn-root][data-vn-letterbox="true"] [data-vn-scene]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 7.5%;
+  min-height: 28px;
+  max-height: 72px;
+  background: #040507;
+  pointer-events: none;
+  z-index: 2;
+}
+[data-vn-root][data-vn-letterbox="true"] [data-vn-scene]::before { top: 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+[data-vn-root][data-vn-letterbox="true"] [data-vn-scene]::after { bottom: 0; border-top: 1px solid rgba(255,255,255,0.06); }
 [data-vn-sheet-tools][hidden], [data-vn-show-text][hidden] { display: none !important; }
 [data-vn-resume-notice] { position: absolute; z-index: 8; top: calc(max(0.75rem, env(safe-area-inset-top)) + 3.35rem); left: max(0.75rem, env(safe-area-inset-left)); right: auto; max-width: calc(100% - 10.5rem); display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; padding: 0.35rem 0.7rem; border-radius: 999px; border: 1px solid var(--vn-chrome-border); background: var(--vn-chrome-bg); backdrop-filter: blur(0.8rem); box-shadow: 0 0.25rem 0.9rem rgba(0,0,0,0.35); color: var(--vn-text); font-size: 0.78rem; }
 [data-vn-resume-notice] button { min-height: 34px; padding: 0.2rem 0.65rem; background: color-mix(in srgb, var(--vn-accent) 22%, var(--vn-chrome-bg)); color: var(--vn-text); border: 1px solid color-mix(in srgb, var(--vn-accent) 55%, var(--vn-chrome-border)); border-radius: 999px; font: 600 0.75rem/1.2 var(--vn-font-family); cursor: pointer; }
@@ -46899,6 +47048,7 @@ class VnStage {
   textEffectMode = "animated";
   textScale = 1;
   filmGrain = false;
+  swipeNumber = 0;
   disabledSceneEffects = new Set;
   errorDetails = null;
   hostImageError = null;
@@ -47744,6 +47894,15 @@ class VnStage {
     this.filmGrain = enabled;
     this.root.dataset.vnFilmGrain = enabled ? "true" : "false";
     this.ambientOverlay.dataset.vnFilmGrain = enabled ? "true" : "false";
+  }
+  setCinemaLetterbox(enabled) {
+    this.root.dataset.vnLetterbox = enabled ? "true" : "false";
+    try {
+      globalThis.localStorage?.setItem("lumiglyphics.cinemaLetterbox", enabled ? "true" : "false");
+    } catch {}
+  }
+  setSwipeIndex(swipeId) {
+    this.swipeNumber = typeof swipeId === "number" && Number.isFinite(swipeId) && swipeId > 0 ? Math.floor(swipeId) : 0;
   }
   getFilmGrain() {
     return this.filmGrain;
@@ -49467,8 +49626,10 @@ class VnStage {
     const current = this.state.currentParagraphIndex;
     const stepLeft = this.themeRoot.querySelector("[data-vn-step-left]");
     const stepRight = this.themeRoot.querySelector("[data-vn-step-right]");
-    if (stepLeft)
-      stepLeft.textContent = total > 0 ? `${current + 1} / ${total}` : "1 / 1";
+    if (stepLeft) {
+      const base = total > 0 ? `${current + 1} / ${total}` : "1 / 1";
+      stepLeft.textContent = this.swipeNumber > 0 ? `${base} · Swipe ${this.swipeNumber + 1}` : base;
+    }
     if (stepRight)
       stepRight.textContent = total > 0 ? `${Math.round((current + 1) / total * 100)}%` : "0%";
     const picker = this.themeRoot.querySelector("[data-vn-passage-picker]");
@@ -60440,7 +60601,24 @@ class QuickTunerDrawer {
       this.options.onPatch({ readerPreferences: nextPrefs });
     });
     rimLabel.append(rimText, this.rimCheckbox);
-    sheet.append(head, tabs, presetsWrap, op.wrap, ts.wrap, amb.wrap, tts.wrap, rimLabel);
+    const letterboxLabel = document.createElement("label");
+    letterboxLabel.className = "tuner-toggle";
+    const letterboxText = document.createElement("span");
+    letterboxText.textContent = "Cinema letterbox (2.39:1 matte)";
+    const letterboxCheckbox = document.createElement("input");
+    letterboxCheckbox.type = "checkbox";
+    letterboxCheckbox.dataset.tunerLetterbox = "";
+    try {
+      letterboxCheckbox.checked = globalThis.localStorage?.getItem("lumiglyphics.cinemaLetterbox") === "true";
+    } catch {}
+    letterboxCheckbox.addEventListener("change", () => {
+      try {
+        globalThis.localStorage?.setItem("lumiglyphics.cinemaLetterbox", letterboxCheckbox.checked ? "true" : "false");
+      } catch {}
+      this.options.onCinemaLetterbox?.(letterboxCheckbox.checked);
+    });
+    letterboxLabel.append(letterboxText, letterboxCheckbox);
+    sheet.append(head, tabs, presetsWrap, op.wrap, ts.wrap, amb.wrap, tts.wrap, rimLabel, letterboxLabel);
     backdrop.appendChild(sheet);
     this.shadow.append(style, backdrop);
     options.mount.appendChild(this.host);
@@ -62023,7 +62201,12 @@ function formatCameraFraming(shotSpec, styleDNA) {
       "ground-level": "ground-level low perspective",
       "three-quarter": "three-quarter view",
       profile: "side profile view",
-      "over-the-shoulder": "over-the-shoulder perspective"
+      "over-the-shoulder": "over-the-shoulder perspective",
+      "dutch-angle": "tilted Dutch-angle frame for dramatic tension",
+      "worms-eye": "dramatic worm's-eye view looking upward",
+      "birds-eye": "high bird's-eye aerial viewpoint",
+      "first-person-pov": "immersive first-person POV perspective",
+      "back-view": "rear back-view silhouette perspective looking into the scene"
     };
     parts.push(angleMap[shotSpec.camera.angle] || shotSpec.camera.angle);
   }
@@ -62034,7 +62217,9 @@ function formatCameraFraming(shotSpec, styleDNA) {
       normal: "natural 50mm lens perspective",
       portrait: "portrait focal length",
       telephoto: "telephoto lens compression",
-      macro: "macro lens magnification"
+      macro: "macro lens magnification",
+      anamorphic: "widescreen anamorphic cinema lens",
+      "35mm-street": "natural 35mm documentary street lens"
     };
     parts.push(lensMap[shotSpec.camera.lens] || `${shotSpec.camera.lens} lens`);
   }
@@ -66219,7 +66404,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.38-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.39-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -67432,6 +67617,11 @@ class ImageStudio {
               <option value="three-quarter">Three-quarter</option>
               <option value="profile">Profile</option>
               <option value="over-the-shoulder">Over-the-shoulder</option>
+              <option value="dutch-angle">Dutch angle (tilted)</option>
+              <option value="worms-eye">Worm’s-eye (looking up)</option>
+              <option value="birds-eye">Bird’s-eye (aerial)</option>
+              <option value="first-person-pov">First-person POV</option>
+              <option value="back-view">Back-view / silhouette</option>
             </select></label>
             <label>Lens feel<select data-camera-lens disabled>
               <option value="">Auto</option>
@@ -67441,6 +67631,8 @@ class ImageStudio {
               <option value="portrait">Portrait (85mm)</option>
               <option value="telephoto">Telephoto</option>
               <option value="macro">Macro</option>
+              <option value="anamorphic">Anamorphic cinema</option>
+              <option value="35mm-street">35mm street</option>
             </select></label>
             <label>Composition<select data-camera-composition disabled>
               <option value="">Auto</option>
@@ -67451,6 +67643,8 @@ class ImageStudio {
               <option value="leading-lines">Leading lines</option>
               <option value="negative-space">Negative space</option>
               <option value="lateral-ensemble">Lateral ensemble</option>
+              <option value="frame-within-frame">Frame-within-frame</option>
+              <option value="foreground-obstruction">Foreground obstruction</option>
             </select></label>
             <label>Depth of field<select data-camera-depth disabled>
               <option value="">Auto</option>
@@ -75500,7 +75694,7 @@ class PanelDock {
       if (!pin.follow || !this.turn)
         continue;
       const latest = visible.filter((card) => card.followKey === pin.follow).at(-1);
-      if (!latest && pin.fingerprint) {
+      if (!latest && (pin.fingerprint || this.frames.has(pin.key))) {
         pin.fingerprint = "";
         this.removePinNode(pin.key);
       }

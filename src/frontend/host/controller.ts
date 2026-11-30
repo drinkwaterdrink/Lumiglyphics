@@ -812,7 +812,13 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       ctx.sendToBackend({ type: "vn_set_config", patch, chatId: chatId() });
     },
     onSwitchToDirector: () => onQuickDirectorEvent(new CustomEvent("lumiglyphics:quick-director")),
+    onCinemaLetterbox: (enabled) => stage.setCinemaLetterbox(enabled),
   });
+  try {
+    if (globalThis.localStorage?.getItem("lumiglyphics.cinemaLetterbox") === "true") {
+      stage.setCinemaLetterbox(true);
+    }
+  } catch {}
   const onQuickTunerEvent = (event: Event) => {
     const opener = (event as CustomEvent<{ opener?: HTMLElement }>).detail?.opener ?? null;
     quickTuner.setConfig(configRef.current);
@@ -1715,6 +1721,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     if (restored !== null || previewCursor!==null) { stage.toggleAutoPlay(false); stage.toggleSkip(false); }
     stage.clearPreparationPreview();
     stage.showReaderText();
+    stage.setSwipeIndex(next.swipeId);
     stage.loadTurn({ ...stageTurnInput(next, mode, preserveImage, configRef.current?.effectIntensity ?? "full"), initialParagraphIndex: cursor });
     stage.setChoiceEchoes(next.choiceEchoes);
     // Loading a turn resets store progress. Restore it after the new stage exists.

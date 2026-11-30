@@ -37,7 +37,12 @@ export const CameraAngleSchema = z.enum([
   'ground-level',
   'three-quarter',
   'profile',
-  'over-the-shoulder'
+  'over-the-shoulder',
+  'dutch-angle',
+  'worms-eye',
+  'birds-eye',
+  'first-person-pov',
+  'back-view'
 ]);
 export type CameraAngle = z.infer<typeof CameraAngleSchema>;
 
@@ -48,6 +53,8 @@ export const LensFeelSchema = z.enum([
   'portrait',
   'telephoto',
   'macro',
+  'anamorphic',
+  '35mm-street',
   'unspecified'
 ]);
 export type LensFeel = z.infer<typeof LensFeelSchema>;

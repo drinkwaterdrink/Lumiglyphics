@@ -353,6 +353,16 @@ export function resolveShotSpec(input: ShotDirectorInput): ImageShotSpec {
     } else if (/\b(?:doorway|archway|through the|framed by|over (?:his|her|their) shoulder)\b/i.test(fullNarrative) && intent !== 'portrait' && intent !== 'reaction') {
       if (intent === 'two-shot' || intent === 'dialogue' || intent === 'confrontation') angle = 'over-the-shoulder';
       mode = 'frame-within-frame';
+    } else if (/\b(?:vertigo|tilted|off-kilter|disoriented|spinning room|dizzy)\b/i.test(fullNarrative) && intent !== 'detail') {
+      angle = 'dutch-angle';
+    } else if (/\b(?:worm'?s[- ]eye|soaring spire|monumental ceiling|gazing straight up)\b/i.test(fullNarrative) && intent !== 'detail') {
+      angle = 'worms-eye';
+    } else if (/\b(?:bird'?s[- ]eye|aerial view|sprawling below|rooftops below)\b/i.test(fullNarrative) && (intent === 'environment' || intent === 'establishing' || intent === 'ensemble')) {
+      angle = 'birds-eye';
+    } else if (/\b(?:first[- ]person pov|directly into your eyes|hands you|reaches toward you)\b/i.test(fullNarrative) && (intent === 'portrait' || intent === 'reaction' || intent === 'dialogue')) {
+      angle = 'first-person-pov';
+    } else if (/\b(?:walks? away|turned away|from behind|silhouette against the horizon)\b/i.test(fullNarrative) && intent !== 'detail') {
+      angle = 'back-view';
     }
 
     if (/\b(?:screams?|shatters?|weeps?|sobbing|terrified|horrified|catastrophic|devastating|executes?|unleashes?|betrayal)\b/i.test(fullNarrative)) {

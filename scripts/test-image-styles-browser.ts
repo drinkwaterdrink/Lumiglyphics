@@ -11,7 +11,7 @@ try {
   const settings = page.locator('[data-vn-settings]');
   await page.evaluate(() => (window as any).settingsFixture.panel.openPage('style'));
   const select = settings.getByLabel('Prompt preset', { exact: true });
-  assert.equal(await select.locator('option').count(), 19);
+  assert.equal(await select.locator('option').count(), 22);
   const before = await page.evaluate(() => (window as any).settingsFixture.patches.length);
   await select.selectOption('builtin-style:phone-candid');
   const prefix = settings.locator('[name="promptPrefix"]');

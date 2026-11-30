@@ -1042,7 +1042,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  *:not([data-vn-text-fx-ch]):not([data-vn-text-fx-word]), *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

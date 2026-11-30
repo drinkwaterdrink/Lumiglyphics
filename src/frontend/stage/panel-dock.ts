@@ -188,7 +188,7 @@ export class PanelDock {
     for (const pin of this.pins) {
       if (!pin.follow || !this.turn) continue;
       const latest = visible.filter((card) => card.followKey === pin.follow).at(-1);
-      if (!latest && pin.fingerprint) {
+      if (!latest && (pin.fingerprint || this.frames.has(pin.key))) {
         pin.fingerprint = "";
         this.removePinNode(pin.key);
       }

@@ -55,7 +55,7 @@ try {
   await settings.getByRole("button", { name: "Duplicate template", exact: true }).click();
   assert.match(await settings.getByLabel("Template name").inputValue(), /copy/i);
   await settings.getByRole("button", { name: "Delete template", exact: true }).click();
-  assert.equal(await settings.locator("[data-open-template]").count(), 12);
+  assert.equal(await settings.locator("[data-open-template]").count(), 16);
   assert.equal(await settings.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
   await page.setViewportSize({ width: 1000, height: 900 });
   await page.goto(`http://127.0.0.1:${server.port}/?setupDone&noSpeech`);

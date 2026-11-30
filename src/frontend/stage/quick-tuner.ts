@@ -6,6 +6,7 @@ export type QuickTunerDrawerOptions = {
   mount: HTMLElement;
   onPatch: (patch: Partial<VisualNovelConfig>) => void;
   onSwitchToDirector?: () => void;
+  onCinemaLetterbox?: (enabled: boolean) => void;
 };
 
 const PRESET_SHORT_LABELS: Record<VisualNovelThemePreset, string> = {
@@ -371,7 +372,21 @@ export class QuickTunerDrawer {
     });
     rimLabel.append(rimText, this.rimCheckbox);
 
-    sheet.append(head, tabs, presetsWrap, op.wrap, ts.wrap, amb.wrap, tts.wrap, rimLabel);
+    const letterboxLabel = document.createElement("label");
+    letterboxLabel.className = "tuner-toggle";
+    const letterboxText = document.createElement("span");
+    letterboxText.textContent = "Cinema letterbox (2.39:1 matte)";
+    const letterboxCheckbox = document.createElement("input");
+    letterboxCheckbox.type = "checkbox";
+    letterboxCheckbox.dataset.tunerLetterbox = "";
+    try { letterboxCheckbox.checked = globalThis.localStorage?.getItem("lumiglyphics.cinemaLetterbox") === "true"; } catch {}
+    letterboxCheckbox.addEventListener("change", () => {
+      try { globalThis.localStorage?.setItem("lumiglyphics.cinemaLetterbox", letterboxCheckbox.checked ? "true" : "false"); } catch {}
+      this.options.onCinemaLetterbox?.(letterboxCheckbox.checked);
+    });
+    letterboxLabel.append(letterboxText, letterboxCheckbox);
+
+    sheet.append(head, tabs, presetsWrap, op.wrap, ts.wrap, amb.wrap, tts.wrap, rimLabel, letterboxLabel);
     backdrop.appendChild(sheet);
     this.shadow.append(style, backdrop);
     options.mount.appendChild(this.host);

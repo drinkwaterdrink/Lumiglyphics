@@ -326,6 +326,7 @@ export class VnStage {
   private textEffectMode: VisualNovelTextEffectMode = "animated";
   private textScale = 1;
   private filmGrain = false;
+  private swipeNumber = 0;
   private disabledSceneEffects = new Set<string>();
   /** Structured details for the error currently stored in state (message only). */
   private errorDetails: VnStageErrorDetails | null = null;
@@ -1125,6 +1126,15 @@ export class VnStage {
     this.filmGrain = enabled;
     this.root.dataset.vnFilmGrain = enabled ? "true" : "false";
     this.ambientOverlay.dataset.vnFilmGrain = enabled ? "true" : "false";
+  }
+
+  setCinemaLetterbox(enabled: boolean): void {
+    this.root.dataset.vnLetterbox = enabled ? "true" : "false";
+    try { globalThis.localStorage?.setItem("lumiglyphics.cinemaLetterbox", enabled ? "true" : "false"); } catch {}
+  }
+
+  setSwipeIndex(swipeId: number | undefined): void {
+    this.swipeNumber = typeof swipeId === "number" && Number.isFinite(swipeId) && swipeId > 0 ? Math.floor(swipeId) : 0;
   }
 
   getFilmGrain(): boolean {
@@ -2824,7 +2834,10 @@ export class VnStage {
     const current = this.state.currentParagraphIndex;
     const stepLeft = this.themeRoot.querySelector<HTMLElement>("[data-vn-step-left]");
     const stepRight = this.themeRoot.querySelector<HTMLElement>("[data-vn-step-right]");
-    if (stepLeft) stepLeft.textContent = total > 0 ? `${current + 1} / ${total}` : "1 / 1";
+    if (stepLeft) {
+      const base = total > 0 ? `${current + 1} / ${total}` : "1 / 1";
+      stepLeft.textContent = this.swipeNumber > 0 ? `${base} · Swipe ${this.swipeNumber + 1}` : base;
+    }
     if (stepRight) stepRight.textContent = total > 0 ? `${Math.round(((current + 1) / total) * 100)}%` : "0%";
     const picker = this.themeRoot.querySelector<HTMLSelectElement>("[data-vn-passage-picker]");
     if (picker) {
