@@ -49940,7 +49940,7 @@ var THEME_PRESET_IDS;
 var init_theme_preset_ids = __esm(() => {
   THEME_PRESET_IDS = [
     "lumiverse",
-    "golden-hour",
+    "vaporwave-plaza",
     "boxed-console",
     "paper-novel",
     "midnight-noir",
@@ -49948,7 +49948,11 @@ var init_theme_preset_ids = __esm(() => {
     "literature-club",
     "astral-glass",
     "neon-rain",
-    "obsidian-reliquary"
+    "obsidian-reliquary",
+    "sumi-scroll",
+    "cobalt-blueprint",
+    "botanical-herbarium",
+    "velvet-opera"
   ];
 });
 
@@ -50055,7 +50059,8 @@ function normalizeConfig2(value) {
   return normalizeConfigUncached(input2);
 }
 function normalizeConfigUncached(input2) {
-  const themePreset = THEME_PRESET_IDS.includes(input2.themePreset) ? input2.themePreset : "lumiverse";
+  const rawThemePreset = input2.themePreset === "golden-hour" ? "vaporwave-plaza" : input2.themePreset;
+  const themePreset = THEME_PRESET_IDS.includes(rawThemePreset) ? rawThemePreset : "lumiverse";
   return {
     themePreset,
     enabled: bool(input2.enabled, DEFAULT_CONFIG2.enabled),

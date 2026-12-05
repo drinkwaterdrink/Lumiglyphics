@@ -195,15 +195,19 @@ export function normalizeSceneImageFit(value: string): VisualNovelSceneImageFit 
  */
 export const THEME_PRESET_LABELS: Record<VisualNovelThemePreset, string> = {
   lumiverse: "Aperture Obsidian (Host Default Dark)",
-  "golden-hour": "Aperture Solar Dusk (Warm Amber)",
-  "boxed-console": "Aperture Minimal Slate (Studio Slate)",
-  "paper-novel": "Aperture Sage Editorial (Modern Light)",
-  "midnight-noir": "Aperture Midnight OLED (Ultra Dark)",
-  "yamaku-classic": "Aperture Cyber Amethyst (Vibrant Neon)",
-  "literature-club": "Aperture Rose Blossom (Pastel Elegance)",
+  "vaporwave-plaza": "Vaporwave Plaza (90s Synthwave)",
+  "boxed-console": "Aperture Minimal Slate (Phosphor HUD)",
+  "paper-novel": "Aperture Sage Editorial (Warm Vellum)",
+  "midnight-noir": "Aperture Midnight OLED (Art Deco Noir)",
+  "yamaku-classic": "Aperture Cyber Amethyst (Smoked Plum)",
+  "literature-club": "Aperture Rose Blossom (Stitched Stationery)",
   "astral-glass": "Astral Glass (Celestial Prism)",
-  "neon-rain": "Neon Rain (Night Terminal)",
+  "neon-rain": "Neon Rain (Cyber Telemetry)",
   "obsidian-reliquary": "Obsidian Reliquary (Silver & Amethyst)",
+  "sumi-scroll": "Sumi Scroll (Washi & Vermilion)",
+  "cobalt-blueprint": "Cobalt Blueprint (Drafting Cyanotype)",
+  "botanical-herbarium": "Botanical Herbarium (Pressed Conservatory)",
+  "velvet-opera": "Velvet Opera (Oxblood & Gilded Proscenium)",
 };
 
 export const THEME_PRESET_OPTIONS: ReadonlyArray<{
@@ -212,8 +216,9 @@ export const THEME_PRESET_OPTIONS: ReadonlyArray<{
 }> = THEME_PRESET_IDS.map((value) => ({ value, label: THEME_PRESET_LABELS[value] }));
 
 export function normalizeThemePreset(value: string): VisualNovelThemePreset {
-  return (THEME_PRESET_IDS as readonly string[]).includes(value)
-    ? value as VisualNovelThemePreset
+  const normalized = value === "golden-hour" ? "vaporwave-plaza" : value;
+  return (THEME_PRESET_IDS as readonly string[]).includes(normalized)
+    ? normalized as VisualNovelThemePreset
     : DEFAULT_CONFIG.themePreset;
 }
 

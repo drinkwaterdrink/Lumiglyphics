@@ -5,15 +5,15 @@ Test counts here are file counts. The live test count appears in the `bun test` 
 
 | Measure | Value |
 |---|---|
-| Extension version | 0.2.43-beta.185 |
-| Theme presets | 10 |
+| Extension version | 0.2.44-beta.185 |
+| Theme presets | 14 |
 | Image prompt families | 14 |
 | Source files (non-test, src/) | 316 |
-| Source lines (non-test, src/) | 99,443 |
+| Source lines (non-test, src/) | 99,738 |
 | Unit test files (src/) | 245 |
 | Browser suite scripts (test:*) | 51 |
 | Declared Spindle permissions | 10 |
 
-Theme presets: `lumiverse`, `golden-hour`, `boxed-console`, `paper-novel`, `midnight-noir`, `yamaku-classic`, `literature-club`, `astral-glass`, `neon-rain`, `obsidian-reliquary`.
+Theme presets: `lumiverse`, `vaporwave-plaza`, `boxed-console`, `paper-novel`, `midnight-noir`, `yamaku-classic`, `literature-club`, `astral-glass`, `neon-rain`, `obsidian-reliquary`, `sumi-scroll`, `cobalt-blueprint`, `botanical-herbarium`, `velvet-opera`.
 
 Image prompt families: `flux`, `qwen`, `anima`, `z-image`, `grok`, `gpt-image`, `nano-banana`, `seedream`, `minimax`, `muse`, `recraft`, `krea`, `novelai`, `generic`.

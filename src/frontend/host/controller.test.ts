@@ -131,7 +131,7 @@ describe("applyVisualConfigToStage (live controller config application)", () => 
     const stage = spyStage();
     const config: VisualNovelConfig = {
       ...baseConfig,
-      themePreset: "golden-hour",
+      themePreset: "vaporwave-plaza",
       sceneImageFit: "contain",
       customCss: "[data-vn-dialogue] { border-color: red; }",
       displayRegexRules: "/§([^§]+)§/g => $1",
@@ -141,7 +141,7 @@ describe("applyVisualConfigToStage (live controller config application)", () => 
 
     // Custom display rules stay off until their worker probe finishes (fail closed).
     expect(stage.calls).toEqual([
-      "theme:golden-hour",
+      "theme:vaporwave-plaza",
       "fit:contain",
       "css:[data-vn-dialogue] { border-color: red; }",
       "regex:",

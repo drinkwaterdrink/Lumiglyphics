@@ -40,30 +40,6 @@ const DIAMOND_PATH = "M 0 -8 L 8 0 L 0 8 L -8 0 Z";
  * `data-vn-anim-delay` lets CSS stagger the twinkle.
  */
 export const VN_ORNAMENT_GROUPS: Record<VisualNovelThemePreset, string> = {
-  "golden-hour": `<g data-vn-ornament-group="" data-vn-preset="golden-hour" aria-hidden="true" focusable="false" vector-effect="non-scaling-stroke" fill="none" stroke="currentColor">
-    <!-- ambient twinkle sparkles drifting in the warm haze, upper scene only -->
-    <g transform="translate(430 168) scale(1.1)" fill="currentColor" stroke="none" opacity="0.85"><g data-vn-anim="sparkle" data-vn-anim-delay="0s"><path d="M 0 -12 L 2.6 -2.6 L 12 0 L 2.6 2.6 L 0 12 L -2.6 2.6 L -12 0 L -2.6 -2.6 Z"/></g></g>
-    <g transform="translate(1190 128) scale(0.85)" fill="currentColor" stroke="none" opacity="0.55"><g data-vn-anim="sparkle" data-vn-anim-delay="0.6s"><path d="M 0 -12 L 2.6 -2.6 L 12 0 L 2.6 2.6 L 0 12 L -2.6 2.6 L -12 0 L -2.6 -2.6 Z"/></g></g>
-    <g transform="translate(660 306) scale(0.6)" fill="currentColor" stroke="none" opacity="0.42"><g data-vn-anim="sparkle" data-vn-anim-delay="1.2s"><path d="M 0 -12 L 2.6 -2.6 L 12 0 L 2.6 2.6 L 0 12 L -2.6 2.6 L -12 0 L -2.6 -2.6 Z"/></g></g>
-    <g transform="translate(1010 236) scale(0.5)" fill="currentColor" stroke="none" opacity="0.34"><g data-vn-anim="sparkle" data-vn-anim-delay="1.8s"><path d="M 0 -12 L 2.6 -2.6 L 12 0 L 2.6 2.6 L 0 12 L -2.6 2.6 L -12 0 L -2.6 -2.6 Z"/></g></g>
-    <g transform="translate(250 330) scale(0.55)" fill="currentColor" stroke="none" opacity="0.4"><g data-vn-anim="sparkle" data-vn-anim-delay="0.3s"><path d="M 0 -12 L 2.6 -2.6 L 12 0 L 2.6 2.6 L 0 12 L -2.6 2.6 L -12 0 L -2.6 -2.6 Z"/></g></g>
-    <!-- filigree frame corners (top): a scrolled gold line ending in a diamond -->
-    <g stroke-width="1.4" opacity="0.7">
-      <path d="M 40 170 L 40 70 Q 40 40 70 40 L 190 40"/>
-      <path d="M 52 150 L 52 82 Q 52 52 82 52 L 150 52" opacity="0.6"/>
-      <path d="M 1560 170 L 1560 70 Q 1560 40 1530 40 L 1410 40"/>
-      <path d="M 1548 150 L 1548 82 Q 1548 52 1518 52 L 1450 52" opacity="0.6"/>
-    </g>
-    <g fill="currentColor" stroke="none" opacity="0.8">
-      <path transform="translate(198 40) scale(0.6)" d="M 0 -8 L 8 0 L 0 8 L -8 0 Z"/>
-      <path transform="translate(40 178) scale(0.6)" d="M 0 -8 L 8 0 L 0 8 L -8 0 Z"/>
-      <path transform="translate(1402 40) scale(0.6)" d="M 0 -8 L 8 0 L 0 8 L -8 0 Z"/>
-      <path transform="translate(1560 178) scale(0.6)" d="M 0 -8 L 8 0 L 0 8 L -8 0 Z"/>
-    </g>
-    <!-- lower frame-corner diamonds in the margin beside the plate -->
-    <g transform="translate(26 884) scale(0.8)" fill="currentColor" stroke="none" opacity="0.7"><path d="M 0 -8 L 8 0 L 0 8 L -8 0 Z"/></g>
-    <g transform="translate(1574 884) scale(0.8)" fill="currentColor" stroke="none" opacity="0.7"><path d="M 0 -8 L 8 0 L 0 8 L -8 0 Z"/></g>
-  </g>`,
   "boxed-console": `<g data-vn-ornament-group="" data-vn-preset="boxed-console" aria-hidden="true" focusable="false" vector-effect="non-scaling-stroke" fill="none" stroke="currentColor">
     <!-- full-frame HUD corner brackets -->
     <g stroke-width="3" opacity="0.92">

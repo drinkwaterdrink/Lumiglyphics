@@ -11,7 +11,7 @@ export type QuickTunerDrawerOptions = {
 
 const PRESET_SHORT_LABELS: Record<VisualNovelThemePreset, string> = {
   lumiverse: "Lumiverse",
-  "golden-hour": "Golden Hour",
+  "vaporwave-plaza": "Vaporwave",
   "boxed-console": "Boxed",
   "paper-novel": "Paper Novel",
   "midnight-noir": "Noir",
@@ -20,6 +20,10 @@ const PRESET_SHORT_LABELS: Record<VisualNovelThemePreset, string> = {
   "astral-glass": "Astral Glass",
   "neon-rain": "Neon Rain",
   "obsidian-reliquary": "Obsidian",
+  "sumi-scroll": "Sumi Scroll",
+  "cobalt-blueprint": "Blueprint",
+  "botanical-herbarium": "Herbarium",
+  "velvet-opera": "Velvet Opera",
 };
 
 const TUNER_CSS = `

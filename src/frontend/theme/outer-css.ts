@@ -63,19 +63,6 @@ ${ATELIER_SHELL_CSS}
   --vn-shell-family: var(--lumiverse-font-family, system-ui, "Segoe UI", sans-serif);
 }
 
-[data-vn-shell][data-vn-preset="golden-hour"] {
-  --vn-shell-bg: linear-gradient(180deg, rgba(52, 37, 23, 0.94), rgba(22, 15, 9, 0.95));
-  --vn-shell-bg-hover: linear-gradient(180deg, rgba(74, 52, 31, 0.97), rgba(32, 21, 12, 0.97));
-  --vn-shell-panel: #1e150d;
-  --vn-shell-field: #120c07;
-  --vn-shell-button: #2e2115;
-  --vn-shell-text: #fff2d8;
-  --vn-shell-muted: rgba(255, 232, 196, 0.76);
-  --vn-shell-border: rgba(226, 176, 106, 0.75);
-  --vn-shell-accent: #e2b06a;
-  --vn-shell-shadow: inset 0 0 0 2px rgba(12, 7, 3, 0.6), 0 0.3rem 1rem rgba(40, 20, 5, 0.45);
-}
-
 [data-vn-shell][data-vn-preset="boxed-console"] {
   --vn-shell-bg: #050a07;
   --vn-shell-bg-hover: #10261a;

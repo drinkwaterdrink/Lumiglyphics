@@ -12,7 +12,7 @@ describe("stage chrome markup", () => {
   let mount: FakeNode;
   let stage: VnStage | null;
 
-  const create = (preset?: "lumiverse" | "golden-hour" | "paper-novel"): VnStage => {
+  const create = (preset?: "lumiverse" | "vaporwave-plaza" | "paper-novel"): VnStage => {
     stage = new VnStage({ mount: mount as unknown as HTMLElement, textSpeed: 0, ...(preset ? { themePreset: preset } : {}) });
     return stage;
   };
@@ -81,10 +81,10 @@ describe("stage chrome markup", () => {
   });
 
   test("the outer shell mirrors the active preset for Back to chat, Panels and the speech dock", () => {
-    const s = create("golden-hour");
+    const s = create("vaporwave-plaza");
     const shell = s.panelMount as unknown as FakeNode;
-    expect(shell.getAttribute("data-vn-preset")).toBe("golden-hour");
-    expect(root(s).getAttribute("data-vn-preset")).toBe("golden-hour");
+    expect(shell.getAttribute("data-vn-preset")).toBe("vaporwave-plaza");
+    expect(root(s).getAttribute("data-vn-preset")).toBe("vaporwave-plaza");
     s.setThemePreset("paper-novel");
     expect(shell.getAttribute("data-vn-preset")).toBe("paper-novel");
     expect(root(s).getAttribute("data-vn-preset")).toBe("paper-novel");

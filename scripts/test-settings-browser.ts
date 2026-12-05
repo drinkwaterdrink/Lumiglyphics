@@ -344,9 +344,9 @@ try {
   await setup.waitFor();
   assert.equal(await setup.locator('input[name="setupImageSource"][value="card"]').isChecked(), true, "guide reflects saved card choice");
   assert.equal(await setup.locator('input[name="setupThemePreset"][value="midnight-noir"]').isChecked(), true, "guide reflects saved theme");
-  await setup.locator('input[name="setupThemePreset"][value="golden-hour"]').check();
-  assert.deepEqual(await lastPatch(page), { themePreset: "golden-hour" });
-  assert.equal(await settings.locator('input[name="themePreset"][value="golden-hour"]').isChecked(), true, "Look mirrors the guide");
+  await setup.locator('input[name="setupThemePreset"][value="vaporwave-plaza"]').check();
+  assert.deepEqual(await lastPatch(page), { themePreset: "vaporwave-plaza" });
+  assert.equal(await settings.locator('input[name="themePreset"][value="vaporwave-plaza"]').isChecked(), true, "Look mirrors the guide");
   await page.goto(`http://127.0.0.1:${server.port}/?setupDone`);
   await settings.waitFor();
   for (const width of [390, 360]) {

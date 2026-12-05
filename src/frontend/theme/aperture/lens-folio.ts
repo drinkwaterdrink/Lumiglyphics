@@ -266,7 +266,7 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
 
 :where([data-vn-root]) [data-vn-dialogue] {
   border: 1px solid color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 38%, var(--aperture-dialogue-border, var(--vn-dialogue-border, rgba(255, 255, 255, 0.16))));
-  border-radius: min(var(--vn-shell-radius, 20px), 22px);
+  border-radius: var(--vn-shell-radius, 20px);
   background: var(--aperture-dialogue-bg, var(--vn-dialogue-bg, rgba(8, 14, 22, var(--caption-opacity, 0.84))));
   -webkit-backdrop-filter: blur(var(--caption-blur, 18px));
   backdrop-filter: blur(var(--caption-blur, 18px));
@@ -635,7 +635,7 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
 
 .reader-progress [data-vn-step-left] {
   padding: 4px 12px !important;
-  border-radius: 999px !important;
+  border-radius: var(--vn-choice-radius, 999px) !important;
   background: color-mix(in srgb, var(--aperture-button-bg, #131a26) 78%, rgba(255, 255, 255, 0.05)) !important;
   border: 1px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) 24%, rgba(255, 255, 255, 0.14)) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1) !important;
@@ -693,10 +693,10 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   position: absolute;
   left: 50%;
   top: 50%;
-  width: min(55%, 6px);
-  height: 5px;
-  transform: translate(-50%, -50%);
-  border-radius: 999px;
+  width: var(--vn-scrubber-tick-w, min(55%, 6px));
+  height: var(--vn-scrubber-tick-h, 5px);
+  transform: var(--vn-scrubber-tick-transform, translate(-50%, -50%));
+  border-radius: var(--vn-scrubber-radius, 999px);
   background: var(--reader-tick-color, color-mix(in srgb, var(--aperture-text, #fff) 26%, #172136));
   pointer-events: none;
 }
@@ -721,8 +721,10 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   max-width: 34px;
 }
 .reader-progress [data-vn-scrub-dot][data-active="true"]::before {
-  width: min(88%, 28px);
-  height: 6px;
+  width: var(--vn-scrubber-active-w, min(88%, 28px));
+  height: var(--vn-scrubber-active-h, 6px);
+  transform: translate(-50%, -50%);
+  border-radius: var(--vn-scrubber-radius, 999px);
   background: linear-gradient(90deg, var(--aperture-accent, #a78bfa), color-mix(in srgb, var(--aperture-accent, #a78bfa) 62%, #fff));
   box-shadow: 0 0 8px var(--aperture-accent-glow, rgba(167, 139, 250, 0.62));
 }
@@ -778,7 +780,7 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  border-radius: 50% !important;
+  border-radius: var(--vn-control-radius, 50%) !important;
   background: color-mix(in srgb, var(--aperture-button-bg, rgba(19, 26, 38, 0.85)) 78%, rgba(255, 255, 255, 0.05)) !important;
   border: 1px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) 26%, rgba(255, 255, 255, 0.16)) !important;
   color: var(--aperture-button-text, #f8fafc) !important;
@@ -933,7 +935,7 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   height: 44px;
   min-width: 44px;
   min-height: 44px;
-  border-radius: 50% !important;
+  border-radius: var(--vn-control-radius, 50%) !important;
   background: var(--aperture-button-bg, rgba(8, 18, 15, 0.92)) !important;
   border: 1px solid var(--aperture-button-border, rgba(220, 238, 173, 0.45)) !important;
   color: var(--aperture-accent, #dcebad) !important;
@@ -1060,7 +1062,7 @@ body[data-vn-gallery-open="true"] [data-vn-reader-header] {
   width: 100% !important;
   background: var(--aperture-input-form-bg, rgba(11, 24, 18, 0.92)) !important;
   border: 1px solid var(--aperture-choice-border, rgba(160, 205, 185, 0.28)) !important;
-  border-radius: 14px !important;
+  border-radius: var(--vn-composer-radius, 14px) !important;
   backdrop-filter: blur(16px) !important;
   -webkit-backdrop-filter: blur(16px) !important;
   padding: 10px 12px !important;
@@ -1090,7 +1092,7 @@ body[data-vn-gallery-open="true"] [data-vn-reader-header] {
 [data-vn-input-form] button[type="submit"] {
   align-self: flex-end !important;
   padding: 6px 18px !important;
-  border-radius: 999px !important;
+  border-radius: var(--vn-choice-radius, 999px) !important;
   background: var(--aperture-accent, #dcebad) !important;
   color: var(--aperture-accent-contrast, #11241c) !important;
   font-weight: 700 !important;
@@ -1123,13 +1125,13 @@ body[data-vn-gallery-open="true"] [data-vn-reader-header] {
   padding: 10px 14px !important;
   background: var(--aperture-choice-bg, rgba(11, 24, 18, 0.92)) !important;
   border: 1px solid var(--aperture-choice-border, rgba(160, 205, 185, 0.28)) !important;
-  border-radius: 12px !important;
+  border-radius: var(--vn-choice-radius, 12px) !important;
   color: var(--aperture-text, #f5f9f2) !important;
   font-size: 13.5px !important;
   text-align: left !important;
   cursor: pointer !important;
   backdrop-filter: blur(12px) !important;
-  transition: background 0.15s ease, border-color 0.15s ease !important;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.16s ease, box-shadow 0.16s ease !important;
 }
 
 /* Keep the existing terminal, paper and deco markers clear of the label. */
@@ -1138,6 +1140,7 @@ body[data-vn-gallery-open="true"] [data-vn-reader-header] {
 [data-vn-choice-list] button:hover {
   background: var(--aperture-choice-hover-bg, rgba(35, 75, 57, 0.95)) !important;
   border-color: var(--aperture-accent, #dcebad) !important;
+  transform: var(--vn-choice-hover-transform, translateY(-1px)) !important;
 }
 
 /* Resume notice suppressed in clean reader */

@@ -178,8 +178,8 @@ try {
   assert.equal(await sample.isVisible(), true, "Appearance has an optional local sample");
   const sampleSpeaker = sample.locator("[data-sample-speaker]");
   assert.equal(await sampleSpeaker.textContent(), "Mira");
-  const goldenHourTile = page.locator('[data-pane="look"] [data-tiles] input[value="golden-hour"]');
-  await goldenHourTile.click();
+  const vaporwaveTile = page.locator('[data-pane="look"] [data-tiles] input[value="vaporwave-plaza"]');
+  await vaporwaveTile.click();
 
   // Verify sample styles updated locally
   const sampleDialogue = sample.locator("[data-sample-dialogue]");

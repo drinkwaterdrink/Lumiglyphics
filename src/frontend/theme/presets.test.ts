@@ -12,7 +12,7 @@ import {
 
 const EXPECTED_PRESETS = [
   "lumiverse",
-  "golden-hour",
+  "vaporwave-plaza",
   "boxed-console",
   "paper-novel",
   "midnight-noir",
@@ -21,6 +21,10 @@ const EXPECTED_PRESETS = [
   "astral-glass",
   "neon-rain",
   "obsidian-reliquary",
+  "sumi-scroll",
+  "cobalt-blueprint",
+  "botanical-herbarium",
+  "velvet-opera",
 ] as const;
 
 describe("canonical theme preset ids", () => {
@@ -79,13 +83,11 @@ describe("authored preset signatures", () => {
     }
   });
 
-  test("golden-hour uses a dark smoked plate with two keylines", () => {
-    const css = THEME_PRESET_CSS["golden-hour"];
-    const dialogueRule = css.match(/\[data-vn-dialogue\] \{[\s\S]*?\}/)?.[0] ?? "";
-    expect(dialogueRule).toMatch(/background:.*rgba\((?:1[0-9]|2[0-9]|3[0-9]),/);
-    expect(dialogueRule).not.toMatch(/background:[^;]*(?:ivory|white|#fff)/i);
-    expect(dialogueRule).toContain("border:");
-    expect(dialogueRule).toContain("outline:");
+  test("vaporwave-plaza uses dark twilight plate with magenta/cyan accents", () => {
+    const css = THEME_PRESET_CSS["vaporwave-plaza"];
+    expect(css).toContain("#ff5fd2");
+    expect(css).toContain("#22f0ff");
+    expect(css).toContain("repeating-linear-gradient");
   });
 
   test("boxed-console carries a scanline treatment", () => {
@@ -181,12 +183,11 @@ describe("crafted chrome per preset", () => {
     }
   });
 
-  test("golden-hour's choice and composer panel no longer stretch to the stage width", () => {
-    const css = THEME_PRESET_CSS["golden-hour"];
-    const panel = css.slice(css.indexOf('[data-vn-root][data-vn-preset="golden-hour"] [data-vn-choice-list],'));
-    const body = panel.slice(0, panel.indexOf("}"));
-    expect(body).not.toContain("width:");
-    expect(css).not.toContain("min(94rem");
+  test("all 4 new themes expose scoped rules and local accents", () => {
+    expect(THEME_PRESET_CSS["sumi-scroll"]).toContain("#b52b27");
+    expect(THEME_PRESET_CSS["cobalt-blueprint"]).toContain("#38bdf8");
+    expect(THEME_PRESET_CSS["botanical-herbarium"]).toContain("#245c43");
+    expect(THEME_PRESET_CSS["velvet-opera"]).toContain("#e5a982");
   });
 
   test("boxed-console never clips its nameplate or toolbar", () => {

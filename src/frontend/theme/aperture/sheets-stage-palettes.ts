@@ -868,35 +868,59 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 [data-vn-root][data-vn-preset="midnight-noir"] [data-vn-speaker]::before { content: "— "; opacity: 0.7; }
 [data-vn-root][data-vn-preset="midnight-noir"] [data-vn-speaker]::after { content: " —"; opacity: 0.7; }
 
-/* 4. Golden Hour / Solar Dusk — Smoked Amber & Gold Clasp */
-[data-vn-root][data-vn-preset="golden-hour"] [data-vn-dialogue] {
-  border-radius: 16px;
-  border-color: rgba(239, 179, 94, 0.55);
-  background: radial-gradient(ellipse 65% 110% at 50% -25%, rgba(255, 200, 120, 0.14), transparent 68%), rgba(28, 18, 9, var(--caption-opacity, 0.9));
-  outline: 1px solid rgba(255, 212, 138, 0.28);
-  outline-offset: -6px;
-  box-shadow: 0 16px 46px rgba(42, 18, 4, 0.5), inset 0 1px 0 rgba(255, 228, 175, 0.22);
+/* 4. Vaporwave Plaza — 90s Synthwave Twilight & Neon Horizon Chrome */
+[data-vn-root][data-vn-preset="vaporwave-plaza"] [data-vn-dialogue] {
+  border-radius: 6px;
+  border: 1px solid rgba(255, 95, 210, 0.62);
+  background:
+    repeating-linear-gradient(0deg, rgba(34, 240, 255, 0.04) 0 1px, transparent 1px 6px),
+    linear-gradient(135deg, rgba(255, 95, 210, 0.14) 0%, rgba(114, 46, 209, 0.08) 48%, rgba(34, 240, 255, 0.12) 100%),
+    rgba(20, 8, 42, var(--caption-opacity, 0.92));
+  outline: 1px solid rgba(34, 240, 255, 0.34);
+  outline-offset: -5px;
+  box-shadow: 4px 4px 0 rgba(34, 240, 255, 0.24), 0 18px 46px rgba(10, 2, 28, 0.72), inset 0 2px 0 rgba(255, 95, 210, 0.45);
 }
-[data-vn-root][data-vn-preset="golden-hour"] [data-vn-dialogue]::after {
+[data-vn-root][data-vn-preset="vaporwave-plaza"] [data-vn-dialogue]::before {
   content: '';
   position: absolute;
-  top: 4px;
-  left: 50%;
-  width: 7px;
-  height: 7px;
-  margin-left: -3.5px;
-  background: linear-gradient(135deg, #fff1cf, #d29a52);
-  transform: rotate(45deg);
-  box-shadow: 0 0 8px rgba(246, 220, 164, 0.75);
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, #ff5fd2, #ffb86c 38%, #22f0ff 76%, #b388ff);
   pointer-events: none;
 }
-[data-vn-root][data-vn-preset="golden-hour"] [data-vn-dialogue-text] {
-  color: #fff5e0;
+[data-vn-root][data-vn-preset="vaporwave-plaza"] [data-vn-dialogue]::after {
+  content: '';
+  position: absolute;
+  top: 7px;
+  right: 14px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: repeating-linear-gradient(180deg, #ff5fd2 0 4px, #ffb86c 4px 7px, transparent 7px 9px);
+  box-shadow: 0 0 10px rgba(255, 95, 210, 0.72);
+  pointer-events: none;
 }
-[data-vn-root][data-vn-preset="golden-hour"] [data-vn-speaker] {
-  color: #f8c97d !important;
+[data-vn-root][data-vn-preset="vaporwave-plaza"] [data-vn-dialogue-text] {
+  color: #fdf2ff;
 }
-[data-vn-root][data-vn-preset="golden-hour"] [data-vn-speaker]::before { content: "✧ "; }
+[data-vn-root][data-vn-preset="vaporwave-plaza"] [data-vn-speaker] {
+  color: #ff5fd2 !important;
+  font-style: italic;
+  letter-spacing: 0.08em !important;
+  text-shadow: 0 0 10px rgba(255, 95, 210, 0.55);
+}
+[data-vn-root][data-vn-preset="vaporwave-plaza"] [data-vn-speaker]::before { content: "◈ "; color: #22f0ff; }
+[data-vn-root][data-vn-preset="vaporwave-plaza"] :is(.reader-topbar, .reader-actions) {
+  border-color: rgba(34, 240, 255, 0.42) !important;
+  box-shadow: 3px 3px 0 rgba(255, 95, 210, 0.28), 0 12px 30px rgba(8, 2, 24, 0.7), inset 0 1px 0 rgba(34, 240, 255, 0.4) !important;
+}
+[data-vn-root][data-vn-preset="vaporwave-plaza"] [data-vn-choice-list] button {
+  box-shadow: inset 3px 0 0 #ff5fd2, 3px 3px 0 rgba(34, 240, 255, 0.22) !important;
+}
+[data-vn-root][data-vn-preset="vaporwave-plaza"] [data-vn-scrub-dot][data-active="true"]::before {
+  background: linear-gradient(90deg, #ff5fd2, #22f0ff) !important;
+  box-shadow: 0 0 10px rgba(34, 240, 255, 0.72) !important;
+}
 
 /* 5. Boxed Console — Tactical Phosphor Hardware Bezel */
 [data-vn-root][data-vn-preset="boxed-console"] [data-vn-dialogue] {
@@ -932,14 +956,14 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   color: #ff7095 !important;
 }
 
-/* 7. Literature Club / Rose Blossom — Stitched Stationery */
+/* 7. Literature Club / Rose Blossom — Stitched Stationery (WCAG AA-safe Blush Parchment) */
 [data-vn-root][data-vn-preset="literature-club"] [data-vn-dialogue] {
-  border-radius: 18px;
-  border: 2px solid rgba(255, 255, 255, 0.92);
-  outline: 1.5px dashed rgba(232, 80, 124, 0.36);
+  border-radius: 20px;
+  border: 2px solid rgba(255, 255, 255, 0.96);
+  outline: 1.5px dashed rgba(199, 50, 98, 0.44);
   outline-offset: -6px;
-  background: linear-gradient(to bottom, rgba(255, 166, 206, 0.94) 0%, rgba(236, 148, 191, 0.78) 100%);
-  box-shadow: 0 14px 36px rgba(150, 60, 95, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  background: linear-gradient(to bottom, rgba(255, 245, 249, var(--caption-opacity, 0.96)) 0%, rgba(255, 233, 242, var(--caption-opacity, 0.94)) 100%);
+  box-shadow: 0 14px 36px rgba(150, 60, 95, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 [data-vn-root][data-vn-preset="literature-club"] [data-vn-dialogue]::before {
   content: '';
@@ -947,19 +971,28 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.16) 1.5px, transparent 1.7px);
+  background: radial-gradient(circle, rgba(232, 80, 124, 0.1) 1.5px, transparent 1.7px);
   background-size: 16px 16px;
 }
 [data-vn-root][data-vn-preset="literature-club"] [data-vn-dialogue-text] {
-  color: #ffffff;
-  font-weight: 700;
-  text-shadow: 0 1.5px 2px rgba(97, 30, 58, 0.9), 1px 0 2px rgba(97, 30, 58, 0.75);
+  color: #4a152b !important;
+  font-weight: 600;
+  text-shadow: none !important;
 }
 [data-vn-root][data-vn-preset="literature-club"] [data-vn-speaker] {
-  color: #ffffff !important;
-  text-shadow: 0 1px 3px #b8285a !important;
+  color: #c73262 !important;
+  text-shadow: none !important;
 }
 [data-vn-root][data-vn-preset="literature-club"] [data-vn-speaker]::before { content: "♡ "; }
+[data-vn-root][data-vn-preset="literature-club"] :is(.reader-topbar, .reader-actions) {
+  border: 2px solid rgba(255, 255, 255, 0.95) !important;
+  outline: 1px dashed rgba(199, 50, 98, 0.36) !important;
+  outline-offset: -4px !important;
+}
+[data-vn-root][data-vn-preset="literature-club"] [data-vn-choice-list] button {
+  border: 2px solid rgba(255, 255, 255, 0.94) !important;
+  box-shadow: 0 4px 12px rgba(199, 50, 98, 0.16) !important;
+}
 
 /* 8. Astral Glass — Layered Optical Prism & Starlight Brackets */
 [data-vn-root][data-vn-preset="astral-glass"] [data-vn-dialogue] {
@@ -1035,7 +1068,185 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   pointer-events: none;
 }
 
-/* Signature Theme Micro-Flourishes (Wave E Polish) */
+/* 11. Sumi Scroll — Washi & Vermilion Kakejiku Hanging Scroll */
+[data-vn-root][data-vn-preset="sumi-scroll"] [data-vn-dialogue] {
+  border-radius: 3px;
+  border: 1px solid rgba(28, 25, 23, 0.38);
+  background:
+    repeating-linear-gradient(90deg, rgba(28, 25, 23, 0.024) 0 1px, transparent 1px 14px),
+    rgba(246, 240, 229, var(--caption-opacity, 0.95));
+  outline: 1px solid rgba(181, 43, 39, 0.28);
+  outline-offset: -6px;
+  box-shadow: inset 5px 0 0 #b52b27, inset -5px 0 0 #b52b27, 0 16px 40px rgba(28, 20, 12, 0.22);
+}
+[data-vn-root][data-vn-preset="sumi-scroll"] [data-vn-dialogue]::after {
+  content: '印';
+  position: absolute;
+  top: 8px;
+  right: 14px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid #b52b27;
+  border-radius: 2px;
+  color: #b52b27;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  opacity: 0.78;
+  pointer-events: none;
+}
+[data-vn-root][data-vn-preset="sumi-scroll"] [data-vn-dialogue-text] {
+  color: #1c1917 !important;
+  text-shadow: none !important;
+}
+[data-vn-root][data-vn-preset="sumi-scroll"] [data-vn-speaker] {
+  color: #b52b27 !important;
+  letter-spacing: 0.08em !important;
+}
+[data-vn-root][data-vn-preset="sumi-scroll"] [data-vn-speaker]::before { content: "朱 "; opacity: 0.85; }
+[data-vn-root][data-vn-preset="sumi-scroll"] [data-vn-choice-list] button {
+  box-shadow: inset 3px 0 0 #b52b27 !important;
+}
+
+/* 12. Cobalt Blueprint — Orthographic Drafting Cyanotype */
+[data-vn-root][data-vn-preset="cobalt-blueprint"] [data-vn-dialogue] {
+  border-radius: 0;
+  border: 1px solid rgba(56, 189, 248, 0.56);
+  background:
+    linear-gradient(rgba(56, 189, 248, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.06) 1px, transparent 1px),
+    rgba(7, 25, 51, var(--caption-opacity, 0.93));
+  background-size: 20px 20px, 20px 20px, auto;
+  outline: 1px solid rgba(125, 211, 252, 0.24);
+  outline-offset: -5px;
+  clip-path: polygon(0 8px, 8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px));
+  box-shadow: 0 18px 44px rgba(2, 10, 24, 0.72), inset 0 0 24px rgba(56, 189, 248, 0.09);
+}
+[data-vn-root][data-vn-preset="cobalt-blueprint"] [data-vn-dialogue]::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, rgba(56, 189, 248, 0.72) 0 12px, transparent 12px 18px);
+  pointer-events: none;
+}
+[data-vn-root][data-vn-preset="cobalt-blueprint"] [data-vn-dialogue-text] {
+  color: #edf6ff;
+}
+[data-vn-root][data-vn-preset="cobalt-blueprint"] [data-vn-speaker] {
+  color: #38bdf8 !important;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  letter-spacing: 0.1em !important;
+}
+[data-vn-root][data-vn-preset="cobalt-blueprint"] [data-vn-speaker]::before { content: "[+] "; opacity: 0.8; }
+[data-vn-root][data-vn-preset="cobalt-blueprint"] [data-vn-choice-list] button {
+  clip-path: polygon(0 6px, 6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%);
+  box-shadow: inset 3px 0 0 rgba(56, 189, 248, 0.65) !important;
+}
+
+/* 13. Botanical Herbarium — Pressed Conservatory Leaf-Arch */
+[data-vn-root][data-vn-preset="botanical-herbarium"] [data-vn-dialogue] {
+  border-radius: 18px 4px 18px 4px;
+  border: 1px solid rgba(36, 92, 67, 0.44);
+  background:
+    radial-gradient(ellipse at 90% 8%, rgba(36, 92, 67, 0.09), transparent 52%),
+    radial-gradient(ellipse at 10% 92%, rgba(163, 134, 68, 0.08), transparent 48%),
+    rgba(245, 247, 239, var(--caption-opacity, 0.95));
+  outline: 1px solid rgba(36, 92, 67, 0.22);
+  outline-offset: -6px;
+  box-shadow: 0 14px 36px rgba(24, 46, 32, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+[data-vn-root][data-vn-preset="botanical-herbarium"] [data-vn-dialogue]::after {
+  content: '❧';
+  position: absolute;
+  top: 6px;
+  right: 14px;
+  font-size: 13px;
+  color: rgba(36, 92, 67, 0.65);
+  pointer-events: none;
+}
+[data-vn-root][data-vn-preset="botanical-herbarium"] [data-vn-dialogue-text] {
+  color: #182820 !important;
+  text-shadow: none !important;
+}
+[data-vn-root][data-vn-preset="botanical-herbarium"] [data-vn-speaker] {
+  color: #245c43 !important;
+  font-style: italic;
+}
+[data-vn-root][data-vn-preset="botanical-herbarium"] [data-vn-speaker]::before { content: "❀ "; opacity: 0.85; }
+[data-vn-root][data-vn-preset="botanical-herbarium"] [data-vn-choice-list] button {
+  box-shadow: inset 0 0 0 1px rgba(36, 92, 67, 0.14), 0 4px 12px rgba(24, 46, 32, 0.1) !important;
+}
+
+/* 14. Velvet Opera — Oxblood & Gilded Proscenium Stage */
+[data-vn-root][data-vn-preset="velvet-opera"] [data-vn-dialogue] {
+  border-radius: 22px 22px 6px 6px;
+  border: 1px solid rgba(229, 169, 130, 0.56);
+  background:
+    radial-gradient(ellipse 70% 90% at 50% 108%, rgba(229, 169, 130, 0.16), transparent 64%),
+    repeating-linear-gradient(90deg, rgba(229, 169, 130, 0.025) 0 2px, transparent 2px 18px),
+    rgba(30, 9, 17, var(--caption-opacity, 0.93));
+  outline: 1px solid rgba(229, 169, 130, 0.28);
+  outline-offset: -6px;
+  box-shadow: 0 20px 52px rgba(10, 2, 5, 0.78), inset 0 -2px 14px rgba(229, 169, 130, 0.14), inset 0 1px 0 rgba(244, 200, 168, 0.28);
+}
+[data-vn-root][data-vn-preset="velvet-opera"] [data-vn-dialogue]::before {
+  content: '';
+  position: absolute;
+  inset: auto 10% 0 10%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #e5a982, #f4c8a8, #e5a982, transparent);
+  opacity: 0.78;
+  pointer-events: none;
+}
+[data-vn-root][data-vn-preset="velvet-opera"] [data-vn-dialogue]::after {
+  content: '✦';
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
+  color: #f4c8a8;
+  text-shadow: 0 0 8px rgba(229, 169, 130, 0.8);
+  pointer-events: none;
+}
+[data-vn-root][data-vn-preset="velvet-opera"] [data-vn-dialogue-text] {
+  color: #fdf4ee;
+}
+[data-vn-root][data-vn-preset="velvet-opera"] [data-vn-speaker] {
+  color: #e5a982 !important;
+  letter-spacing: 0.1em !important;
+}
+[data-vn-root][data-vn-preset="velvet-opera"] [data-vn-speaker]::before { content: "✧ "; opacity: 0.85; }
+[data-vn-root][data-vn-preset="velvet-opera"] [data-vn-speaker]::after { content: " ✧"; opacity: 0.85; }
+[data-vn-root][data-vn-preset="velvet-opera"] [data-vn-choice-list] button {
+  border-style: double !important;
+  border-width: 3px !important;
+  box-shadow: inset 0 0 0 1px rgba(229, 169, 130, 0.18), 0 6px 18px rgba(10, 2, 5, 0.5) !important;
+}
+
+/* Full-Shell Toolbar & Choice Silhouette Flourishes for Core Themes */
+[data-vn-root][data-vn-preset="boxed-console"] :is(.reader-topbar, .reader-actions) {
+  background-image: repeating-linear-gradient(0deg, rgba(125, 255, 161, 0.03) 0 1px, transparent 1px 4px) !important;
+}
+[data-vn-root][data-vn-preset="boxed-console"] [data-vn-choice-list] button {
+  box-shadow: inset 3px 0 0 rgba(125, 255, 161, 0.55), 3px 3px 0 rgba(0, 0, 0, 0.5) !important;
+}
+[data-vn-root][data-vn-preset="midnight-noir"] :is(.reader-topbar, .reader-actions) {
+  outline: 1px solid rgba(217, 164, 65, 0.22) !important;
+  outline-offset: -4px !important;
+}
+[data-vn-root][data-vn-preset="paper-novel"] :is(.reader-topbar, .reader-actions) {
+  box-shadow: inset 3px 0 0 #8a2f23, 0 8px 22px rgba(42, 28, 14, 0.18) !important;
+}
+[data-vn-root][data-vn-preset="neon-rain"] [data-vn-choice-list] button {
+  clip-path: polygon(0 5px, 5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%);
+  box-shadow: inset 3px 0 0 rgba(244, 114, 182, 0.65) !important;
+}
+
+/* Signature Theme Micro-Flourishes & Animations */
 [data-vn-root][data-vn-preset="lumiverse"] [data-vn-dialogue]::before {
   content: '';
   position: absolute;
@@ -1079,8 +1290,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   top: 6px;
   right: 12px;
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.72);
-  text-shadow: 0 1px 3px rgba(184, 40, 90, 0.55);
+  color: rgba(199, 50, 98, 0.72);
   pointer-events: none;
 }
 
@@ -1088,24 +1298,38 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   0%, 48% { opacity: 0.92; }
   52%, 100% { opacity: 0.18; }
 }
-@keyframes vn-theme-clasp-breathe {
-  0%, 100% { box-shadow: 0 0 8px rgba(246, 220, 164, 0.65); opacity: 0.88; }
-  50% { box-shadow: 0 0 14px rgba(255, 232, 178, 0.95); opacity: 1; }
+@keyframes vn-theme-vapor-glow {
+  0%, 100% { box-shadow: 4px 4px 0 rgba(34, 240, 255, 0.24), 0 18px 46px rgba(10, 2, 28, 0.72), inset 0 2px 0 rgba(255, 95, 210, 0.45); }
+  50% { box-shadow: 4px 4px 0 rgba(255, 95, 210, 0.34), 0 18px 46px rgba(10, 2, 28, 0.72), inset 0 2px 0 rgba(34, 240, 255, 0.62); }
 }
 @keyframes vn-theme-neon-pulse {
   0%, 100% { border-color: rgba(45, 212, 191, 0.44); }
   50% { border-color: rgba(244, 114, 182, 0.52); }
+}
+@keyframes vn-theme-footlight-breathe {
+  0%, 100% { opacity: 0.62; }
+  50% { opacity: 0.98; }
+}
+@keyframes vn-theme-blueprint-scan {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.95; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="boxed-console"] [data-vn-speaker]::after {
     animation: vn-theme-cursor-blink 1.15s steps(2, end) infinite;
   }
-  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="golden-hour"] [data-vn-dialogue]::after {
-    animation: vn-theme-clasp-breathe 4.2s ease-in-out infinite;
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="vaporwave-plaza"] [data-vn-dialogue] {
+    animation: vn-theme-vapor-glow 5.2s ease-in-out infinite;
   }
   [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="neon-rain"] [data-vn-dialogue] {
     animation: vn-theme-neon-pulse 6.5s ease-in-out infinite;
+  }
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="velvet-opera"] [data-vn-dialogue]::before {
+    animation: vn-theme-footlight-breathe 4.6s ease-in-out infinite;
+  }
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="cobalt-blueprint"] [data-vn-dialogue]::before {
+    animation: vn-theme-blueprint-scan 4.8s ease-in-out infinite;
   }
 }
 [data-vn-root][data-vn-preset="obsidian-reliquary"] [data-vn-speaker] {

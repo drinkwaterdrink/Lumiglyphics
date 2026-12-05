@@ -9,7 +9,7 @@ const server=await browserMultiFixtureServer(
 const browser=await chromium.launch({headless:true});
 try{
  await mkdir('.cache/reference-retention',{recursive:true});
- for(const viewport of [{width:360,height:800},{width:1280,height:900}])for(const preset of ['lumiverse','paper-novel','golden-hour']){
+ for(const viewport of [{width:360,height:800},{width:1280,height:900}])for(const preset of ['lumiverse','paper-novel','vaporwave-plaza']){
   const page=await browser.newPage({viewport,reducedMotion:'reduce'}),errors:string[]=[];let external=0;page.setDefaultTimeout(8000);page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(!r.url().startsWith(`http://127.0.0.1:${server.port}`))external++;});
   await page.goto(`http://127.0.0.1:${server.port}/?preset=${preset}`);await page.waitForFunction(()=>Boolean((window as any).readingFixture));
   await page.evaluate(()=>{

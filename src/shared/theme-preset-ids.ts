@@ -1,6 +1,6 @@
 export const THEME_PRESET_IDS = [
   "lumiverse",
-  "golden-hour",
+  "vaporwave-plaza",
   "boxed-console",
   "paper-novel",
   "midnight-noir",
@@ -9,4 +9,8 @@ export const THEME_PRESET_IDS = [
   "astral-glass",
   "neon-rain",
   "obsidian-reliquary",
+  "sumi-scroll",
+  "cobalt-blueprint",
+  "botanical-herbarium",
+  "velvet-opera",
 ] as const;

@@ -165,7 +165,7 @@ try {
   // Custom CSS stays the final layer across preset changes; text scale applies.
   // Match the current protected geometry selector/importance to test the documented tie-breaking contract.
   assert.equal(await page.locator("[data-vn-dialogue]").evaluate((el) => getComputedStyle(el).borderTopLeftRadius), "3px");
-  await page.evaluate(() => (window as any).readingFixture.stage.setThemePreset("golden-hour"));
+  await page.evaluate(() => (window as any).readingFixture.stage.setThemePreset("vaporwave-plaza"));
   assert.equal(await page.locator("[data-vn-dialogue]").evaluate((el) => getComputedStyle(el).borderTopLeftRadius), "3px", "custom CSS still wins after a preset switch");
   const baseLine = await page.locator("[data-vn-dialogue-text]").evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
   const baseSize = await page.locator("[data-vn-dialogue-text]").evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
@@ -182,7 +182,7 @@ try {
   await page.emulateMedia({ reducedMotion: "no-preference" });
 
   // Phone toolbar for presets that position the toolbar themselves
-  for (const preset of ["golden-hour", "midnight-noir", "yamaku-classic", "literature-club"]) {
+  for (const preset of ["vaporwave-plaza", "midnight-noir", "yamaku-classic", "literature-club", "sumi-scroll", "cobalt-blueprint", "botanical-herbarium", "velvet-opera"]) {
     const ctx = await browser.newContext({ ...devices["Pixel 5"], viewport: { width: 360, height: 640 } });
     const p = await ctx.newPage();
     await p.goto(url(`mode=standard&preset=${preset}`));

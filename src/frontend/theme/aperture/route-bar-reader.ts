@@ -13,12 +13,12 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  border-radius: 17px;
+  border-radius: var(--vn-bar-radius, 17px);
   padding: 5px 7px 5px 14px;
   z-index: 100;
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  box-shadow: 0 12px 32px rgba(18, 45, 31, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  box-shadow: var(--vn-bar-shadow, 0 12px 32px rgba(18, 45, 31, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.12));
   background: var(--aperture-bottom-bar-bg, rgba(16, 24, 30, 0.95));
   color: var(--aperture-text, #eaf3e4);
   border: 1px solid var(--aperture-bottom-bar-border, rgba(160, 205, 185, 0.24));
@@ -178,12 +178,12 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   justify-content: space-between !important;
   gap: 6px !important;
   padding: 4px 8px !important;
-  border-radius: 999px !important;
+  border-radius: var(--vn-bar-radius, 999px) !important;
   background: color-mix(in srgb, var(--aperture-bottom-bar-bg, var(--vn-shell-panel, #0a1018)) calc(var(--caption-opacity, 0.84) * 100%), transparent) !important;
   -webkit-backdrop-filter: blur(calc(var(--caption-opacity, 0.84) * 20px)) !important;
   backdrop-filter: blur(calc(var(--caption-opacity, 0.84) * 20px)) !important;
   border: 1px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) calc(var(--caption-opacity, 0.84) * 26%), rgba(255, 255, 255, 0.1)) !important;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, calc(var(--caption-opacity, 0.84) * 0.55)), inset 0 1px 0 rgba(255, 255, 255, calc(var(--caption-opacity, 0.84) * 0.18)) !important;
+  box-shadow: var(--vn-bar-shadow, 0 12px 32px rgba(0, 0, 0, calc(var(--caption-opacity, 0.84) * 0.55)), inset 0 1px 0 rgba(255, 255, 255, calc(var(--caption-opacity, 0.84) * 0.18))) !important;
   z-index: 35 !important;
   transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease !important;
 }
@@ -504,7 +504,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 
 :where([data-vn-root]) [data-vn-dialogue]:not([hidden]):not([data-hidden="true"]) {
   border: 1px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) 24%, var(--aperture-dialogue-border, var(--vn-dialogue-border, rgba(255, 255, 255, 0.16))));
-  border-radius: min(var(--vn-shell-radius, 20px), 22px);
+  border-radius: var(--vn-shell-radius, 20px);
   background: var(--aperture-dialogue-bg, var(--vn-dialogue-bg, rgba(8, 14, 22, var(--caption-opacity, 0.84))));
   -webkit-backdrop-filter: blur(calc(var(--caption-opacity, 0.84) * 20px));
   backdrop-filter: blur(calc(var(--caption-opacity, 0.84) * 20px));
@@ -722,7 +722,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   height: 44px;
   min-width: 44px;
   min-height: 44px;
-  border-radius: 50% !important;
+  border-radius: var(--vn-control-radius, 50%) !important;
   border: 1px solid var(--aperture-button-border, rgba(245, 249, 240, 0.34)) !important;
   background: var(--aperture-ghost-bg, rgba(5, 15, 19, 0.5)) !important;
   backdrop-filter: blur(8px) !important;
@@ -872,13 +872,13 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   gap: 10px !important;
   padding: 0 6px 0 12px !important;
   margin: 0 !important;
-  border-radius: 999px !important;
+  border-radius: var(--vn-bar-radius, 999px) !important;
   pointer-events: auto !important;
   background: color-mix(in srgb, var(--aperture-bottom-bar-bg, var(--vn-shell-panel, #0b1018)) calc(var(--caption-opacity, 0.84) * 100%), transparent) !important;
   -webkit-backdrop-filter: blur(calc(var(--caption-opacity, 0.84) * 20px)) !important;
   backdrop-filter: blur(calc(var(--caption-opacity, 0.84) * 20px)) !important;
   border: 1px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) calc(var(--caption-opacity, 0.84) * 24%), rgba(255, 255, 255, 0.1)) !important;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, calc(var(--caption-opacity, 0.84) * 0.58)), 0 0 20px color-mix(in srgb, var(--aperture-accent, #c4b5fd) 6%, transparent), inset 0 1px 0 rgba(255, 255, 255, calc(var(--caption-opacity, 0.84) * 0.18)) !important;
+  box-shadow: var(--vn-bar-shadow, 0 14px 36px rgba(0, 0, 0, calc(var(--caption-opacity, 0.84) * 0.58)), 0 0 20px color-mix(in srgb, var(--aperture-accent, #c4b5fd) 6%, transparent), inset 0 1px 0 rgba(255, 255, 255, calc(var(--caption-opacity, 0.84) * 0.18))) !important;
   box-sizing: border-box !important;
   transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease !important;
 }
@@ -927,7 +927,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   max-width: var(--vn-reader-tool-size, 40px) !important;
   display: grid !important;
   place-items: center !important;
-  border-radius: 50% !important;
+  border-radius: var(--vn-control-radius, 50%) !important;
   background: transparent !important;
   border: 1px solid transparent !important;
   box-shadow: none !important;
@@ -991,7 +991,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   gap: 6px !important;
   padding: 3px 4px 3px 14px !important;
   margin: 0 !important;
-  border-radius: 999px !important;
+  border-radius: var(--vn-composer-radius, 999px) !important;
   background: color-mix(in srgb, var(--vn-shell-field, #141b26) 76%, rgba(255, 255, 255, 0.05)) !important;
   border: 1px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) 22%, rgba(255, 255, 255, 0.14)) !important;
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.36) !important;
@@ -1037,7 +1037,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   height: 30px !important;
   min-width: 30px !important;
   min-height: 30px !important;
-  border-radius: 50% !important;
+  border-radius: var(--vn-control-radius, 50%) !important;
   border: 0 !important;
   flex: none !important;
   display: grid !important;

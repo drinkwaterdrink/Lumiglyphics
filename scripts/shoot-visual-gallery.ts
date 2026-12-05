@@ -14,7 +14,7 @@ const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (r) => new URL
   : new Response('<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;background:#08090d"><script type="module" src="/f.js"></script></body></html>', { headers: { "Content-Type": "text/html" } }) });
 const base = `http://127.0.0.1:${server.port}/`;
 const browser = await chromium.launch({ headless: true });
-const presets = ["lumiverse","golden-hour","boxed-console","paper-novel","midnight-noir","yamaku-classic","literature-club"];
+const presets = ["lumiverse","vaporwave-plaza","boxed-console","paper-novel","midnight-noir","yamaku-classic","literature-club","sumi-scroll","cobalt-blueprint","botanical-herbarium","velvet-opera"];
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   for (const p of presets) {

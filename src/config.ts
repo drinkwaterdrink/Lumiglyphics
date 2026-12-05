@@ -448,8 +448,9 @@ export function normalizeConfig(value: unknown): VisualNovelConfig {
 }
 
 function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelConfig {
-  const themePreset = (THEME_PRESET_IDS as readonly string[]).includes(input.themePreset as string)
-    ? input.themePreset as VisualNovelThemePreset
+  const rawThemePreset = input.themePreset === "golden-hour" ? "vaporwave-plaza" : input.themePreset;
+  const themePreset = (THEME_PRESET_IDS as readonly string[]).includes(rawThemePreset as string)
+    ? rawThemePreset as VisualNovelThemePreset
     : "lumiverse";
   return {
     themePreset,

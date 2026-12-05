@@ -115,9 +115,28 @@ test("a pre-redesign stored config keeps its generation settings and gains only 
 test("the host-neutral preset id list is all supported presets", () => {
   assert.deepEqual(
     [...THEME_PRESET_IDS],
-    ["lumiverse", "golden-hour", "boxed-console", "paper-novel", "midnight-noir", "yamaku-classic", "literature-club", "astral-glass", "neon-rain", "obsidian-reliquary"],
+    [
+      "lumiverse",
+      "vaporwave-plaza",
+      "boxed-console",
+      "paper-novel",
+      "midnight-noir",
+      "yamaku-classic",
+      "literature-club",
+      "astral-glass",
+      "neon-rain",
+      "obsidian-reliquary",
+      "sumi-scroll",
+      "cobalt-blueprint",
+      "botanical-herbarium",
+      "velvet-opera",
+    ],
   );
   assert.equal(DEFAULT_CONFIG.themePreset, "lumiverse");
+});
+
+test("legacy golden-hour preset migrates cleanly to vaporwave-plaza", () => {
+  assert.equal(normalizeConfig({ themePreset: "golden-hour" }).themePreset, "vaporwave-plaza");
 });
 
 test("theme preset set/read roundtrips every supported id", () => {

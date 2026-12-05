@@ -74,7 +74,7 @@ try{
  assert.equal(await studio.locator('[data-generate]').isDisabled(),false);
  await page.screenshot({path:'.cache/model-prompt-research/output-controls-mobile.png',fullPage:true});
  assert.equal(await page.evaluate(()=>(window as any).imageFixture.actions.some((a:any)=>a.type==='vn_image_review')),false,'changing sizes never generates');
- for(const theme of ['lumiverse','golden-hour','boxed-console','paper-novel','midnight-noir','yamaku-classic','literature-club','astral-glass','neon-rain','obsidian-reliquary']){
+ for(const theme of ['lumiverse','vaporwave-plaza','boxed-console','paper-novel','midnight-noir','yamaku-classic','literature-club','astral-glass','neon-rain','obsidian-reliquary','sumi-scroll','cobalt-blueprint','botanical-herbarium','velvet-opera']){
   await page.evaluate(theme=>(window as any).imageFixture.stage.setThemePreset(theme),theme);
   for(const width of [320,390,1280]){
    await page.setViewportSize({width,height:844});await studio.locator('[data-output-size]').scrollIntoViewIfNeeded();
