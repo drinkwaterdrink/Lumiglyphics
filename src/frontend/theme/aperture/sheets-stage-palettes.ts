@@ -515,6 +515,38 @@ section[data-reference-observations] h3 {
   font-family: "Merriweather", "Crimson Text", "Book Antiqua", Georgia, serif !important;
   line-height: 1.48 !important;
 }
+[data-vn-root][data-vn-typography="editorial"] [data-vn-dialogue-text],
+[data-vn-root][data-vn-typography="editorial"] [data-vn-backlog-text] {
+  font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif !important;
+  line-height: 1.5 !important;
+}
+[data-vn-root][data-vn-typography="calligraphy"] [data-vn-dialogue-text],
+[data-vn-root][data-vn-typography="calligraphy"] [data-vn-backlog-text] {
+  font-family: "Didot", "Bodoni MT", "Hoefler Text", "Garamond", Georgia, serif !important;
+  line-height: 1.5 !important;
+  letter-spacing: 0.015em !important;
+}
+[data-vn-root][data-vn-typography="noir-slab"] [data-vn-dialogue-text],
+[data-vn-root][data-vn-typography="noir-slab"] [data-vn-backlog-text] {
+  font-family: "Rockwell", "Arvo", "Roboto Slab", "Clarendon", Georgia, serif !important;
+  line-height: 1.46 !important;
+}
+[data-vn-root][data-vn-typography="humanist"] [data-vn-dialogue-text],
+[data-vn-root][data-vn-typography="humanist"] [data-vn-backlog-text] {
+  font-family: "Optima", "Candara", "Gill Sans", "Segoe UI", system-ui, sans-serif !important;
+  line-height: 1.45 !important;
+}
+[data-vn-root][data-vn-typography="rounded"] [data-vn-dialogue-text],
+[data-vn-root][data-vn-typography="rounded"] [data-vn-backlog-text] {
+  font-family: ui-rounded, "Nunito", "Quicksand", "Trebuchet MS", system-ui, sans-serif !important;
+  line-height: 1.44 !important;
+}
+[data-vn-root][data-vn-typography="manuscript"] [data-vn-dialogue-text],
+[data-vn-root][data-vn-typography="manuscript"] [data-vn-backlog-text] {
+  font-family: "American Typewriter", "Courier Prime", "Courier New", ui-monospace, monospace !important;
+  line-height: 1.48 !important;
+  letter-spacing: 0.01em !important;
+}
 [data-vn-root] [data-vn-dialogue-text] {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8), 0 0 1px rgba(0, 0, 0, 0.9);
 }
@@ -987,6 +1019,94 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 }
 [data-vn-root][data-vn-preset="obsidian-reliquary"] [data-vn-dialogue-text] {
   color: #f7f2ff;
+}
+[data-vn-root][data-vn-preset="obsidian-reliquary"] [data-vn-dialogue]::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border: 1px solid rgba(201, 168, 248, 0.72);
+  background: radial-gradient(circle, rgba(247, 242, 255, 0.9), rgba(147, 102, 214, 0.55));
+  transform: rotate(45deg);
+  box-shadow: 0 0 10px rgba(201, 168, 248, 0.55);
+  pointer-events: none;
+}
+
+/* Signature Theme Micro-Flourishes (Wave E Polish) */
+[data-vn-root][data-vn-preset="lumiverse"] [data-vn-dialogue]::before {
+  content: '';
+  position: absolute;
+  inset: 0 12% auto 12%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--vn-scene-rim-tint, #dcebad) 72%, #ffffff), transparent);
+  opacity: 0.65;
+  pointer-events: none;
+}
+[data-vn-root][data-vn-preset="paper-novel"] [data-vn-dialogue]::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 22px;
+  width: 10px;
+  height: 18px;
+  background: linear-gradient(180deg, #9d3629, #77241a);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
+  opacity: 0.85;
+  pointer-events: none;
+}
+[data-vn-root][data-vn-preset="yamaku-classic"] [data-vn-dialogue]::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(255, 112, 149, 0.68), rgba(255, 198, 214, 0.45), transparent);
+  pointer-events: none;
+}
+[data-vn-root][data-vn-preset="neon-rain"] [data-vn-dialogue]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(115deg, transparent 20%, rgba(45, 212, 191, 0.06) 36%, transparent 48%, rgba(244, 114, 182, 0.05) 66%, transparent 80%);
+  pointer-events: none;
+}
+[data-vn-root][data-vn-preset="literature-club"] [data-vn-dialogue]::after {
+  content: '✿';
+  position: absolute;
+  top: 6px;
+  right: 12px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.72);
+  text-shadow: 0 1px 3px rgba(184, 40, 90, 0.55);
+  pointer-events: none;
+}
+
+@keyframes vn-theme-cursor-blink {
+  0%, 48% { opacity: 0.92; }
+  52%, 100% { opacity: 0.18; }
+}
+@keyframes vn-theme-clasp-breathe {
+  0%, 100% { box-shadow: 0 0 8px rgba(246, 220, 164, 0.65); opacity: 0.88; }
+  50% { box-shadow: 0 0 14px rgba(255, 232, 178, 0.95); opacity: 1; }
+}
+@keyframes vn-theme-neon-pulse {
+  0%, 100% { border-color: rgba(45, 212, 191, 0.44); }
+  50% { border-color: rgba(244, 114, 182, 0.52); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="boxed-console"] [data-vn-speaker]::after {
+    animation: vn-theme-cursor-blink 1.15s steps(2, end) infinite;
+  }
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="golden-hour"] [data-vn-dialogue]::after {
+    animation: vn-theme-clasp-breathe 4.2s ease-in-out infinite;
+  }
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="neon-rain"] [data-vn-dialogue] {
+    animation: vn-theme-neon-pulse 6.5s ease-in-out infinite;
+  }
 }
 [data-vn-root][data-vn-preset="obsidian-reliquary"] [data-vn-speaker] {
   color: #c9a8f8 !important;

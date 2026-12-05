@@ -210,3 +210,32 @@ test("speech chunks stay within the transport limit without sentence breaks", ()
   expect(chunks.every(chunk => chunk.length <= 1900)).toBe(true);
   expect(chunks.join("")).toBe(text);
 });
+
+test("Wave E: expanded procedural soundscapes, foley SFX, typography presets, and theme micro-flourishes", async () => {
+  expect(normalizeAmbientPreset("Old Library")).toBe("library");
+  expect(normalizeAmbientPreset("Night Train")).toBe("train");
+  expect(normalizeAmbientPreset("Temple Wind Chimes")).toBe("wind_chimes");
+  expect(normalizeAmbientPreset("Gothic Cathedral")).toBe("cathedral");
+  expect(normalizeAmbientPreset("Summer Crickets")).toBe("crickets");
+  expect(normalizeAmbientPreset("Starship Bridge")).toBe("spaceship");
+
+  const synth = new AmbientSynth();
+  expect(() => {
+    for (const preset of ["library", "train", "wind_chimes", "cathedral", "crickets", "spaceship"] as const) {
+      synth.setAtmosphere(preset, { indoor: false });
+    }
+    for (const kind of ["door_creak", "sword_draw", "heartbeat", "chime_discovery", "glass_clink", "footstep"] as const) {
+      synth.playFoley(kind, 0.7);
+    }
+    synth.dispose();
+  }).not.toThrow();
+
+  const { normalizeReaderPreferences, READER_TYPOGRAPHY_OPTIONS } = await import("../../shared/reader-preferences.js");
+  expect(READER_TYPOGRAPHY_OPTIONS.length).toBeGreaterThanOrEqual(14);
+  for (const id of ["editorial", "calligraphy", "noir-slab", "humanist", "rounded", "manuscript"] as const) {
+    expect(normalizeReaderPreferences({ typography: id }).typography).toBe(id);
+  }
+  const { APERTURE_CSS_SHEETS_STAGE_PALETTES } = await import("../theme/aperture/sheets-stage-palettes.js");
+  expect(APERTURE_CSS_SHEETS_STAGE_PALETTES).toContain('[data-vn-typography="editorial"]');
+  expect(APERTURE_CSS_SHEETS_STAGE_PALETTES).toContain("vn-theme-cursor-blink");
+});

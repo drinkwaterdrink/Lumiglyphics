@@ -27,7 +27,8 @@ import { ContextSourcesPanel } from './context-sources.js';
 import type { ContextSourceReport } from '../../shared/context-sources.js';
 import { BUILTIN_SHARED_STYLES, STYLE_CATEGORY_TABS, applySharedStyle, restoredSharedStyleId } from "../../shared/image-styles.js";
 import { ImageTemplateEditor } from "./image-templates.js";
-import { normalizeReaderPreferences, type ReaderPreferences } from "../../shared/reader-preferences.js";
+import { normalizeReaderPreferences, READER_TYPOGRAPHY_OPTIONS, type ReaderPreferences } from "../../shared/reader-preferences.js";
+import { AmbientSynth, BUILTIN_AMBIENT_AUDITION_LIST, BUILTIN_FOLEY_AUDITION_LIST, type FoleyKind } from "../stage/ambient-synth.js";
 import { THEME_PALETTE_SPECS } from "../theme/palette-tokens.js";
 import { normalizeRpgMode } from "../../shared/rpg-state.js";
 import type { ImagePromptMetadata } from "../../shared/image-templates.js";
@@ -364,6 +365,19 @@ label[data-check] small { margin-top: .1rem; }
 [data-style-category-tab] { min-height: 2rem; padding: .24rem .68rem; border: 1px solid var(--set-border); border-radius: 999px; background: transparent; color: var(--set-muted); font: 600 .78rem/1.2 inherit; cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease; }
 [data-style-category-tab]:hover { border-color: color-mix(in srgb, var(--set-accent) 60%, transparent); color: var(--set-text); }
 [data-style-category-tab][aria-selected="true"] { border-color: var(--set-accent); background: color-mix(in srgb, var(--set-accent) 18%, transparent); color: var(--set-accent); }
+[data-home-shortcuts] { display: flex; flex-wrap: wrap; gap: .42rem; margin: .85rem 0 .25rem; }
+[data-home-shortcuts] button { min-height: 2.2rem; padding: .34rem .78rem; border: 1px solid var(--set-border); border-radius: 999px; background: color-mix(in srgb, var(--set-accent) 9%, var(--set-field)); color: var(--set-text); font: 600 .8rem/1.2 inherit; cursor: pointer; }
+[data-home-shortcuts] button:hover { border-color: var(--set-accent); background: color-mix(in srgb, var(--set-accent) 18%, var(--set-field)); }
+[data-typography-preview-grid] { display: grid; grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: .45rem; margin-top: .5rem; max-height: 14rem; overflow-y: auto; padding-right: .2rem; }
+[data-typography-card] { display: grid; gap: .2rem; text-align: left; padding: .5rem .68rem; min-height: 3.4rem; border: 1px solid var(--set-border); border-radius: .6rem; background: var(--set-field); color: var(--set-text); cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease; }
+[data-typography-card]:hover { border-color: color-mix(in srgb, var(--set-accent) 65%, transparent); }
+[data-typography-card][aria-pressed="true"] { border-color: var(--set-accent); background: color-mix(in srgb, var(--set-accent) 16%, var(--set-field)); box-shadow: inset 2px 0 0 var(--set-accent); }
+[data-typography-card] strong { font-size: .88rem; line-height: 1.25; color: var(--set-text); }
+[data-typography-card] span { font-size: .78rem; line-height: 1.3; color: var(--set-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-audio-audition] { display: grid; gap: .55rem; margin-top: .4rem; padding-top: .55rem; border-top: 1px solid color-mix(in srgb, var(--set-border) 65%, transparent); }
+[data-audio-audition-row] { display: flex; flex-wrap: wrap; gap: .38rem; }
+[data-audio-audition-row] button { min-height: 2.15rem; padding: .28rem .68rem; border: 1px solid var(--set-border); border-radius: 999px; background: var(--set-field); color: var(--set-text); font: 600 .78rem/1.2 inherit; cursor: pointer; }
+[data-audio-audition-row] button[aria-pressed="true"] { border-color: var(--set-accent); background: color-mix(in srgb, var(--set-accent) 20%, var(--set-field)); color: var(--set-accent); }
 [data-sound-empty] { display: grid; gap: .6rem; padding: 1.1rem 1rem; border: 1px dashed var(--set-border); border-radius: .75rem; text-align: center; justify-items: center; }
 [data-sound-empty] svg { width: 1.8rem; height: 1.8rem; color: var(--set-accent); }
 [data-sound-empty] p, [data-sound-counts] { font-weight: 600; }
@@ -541,6 +555,8 @@ export class VisualNovelSettingsPanel {
   private presentationRules!: PresentationRulesPanel;
   private templateEditor!: ImageTemplateEditor;
   private styleCategoryFilter: "all" | "anime" | "painterly" | "photo" | "cinema" = "all";
+  private readonly audioAuditionSynth = new AmbientSynth();
+  private activeAuditionAmbient: string | null = null;
 
   constructor(options: SettingsPanelOptions) {
     this.options = options;
@@ -788,7 +804,15 @@ export class VisualNovelSettingsPanel {
               </div>
               <button type="button" data-goto="reading" data-goto-target="rpgMode" style="font-size:0.82rem;padding:6px 12px;border-radius:6px;cursor:pointer;font-weight:600;">Configure &rarr;</button>
             </div>
-            <div class="section-head" style="margin: 20px 0 11px; font-weight:650; font-size:12px;">Adjust your experience <span class="micro" style="opacity:0.7;">4 GROUPS</span></div>
+            <div data-home-shortcuts aria-label="Quick settings shortcuts">
+              <button type="button" data-page-link="style">✨ Styles</button>
+              <button type="button" data-page-link="templates">🎭 Templates</button>
+              <button type="button" data-page-link="speech">🔊 Voice &amp; Speech</button>
+              <button type="button" data-page-link="appearance">🎨 Themes &amp; Fonts</button>
+              <button type="button" data-page-link="music">🎵 Soundscapes</button>
+              <button type="button" data-page-link="advanced">🧹 Text Filtering</button>
+            </div>
+            <div class="section-head" style="margin: 14px 0 11px; font-weight:650; font-size:12px;">Adjust your experience <span class="micro" style="opacity:0.7;">4 GROUPS</span></div>
             <div data-home-categories>${SETTINGS_HOME_GROUPS.map(group=>`<section data-settings-home-group><h2 style="font-size:1rem;margin:1.2rem 0 .5rem">${esc(group.title)}</h2><div class="settings-menu">${group.sections.map(id=>{const section=SETTINGS_SECTIONS.find(s=>s.id===id)!;return `<button type="button" data-page-link="${id==='sound'?'audio':id}">${icon(ICONS[id])}<span><b>${esc(section.label)}</b><small>${esc(section.blurb)}</small></span><span aria-hidden="true">›</span></button>`;}).join('')}</div></section>`).join('')}</div>
             <div style="margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><button type="button" data-open-preview>Open reader</button><button type="button" data-quiet data-cleanup-lore-home>Rescan &amp; clean up dangling lore</button></div><small data-cleanup-lore-status role="status" style="display:block;margin-top:6px;opacity:0.8"></small><small style="display:block;margin-top:4px;opacity:0.75">Opening the reader can prepare the current reply using your existing settings. Rescan prunes deleted-message or swiped-away NPCs and lore.</small>
           </section>
@@ -853,7 +877,7 @@ export class VisualNovelSettingsPanel {
               <label data-field ${find("Reader layout", "layout overlay text over picture image first")}><span>Reader layout</span><select name="readerLayout"><option value="overlay">Text over picture</option><option value="image-first">Image first</option></select></label>
               <label data-field ${find("Text panel size", "panel size compact reading expanded sheet")}><span>Text panel size</span><select name="readerSheetSize"><option value="custom" disabled>Custom (dragged)</option><option value="compact">Compact</option><option value="reading">Reading</option><option value="expanded">Expanded</option></select></label>
               <label data-field ${find("Dialogue background opacity", "opacity transparent solid subtitle background")}><span>Dialogue background opacity <output data-opacity-output style="font:11px ui-monospace,monospace;margin-left:6px;"></output></span><input name="readerBackgroundOpacity" type="range" min="0" max="1" step="0.01" /></label>
-              <label data-field ${find("Reading typography", "font typography typeface serif sans dyslexic font size style novelist modern retro accessible cinematic terminal manga fantasy")}><span>Reading typography</span><select name="readerTypography"><option value="modern">Modern Clean (Outfit / Inter)</option><option value="novelist">Classic Novelist (Georgia / Serif)</option><option value="cinematic">Cinematic Drama (Cinzel / Baskerville)</option><option value="retro">Arcade Monospace (Pixel / JetBrains)</option><option value="terminal">Cyberpunk Terminal (Share Tech / Fira)</option><option value="manga">Anime &amp; Manga (Comic Neue / Casual)</option><option value="fantasy">Dark Fantasy Gothic (Merriweather / Antiqua)</option><option value="accessible">Accessible Sans (High Legibility)</option></select></label>
+              <label data-field ${find("Reading typography", "font typography typeface serif sans dyslexic font size style novelist modern retro accessible cinematic terminal manga fantasy editorial manuscript rounded humanist slab calligraphy")}><span>Reading typography</span><select name="readerTypography">${READER_TYPOGRAPHY_OPTIONS.map((opt) => `<option value="${opt.id}" style="font-family:${esc(opt.fontFamily)}">${esc(opt.label)}</option>`).join("")}</select><div data-typography-preview-grid role="group" aria-label="Live font previews">${READER_TYPOGRAPHY_OPTIONS.map((opt) => `<button type="button" data-typography-card="${opt.id}" aria-pressed="false" style="font-family:${esc(opt.fontFamily)}"><strong>${esc(opt.label)}</strong><span>${esc(opt.sample)}</span></button>`).join("")}</div></label>
               <label data-field ${find("Text viewer style", "dialogue box viewer style frame subtitle cinema bar editorial bookplate terminal hud glass card")}><span>Text viewer style</span><select name="readerDialogueStyle"><option value="preset">Theme signature (crafted borders &amp; framing)</option><option value="glass-card">Frosted glass slab (rounded prism edge)</option><option value="cinema-bar">Cinema subtitle ribbon (full-width edge gradient)</option><option value="editorial-page">Editorial bookplate (margin rule &amp; double ink line)</option><option value="terminal-hud">Tactical console HUD (scanlines &amp; crisp frame)</option></select></label>
               <fieldset ${find("Text size", "font scale bigger smaller large")}>
                 <legend>Text size</legend>
@@ -1107,6 +1131,17 @@ export class VisualNovelSettingsPanel {
                 <label data-field ${find("Music volume", "bgm loudness audio")}><span>Music volume <span data-bgm-val>70%</span></span><input name="bgmVolume" type="range" min="0" max="1" step="0.05" /></label>
                 <label data-field ${find("Sound effects volume", "sfx loudness audio")}><span>Sound effects volume <span data-sfx-val>80%</span></span><input name="sfxVolume" type="range" min="0" max="1" step="0.05" /></label>
                 <label data-field ${find("Ambient soundscape volume", "ambient loudness soundscape weather")}><span>Ambient volume <span data-ambient-val>45%</span></span><input name="ambientVolume" type="range" min="0" max="1" step="0.05" /></label>
+              </div>
+              <div data-audio-audition>
+                <small><b>Preview built-in soundscapes</b> (tap again or Stop to silence):</small>
+                <div data-audio-audition-row>
+                  ${BUILTIN_AMBIENT_AUDITION_LIST.map((item) => `<button type="button" data-audition-ambient="${item.id}" aria-pressed="false">${esc(item.label)}</button>`).join("")}
+                  <button type="button" data-audition-ambient-stop>⏹ Stop</button>
+                </div>
+                <small><b>Preview built-in foley SFX:</b></small>
+                <div data-audio-audition-row>
+                  ${BUILTIN_FOLEY_AUDITION_LIST.map((item) => `<button type="button" data-audition-foley="${item.id}">${esc(item.label)}</button>`).join("")}
+                </div>
               </div>
             `, { find: "" })}
           `)}
@@ -1927,6 +1962,57 @@ export class VisualNovelSettingsPanel {
         this.renderPromptPresetOptions(presetSelect.value);
       });
     });
+
+    // Live typography preview cards: clicking a card selects & saves that font immediately.
+    this.root.querySelectorAll<HTMLButtonElement>("[data-typography-card]").forEach((card) => {
+      card.addEventListener("click", () => {
+        const id = card.dataset.typographyCard;
+        if (!id) return;
+        const select = this.control<HTMLSelectElement>("readerTypography");
+        if (select.value !== id) {
+          select.value = id;
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        this.syncTypographyPreviewCards(id);
+      });
+    });
+
+    // Built-in procedural soundscape & foley audition controls (100% offline Web Audio).
+    const syncAuditionButtons = () => {
+      this.root.querySelectorAll<HTMLButtonElement>("[data-audition-ambient]").forEach((btn) => {
+        btn.setAttribute("aria-pressed", String(btn.dataset.auditionAmbient === this.activeAuditionAmbient));
+      });
+    };
+    this.root.querySelectorAll<HTMLButtonElement>("[data-audition-ambient]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const preset = btn.dataset.auditionAmbient ?? "";
+        if (!preset) return;
+        if (this.activeAuditionAmbient === preset) {
+          this.activeAuditionAmbient = null;
+          this.audioAuditionSynth.stop();
+        } else {
+          this.activeAuditionAmbient = preset;
+          this.audioAuditionSynth.setEnabled(true);
+          this.audioAuditionSynth.setVolume(Number(this.control<HTMLInputElement>("ambientVolume").value) || 0.45);
+          this.audioAuditionSynth.setAtmosphere(preset, { indoor: false });
+        }
+        syncAuditionButtons();
+      });
+    });
+    this.root.querySelector("[data-audition-ambient-stop]")?.addEventListener("click", () => {
+      this.activeAuditionAmbient = null;
+      this.audioAuditionSynth.stop();
+      syncAuditionButtons();
+    });
+    this.root.querySelectorAll<HTMLButtonElement>("[data-audition-foley]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const kind = btn.dataset.auditionFoley as FoleyKind | undefined;
+        if (!kind) return;
+        this.audioAuditionSynth.setEnabled(true);
+        const sfxVol = Number(this.control<HTMLInputElement>("sfxVolume").value);
+        this.audioAuditionSynth.playFoley(kind, Number.isFinite(sfxVol) && sfxVol > 0 ? sfxVol : 0.8);
+      });
+    });
     presetSelect.addEventListener("change", () => {
       this.control<HTMLInputElement>("selectedSharedStyleId").value=presetSelect.value;
       this.markDraft("selectedSharedStyleId");
@@ -2134,7 +2220,10 @@ export class VisualNovelSettingsPanel {
         if (mini) mini.style.setProperty("--caption-opacity", String(opacity));
         return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, backgroundOpacity: opacity }) };
       }
-      case "readerTypography": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, typography: target.value }) };
+      case "readerTypography": {
+        this.syncTypographyPreviewCards(target.value);
+        return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, typography: target.value }) };
+      }
       case "readerDialogueStyle": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, dialogueStyle: target.value }) };
       case "typewriterAudio": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, typewriterAudio: target.value }) };
       case "typewriterVolume": {
@@ -2776,6 +2865,7 @@ export class VisualNovelSettingsPanel {
     const mini = this.root.querySelector<HTMLElement>("[data-mini-caption-preview]");
     if (mini) mini.style.setProperty("--caption-opacity", String(config.readerPreferences.backgroundOpacity));
     this.control<HTMLSelectElement>("readerTypography").value = config.readerPreferences.typography ?? "modern";
+    this.syncTypographyPreviewCards(config.readerPreferences.typography ?? "modern");
     const dialogueStyleSelect = this.root.querySelector<HTMLSelectElement>('select[name="readerDialogueStyle"]');
     if (dialogueStyleSelect) dialogueStyleSelect.value = config.readerPreferences.dialogueStyle ?? "preset";
     this.control<HTMLSelectElement>("typewriterAudio").value = config.readerPreferences.typewriterAudio ?? "blip";
@@ -3363,7 +3453,19 @@ export class VisualNovelSettingsPanel {
   contextSourceError(requestId?:string):void{this.contextSourcesPanel.fail(requestId);}
   clearContextSources():void{this.contextSourcesPanel.clear();}
 
+  private syncTypographyPreviewCards(activeId: string): void {
+    const select = this.control<HTMLSelectElement>("readerTypography");
+    const matched = READER_TYPOGRAPHY_OPTIONS.find((opt) => opt.id === activeId) ?? READER_TYPOGRAPHY_OPTIONS[0];
+    if (select && matched) select.style.fontFamily = matched.fontFamily;
+    const sampleStage = this.root.querySelector<HTMLElement>("[data-sample-stage]");
+    if (sampleStage && matched) sampleStage.style.setProperty("--sample-font", matched.fontFamily);
+    this.root.querySelectorAll<HTMLButtonElement>("[data-typography-card]").forEach((card) => {
+      card.setAttribute("aria-pressed", String(card.dataset.typographyCard === activeId));
+    });
+  }
+
   destroy(): void {
+    this.audioAuditionSynth.dispose();
     this.contextSourcesPanel.destroy();
     this.castArtPanel.destroy();
     this.presentationRules.destroy();

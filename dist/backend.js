@@ -49831,7 +49831,7 @@ function normalizeReaderPreferences(value) {
     backgroundOpacity: typeof input2.backgroundOpacity === "number" && Number.isFinite(input2.backgroundOpacity) ? Math.max(0, Math.min(1, input2.backgroundOpacity)) : 0.9,
     theme: input2.theme === "dark" ? "dark" : "light",
     ...typeof input2.heightRatio === "number" && Number.isFinite(input2.heightRatio) ? { heightRatio: Math.max(0.05, Math.min(1, input2.heightRatio)) } : {},
-    ...typeof input2.typography === "string" && ["novelist", "modern", "cinematic", "retro", "terminal", "manga", "fantasy", "accessible"].includes(input2.typography) ? { typography: input2.typography } : {},
+    ...typeof input2.typography === "string" && READER_TYPOGRAPHY_IDS.includes(input2.typography) ? { typography: input2.typography } : {},
     ...typeof input2.dialogueStyle === "string" && READER_DIALOGUE_STYLES.includes(input2.dialogueStyle) ? { dialogueStyle: input2.dialogueStyle } : {},
     ...input2.smartPacing !== undefined ? { smartPacing: input2.smartPacing === true } : {},
     ...input2.typewriterAudio === "off" || input2.typewriterAudio === "blip" || input2.typewriterAudio === "click" || input2.typewriterAudio === "pip" ? { typewriterAudio: input2.typewriterAudio } : {},
@@ -49892,7 +49892,7 @@ function changeRehearsalPreset(preferences, command) {
       };
   }
 }
-var READER_DIALOGUE_STYLES, DEFAULT_READER_PREFERENCES;
+var READER_DIALOGUE_STYLES, READER_TYPOGRAPHY_OPTIONS, READER_TYPOGRAPHY_IDS, DEFAULT_READER_PREFERENCES;
 var init_reader_preferences = __esm(() => {
   init_rehearsal_presets();
   READER_DIALOGUE_STYLES = [
@@ -49902,6 +49902,23 @@ var init_reader_preferences = __esm(() => {
     "editorial-page",
     "terminal-hud"
   ];
+  READER_TYPOGRAPHY_OPTIONS = [
+    { id: "modern", label: "Modern Clean", sample: "The lantern flickered in the rain.", fontFamily: '-apple-system, BlinkMacSystemFont, "Outfit", "Inter", "Segoe UI", Roboto, sans-serif' },
+    { id: "novelist", label: "Classic Novelist", sample: "The lantern flickered in the rain.", fontFamily: 'Georgia, "Times New Roman", Garamond, serif' },
+    { id: "editorial", label: "Editorial Book", sample: "The lantern flickered in the rain.", fontFamily: '"Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif' },
+    { id: "cinematic", label: "Cinematic Drama", sample: "The lantern flickered in the rain.", fontFamily: '"Cinzel", "Baskerville", "Palatino Linotype", "Palatino", serif' },
+    { id: "calligraphy", label: "Chronicle Serif", sample: "The lantern flickered in the rain.", fontFamily: '"Didot", "Bodoni MT", "Hoefler Text", "Garamond", Georgia, serif' },
+    { id: "fantasy", label: "Dark Fantasy Gothic", sample: "The lantern flickered in the rain.", fontFamily: '"Merriweather", "Crimson Text", "Book Antiqua", Georgia, serif' },
+    { id: "noir-slab", label: "Noir Detective Slab", sample: "The lantern flickered in the rain.", fontFamily: '"Rockwell", "Arvo", "Roboto Slab", "Clarendon", Georgia, serif' },
+    { id: "humanist", label: "Warm Humanist Sans", sample: "The lantern flickered in the rain.", fontFamily: '"Optima", "Candara", "Gill Sans", "Segoe UI", system-ui, sans-serif' },
+    { id: "rounded", label: "Soft Rounded Story", sample: "The lantern flickered in the rain.", fontFamily: 'ui-rounded, "Nunito", "Quicksand", "Trebuchet MS", system-ui, sans-serif' },
+    { id: "manga", label: "Anime & Manga", sample: "The lantern flickered in the rain.", fontFamily: '"Comic Neue", "Chalkboard SE", "Chalkboard", "Comic Sans MS", -apple-system, sans-serif' },
+    { id: "manuscript", label: "Typewriter Manuscript", sample: "The lantern flickered in the rain.", fontFamily: '"American Typewriter", "Courier Prime", "Courier New", ui-monospace, monospace' },
+    { id: "retro", label: "Arcade Monospace", sample: "The lantern flickered in the rain.", fontFamily: '"Courier New", "JetBrains Mono", Consolas, ui-monospace, monospace' },
+    { id: "terminal", label: "Cyberpunk Terminal", sample: "The lantern flickered in the rain.", fontFamily: '"Share Tech Mono", "Fira Code", "Source Code Pro", Consolas, monospace' },
+    { id: "accessible", label: "Accessible Sans", sample: "The lantern flickered in the rain.", fontFamily: "-apple-system, BlinkMacSystemFont, Arial, sans-serif" }
+  ];
+  READER_TYPOGRAPHY_IDS = READER_TYPOGRAPHY_OPTIONS.map((o) => o.id);
   DEFAULT_READER_PREFERENCES = {
     adjustableSheetEnabled: false,
     layout: "overlay",

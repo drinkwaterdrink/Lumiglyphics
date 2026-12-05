@@ -30266,6 +30266,38 @@ section[data-reference-observations] h3 {
   font-family: "Merriweather", "Crimson Text", "Book Antiqua", Georgia, serif !important;
   line-height: 1.48 !important;
 }
+[data-vn-root][data-vn-typography="editorial"] [data-vn-dialogue-text],
+[data-vn-root][data-vn-typography="editorial"] [data-vn-backlog-text] {
+  font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif !important;
+  line-height: 1.5 !important;
+}
+[data-vn-root][data-vn-typography="calligraphy"] [data-vn-dialogue-text],
+[data-vn-root][data-vn-typography="calligraphy"] [data-vn-backlog-text] {
+  font-family: "Didot", "Bodoni MT", "Hoefler Text", "Garamond", Georgia, serif !important;
+  line-height: 1.5 !important;
+  letter-spacing: 0.015em !important;
+}
+[data-vn-root][data-vn-typography="noir-slab"] [data-vn-dialogue-text],
+[data-vn-root][data-vn-typography="noir-slab"] [data-vn-backlog-text] {
+  font-family: "Rockwell", "Arvo", "Roboto Slab", "Clarendon", Georgia, serif !important;
+  line-height: 1.46 !important;
+}
+[data-vn-root][data-vn-typography="humanist"] [data-vn-dialogue-text],
+[data-vn-root][data-vn-typography="humanist"] [data-vn-backlog-text] {
+  font-family: "Optima", "Candara", "Gill Sans", "Segoe UI", system-ui, sans-serif !important;
+  line-height: 1.45 !important;
+}
+[data-vn-root][data-vn-typography="rounded"] [data-vn-dialogue-text],
+[data-vn-root][data-vn-typography="rounded"] [data-vn-backlog-text] {
+  font-family: ui-rounded, "Nunito", "Quicksand", "Trebuchet MS", system-ui, sans-serif !important;
+  line-height: 1.44 !important;
+}
+[data-vn-root][data-vn-typography="manuscript"] [data-vn-dialogue-text],
+[data-vn-root][data-vn-typography="manuscript"] [data-vn-backlog-text] {
+  font-family: "American Typewriter", "Courier Prime", "Courier New", ui-monospace, monospace !important;
+  line-height: 1.48 !important;
+  letter-spacing: 0.01em !important;
+}
 [data-vn-root] [data-vn-dialogue-text] {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8), 0 0 1px rgba(0, 0, 0, 0.9);
 }
@@ -30738,6 +30770,94 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 }
 [data-vn-root][data-vn-preset="obsidian-reliquary"] [data-vn-dialogue-text] {
   color: #f7f2ff;
+}
+[data-vn-root][data-vn-preset="obsidian-reliquary"] [data-vn-dialogue]::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border: 1px solid rgba(201, 168, 248, 0.72);
+  background: radial-gradient(circle, rgba(247, 242, 255, 0.9), rgba(147, 102, 214, 0.55));
+  transform: rotate(45deg);
+  box-shadow: 0 0 10px rgba(201, 168, 248, 0.55);
+  pointer-events: none;
+}
+
+/* Signature Theme Micro-Flourishes (Wave E Polish) */
+[data-vn-root][data-vn-preset="lumiverse"] [data-vn-dialogue]::before {
+  content: '';
+  position: absolute;
+  inset: 0 12% auto 12%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--vn-scene-rim-tint, #dcebad) 72%, #ffffff), transparent);
+  opacity: 0.65;
+  pointer-events: none;
+}
+[data-vn-root][data-vn-preset="paper-novel"] [data-vn-dialogue]::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 22px;
+  width: 10px;
+  height: 18px;
+  background: linear-gradient(180deg, #9d3629, #77241a);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
+  opacity: 0.85;
+  pointer-events: none;
+}
+[data-vn-root][data-vn-preset="yamaku-classic"] [data-vn-dialogue]::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(255, 112, 149, 0.68), rgba(255, 198, 214, 0.45), transparent);
+  pointer-events: none;
+}
+[data-vn-root][data-vn-preset="neon-rain"] [data-vn-dialogue]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(115deg, transparent 20%, rgba(45, 212, 191, 0.06) 36%, transparent 48%, rgba(244, 114, 182, 0.05) 66%, transparent 80%);
+  pointer-events: none;
+}
+[data-vn-root][data-vn-preset="literature-club"] [data-vn-dialogue]::after {
+  content: '✿';
+  position: absolute;
+  top: 6px;
+  right: 12px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.72);
+  text-shadow: 0 1px 3px rgba(184, 40, 90, 0.55);
+  pointer-events: none;
+}
+
+@keyframes vn-theme-cursor-blink {
+  0%, 48% { opacity: 0.92; }
+  52%, 100% { opacity: 0.18; }
+}
+@keyframes vn-theme-clasp-breathe {
+  0%, 100% { box-shadow: 0 0 8px rgba(246, 220, 164, 0.65); opacity: 0.88; }
+  50% { box-shadow: 0 0 14px rgba(255, 232, 178, 0.95); opacity: 1; }
+}
+@keyframes vn-theme-neon-pulse {
+  0%, 100% { border-color: rgba(45, 212, 191, 0.44); }
+  50% { border-color: rgba(244, 114, 182, 0.52); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="boxed-console"] [data-vn-speaker]::after {
+    animation: vn-theme-cursor-blink 1.15s steps(2, end) infinite;
+  }
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="golden-hour"] [data-vn-dialogue]::after {
+    animation: vn-theme-clasp-breathe 4.2s ease-in-out infinite;
+  }
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="neon-rain"] [data-vn-dialogue] {
+    animation: vn-theme-neon-pulse 6.5s ease-in-out infinite;
+  }
 }
 [data-vn-root][data-vn-preset="obsidian-reliquary"] [data-vn-speaker] {
   color: #c9a8f8 !important;
@@ -38893,6 +39013,23 @@ var READER_DIALOGUE_STYLES = [
   "editorial-page",
   "terminal-hud"
 ];
+var READER_TYPOGRAPHY_OPTIONS = [
+  { id: "modern", label: "Modern Clean", sample: "The lantern flickered in the rain.", fontFamily: '-apple-system, BlinkMacSystemFont, "Outfit", "Inter", "Segoe UI", Roboto, sans-serif' },
+  { id: "novelist", label: "Classic Novelist", sample: "The lantern flickered in the rain.", fontFamily: 'Georgia, "Times New Roman", Garamond, serif' },
+  { id: "editorial", label: "Editorial Book", sample: "The lantern flickered in the rain.", fontFamily: '"Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif' },
+  { id: "cinematic", label: "Cinematic Drama", sample: "The lantern flickered in the rain.", fontFamily: '"Cinzel", "Baskerville", "Palatino Linotype", "Palatino", serif' },
+  { id: "calligraphy", label: "Chronicle Serif", sample: "The lantern flickered in the rain.", fontFamily: '"Didot", "Bodoni MT", "Hoefler Text", "Garamond", Georgia, serif' },
+  { id: "fantasy", label: "Dark Fantasy Gothic", sample: "The lantern flickered in the rain.", fontFamily: '"Merriweather", "Crimson Text", "Book Antiqua", Georgia, serif' },
+  { id: "noir-slab", label: "Noir Detective Slab", sample: "The lantern flickered in the rain.", fontFamily: '"Rockwell", "Arvo", "Roboto Slab", "Clarendon", Georgia, serif' },
+  { id: "humanist", label: "Warm Humanist Sans", sample: "The lantern flickered in the rain.", fontFamily: '"Optima", "Candara", "Gill Sans", "Segoe UI", system-ui, sans-serif' },
+  { id: "rounded", label: "Soft Rounded Story", sample: "The lantern flickered in the rain.", fontFamily: 'ui-rounded, "Nunito", "Quicksand", "Trebuchet MS", system-ui, sans-serif' },
+  { id: "manga", label: "Anime & Manga", sample: "The lantern flickered in the rain.", fontFamily: '"Comic Neue", "Chalkboard SE", "Chalkboard", "Comic Sans MS", -apple-system, sans-serif' },
+  { id: "manuscript", label: "Typewriter Manuscript", sample: "The lantern flickered in the rain.", fontFamily: '"American Typewriter", "Courier Prime", "Courier New", ui-monospace, monospace' },
+  { id: "retro", label: "Arcade Monospace", sample: "The lantern flickered in the rain.", fontFamily: '"Courier New", "JetBrains Mono", Consolas, ui-monospace, monospace' },
+  { id: "terminal", label: "Cyberpunk Terminal", sample: "The lantern flickered in the rain.", fontFamily: '"Share Tech Mono", "Fira Code", "Source Code Pro", Consolas, monospace' },
+  { id: "accessible", label: "Accessible Sans", sample: "The lantern flickered in the rain.", fontFamily: "-apple-system, BlinkMacSystemFont, Arial, sans-serif" }
+];
+var READER_TYPOGRAPHY_IDS = READER_TYPOGRAPHY_OPTIONS.map((o) => o.id);
 var DEFAULT_READER_PREFERENCES = {
   adjustableSheetEnabled: false,
   layout: "overlay",
@@ -38929,7 +39066,7 @@ function normalizeReaderPreferences(value) {
     backgroundOpacity: typeof input2.backgroundOpacity === "number" && Number.isFinite(input2.backgroundOpacity) ? Math.max(0, Math.min(1, input2.backgroundOpacity)) : 0.9,
     theme: input2.theme === "dark" ? "dark" : "light",
     ...typeof input2.heightRatio === "number" && Number.isFinite(input2.heightRatio) ? { heightRatio: Math.max(0.05, Math.min(1, input2.heightRatio)) } : {},
-    ...typeof input2.typography === "string" && ["novelist", "modern", "cinematic", "retro", "terminal", "manga", "fantasy", "accessible"].includes(input2.typography) ? { typography: input2.typography } : {},
+    ...typeof input2.typography === "string" && READER_TYPOGRAPHY_IDS.includes(input2.typography) ? { typography: input2.typography } : {},
     ...typeof input2.dialogueStyle === "string" && READER_DIALOGUE_STYLES.includes(input2.dialogueStyle) ? { dialogueStyle: input2.dialogueStyle } : {},
     ...input2.smartPacing !== undefined ? { smartPacing: input2.smartPacing === true } : {},
     ...input2.typewriterAudio === "off" || input2.typewriterAudio === "blip" || input2.typewriterAudio === "click" || input2.typewriterAudio === "pip" ? { typewriterAudio: input2.typewriterAudio } : {},
@@ -52287,6 +52424,30 @@ class VnStage {
   }
 }
 // src/frontend/stage/ambient-synth.ts
+var BUILTIN_AMBIENT_AUDITION_LIST = [
+  { id: "rain", label: "\uD83C\uDF27️ Rain" },
+  { id: "storm", label: "⛈️ Storm" },
+  { id: "embers", label: "\uD83D\uDD25 Hearth" },
+  { id: "ocean", label: "\uD83C\uDF0A Ocean" },
+  { id: "library", label: "\uD83D\uDCDA Library" },
+  { id: "train", label: "\uD83D\uDE82 Night Train" },
+  { id: "wind_chimes", label: "\uD83C\uDF90 Wind Chimes" },
+  { id: "cathedral", label: "⛪ Cathedral" },
+  { id: "crickets", label: "\uD83E\uDD97 Summer Night" },
+  { id: "spaceship", label: "\uD83D\uDE80 Starship" }
+];
+var BUILTIN_FOLEY_AUDITION_LIST = [
+  { id: "page_turn", label: "\uD83D\uDCD6 Page Turn" },
+  { id: "parchment", label: "\uD83D\uDCDC Parchment" },
+  { id: "bond_chime", label: "✨ Bond Chime" },
+  { id: "chime_discovery", label: "\uD83D\uDD14 Discovery" },
+  { id: "dice_roll", label: "\uD83C\uDFB2 Dice Roll" },
+  { id: "sword_draw", label: "⚔️ Steel Draw" },
+  { id: "door_creak", label: "\uD83D\uDEAA Door Creak" },
+  { id: "heartbeat", label: "\uD83D\uDC93 Heartbeat" },
+  { id: "glass_clink", label: "\uD83E\uDD42 Glass Clink" },
+  { id: "footstep", label: "\uD83D\uDC63 Footstep" }
+];
 var KNOWN_PRESETS = new Set([
   "rain",
   "heavy_rain",
@@ -52303,7 +52464,13 @@ var KNOWN_PRESETS = new Set([
   "underwater_bubbles",
   "room_tone",
   "tavern",
-  "neon_haze"
+  "neon_haze",
+  "library",
+  "train",
+  "wind_chimes",
+  "cathedral",
+  "crickets",
+  "spaceship"
 ]);
 function normalizeAmbientPreset(raw) {
   if (!raw || typeof raw !== "string")
@@ -52313,6 +52480,8 @@ function normalizeAmbientPreset(raw) {
     return null;
   if (KNOWN_PRESETS.has(cleaned))
     return cleaned;
+  if (cleaned.includes("train") || cleaned.includes("rail") || cleaned.includes("carriage"))
+    return "train";
   if (cleaned.includes("thunder") || cleaned.includes("storm"))
     return "storm";
   if (cleaned.includes("heavy") && cleaned.includes("rain"))
@@ -52333,6 +52502,18 @@ function normalizeAmbientPreset(raw) {
     return "underwater_bubbles";
   if (cleaned.includes("ocean") || cleaned.includes("sea") || cleaned.includes("wave"))
     return "ocean";
+  if (cleaned.includes("chime") || cleaned.includes("temple_wind"))
+    return "wind_chimes";
+  if (cleaned.includes("cathedral") || cleaned.includes("sanctuary") || cleaned.includes("chapel"))
+    return "cathedral";
+  if (cleaned.includes("library") || cleaned.includes("study") || cleaned.includes("archive"))
+    return "library";
+  if (cleaned.includes("train") || cleaned.includes("rail") || cleaned.includes("carriage"))
+    return "train";
+  if (cleaned.includes("cricket") || cleaned.includes("cicada") || cleaned.includes("meadow"))
+    return "crickets";
+  if (cleaned.includes("ship") || cleaned.includes("bridge") || cleaned.includes("station") || cleaned.includes("cockpit"))
+    return "spaceship";
   if (cleaned.includes("forest") || cleaned.includes("woods"))
     return "forest";
   if (cleaned.includes("firefl") || cleaned.includes("night"))
@@ -52448,6 +52629,127 @@ class AmbientSynth {
         osc.start(now + offset);
         osc.stop(now + offset + 0.05);
       }
+      return;
+    }
+    if (kind === "chime_discovery") {
+      for (const [idx, freq] of [587.33, 739.99, 880, 1174.66].entries()) {
+        const t = now + idx * 0.055;
+        const osc = ctx.createOscillator();
+        const gain2 = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, t);
+        gain2.gain.setValueAtTime(0.0001, t);
+        gain2.gain.exponentialRampToValueAtTime(vol * 0.32, t + 0.02);
+        gain2.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
+        osc.connect(gain2);
+        gain2.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.52);
+      }
+      return;
+    }
+    if (kind === "heartbeat") {
+      for (const [offset, peak] of [[0, 0.65], [0.22, 0.48]]) {
+        const t = now + offset;
+        const osc = ctx.createOscillator();
+        const gain2 = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(76, t);
+        osc.frequency.exponentialRampToValueAtTime(36, t + 0.14);
+        gain2.gain.setValueAtTime(0.0001, t);
+        gain2.gain.exponentialRampToValueAtTime(vol * peak, t + 0.02);
+        gain2.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+        osc.connect(gain2);
+        gain2.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.19);
+      }
+      return;
+    }
+    if (kind === "sword_draw") {
+      const buf2 = this.createNoiseBuffer(ctx, 0.28, "pink");
+      const src2 = ctx.createBufferSource();
+      src2.buffer = buf2;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(1800, now);
+      bp.frequency.exponentialRampToValueAtTime(5200, now + 0.22);
+      bp.Q.setValueAtTime(6, now);
+      const gain2 = ctx.createGain();
+      gain2.gain.setValueAtTime(0.0001, now);
+      gain2.gain.exponentialRampToValueAtTime(vol * 0.5, now + 0.04);
+      gain2.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
+      src2.connect(bp);
+      bp.connect(gain2);
+      gain2.connect(ctx.destination);
+      src2.start(now);
+      src2.stop(now + 0.28);
+      const ring = ctx.createOscillator();
+      const rg = ctx.createGain();
+      ring.type = "sine";
+      ring.frequency.setValueAtTime(3120, now + 0.05);
+      rg.gain.setValueAtTime(0.0001, now + 0.05);
+      rg.gain.exponentialRampToValueAtTime(vol * 0.22, now + 0.08);
+      rg.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+      ring.connect(rg);
+      rg.connect(ctx.destination);
+      ring.start(now + 0.05);
+      ring.stop(now + 0.44);
+      return;
+    }
+    if (kind === "door_creak") {
+      const osc = ctx.createOscillator();
+      const bp = ctx.createBiquadFilter();
+      const gain2 = ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(165, now);
+      osc.frequency.linearRampToValueAtTime(290, now + 0.16);
+      osc.frequency.linearRampToValueAtTime(135, now + 0.34);
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(620, now);
+      bp.Q.setValueAtTime(4.5, now);
+      gain2.gain.setValueAtTime(0.0001, now);
+      gain2.gain.exponentialRampToValueAtTime(vol * 0.34, now + 0.06);
+      gain2.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
+      osc.connect(bp);
+      bp.connect(gain2);
+      gain2.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.38);
+      return;
+    }
+    if (kind === "glass_clink") {
+      for (const freq of [2480, 3920]) {
+        const osc = ctx.createOscillator();
+        const gain2 = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now);
+        gain2.gain.setValueAtTime(0.0001, now);
+        gain2.gain.exponentialRampToValueAtTime(vol * 0.28, now + 0.008);
+        gain2.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
+        osc.connect(gain2);
+        gain2.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.28);
+      }
+      return;
+    }
+    if (kind === "footstep") {
+      const buf2 = this.createNoiseBuffer(ctx, 0.14, "brown");
+      const src2 = ctx.createBufferSource();
+      src2.buffer = buf2;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(260, now);
+      const gain2 = ctx.createGain();
+      gain2.gain.setValueAtTime(0.0001, now);
+      gain2.gain.exponentialRampToValueAtTime(vol * 0.72, now + 0.015);
+      gain2.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+      src2.connect(lp);
+      lp.connect(gain2);
+      gain2.connect(ctx.destination);
+      src2.start(now);
+      src2.stop(now + 0.15);
       return;
     }
     const duration3 = kind === "parchment" ? 0.22 : 0.12;
@@ -52684,20 +52986,133 @@ class AmbientSynth {
       this.bedNodes.push(noise2, lfo, lfoGain, filter, gain2);
       return;
     }
-    if (preset === "neon_haze") {
+    if (preset === "neon_haze" || preset === "spaceship" || preset === "cathedral") {
+      const baseFreq = preset === "spaceship" ? 72 : preset === "cathedral" ? 130.81 : 110;
       const osc = ctx.createOscillator();
-      osc.type = "triangle";
-      osc.frequency.value = 110;
+      osc.type = preset === "cathedral" ? "sine" : "triangle";
+      osc.frequency.value = baseFreq;
       const lp2 = ctx.createBiquadFilter();
       lp2.type = "lowpass";
-      lp2.frequency.value = 380;
+      lp2.frequency.value = preset === "spaceship" ? 260 : 380;
       const gain2 = ctx.createGain();
-      gain2.gain.value = 0.25;
+      gain2.gain.value = preset === "cathedral" ? 0.2 : 0.25;
       osc.connect(lp2);
       lp2.connect(gain2);
       gain2.connect(out);
       osc.start();
       this.bedNodes.push(osc, lp2, gain2);
+      if (preset === "cathedral" || preset === "spaceship") {
+        const fifth = ctx.createOscillator();
+        const fg = ctx.createGain();
+        fifth.type = "sine";
+        fifth.frequency.value = preset === "cathedral" ? baseFreq * 1.5 : baseFreq * 2;
+        fg.gain.value = 0.09;
+        fifth.connect(lp2);
+        lp2.connect(fg);
+        fg.connect(out);
+        fifth.start();
+        this.bedNodes.push(fifth, fg);
+      }
+      return;
+    }
+    if (preset === "library" || preset === "train" || preset === "wind_chimes" || preset === "crickets") {
+      const noise2 = ctx.createBufferSource();
+      noise2.buffer = this.createNoiseBuffer(ctx, 3, preset === "wind_chimes" ? "pink" : "brown");
+      noise2.loop = true;
+      const lp2 = ctx.createBiquadFilter();
+      lp2.type = "lowpass";
+      lp2.frequency.value = preset === "train" ? 340 : preset === "wind_chimes" ? 720 : 460;
+      const gain2 = ctx.createGain();
+      gain2.gain.value = preset === "train" ? 0.55 : 0.34;
+      noise2.connect(lp2);
+      lp2.connect(gain2);
+      gain2.connect(out);
+      noise2.start();
+      this.bedNodes.push(noise2, lp2, gain2);
+      if (preset === "library") {
+        let tickToggle = false;
+        const clockTimer = setInterval(() => {
+          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive)
+            return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(tickToggle ? 920 : 780, now);
+          tickToggle = !tickToggle;
+          g.gain.setValueAtTime(0.06, now);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.025);
+          osc.connect(g);
+          g.connect(this.enclosureFilter);
+          osc.start(now);
+          osc.stop(now + 0.03);
+        }, 1000);
+        this.bedTimers.push(clockTimer);
+      } else if (preset === "train") {
+        const railTimer = setInterval(() => {
+          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive)
+            return;
+          const now = this.ctx.currentTime;
+          for (const offset of [0, 0.16]) {
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(125, now + offset);
+            osc.frequency.exponentialRampToValueAtTime(52, now + offset + 0.06);
+            g.gain.setValueAtTime(0.16, now + offset);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.08);
+            osc.connect(g);
+            g.connect(this.enclosureFilter);
+            osc.start(now + offset);
+            osc.stop(now + offset + 0.09);
+          }
+        }, 1450);
+        this.bedTimers.push(railTimer);
+      } else if (preset === "wind_chimes") {
+        const scale = [1046.5, 1174.66, 1318.51, 1567.98, 1760];
+        const chimeTimer = setInterval(() => {
+          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive)
+            return;
+          if (Math.random() > 0.6)
+            return;
+          const now = this.ctx.currentTime;
+          const freq = scale[Math.floor(Math.random() * scale.length)];
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(freq, now);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.exponentialRampToValueAtTime(0.09, now + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 1.4);
+          osc.connect(g);
+          g.connect(this.enclosureFilter);
+          osc.start(now);
+          osc.stop(now + 1.45);
+        }, 1600);
+        this.bedTimers.push(chimeTimer);
+      } else if (preset === "crickets") {
+        const cricketTimer = setInterval(() => {
+          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive)
+            return;
+          if (Math.random() > 0.65)
+            return;
+          const now = this.ctx.currentTime;
+          for (const offset of [0, 0.06, 0.12]) {
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(4200, now + offset);
+            g.gain.setValueAtTime(0.0001, now + offset);
+            g.gain.exponentialRampToValueAtTime(0.045, now + offset + 0.01);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.045);
+            osc.connect(g);
+            g.connect(this.enclosureFilter);
+            osc.start(now + offset);
+            osc.stop(now + offset + 0.05);
+          }
+        }, 1200);
+        this.bedTimers.push(cricketTimer);
+      }
       return;
     }
     const noise = ctx.createBufferSource();
@@ -58639,6 +59054,19 @@ label[data-check] small { margin-top: .1rem; }
 [data-style-category-tab] { min-height: 2rem; padding: .24rem .68rem; border: 1px solid var(--set-border); border-radius: 999px; background: transparent; color: var(--set-muted); font: 600 .78rem/1.2 inherit; cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease; }
 [data-style-category-tab]:hover { border-color: color-mix(in srgb, var(--set-accent) 60%, transparent); color: var(--set-text); }
 [data-style-category-tab][aria-selected="true"] { border-color: var(--set-accent); background: color-mix(in srgb, var(--set-accent) 18%, transparent); color: var(--set-accent); }
+[data-home-shortcuts] { display: flex; flex-wrap: wrap; gap: .42rem; margin: .85rem 0 .25rem; }
+[data-home-shortcuts] button { min-height: 2.2rem; padding: .34rem .78rem; border: 1px solid var(--set-border); border-radius: 999px; background: color-mix(in srgb, var(--set-accent) 9%, var(--set-field)); color: var(--set-text); font: 600 .8rem/1.2 inherit; cursor: pointer; }
+[data-home-shortcuts] button:hover { border-color: var(--set-accent); background: color-mix(in srgb, var(--set-accent) 18%, var(--set-field)); }
+[data-typography-preview-grid] { display: grid; grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: .45rem; margin-top: .5rem; max-height: 14rem; overflow-y: auto; padding-right: .2rem; }
+[data-typography-card] { display: grid; gap: .2rem; text-align: left; padding: .5rem .68rem; min-height: 3.4rem; border: 1px solid var(--set-border); border-radius: .6rem; background: var(--set-field); color: var(--set-text); cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease; }
+[data-typography-card]:hover { border-color: color-mix(in srgb, var(--set-accent) 65%, transparent); }
+[data-typography-card][aria-pressed="true"] { border-color: var(--set-accent); background: color-mix(in srgb, var(--set-accent) 16%, var(--set-field)); box-shadow: inset 2px 0 0 var(--set-accent); }
+[data-typography-card] strong { font-size: .88rem; line-height: 1.25; color: var(--set-text); }
+[data-typography-card] span { font-size: .78rem; line-height: 1.3; color: var(--set-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-audio-audition] { display: grid; gap: .55rem; margin-top: .4rem; padding-top: .55rem; border-top: 1px solid color-mix(in srgb, var(--set-border) 65%, transparent); }
+[data-audio-audition-row] { display: flex; flex-wrap: wrap; gap: .38rem; }
+[data-audio-audition-row] button { min-height: 2.15rem; padding: .28rem .68rem; border: 1px solid var(--set-border); border-radius: 999px; background: var(--set-field); color: var(--set-text); font: 600 .78rem/1.2 inherit; cursor: pointer; }
+[data-audio-audition-row] button[aria-pressed="true"] { border-color: var(--set-accent); background: color-mix(in srgb, var(--set-accent) 20%, var(--set-field)); color: var(--set-accent); }
 [data-sound-empty] { display: grid; gap: .6rem; padding: 1.1rem 1rem; border: 1px dashed var(--set-border); border-radius: .75rem; text-align: center; justify-items: center; }
 [data-sound-empty] svg { width: 1.8rem; height: 1.8rem; color: var(--set-accent); }
 [data-sound-empty] p, [data-sound-counts] { font-weight: 600; }
@@ -58791,6 +59219,8 @@ class VisualNovelSettingsPanel {
   presentationRules;
   templateEditor;
   styleCategoryFilter = "all";
+  audioAuditionSynth = new AmbientSynth;
+  activeAuditionAmbient = null;
   constructor(options) {
     this.options = options;
     this.storage = options.setupStorage === undefined ? safeStorage() : options.setupStorage;
@@ -59038,7 +59468,15 @@ class VisualNovelSettingsPanel {
               </div>
               <button type="button" data-goto="reading" data-goto-target="rpgMode" style="font-size:0.82rem;padding:6px 12px;border-radius:6px;cursor:pointer;font-weight:600;">Configure &rarr;</button>
             </div>
-            <div class="section-head" style="margin: 20px 0 11px; font-weight:650; font-size:12px;">Adjust your experience <span class="micro" style="opacity:0.7;">4 GROUPS</span></div>
+            <div data-home-shortcuts aria-label="Quick settings shortcuts">
+              <button type="button" data-page-link="style">✨ Styles</button>
+              <button type="button" data-page-link="templates">\uD83C\uDFAD Templates</button>
+              <button type="button" data-page-link="speech">\uD83D\uDD0A Voice &amp; Speech</button>
+              <button type="button" data-page-link="appearance">\uD83C\uDFA8 Themes &amp; Fonts</button>
+              <button type="button" data-page-link="music">\uD83C\uDFB5 Soundscapes</button>
+              <button type="button" data-page-link="advanced">\uD83E\uDDF9 Text Filtering</button>
+            </div>
+            <div class="section-head" style="margin: 14px 0 11px; font-weight:650; font-size:12px;">Adjust your experience <span class="micro" style="opacity:0.7;">4 GROUPS</span></div>
             <div data-home-categories>${SETTINGS_HOME_GROUPS.map((group2) => `<section data-settings-home-group><h2 style="font-size:1rem;margin:1.2rem 0 .5rem">${escapeHtml2(group2.title)}</h2><div class="settings-menu">${group2.sections.map((id9) => {
       const section = SETTINGS_SECTIONS.find((s) => s.id === id9);
       return `<button type="button" data-page-link="${id9 === "sound" ? "audio" : id9}">${icon(ICONS[id9])}<span><b>${escapeHtml2(section.label)}</b><small>${escapeHtml2(section.blurb)}</small></span><span aria-hidden="true">›</span></button>`;
@@ -59106,7 +59544,7 @@ class VisualNovelSettingsPanel {
               <label data-field ${find("Reader layout", "layout overlay text over picture image first")}><span>Reader layout</span><select name="readerLayout"><option value="overlay">Text over picture</option><option value="image-first">Image first</option></select></label>
               <label data-field ${find("Text panel size", "panel size compact reading expanded sheet")}><span>Text panel size</span><select name="readerSheetSize"><option value="custom" disabled>Custom (dragged)</option><option value="compact">Compact</option><option value="reading">Reading</option><option value="expanded">Expanded</option></select></label>
               <label data-field ${find("Dialogue background opacity", "opacity transparent solid subtitle background")}><span>Dialogue background opacity <output data-opacity-output style="font:11px ui-monospace,monospace;margin-left:6px;"></output></span><input name="readerBackgroundOpacity" type="range" min="0" max="1" step="0.01" /></label>
-              <label data-field ${find("Reading typography", "font typography typeface serif sans dyslexic font size style novelist modern retro accessible cinematic terminal manga fantasy")}><span>Reading typography</span><select name="readerTypography"><option value="modern">Modern Clean (Outfit / Inter)</option><option value="novelist">Classic Novelist (Georgia / Serif)</option><option value="cinematic">Cinematic Drama (Cinzel / Baskerville)</option><option value="retro">Arcade Monospace (Pixel / JetBrains)</option><option value="terminal">Cyberpunk Terminal (Share Tech / Fira)</option><option value="manga">Anime &amp; Manga (Comic Neue / Casual)</option><option value="fantasy">Dark Fantasy Gothic (Merriweather / Antiqua)</option><option value="accessible">Accessible Sans (High Legibility)</option></select></label>
+              <label data-field ${find("Reading typography", "font typography typeface serif sans dyslexic font size style novelist modern retro accessible cinematic terminal manga fantasy editorial manuscript rounded humanist slab calligraphy")}><span>Reading typography</span><select name="readerTypography">${READER_TYPOGRAPHY_OPTIONS.map((opt) => `<option value="${opt.id}" style="font-family:${escapeHtml2(opt.fontFamily)}">${escapeHtml2(opt.label)}</option>`).join("")}</select><div data-typography-preview-grid role="group" aria-label="Live font previews">${READER_TYPOGRAPHY_OPTIONS.map((opt) => `<button type="button" data-typography-card="${opt.id}" aria-pressed="false" style="font-family:${escapeHtml2(opt.fontFamily)}"><strong>${escapeHtml2(opt.label)}</strong><span>${escapeHtml2(opt.sample)}</span></button>`).join("")}</div></label>
               <label data-field ${find("Text viewer style", "dialogue box viewer style frame subtitle cinema bar editorial bookplate terminal hud glass card")}><span>Text viewer style</span><select name="readerDialogueStyle"><option value="preset">Theme signature (crafted borders &amp; framing)</option><option value="glass-card">Frosted glass slab (rounded prism edge)</option><option value="cinema-bar">Cinema subtitle ribbon (full-width edge gradient)</option><option value="editorial-page">Editorial bookplate (margin rule &amp; double ink line)</option><option value="terminal-hud">Tactical console HUD (scanlines &amp; crisp frame)</option></select></label>
               <fieldset ${find("Text size", "font scale bigger smaller large")}>
                 <legend>Text size</legend>
@@ -59360,6 +59798,17 @@ class VisualNovelSettingsPanel {
                 <label data-field ${find("Music volume", "bgm loudness audio")}><span>Music volume <span data-bgm-val>70%</span></span><input name="bgmVolume" type="range" min="0" max="1" step="0.05" /></label>
                 <label data-field ${find("Sound effects volume", "sfx loudness audio")}><span>Sound effects volume <span data-sfx-val>80%</span></span><input name="sfxVolume" type="range" min="0" max="1" step="0.05" /></label>
                 <label data-field ${find("Ambient soundscape volume", "ambient loudness soundscape weather")}><span>Ambient volume <span data-ambient-val>45%</span></span><input name="ambientVolume" type="range" min="0" max="1" step="0.05" /></label>
+              </div>
+              <div data-audio-audition>
+                <small><b>Preview built-in soundscapes</b> (tap again or Stop to silence):</small>
+                <div data-audio-audition-row>
+                  ${BUILTIN_AMBIENT_AUDITION_LIST.map((item) => `<button type="button" data-audition-ambient="${item.id}" aria-pressed="false">${escapeHtml2(item.label)}</button>`).join("")}
+                  <button type="button" data-audition-ambient-stop>⏹ Stop</button>
+                </div>
+                <small><b>Preview built-in foley SFX:</b></small>
+                <div data-audio-audition-row>
+                  ${BUILTIN_FOLEY_AUDITION_LIST.map((item) => `<button type="button" data-audition-foley="${item.id}">${escapeHtml2(item.label)}</button>`).join("")}
+                </div>
               </div>
             `, { find: "" })}
           `)}
@@ -60296,6 +60745,56 @@ class VisualNovelSettingsPanel {
         this.renderPromptPresetOptions(presetSelect.value);
       });
     });
+    this.root.querySelectorAll("[data-typography-card]").forEach((card) => {
+      card.addEventListener("click", () => {
+        const id9 = card.dataset.typographyCard;
+        if (!id9)
+          return;
+        const select = this.control("readerTypography");
+        if (select.value !== id9) {
+          select.value = id9;
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        this.syncTypographyPreviewCards(id9);
+      });
+    });
+    const syncAuditionButtons = () => {
+      this.root.querySelectorAll("[data-audition-ambient]").forEach((btn) => {
+        btn.setAttribute("aria-pressed", String(btn.dataset.auditionAmbient === this.activeAuditionAmbient));
+      });
+    };
+    this.root.querySelectorAll("[data-audition-ambient]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const preset = btn.dataset.auditionAmbient ?? "";
+        if (!preset)
+          return;
+        if (this.activeAuditionAmbient === preset) {
+          this.activeAuditionAmbient = null;
+          this.audioAuditionSynth.stop();
+        } else {
+          this.activeAuditionAmbient = preset;
+          this.audioAuditionSynth.setEnabled(true);
+          this.audioAuditionSynth.setVolume(Number(this.control("ambientVolume").value) || 0.45);
+          this.audioAuditionSynth.setAtmosphere(preset, { indoor: false });
+        }
+        syncAuditionButtons();
+      });
+    });
+    this.root.querySelector("[data-audition-ambient-stop]")?.addEventListener("click", () => {
+      this.activeAuditionAmbient = null;
+      this.audioAuditionSynth.stop();
+      syncAuditionButtons();
+    });
+    this.root.querySelectorAll("[data-audition-foley]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const kind = btn.dataset.auditionFoley;
+        if (!kind)
+          return;
+        this.audioAuditionSynth.setEnabled(true);
+        const sfxVol = Number(this.control("sfxVolume").value);
+        this.audioAuditionSynth.playFoley(kind, Number.isFinite(sfxVol) && sfxVol > 0 ? sfxVol : 0.8);
+      });
+    });
     presetSelect.addEventListener("change", () => {
       this.control("selectedSharedStyleId").value = presetSelect.value;
       this.markDraft("selectedSharedStyleId");
@@ -60559,8 +61058,10 @@ class VisualNovelSettingsPanel {
           mini.style.setProperty("--caption-opacity", String(opacity));
         return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, backgroundOpacity: opacity }) };
       }
-      case "readerTypography":
+      case "readerTypography": {
+        this.syncTypographyPreviewCards(target2.value);
         return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, typography: target2.value }) };
+      }
       case "readerDialogueStyle":
         return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, dialogueStyle: target2.value }) };
       case "typewriterAudio":
@@ -61295,6 +61796,7 @@ More invalid rows follow.` : ""}` : result.rules.length ? `${result.rules.length
     if (mini)
       mini.style.setProperty("--caption-opacity", String(config2.readerPreferences.backgroundOpacity));
     this.control("readerTypography").value = config2.readerPreferences.typography ?? "modern";
+    this.syncTypographyPreviewCards(config2.readerPreferences.typography ?? "modern");
     const dialogueStyleSelect = this.root.querySelector('select[name="readerDialogueStyle"]');
     if (dialogueStyleSelect)
       dialogueStyleSelect.value = config2.readerPreferences.dialogueStyle ?? "preset";
@@ -61883,7 +62385,20 @@ ${override || MASTER_LORE_REFERENCE_PROMPT}`;
   clearContextSources() {
     this.contextSourcesPanel.clear();
   }
+  syncTypographyPreviewCards(activeId) {
+    const select = this.control("readerTypography");
+    const matched = READER_TYPOGRAPHY_OPTIONS.find((opt) => opt.id === activeId) ?? READER_TYPOGRAPHY_OPTIONS[0];
+    if (select && matched)
+      select.style.fontFamily = matched.fontFamily;
+    const sampleStage = this.root.querySelector("[data-sample-stage]");
+    if (sampleStage && matched)
+      sampleStage.style.setProperty("--sample-font", matched.fontFamily);
+    this.root.querySelectorAll("[data-typography-card]").forEach((card) => {
+      card.setAttribute("aria-pressed", String(card.dataset.typographyCard === activeId));
+    });
+  }
   destroy() {
+    this.audioAuditionSynth.dispose();
     this.contextSourcesPanel.destroy();
     this.castArtPanel.destroy();
     this.presentationRules.destroy();
@@ -67210,7 +67725,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.42-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.43-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;

@@ -10,6 +10,27 @@ export const READER_DIALOGUE_STYLES = [
 
 export type ReaderDialogueStyle = (typeof READER_DIALOGUE_STYLES)[number];
 
+export const READER_TYPOGRAPHY_OPTIONS = [
+  { id: "modern", label: "Modern Clean", sample: "The lantern flickered in the rain.", fontFamily: '-apple-system, BlinkMacSystemFont, "Outfit", "Inter", "Segoe UI", Roboto, sans-serif' },
+  { id: "novelist", label: "Classic Novelist", sample: "The lantern flickered in the rain.", fontFamily: 'Georgia, "Times New Roman", Garamond, serif' },
+  { id: "editorial", label: "Editorial Book", sample: "The lantern flickered in the rain.", fontFamily: '"Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif' },
+  { id: "cinematic", label: "Cinematic Drama", sample: "The lantern flickered in the rain.", fontFamily: '"Cinzel", "Baskerville", "Palatino Linotype", "Palatino", serif' },
+  { id: "calligraphy", label: "Chronicle Serif", sample: "The lantern flickered in the rain.", fontFamily: '"Didot", "Bodoni MT", "Hoefler Text", "Garamond", Georgia, serif' },
+  { id: "fantasy", label: "Dark Fantasy Gothic", sample: "The lantern flickered in the rain.", fontFamily: '"Merriweather", "Crimson Text", "Book Antiqua", Georgia, serif' },
+  { id: "noir-slab", label: "Noir Detective Slab", sample: "The lantern flickered in the rain.", fontFamily: '"Rockwell", "Arvo", "Roboto Slab", "Clarendon", Georgia, serif' },
+  { id: "humanist", label: "Warm Humanist Sans", sample: "The lantern flickered in the rain.", fontFamily: '"Optima", "Candara", "Gill Sans", "Segoe UI", system-ui, sans-serif' },
+  { id: "rounded", label: "Soft Rounded Story", sample: "The lantern flickered in the rain.", fontFamily: 'ui-rounded, "Nunito", "Quicksand", "Trebuchet MS", system-ui, sans-serif' },
+  { id: "manga", label: "Anime & Manga", sample: "The lantern flickered in the rain.", fontFamily: '"Comic Neue", "Chalkboard SE", "Chalkboard", "Comic Sans MS", -apple-system, sans-serif' },
+  { id: "manuscript", label: "Typewriter Manuscript", sample: "The lantern flickered in the rain.", fontFamily: '"American Typewriter", "Courier Prime", "Courier New", ui-monospace, monospace' },
+  { id: "retro", label: "Arcade Monospace", sample: "The lantern flickered in the rain.", fontFamily: '"Courier New", "JetBrains Mono", Consolas, ui-monospace, monospace' },
+  { id: "terminal", label: "Cyberpunk Terminal", sample: "The lantern flickered in the rain.", fontFamily: '"Share Tech Mono", "Fira Code", "Source Code Pro", Consolas, monospace' },
+  { id: "accessible", label: "Accessible Sans", sample: "The lantern flickered in the rain.", fontFamily: '-apple-system, BlinkMacSystemFont, Arial, sans-serif' },
+] as const;
+
+export type ReaderTypographyId = (typeof READER_TYPOGRAPHY_OPTIONS)[number]["id"];
+
+export const READER_TYPOGRAPHY_IDS: readonly ReaderTypographyId[] = READER_TYPOGRAPHY_OPTIONS.map((o) => o.id);
+
 export type ReaderPreferences = {
   adjustableSheetEnabled: boolean;
   layout: "overlay" | "image-first";
@@ -17,7 +38,7 @@ export type ReaderPreferences = {
   backgroundOpacity: number;
   heightRatio?: number | undefined;
   theme?: ("light" | "dark") | undefined;
-  typography?: ("novelist" | "modern" | "cinematic" | "retro" | "terminal" | "manga" | "fantasy" | "accessible") | undefined;
+  typography?: ReaderTypographyId | undefined;
   dialogueStyle?: ReaderDialogueStyle | undefined;
   smartPacing?: boolean | undefined;
   typewriterAudio?: ("off" | "blip" | "click" | "pip") | undefined;
@@ -74,7 +95,7 @@ export function normalizeReaderPreferences(value: unknown): ReaderPreferences {
       ? Math.max(0, Math.min(1, input.backgroundOpacity)) : 0.9,
     theme: input.theme === "dark" ? "dark" : "light",
     ...(typeof input.heightRatio === "number" && Number.isFinite(input.heightRatio) ? { heightRatio: Math.max(.05, Math.min(1, input.heightRatio)) } : {}),
-    ...(typeof input.typography === "string" && ["novelist", "modern", "cinematic", "retro", "terminal", "manga", "fantasy", "accessible"].includes(input.typography) ? { typography: input.typography as ReaderPreferences["typography"] } : {}),
+    ...(typeof input.typography === "string" && (READER_TYPOGRAPHY_IDS as readonly string[]).includes(input.typography) ? { typography: input.typography as ReaderTypographyId } : {}),
     ...(typeof input.dialogueStyle === "string" && (READER_DIALOGUE_STYLES as readonly string[]).includes(input.dialogueStyle) ? { dialogueStyle: input.dialogueStyle as ReaderDialogueStyle } : {}),
     ...(input.smartPacing !== undefined ? { smartPacing: input.smartPacing === true } : {}),
     ...(input.typewriterAudio === "off" || input.typewriterAudio === "blip" || input.typewriterAudio === "click" || input.typewriterAudio === "pip" ? { typewriterAudio: input.typewriterAudio } : {}),

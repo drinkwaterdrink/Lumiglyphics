@@ -19,9 +19,51 @@ export type AmbientPresetKind =
   | "underwater_bubbles"
   | "room_tone"
   | "tavern"
-  | "neon_haze";
+  | "neon_haze"
+  | "library"
+  | "train"
+  | "wind_chimes"
+  | "cathedral"
+  | "crickets"
+  | "spaceship";
 
-export type FoleyKind = "parchment" | "bond_chime" | "dice_roll" | "page_turn";
+export type FoleyKind =
+  | "parchment"
+  | "bond_chime"
+  | "dice_roll"
+  | "page_turn"
+  | "door_creak"
+  | "sword_draw"
+  | "heartbeat"
+  | "chime_discovery"
+  | "glass_clink"
+  | "footstep";
+
+export const BUILTIN_AMBIENT_AUDITION_LIST: readonly { id: AmbientPresetKind; label: string }[] = [
+  { id: "rain", label: "🌧️ Rain" },
+  { id: "storm", label: "⛈️ Storm" },
+  { id: "embers", label: "🔥 Hearth" },
+  { id: "ocean", label: "🌊 Ocean" },
+  { id: "library", label: "📚 Library" },
+  { id: "train", label: "🚂 Night Train" },
+  { id: "wind_chimes", label: "🎐 Wind Chimes" },
+  { id: "cathedral", label: "⛪ Cathedral" },
+  { id: "crickets", label: "🦗 Summer Night" },
+  { id: "spaceship", label: "🚀 Starship" },
+];
+
+export const BUILTIN_FOLEY_AUDITION_LIST: readonly { id: FoleyKind; label: string }[] = [
+  { id: "page_turn", label: "📖 Page Turn" },
+  { id: "parchment", label: "📜 Parchment" },
+  { id: "bond_chime", label: "✨ Bond Chime" },
+  { id: "chime_discovery", label: "🔔 Discovery" },
+  { id: "dice_roll", label: "🎲 Dice Roll" },
+  { id: "sword_draw", label: "⚔️ Steel Draw" },
+  { id: "door_creak", label: "🚪 Door Creak" },
+  { id: "heartbeat", label: "💓 Heartbeat" },
+  { id: "glass_clink", label: "🥂 Glass Clink" },
+  { id: "footstep", label: "👣 Footstep" },
+];
 
 const KNOWN_PRESETS: ReadonlySet<string> = new Set<AmbientPresetKind>([
   "rain",
@@ -40,6 +82,12 @@ const KNOWN_PRESETS: ReadonlySet<string> = new Set<AmbientPresetKind>([
   "room_tone",
   "tavern",
   "neon_haze",
+  "library",
+  "train",
+  "wind_chimes",
+  "cathedral",
+  "crickets",
+  "spaceship",
 ]);
 
 export function normalizeAmbientPreset(raw?: string | null): AmbientPresetKind | null {
@@ -47,6 +95,7 @@ export function normalizeAmbientPreset(raw?: string | null): AmbientPresetKind |
   const cleaned = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
   if (!cleaned || cleaned === "none" || cleaned === "off" || cleaned === "clear") return null;
   if (KNOWN_PRESETS.has(cleaned)) return cleaned as AmbientPresetKind;
+  if (cleaned.includes("train") || cleaned.includes("rail") || cleaned.includes("carriage")) return "train";
   if (cleaned.includes("thunder") || cleaned.includes("storm")) return "storm";
   if (cleaned.includes("heavy") && cleaned.includes("rain")) return "heavy_rain";
   if (cleaned.includes("rain") || cleaned.includes("drizzle")) return "rain";
@@ -57,6 +106,12 @@ export function normalizeAmbientPreset(raw?: string | null): AmbientPresetKind |
   if (cleaned.includes("candle")) return "candlelight_warmth";
   if (cleaned.includes("underwater") || cleaned.includes("bubble")) return "underwater_bubbles";
   if (cleaned.includes("ocean") || cleaned.includes("sea") || cleaned.includes("wave")) return "ocean";
+  if (cleaned.includes("chime") || cleaned.includes("temple_wind")) return "wind_chimes";
+  if (cleaned.includes("cathedral") || cleaned.includes("sanctuary") || cleaned.includes("chapel")) return "cathedral";
+  if (cleaned.includes("library") || cleaned.includes("study") || cleaned.includes("archive")) return "library";
+  if (cleaned.includes("train") || cleaned.includes("rail") || cleaned.includes("carriage")) return "train";
+  if (cleaned.includes("cricket") || cleaned.includes("cicada") || cleaned.includes("meadow")) return "crickets";
+  if (cleaned.includes("ship") || cleaned.includes("bridge") || cleaned.includes("station") || cleaned.includes("cockpit")) return "spaceship";
   if (cleaned.includes("forest") || cleaned.includes("woods")) return "forest";
   if (cleaned.includes("firefl") || cleaned.includes("night")) return "fireflies";
   if (cleaned.includes("tavern") || cleaned.includes("inn") || cleaned.includes("pub")) return "tavern";
@@ -173,6 +228,133 @@ export class AmbientSynth {
         osc.start(now + offset);
         osc.stop(now + offset + 0.05);
       }
+      return;
+    }
+
+    if (kind === "chime_discovery") {
+      for (const [idx, freq] of [587.33, 739.99, 880.0, 1174.66].entries()) {
+        const t = now + idx * 0.055;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(vol * 0.32, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.52);
+      }
+      return;
+    }
+
+    if (kind === "heartbeat") {
+      for (const [offset, peak] of [[0, 0.65], [0.22, 0.48]] as const) {
+        const t = now + offset;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(76, t);
+        osc.frequency.exponentialRampToValueAtTime(36, t + 0.14);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(vol * peak, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.19);
+      }
+      return;
+    }
+
+    if (kind === "sword_draw") {
+      const buf = this.createNoiseBuffer(ctx, 0.28, "pink");
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(1800, now);
+      bp.frequency.exponentialRampToValueAtTime(5200, now + 0.22);
+      bp.Q.setValueAtTime(6.0, now);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(vol * 0.5, now + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
+      src.connect(bp);
+      bp.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.28);
+      const ring = ctx.createOscillator();
+      const rg = ctx.createGain();
+      ring.type = "sine";
+      ring.frequency.setValueAtTime(3120, now + 0.05);
+      rg.gain.setValueAtTime(0.0001, now + 0.05);
+      rg.gain.exponentialRampToValueAtTime(vol * 0.22, now + 0.08);
+      rg.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+      ring.connect(rg);
+      rg.connect(ctx.destination);
+      ring.start(now + 0.05);
+      ring.stop(now + 0.44);
+      return;
+    }
+
+    if (kind === "door_creak") {
+      const osc = ctx.createOscillator();
+      const bp = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(165, now);
+      osc.frequency.linearRampToValueAtTime(290, now + 0.16);
+      osc.frequency.linearRampToValueAtTime(135, now + 0.34);
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(620, now);
+      bp.Q.setValueAtTime(4.5, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(vol * 0.34, now + 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
+      osc.connect(bp);
+      bp.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.38);
+      return;
+    }
+
+    if (kind === "glass_clink") {
+      for (const freq of [2480, 3920]) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(vol * 0.28, now + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.28);
+      }
+      return;
+    }
+
+    if (kind === "footstep") {
+      const buf = this.createNoiseBuffer(ctx, 0.14, "brown");
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(260, now);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(vol * 0.72, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+      src.connect(lp);
+      lp.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.15);
       return;
     }
 
@@ -416,20 +598,129 @@ export class AmbientSynth {
       return;
     }
 
-    if (preset === "neon_haze") {
+    if (preset === "neon_haze" || preset === "spaceship" || preset === "cathedral") {
+      const baseFreq = preset === "spaceship" ? 72 : preset === "cathedral" ? 130.81 : 110;
       const osc = ctx.createOscillator();
-      osc.type = "triangle";
-      osc.frequency.value = 110;
+      osc.type = preset === "cathedral" ? "sine" : "triangle";
+      osc.frequency.value = baseFreq;
       const lp = ctx.createBiquadFilter();
       lp.type = "lowpass";
-      lp.frequency.value = 380;
+      lp.frequency.value = preset === "spaceship" ? 260 : 380;
       const gain = ctx.createGain();
-      gain.gain.value = 0.25;
+      gain.gain.value = preset === "cathedral" ? 0.2 : 0.25;
       osc.connect(lp);
       lp.connect(gain);
       gain.connect(out);
       osc.start();
       this.bedNodes.push(osc, lp, gain);
+      if (preset === "cathedral" || preset === "spaceship") {
+        const fifth = ctx.createOscillator();
+        const fg = ctx.createGain();
+        fifth.type = "sine";
+        fifth.frequency.value = preset === "cathedral" ? baseFreq * 1.5 : baseFreq * 2;
+        fg.gain.value = 0.09;
+        fifth.connect(lp);
+        lp.connect(fg);
+        fg.connect(out);
+        fifth.start();
+        this.bedNodes.push(fifth, fg);
+      }
+      return;
+    }
+
+    if (preset === "library" || preset === "train" || preset === "wind_chimes" || preset === "crickets") {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.createNoiseBuffer(ctx, 3, preset === "wind_chimes" ? "pink" : "brown");
+      noise.loop = true;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = preset === "train" ? 340 : preset === "wind_chimes" ? 720 : 460;
+      const gain = ctx.createGain();
+      gain.gain.value = preset === "train" ? 0.55 : 0.34;
+      noise.connect(lp);
+      lp.connect(gain);
+      gain.connect(out);
+      noise.start();
+      this.bedNodes.push(noise, lp, gain);
+
+      if (preset === "library") {
+        let tickToggle = false;
+        const clockTimer = setInterval(() => {
+          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(tickToggle ? 920 : 780, now);
+          tickToggle = !tickToggle;
+          g.gain.setValueAtTime(0.06, now);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.025);
+          osc.connect(g);
+          g.connect(this.enclosureFilter);
+          osc.start(now);
+          osc.stop(now + 0.03);
+        }, 1000);
+        this.bedTimers.push(clockTimer);
+      } else if (preset === "train") {
+        const railTimer = setInterval(() => {
+          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive) return;
+          const now = this.ctx.currentTime;
+          for (const offset of [0, 0.16]) {
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(125, now + offset);
+            osc.frequency.exponentialRampToValueAtTime(52, now + offset + 0.06);
+            g.gain.setValueAtTime(0.16, now + offset);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.08);
+            osc.connect(g);
+            g.connect(this.enclosureFilter);
+            osc.start(now + offset);
+            osc.stop(now + offset + 0.09);
+          }
+        }, 1450);
+        this.bedTimers.push(railTimer);
+      } else if (preset === "wind_chimes") {
+        const scale = [1046.5, 1174.66, 1318.51, 1567.98, 1760.0];
+        const chimeTimer = setInterval(() => {
+          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive) return;
+          if (Math.random() > 0.6) return;
+          const now = this.ctx.currentTime;
+          const freq = scale[Math.floor(Math.random() * scale.length)]!;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(freq, now);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.exponentialRampToValueAtTime(0.09, now + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 1.4);
+          osc.connect(g);
+          g.connect(this.enclosureFilter);
+          osc.start(now);
+          osc.stop(now + 1.45);
+        }, 1600);
+        this.bedTimers.push(chimeTimer);
+      } else if (preset === "crickets") {
+        const cricketTimer = setInterval(() => {
+          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive) return;
+          if (Math.random() > 0.65) return;
+          const now = this.ctx.currentTime;
+          for (const offset of [0, 0.06, 0.12]) {
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(4200, now + offset);
+            g.gain.setValueAtTime(0.0001, now + offset);
+            g.gain.exponentialRampToValueAtTime(0.045, now + offset + 0.01);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.045);
+            osc.connect(g);
+            g.connect(this.enclosureFilter);
+            osc.start(now + offset);
+            osc.stop(now + offset + 0.05);
+          }
+        }, 1200);
+        this.bedTimers.push(cricketTimer);
+      }
       return;
     }
 
