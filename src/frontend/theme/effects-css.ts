@@ -2097,4 +2097,127 @@ export const VN_EFFECTS_CSS = `
   opacity: 0.34;
 }
 
+/* Wave F2 Ambient & One-Shot Visual Effects */
+@keyframes vn-starfield-twinkle {
+  0%, 100% { opacity: 0.28; transform: scale(0.85); }
+  50% { opacity: var(--o, 0.9); transform: scale(1.22); }
+}
+.vn-starfield-glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 90% 55% at 50% 0%, rgba(99, 102, 241, 0.14), transparent 70%);
+  pointer-events: none;
+}
+.vn-starfield-star {
+  position: absolute;
+  width: var(--sz, 3px);
+  height: var(--sz, 3px);
+  border-radius: 50%;
+  background: #f8fafc;
+  box-shadow: 0 0 8px rgba(186, 230, 253, 0.82);
+  animation: vn-starfield-twinkle var(--fd, 3.6s) ease-in-out var(--dl, 0s) infinite;
+}
+.vn-starfield-star--bright {
+  background: #e0f2fe;
+  box-shadow: 0 0 12px rgba(125, 211, 252, 0.95);
+}
+
+@keyframes vn-dandelion-drift {
+  0% { transform: translate3d(0, 0, 0) rotate(-8deg); opacity: 0; }
+  14% { opacity: var(--o, 0.8); }
+  86% { opacity: var(--o, 0.72); }
+  100% { transform: translate3d(var(--dx, 24cqw), var(--dy, -10cqh), 0) rotate(24deg); opacity: 0; }
+}
+.vn-dandelion-haze {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 80% 70% at 75% 20%, rgba(254, 249, 195, 0.12), transparent 68%);
+  pointer-events: none;
+}
+.vn-dandelion-seed {
+  position: absolute;
+  width: var(--sz, 9px);
+  height: var(--sz, 9px);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 253, 240, 0.96) 0%, rgba(254, 240, 138, 0.52) 48%, transparent 74%);
+  animation: vn-dandelion-drift var(--fd, 10s) linear var(--dl, 0s) infinite;
+}
+
+@keyframes vn-ash-fall-drift {
+  0% { transform: translate3d(0, -10cqh, 0) rotate(0deg); opacity: 0; }
+  12% { opacity: var(--o, 0.75); }
+  88% { opacity: var(--o, 0.65); }
+  100% { transform: translate3d(var(--dx, 6cqw), 108cqh, 0) rotate(210deg); opacity: 0; }
+}
+.vn-ash-haze {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(30, 27, 26, 0.18) 0%, transparent 45%, rgba(120, 53, 15, 0.14) 100%);
+  pointer-events: none;
+}
+.vn-ash-flake {
+  position: absolute;
+  top: 0;
+  width: var(--sz, 6px);
+  height: calc(var(--sz, 6px) * 0.62);
+  border-radius: 40% 60% 55% 45%;
+  background: rgba(214, 211, 209, 0.78);
+  animation: vn-ash-fall-drift var(--fd, 8.5s) linear var(--dl, 0s) infinite;
+}
+.vn-ash-flake--ember {
+  background: rgba(251, 146, 60, 0.9);
+  box-shadow: 0 0 8px rgba(249, 115, 22, 0.75);
+}
+
+@keyframes vn-petal-burst-fly {
+  0% { transform: translate3d(-50%, -50%, 0) scale(0.35) rotate(0deg); opacity: 0; }
+  18% { opacity: 0.96; }
+  100% { transform: translate3d(calc(-50% + var(--tx, 20cqmin)), calc(-50% + var(--ty, 20cqmin)), 0) scale(1.05) rotate(var(--rot, 160deg)); opacity: 0; }
+}
+.vn-petal-burst-piece {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  width: var(--sz, 20px);
+  height: calc(var(--sz, 20px) * 0.65);
+  border-radius: 75% 25% 75% 25%;
+  background: linear-gradient(135deg, #ffe4ec 0%, #f9a8d4 65%, #f472b6 100%);
+  animation: vn-petal-burst-fly 820ms cubic-bezier(0.16, 1, 0.3, 1) var(--dl, 0ms) both;
+}
+.vn-petal-burst--b { background: linear-gradient(135deg, #fff1f5 0%, #fbcfe8 70%, #f9a8d4 100%); }
+.vn-petal-burst--c { background: linear-gradient(135deg, #fde68a 0%, #fda4af 70%, #fb7185 100%); }
+
+@keyframes vn-iris-vignette-pulse {
+  0% { opacity: 0; transform: scale(1.18); }
+  28% { opacity: 0.92; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.08); }
+}
+@keyframes vn-iris-ring-pulse {
+  0% { opacity: 0; transform: translate3d(-50%, -50%, 0) scale(1.35); }
+  30% { opacity: 0.85; transform: translate3d(-50%, -50%, 0) scale(0.95); }
+  100% { opacity: 0; transform: translate3d(-50%, -50%, 0) scale(0.72); }
+}
+.vn-fx-iris-focus {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.vn-iris-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 45%, transparent 30%, rgba(4, 6, 14, 0.56) 72%, rgba(2, 4, 10, 0.88) 100%);
+  animation: vn-iris-vignette-pulse 720ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.vn-iris-ring {
+  position: absolute;
+  left: 50%;
+  top: 45%;
+  width: 52vmin;
+  height: 52vmin;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 0 24px rgba(186, 230, 253, 0.45);
+  animation: vn-iris-ring-pulse 720ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 `;

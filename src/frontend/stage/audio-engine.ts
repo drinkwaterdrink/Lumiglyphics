@@ -226,9 +226,10 @@ export class AudioEngine {
     this.ambientSynth.setAtmosphere(preset, options);
   }
 
-  playFoley(kind: FoleyKind): void {
+  playFoley(kind: FoleyKind, volumeScale = 1): void {
     if (this.destroyed) return;
-    this.ambientSynth.playFoley(kind, this.sfxVolume);
+    const scaled = Math.max(0, Math.min(1, this.sfxVolume * volumeScale));
+    this.ambientSynth.playFoley(kind, scaled);
   }
 
   getSfxVolume(): number {

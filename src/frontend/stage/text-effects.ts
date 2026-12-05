@@ -41,6 +41,11 @@ export const SPLIT_TEXT_EFFECTS: ReadonlySet<TextEffectId> = new Set<TextEffectI
   "glitch",
   "shout",
   "fade",
+  "float",
+  "burn",
+  "frost",
+  "sway",
+  "slam",
 ]);
 
 /** Letters split per outermost effect span; the rest stays plain text. */

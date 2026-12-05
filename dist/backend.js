@@ -22845,6 +22845,65 @@ function prepareSpeechText(text) {
   out = out.replace(/(^|[^\w])_([^_\n]+)_([^\w]|$)/g, "$1$2$3");
   return out.replace(/[ \t\r\n]+/g, " ").trim();
 }
+function normalizeTextEffectAnnotations(raw, paragraphs) {
+  if (!Array.isArray(raw) || !paragraphs.length)
+    return [];
+  const byIndex = new Map;
+  for (const p of paragraphs)
+    byIndex.set(p.index, p.text);
+  const perParagraphCount = new Map;
+  const out = [];
+  const seen = new Set;
+  for (const item of raw) {
+    if (out.length >= 16)
+      break;
+    if (!item || typeof item !== "object")
+      continue;
+    const rec = item;
+    const paragraphIndex = typeof rec.paragraphIndex === "number" && Number.isInteger(rec.paragraphIndex) ? rec.paragraphIndex : -1;
+    const paragraphText = byIndex.get(paragraphIndex);
+    if (!paragraphText)
+      continue;
+    const effect = typeof rec.effect === "string" ? rec.effect.trim().toLowerCase() : "";
+    if (!isTextEffectId(effect))
+      continue;
+    const quote = typeof rec.quote === "string" ? rec.quote.trim() : "";
+    if (!quote || quote.length > 64 || quote.includes("<") || quote.includes(">"))
+      continue;
+    if (!paragraphText.includes(quote))
+      continue;
+    if ((perParagraphCount.get(paragraphIndex) ?? 0) >= 2)
+      continue;
+    const dedupeKey = `${paragraphIndex}::${quote.toLowerCase()}`;
+    if (seen.has(dedupeKey))
+      continue;
+    seen.add(dedupeKey);
+    perParagraphCount.set(paragraphIndex, (perParagraphCount.get(paragraphIndex) ?? 0) + 1);
+    out.push({ paragraphIndex, quote, effect });
+  }
+  return out;
+}
+function applyTextEffectAnnotations(text, annotations) {
+  if (!text || !annotations.length)
+    return text;
+  if (new RegExp(TEXT_EFFECT_TAG_PATTERN.source, "i").test(text))
+    return text;
+  let result = text;
+  for (const ann of annotations) {
+    if (!ann.quote || ann.quote.includes("<") || ann.quote.includes(">"))
+      continue;
+    const pos = result.indexOf(ann.quote);
+    if (pos === -1)
+      continue;
+    const before = result.slice(0, pos);
+    const openTags = (before.match(/<[a-z]+>/gi) ?? []).length;
+    const closeTags = (before.match(/<\/[a-z]+>/gi) ?? []).length;
+    if (openTags > closeTags)
+      continue;
+    result = `${before}<${ann.effect}>${ann.quote}</${ann.effect}>${result.slice(pos + ann.quote.length)}`;
+  }
+  return result;
+}
 var TEXT_EFFECT_IDS, TEXT_EFFECT_CATALOGUE, TEXT_EFFECT_AUTHOR_GUIDE, TEXT_EFFECT_ID_SET, TEXT_EFFECT_TAG_PATTERN, ENTITY_MAP;
 var init_text_effects = __esm(() => {
   TEXT_EFFECT_IDS = [
@@ -22858,7 +22917,13 @@ var init_text_effects = __esm(() => {
     "glitch",
     "whisper",
     "shout",
-    "fade"
+    "fade",
+    "float",
+    "burn",
+    "frost",
+    "sway",
+    "slam",
+    "dread"
   ];
   TEXT_EFFECT_CATALOGUE = [
     { id: "shake", label: "Shake", description: "Letters jolt hard and fast. Shouts, impacts, fear.", example: "<shake>Get down!</shake>", perLetter: true, motion: true },
@@ -22871,7 +22936,13 @@ var init_text_effects = __esm(() => {
     { id: "glitch", label: "Glitch", description: "Colour split with sudden digital tearing. Machines, corruption.", example: "<glitch>SYSTEM ERROR</glitch>", perLetter: true, motion: true },
     { id: "whisper", label: "Whisper", description: "Small, faint, slightly italic. Secrets, asides.", example: "<whisper>don't tell anyone</whisper>", perLetter: false, motion: false },
     { id: "shout", label: "Shout", description: "Large and bold; each letter punches in. Yelling.", example: "<shout>STOP!</shout>", perLetter: true, motion: true },
-    { id: "fade", label: "Fade", description: "Letters drift in slowly, then flicker like a ghost. Memories, the uncanny.", example: "<fade>Remember me...</fade>", perLetter: true, motion: true }
+    { id: "fade", label: "Fade", description: "Letters drift in slowly, then flicker like a ghost. Memories, the uncanny.", example: "<fade>Remember me...</fade>", perLetter: true, motion: true },
+    { id: "float", label: "Float", description: "Letters drift weightlessly up and down. Zero-gravity, spirits, serenity.", example: "<float>Drifting away...</float>", perLetter: true, motion: true },
+    { id: "burn", label: "Burn", description: "Smoldering ember glow with heat-shimmer flicker. Fire, fury, curses.", example: "<burn>Burn it all.</burn>", perLetter: true, motion: true },
+    { id: "frost", label: "Frost", description: "Crystalline icy tint with a brittle shimmer. Winter, cold resolve.", example: "<frost>Frozen solid.</frost>", perLetter: true, motion: true },
+    { id: "sway", label: "Sway", description: "Letters tilt gently side to side like a pendulum. Hypnosis, lullabies.", example: "<sway>Sleep now...</sway>", perLetter: true, motion: true },
+    { id: "slam", label: "Slam", description: "Heavy letters drop in with forceful weight. Impacts, revelations.", example: "<slam>GUILTY.</slam>", perLetter: true, motion: true },
+    { id: "dread", label: "Dread", description: "Slow ominous breathing shadow and unsettling tension. Horror, foreboding.", example: "<dread>Don't look behind you.</dread>", perLetter: false, motion: true }
   ];
   TEXT_EFFECT_AUTHOR_GUIDE = [
     "Text effects: in dialogue you may wrap a few words in one of these tags to style them in the visual novel:",
@@ -25111,7 +25182,10 @@ var init_contracts = __esm(() => {
     "sepia_flashback",
     "desaturate",
     "dream_haze",
-    "danger_pulse"
+    "danger_pulse",
+    "starfield",
+    "dandelion",
+    "ash_fall"
   ]);
   SceneStateSchema = exports_external.object({
     sceneId: IdentifierSchema,
@@ -25175,7 +25249,9 @@ var init_contracts = __esm(() => {
     "slash_arc",
     "shockwave",
     "lens_flare",
-    "shatter"
+    "shatter",
+    "petal_burst",
+    "iris_focus"
   ]);
   PlannerShotHintSchema = exports_external.object({
     intent: ShotIntentSchema.optional(),
@@ -25568,6 +25644,12 @@ function inferContextualAmbient(input2) {
     return "sunbeams";
   if (!input2.interior && /\b(aurora(?: borealis)?|northern\s+lights)\b/.test(envText))
     return "aurora";
+  if (!input2.interior && /\b(starry\s+(?:sky|night)|starfield|milky\s+way|constellations?\s+overhead)\b/.test(envText))
+    return "starfield";
+  if (!input2.interior && /\b(dandelion\s+(?:seeds?|fluff|tufts?)|drifting\s+dandelions?)\b/.test(envText))
+    return "dandelion";
+  if (/\b(ashfall|falling\s+ash|volcanic\s+ash|snowing\s+ash)\b/.test(envText))
+    return "ash_fall";
   if (/\b(neon\s+(?:haze|lights?|signs?|lit)|holographic\s+haze|cyberpunk)\b/.test(litText))
     return "neon_haze";
   if (input2.interior && !/\b(pitch\s+(?:black|dark)|unlit|extinguished|snuffed|dungeon)\b/.test(litText) && /\b(fireplace|crackling\s+hearth|hearth\s+fire|roaring\s+fire|candlelit|candlelight|candelabra)\b/.test(litText))
@@ -25607,7 +25689,10 @@ var init_scene_atmosphere = __esm(() => {
     "sakura",
     "shooting_stars",
     "sandstorm",
-    "aurora"
+    "aurora",
+    "starfield",
+    "dandelion",
+    "ash_fall"
   ]);
   OUTDOOR_LOCATION_RE = /\b(outside|outdoor|outdoors|exterior|open[- ]air|garden|terrace|balcony|courtyard|patio|veranda|porch|rooftop|street|alley|alleyway|road|path|trail|park|forest|woods|glade|clearing|meadow|field|beach|shore|coast|cliff|mountain|peak|bridge|harbor|harbour|dock|pier|plaza|square|market|graveyard|cemetery|camp|campsite|ruins|swamp|marsh|desert|dunes|tundra|glacier|deck|bow|stern)\b/;
   INTERIOR_LOCATION_RE = /\b(inside|indoor|indoors|interior|room|hall|hallway|corridor|foyer|lobby|lounge|parlor|parlour|study|den|restaurant|diner|bistro|bakery|bedroom|kitchen|bathroom|restroom|library|archive|cafe|caf\u00E9|coffee\s*shop|tavern|inn|pub|bar|saloon|house|home|apartment|flat|suite|penthouse|loft|dorm|dormitory|office|cubicle|shop|store|boutique|cabin|cottage|shack|hut|classroom|lecture\s*hall|lab|laboratory|workshop|studio|forge|smithy|temple|church|chapel|cathedral|cellar|basement|attic|vault|chamber|throne\s*room|ballroom|salon|clinic|hospital|ward|infirmary|prison|cell|dungeon|bunker|shelter|carriage|train\s*car|subway\s*car|elevator|cockpit|galley|quarters|tent|yurt|cave|cavern|grotto|tunnel|mine|sewer|bathhouse|sauna)\b/;
@@ -44875,6 +44960,13 @@ Card role: scenario/world/narrator. The card title is a wrapper, not a drawable 
     usage: input2.usage ?? createReplyUsage()
   };
 }
+function autoTextEffectsSidecarEnabled(config2) {
+  if (config2.textEffects === "off")
+    return false;
+  if (config2.sidecarCollection.profile === "custom" && config2.sidecarCollection.selected.length === 0)
+    return false;
+  return true;
+}
 function sidecarChannelStatuses(status) {
   return Object.fromEntries(SIDECAR_CHANNELS.map((key) => [key, status]));
 }
@@ -44944,7 +45036,8 @@ function buildSidecarSystemPrompt(selected, referencePromptOverride) {
     npcBeliefs: 'Only explicitly stated knowledge anchored to the paragraph where it is revealed. Shape: [{npc,topic,belief,status:"knows"|"suspects"|"unaware",paragraphIndex}].',
     threadUpdates: 'Only meaningful narrative threads anchored to the paragraph where they change. Shape: [{title,action:"open"|"advance"|"resolve",summary?,paragraphIndex}].',
     wardrobeDeltas: "Only visible outfit changes anchored to the exact paragraph where the change appears. Shape: [{character,activeOutfit,paragraphIndex}].",
-    speechDirections: "Act as an expressive voice director. Return [{paragraphIndex,anchor,event}], at most one event per passage, whenever the passage has a clear vocal beat, breath, pause, sigh, gasp, laugh, whisper, groan, or emotional shift evidenced by the scene. Copy an exact unique phrase including any adjacent punctuation from the speech transcript. The cue plays immediately after that phrase. Use only " + JSON.stringify(SPEECH_EVENTS) + ". Vocal events must belong to the audible speaker and be clearly evidenced in the scene. Skip character vocalizations on ambiguous speakers, and never rewrite the transcript or invent non-vocal sound effects (like applause or door slams)."
+    speechDirections: "Act as an expressive voice director. Return [{paragraphIndex,anchor,event}], at most one event per passage, whenever the passage has a clear vocal beat, breath, pause, sigh, gasp, laugh, whisper, groan, or emotional shift evidenced by the scene. Copy an exact unique phrase including any adjacent punctuation from the speech transcript. The cue plays immediately after that phrase. Use only " + JSON.stringify(SPEECH_EVENTS) + ". Vocal events must belong to the audible speaker and be clearly evidenced in the scene. Skip character vocalizations on ambiguous speakers, and never rewrite the transcript or invent non-vocal sound effects (like applause or door slams).",
+    textEffectAnnotations: "Act as a visual-novel typographic director. Pick only dramatic or emotionally charged words/short phrases (1-6 words) that deserve an inline text effect. Return [{paragraphIndex,quote,effect}] with at most 1-2 annotations per dramatic paragraph (0 for calm/ordinary prose). Copy quote EXACTLY verbatim from the numbered paragraph; never rewrite text. Use only effect ids from " + JSON.stringify(TEXT_EFFECT_IDS) + "."
   };
   const selectedKeys = SIDECAR_CHANNELS.filter((key) => selected.has(key));
   const refOverride = referencePromptOverride?.trim();
@@ -44967,6 +45060,8 @@ async function extractTurnLoreAsync(spindle2, params) {
     baseSelected.add("suppressedDocumentNouns");
   if (sceneSpeechEnabled(params.config.speech))
     baseSelected.add("speechDirections");
+  if (autoTextEffectsSidecarEnabled(params.config))
+    baseSelected.add("textEffectAnnotations");
   const selected = params.onlyChannels?.length ? new Set(params.onlyChannels.filter((ch) => baseSelected.has(ch))) : baseSelected;
   const zeroCounts = Object.fromEntries(SIDECAR_CHANNELS.map((key) => [key, 0]));
   const emptyResult = (docs, status) => ({
@@ -44979,7 +45074,8 @@ async function extractTurnLoreAsync(spindle2, params) {
     npcBeliefs: [],
     threadUpdates: [],
     wardrobeDeltas: [],
-    speechDirections: []
+    speechDirections: [],
+    textEffectAnnotations: []
   });
   const strict = params.config.strictDocumentSensing !== false;
   if (!params.paragraphs.length || !loreEnabled && !selected.size) {
@@ -45093,6 +45189,7 @@ ${paragraphText}` : paragraphText) + speechTranscript;
   const threadUpdates = parseSidecarThreadUpdates(rec.threadUpdates);
   const wardrobeDeltas = parseSidecarWardrobeDeltas(rec.wardrobeDeltas);
   const speechDirections = normalizeSpeechDirections(rec.speechDirections, params.paragraphs);
+  const textEffectAnnotations = normalizeTextEffectAnnotations(rec.textEffectAnnotations, params.paragraphs);
   const acceptedCounts = {
     storyReferences: storyReferences.length,
     storyDocuments: llmDocs.length,
@@ -45100,7 +45197,8 @@ ${paragraphText}` : paragraphText) + speechTranscript;
     npcBeliefs: npcBeliefs.length,
     threadUpdates: threadUpdates.length,
     wardrobeDeltas: wardrobeDeltas.length,
-    speechDirections: speechDirections.length
+    speechDirections: speechDirections.length,
+    textEffectAnnotations: textEffectAnnotations.length
   };
   const channels = sidecarChannelStatuses("unavailable");
   for (const key of SIDECAR_CHANNELS) {
@@ -45123,6 +45221,7 @@ ${paragraphText}` : paragraphText) + speechTranscript;
     threadUpdates,
     wardrobeDeltas,
     speechDirections,
+    textEffectAnnotations,
     sidecarSucceeded: Object.values(channels).some((status) => status === "valid" || status === "partial")
   };
 }
@@ -45206,6 +45305,7 @@ var init_planner = __esm(() => {
   init_image_prompt_profile2();
   init_presentation_rules2();
   init_story_documents();
+  init_text_effects();
   init_prompt_detail();
   init_story_references();
   init_storage();
@@ -45386,7 +45486,7 @@ var init_planner = __esm(() => {
     "an",
     "the"
   ]);
-  SIDECAR_CHANNELS = ["storyReferences", "storyDocuments", "suppressedDocumentNouns", "npcBeliefs", "threadUpdates", "wardrobeDeltas", "speechDirections"];
+  SIDECAR_CHANNELS = ["storyReferences", "storyDocuments", "suppressedDocumentNouns", "npcBeliefs", "threadUpdates", "wardrobeDeltas", "speechDirections", "textEffectAnnotations"];
 });
 
 // src/shared/context-sources.ts
@@ -49834,7 +49934,7 @@ function normalizeReaderPreferences(value) {
     ...typeof input2.typography === "string" && READER_TYPOGRAPHY_IDS.includes(input2.typography) ? { typography: input2.typography } : {},
     ...typeof input2.dialogueStyle === "string" && READER_DIALOGUE_STYLES.includes(input2.dialogueStyle) ? { dialogueStyle: input2.dialogueStyle } : {},
     ...input2.smartPacing !== undefined ? { smartPacing: input2.smartPacing === true } : {},
-    ...input2.typewriterAudio === "off" || input2.typewriterAudio === "blip" || input2.typewriterAudio === "click" || input2.typewriterAudio === "pip" ? { typewriterAudio: input2.typewriterAudio } : {},
+    ...typeof input2.typewriterAudio === "string" && TYPEWRITER_AUDIO_MODES.includes(input2.typewriterAudio) ? { typewriterAudio: input2.typewriterAudio } : {},
     ...typeof input2.typewriterVolume === "number" && Number.isFinite(input2.typewriterVolume) ? { typewriterVolume: Math.max(0, Math.min(1, input2.typewriterVolume)) } : {},
     ...input2.chapterTitleCards !== undefined ? { chapterTitleCards: input2.chapterTitleCards === true } : {},
     ...input2.atmosphericLighting !== undefined ? { atmosphericLighting: input2.atmosphericLighting === true } : {},
@@ -49892,7 +49992,7 @@ function changeRehearsalPreset(preferences, command) {
       };
   }
 }
-var READER_DIALOGUE_STYLES, READER_TYPOGRAPHY_OPTIONS, READER_TYPOGRAPHY_IDS, DEFAULT_READER_PREFERENCES;
+var READER_DIALOGUE_STYLES, READER_TYPOGRAPHY_OPTIONS, READER_TYPOGRAPHY_IDS, TYPEWRITER_AUDIO_MODES, DEFAULT_READER_PREFERENCES;
 var init_reader_preferences = __esm(() => {
   init_rehearsal_presets();
   READER_DIALOGUE_STYLES = [
@@ -49919,6 +50019,17 @@ var init_reader_preferences = __esm(() => {
     { id: "accessible", label: "Accessible Sans", sample: "The lantern flickered in the rain.", fontFamily: "-apple-system, BlinkMacSystemFont, Arial, sans-serif" }
   ];
   READER_TYPOGRAPHY_IDS = READER_TYPOGRAPHY_OPTIONS.map((o) => o.id);
+  TYPEWRITER_AUDIO_MODES = [
+    "off",
+    "blip",
+    "click",
+    "pip",
+    "quill",
+    "mechanical",
+    "harp",
+    "terminal",
+    "soft_chime"
+  ];
   DEFAULT_READER_PREFERENCES = {
     adjustableSheetEnabled: false,
     layout: "overlay",
@@ -62862,7 +62973,8 @@ var SIDECAR_RECEIPT_CHANNELS = [
   "npcBeliefs",
   "threadUpdates",
   "wardrobeDeltas",
-  "speechDirections"
+  "speechDirections",
+  "textEffectAnnotations"
 ];
 var SidecarReceiptChannelStatusSchema = exports_external.enum([
   "pending",
@@ -62890,7 +63002,7 @@ var SidecarReceiptSchema = exports_external.object({
 }).strict();
 function deriveSidecarReceipt(input2) {
   const entries = SIDECAR_RECEIPT_CHANNELS.map((channel) => {
-    const raw = input2.channels[channel];
+    const raw = input2.channels[channel] ?? "disabled";
     const acceptedCount = Math.max(0, input2.acceptedCounts[channel] ?? 0);
     let status;
     if (raw === "valid") {
@@ -63409,7 +63521,7 @@ function capEpochMap(map2, max = 256) {
 }
 var pendingLoreJobs = new Map;
 function sidecarEnabled(config2) {
-  return config2.enabled && (sceneSpeechEnabled(config2.speech) || (config2.collectEntityReferences || config2.tooltips.enabled) && config2.sidecarCollection.selected.length > 0);
+  return config2.enabled && (sceneSpeechEnabled(config2.speech) || autoTextEffectsSidecarEnabled(config2) || (config2.collectEntityReferences || config2.tooltips.enabled) && config2.sidecarCollection.selected.length > 0);
 }
 function cancelSplitHorizonLore(key) {
   const pending = pendingLoreJobs.get(key);
@@ -63501,11 +63613,12 @@ function scheduleSplitHorizonLore(spindle2, params) {
         spindle2.log.info(`Sidecar channels: ${Object.entries(lore.channels).map(([name2, status]) => `${name2}=${status}`).join(", ")}`);
       }
       const hasLore = !(lore.storyReferences.length === 0 && lore.storyDocuments.length === 0 && lore.npcBeliefs.length === 0 && lore.threadUpdates.length === 0 && lore.wardrobeDeltas.length === 0 && lore.suppressedDocumentNouns.length === 0);
-      if (!hasLore && !lore.speechDirections.length) {
+      if (!hasLore && !lore.speechDirections.length && !lore.textEffectAnnotations.length) {
         await mutateActiveTurnRecord(spindle2, params.chatId, params.path, params.userId, (current) => compareTurnKeys(current.plan.key, params.turnKey).accepted ? { ...current, sidecarState: "settled" } : null, isCurrent);
         return;
       }
       let previousDocIds = new Set;
+      const patchedParagraphTexts = [];
       const updated = await mutateActiveTurnRecord(spindle2, params.chatId, params.path, params.userId, (current) => {
         if (!compareTurnKeys(current.plan.key, params.turnKey).accepted)
           return null;
@@ -63522,10 +63635,35 @@ function scheduleSplitHorizonLore(spindle2, params) {
         const previous = validateStoryDocuments(current.plan.storyDocuments, strippedParagraphs);
         const retained = config2.strictDocumentSensing !== false && lore.suppressedDocumentNouns.length ? filterStrictStoryDocuments(previous, { suppressedNouns: lore.suppressedDocumentNouns, fromSidecarLlm: true }) : previous;
         const mergedDocs = lore.storyDocuments.length > 0 || current.plan.storyDocuments !== undefined ? mergeStoryDocuments(lore.storyDocuments, retained) : undefined;
+        patchedParagraphTexts.length = 0;
+        let nextParagraphs = current.plan.paragraphs;
+        if (lore.textEffectAnnotations.length > 0) {
+          const byParagraph = new Map;
+          for (const ann of lore.textEffectAnnotations) {
+            const list = byParagraph.get(ann.paragraphIndex) ?? [];
+            list.push(ann);
+            byParagraph.set(ann.paragraphIndex, list);
+          }
+          let anyChanged = false;
+          nextParagraphs = current.plan.paragraphs.map((p, idx) => {
+            const anns = byParagraph.get(idx);
+            if (!anns?.length)
+              return p;
+            const tagged = applyTextEffectAnnotations(p.text, anns);
+            if (tagged === p.text)
+              return p;
+            anyChanged = true;
+            patchedParagraphTexts.push({ index: idx, text: tagged });
+            return { ...p, text: tagged };
+          });
+          if (!anyChanged)
+            nextParagraphs = current.plan.paragraphs;
+        }
         return {
           ...current,
           plan: {
             ...current.plan,
+            paragraphs: nextParagraphs,
             ...mergedRefs.length ? { storyReferences: mergedRefs } : {},
             ...mergedDocs !== undefined ? { storyDocuments: mergedDocs } : {},
             ...lore.speechDirections.length ? { speechDirections: lore.speechDirections } : {}
@@ -63581,7 +63719,8 @@ function scheduleSplitHorizonLore(spindle2, params) {
         revision: params.turnKey.revision,
         ...presentation ? { presentation } : {},
         ...referenceHistory ? { referenceHistory } : {},
-        ...lore.speechDirections.length ? { speechDirections: lore.speechDirections } : {}
+        ...lore.speechDirections.length ? { speechDirections: lore.speechDirections } : {},
+        ...patchedParagraphTexts.length ? { paragraphTexts: patchedParagraphTexts } : {}
       }, params.userId);
       if (!config2.useNativeCardImages && config2.generateImages && !config2.dataSaverMode && config2.documentImageMode === "auto" && updated.plan.storyDocuments?.length) {
         const remainingSlots = Math.max(0, 3 - previousDocIds.size);

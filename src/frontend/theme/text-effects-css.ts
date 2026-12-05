@@ -295,10 +295,111 @@ export const VN_TEXT_EFFECTS_CSS = `
   50% { opacity: 0.62; }
 }
 
+/* ---- float: weightless ethereal drift ----------------------------------- */
+[data-vn-text-fx="float"] {
+  --vn-tfx-move: var(--vn-tfx-gate-motion, vn-tfx-float);
+  --vn-tfx-move-dur: 2.8s;
+  --vn-tfx-move-lag: 120ms;
+  --vn-tfx-move-ease: ease-in-out;
+}
+@keyframes vn-tfx-float {
+  0%, 100% { translate: 0 calc(var(--vn-tfx-amp) * 0.04em); }
+  50% { translate: 0 calc(var(--vn-tfx-amp) * -0.26em); }
+}
+
+/* ---- burn: smoldering ember glow and heat shimmer ----------------------- */
+[data-vn-text-fx="burn"] {
+  --vn-tfx-burn-a: var(--vn-text-fx-burn-a, #ff7a33);
+  --vn-tfx-burn-b: var(--vn-text-fx-burn-b, #ffd166);
+  color: color-mix(in oklab, var(--vn-tfx-burn-a) 72%, currentColor);
+  filter: drop-shadow(0 0 0.18em color-mix(in srgb, var(--vn-tfx-burn-a) 75%, transparent));
+  --vn-tfx-move: var(--vn-tfx-gate-motion, vn-tfx-burn-rise);
+  --vn-tfx-move-dur: 1.35s;
+  --vn-tfx-move-lag: 85ms;
+  --vn-tfx-move-ease: ease-in-out;
+  --vn-tfx-tint: var(--vn-tfx-gate-color, vn-tfx-burn-tint);
+  --vn-tfx-tint-dur: 1.5s;
+  --vn-tfx-tint-lag: 110ms;
+}
+@keyframes vn-tfx-burn-rise {
+  0%, 100% { translate: 0 0; }
+  35% { translate: calc(var(--vn-tfx-amp) * 0.02em) calc(var(--vn-tfx-amp) * -0.07em); }
+  70% { translate: calc(var(--vn-tfx-amp) * -0.02em) calc(var(--vn-tfx-amp) * -0.03em); }
+}
+@keyframes vn-tfx-burn-tint {
+  0%, 100% { color: color-mix(in oklab, var(--vn-tfx-burn-a) 76%, currentColor); }
+  50% { color: color-mix(in oklab, var(--vn-tfx-burn-b) 84%, currentColor); }
+}
+
+/* ---- frost: crystalline icy shimmer ------------------------------------- */
+[data-vn-text-fx="frost"] {
+  --vn-tfx-frost-a: var(--vn-text-fx-frost-a, #7dd3fc);
+  --vn-tfx-frost-b: var(--vn-text-fx-frost-b, #e0f2fe);
+  color: color-mix(in oklab, var(--vn-tfx-frost-a) 72%, currentColor);
+  filter: drop-shadow(0 0 0.18em color-mix(in srgb, var(--vn-tfx-frost-a) 68%, transparent));
+  --vn-tfx-tint: var(--vn-tfx-gate-color, vn-tfx-frost-shimmer);
+  --vn-tfx-tint-dur: 2.2s;
+  --vn-tfx-tint-lag: 130ms;
+  --vn-tfx-flicker: var(--vn-tfx-gate-motion, vn-tfx-frost-glint);
+  --vn-tfx-flicker-dur: 2.6s;
+  --vn-tfx-flicker-lag: 95ms;
+}
+@keyframes vn-tfx-frost-shimmer {
+  0%, 100% { color: color-mix(in oklab, var(--vn-tfx-frost-a) 76%, currentColor); }
+  50% { color: color-mix(in oklab, var(--vn-tfx-frost-b) 86%, currentColor); }
+}
+@keyframes vn-tfx-frost-glint {
+  0%, 100% { opacity: 0.9; }
+  45% { opacity: 1; }
+  75% { opacity: 0.76; }
+}
+
+/* ---- sway: gentle pendulum tilt ----------------------------------------- */
+[data-vn-text-fx="sway"] {
+  --vn-tfx-move: var(--vn-tfx-gate-motion, vn-tfx-sway);
+  --vn-tfx-move-dur: 2.4s;
+  --vn-tfx-move-lag: 110ms;
+  --vn-tfx-move-ease: ease-in-out;
+}
+@keyframes vn-tfx-sway {
+  0%, 100% { rotate: calc(var(--vn-tfx-amp) * -5deg); }
+  50% { rotate: calc(var(--vn-tfx-amp) * 5deg); }
+}
+
+/* ---- slam: heavy weight drop entrance ----------------------------------- */
+[data-vn-text-fx="slam"] {
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  --vn-tfx-enter: var(--vn-tfx-gate-motion, vn-tfx-slam-in);
+  --vn-tfx-enter-dur: 0.34s;
+  --vn-tfx-enter-ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes vn-tfx-slam-in {
+  0% { opacity: 0; translate: 0 calc(var(--vn-tfx-amp) * -0.65em); scale: 1.25 1.35; }
+  65% { opacity: 1; translate: 0 calc(var(--vn-tfx-amp) * 0.06em); scale: 1.06 0.92; }
+  100% { opacity: 1; translate: 0 0; scale: 1 1; }
+}
+
+/* ---- dread: slow ominous breathing shadow ------------------------------- */
+[data-vn-text-fx="dread"] {
+  --vn-tfx-dread-ink: var(--vn-text-fx-dread-ink, #c084fc);
+  letter-spacing: 0.04em;
+  filter: drop-shadow(0 0 0.24em color-mix(in srgb, var(--vn-tfx-dread-ink) 55%, #000000));
+  animation: var(--vn-tfx-gate-motion, vn-tfx-dread) calc(3.4s / var(--vn-tfx-speed, 1)) ease-in-out infinite;
+  animation-play-state: var(--vn-tfx-play, running);
+}
+@keyframes vn-tfx-dread {
+  0%, 100% { opacity: 0.94; filter: drop-shadow(0 0 0.2em color-mix(in srgb, var(--vn-tfx-dread-ink) 45%, #000000)); }
+  50% { opacity: 0.72; filter: drop-shadow(0 0 0.45em color-mix(in srgb, var(--vn-tfx-dread-ink) 80%, #000000)); }
+}
+
 /* ---- light presets ------------------------------------------------------
    Dark ink on paper: deeper rainbow, a warm amber glow that keeps dark text,
    and a softer colour split. */
-[data-vn-preset="paper-novel"] {
+[data-vn-preset="paper-novel"],
+[data-vn-preset="sumi-scroll"],
+[data-vn-preset="botanical-herbarium"],
+[data-vn-preset="literature-club"] {
   --vn-text-fx-rainbow-mix: 90%;
   --vn-text-fx-rainbow-1: #c21f3c;
   --vn-text-fx-rainbow-2: #b04a00;
@@ -311,6 +412,11 @@ export const VN_TEXT_EFFECTS_CSS = `
   --vn-text-fx-glow-ink: 88%;
   --vn-text-fx-split-a: rgba(214, 0, 72, 0.55);
   --vn-text-fx-split-b: rgba(0, 150, 200, 0.55);
+  --vn-text-fx-burn-a: #b8320a;
+  --vn-text-fx-burn-b: #9a5b00;
+  --vn-text-fx-frost-a: #0369a1;
+  --vn-text-fx-frost-b: #0284c7;
+  --vn-text-fx-dread-ink: #6b21a8;
 }
 
 /* ---- off: effect spans read as plain text --------------------------------

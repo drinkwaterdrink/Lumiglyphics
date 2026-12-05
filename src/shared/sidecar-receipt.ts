@@ -8,6 +8,7 @@ export const SIDECAR_RECEIPT_CHANNELS = [
   "threadUpdates",
   "wardrobeDeltas",
   "speechDirections",
+  "textEffectAnnotations",
 ] as const;
 
 export type SidecarReceiptChannelName = (typeof SIDECAR_RECEIPT_CHANNELS)[number];
@@ -50,12 +51,12 @@ export function deriveSidecarReceipt(input: {
   swipeId: number;
   sourceFingerprint: string;
   revision: number;
-  channels: Record<SidecarReceiptChannelName, RawSidecarChannelStatus>;
-  acceptedCounts: Record<SidecarReceiptChannelName, number>;
+  channels: Partial<Record<SidecarReceiptChannelName, RawSidecarChannelStatus>>;
+  acceptedCounts: Partial<Record<SidecarReceiptChannelName, number>>;
   notice: string;
 }): SidecarReceipt {
   const entries: SidecarReceiptChannel[] = SIDECAR_RECEIPT_CHANNELS.map((channel) => {
-    const raw = input.channels[channel];
+    const raw = input.channels[channel] ?? "disabled";
     const acceptedCount = Math.max(0, input.acceptedCounts[channel] ?? 0);
     let status: SidecarReceiptChannelStatus;
     if (raw === "valid") {

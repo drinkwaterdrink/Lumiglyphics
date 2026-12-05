@@ -25,7 +25,13 @@ export type AmbientPresetKind =
   | "wind_chimes"
   | "cathedral"
   | "crickets"
-  | "spaceship";
+  | "spaceship"
+  | "coffee_shop"
+  | "clocktower"
+  | "desert_wind"
+  | "harbor"
+  | "dungeon_drips"
+  | "vinyl_crackle";
 
 export type FoleyKind =
   | "parchment"
@@ -37,7 +43,13 @@ export type FoleyKind =
   | "heartbeat"
   | "chime_discovery"
   | "glass_clink"
-  | "footstep";
+  | "footstep"
+  | "thunder_crack"
+  | "magic_cast"
+  | "lock_click"
+  | "coin_clink"
+  | "bell_toll"
+  | "paper_tear";
 
 export const BUILTIN_AMBIENT_AUDITION_LIST: readonly { id: AmbientPresetKind; label: string }[] = [
   { id: "rain", label: "🌧️ Rain" },
@@ -50,6 +62,12 @@ export const BUILTIN_AMBIENT_AUDITION_LIST: readonly { id: AmbientPresetKind; la
   { id: "cathedral", label: "⛪ Cathedral" },
   { id: "crickets", label: "🦗 Summer Night" },
   { id: "spaceship", label: "🚀 Starship" },
+  { id: "coffee_shop", label: "☕ Coffee Shop" },
+  { id: "clocktower", label: "🕰️ Clocktower" },
+  { id: "desert_wind", label: "🏜️ Desert Wind" },
+  { id: "harbor", label: "⚓ Harbor" },
+  { id: "dungeon_drips", label: "💧 Dungeon Drips" },
+  { id: "vinyl_crackle", label: "📻 Vinyl Crackle" },
 ];
 
 export const BUILTIN_FOLEY_AUDITION_LIST: readonly { id: FoleyKind; label: string }[] = [
@@ -63,6 +81,12 @@ export const BUILTIN_FOLEY_AUDITION_LIST: readonly { id: FoleyKind; label: strin
   { id: "heartbeat", label: "💓 Heartbeat" },
   { id: "glass_clink", label: "🥂 Glass Clink" },
   { id: "footstep", label: "👣 Footstep" },
+  { id: "thunder_crack", label: "⚡ Thunder" },
+  { id: "magic_cast", label: "🪄 Magic Cast" },
+  { id: "lock_click", label: "🔒 Lock Click" },
+  { id: "coin_clink", label: "🪙 Coin Clink" },
+  { id: "bell_toll", label: "🛎️ Bell Toll" },
+  { id: "paper_tear", label: "📄 Paper Tear" },
 ];
 
 const KNOWN_PRESETS: ReadonlySet<string> = new Set<AmbientPresetKind>([
@@ -88,6 +112,12 @@ const KNOWN_PRESETS: ReadonlySet<string> = new Set<AmbientPresetKind>([
   "cathedral",
   "crickets",
   "spaceship",
+  "coffee_shop",
+  "clocktower",
+  "desert_wind",
+  "harbor",
+  "dungeon_drips",
+  "vinyl_crackle",
 ]);
 
 export function normalizeAmbientPreset(raw?: string | null): AmbientPresetKind | null {
@@ -109,7 +139,12 @@ export function normalizeAmbientPreset(raw?: string | null): AmbientPresetKind |
   if (cleaned.includes("chime") || cleaned.includes("temple_wind")) return "wind_chimes";
   if (cleaned.includes("cathedral") || cleaned.includes("sanctuary") || cleaned.includes("chapel")) return "cathedral";
   if (cleaned.includes("library") || cleaned.includes("study") || cleaned.includes("archive")) return "library";
-  if (cleaned.includes("train") || cleaned.includes("rail") || cleaned.includes("carriage")) return "train";
+  if (cleaned.includes("coffee") || cleaned.includes("cafe") || cleaned.includes("bistro") || cleaned.includes("bakery")) return "coffee_shop";
+  if (cleaned.includes("clock") || cleaned.includes("belfry") || cleaned.includes("tower")) return "clocktower";
+  if (cleaned.includes("desert") || cleaned.includes("dune") || cleaned.includes("sand")) return "desert_wind";
+  if (cleaned.includes("harbor") || cleaned.includes("harbour") || cleaned.includes("dock") || cleaned.includes("pier")) return "harbor";
+  if (cleaned.includes("dungeon") || cleaned.includes("cave") || cleaned.includes("cavern") || cleaned.includes("sewer")) return "dungeon_drips";
+  if (cleaned.includes("vinyl") || cleaned.includes("record") || cleaned.includes("gramophone") || cleaned.includes("lofi")) return "vinyl_crackle";
   if (cleaned.includes("cricket") || cleaned.includes("cicada") || cleaned.includes("meadow")) return "crickets";
   if (cleaned.includes("ship") || cleaned.includes("bridge") || cleaned.includes("station") || cleaned.includes("cockpit")) return "spaceship";
   if (cleaned.includes("forest") || cleaned.includes("woods")) return "forest";
@@ -134,6 +169,7 @@ export class AmbientSynth {
   private duckFactor = 1;
   private userTrackActive = false;
   private disposed = false;
+  private readonly lastFoleyAt = new Map<FoleyKind, number>();
 
   setEnabled(enabled: boolean): void {
     this.enabled = Boolean(enabled);
@@ -190,6 +226,10 @@ export class AmbientSynth {
 
   playFoley(kind: FoleyKind, sfxVolume = 0.8): void {
     if (this.disposed || !this.enabled || sfxVolume <= 0) return;
+    const wallNow = Date.now();
+    const prev = this.lastFoleyAt.get(kind) ?? 0;
+    if (wallNow - prev < 150) return;
+    this.lastFoleyAt.set(kind, wallNow);
     const ctx = this.ensureContext();
     if (!ctx) return;
     const vol = Math.max(0, Math.min(1, sfxVolume)) * 0.25;
@@ -355,6 +395,119 @@ export class AmbientSynth {
       gain.connect(ctx.destination);
       src.start(now);
       src.stop(now + 0.15);
+      return;
+    }
+
+    if (kind === "thunder_crack") {
+      const buf = this.createNoiseBuffer(ctx, 0.85, "brown");
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(1400, now);
+      lp.frequency.exponentialRampToValueAtTime(140, now + 0.78);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(vol * 0.9, now + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.82);
+      src.connect(lp);
+      lp.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.85);
+      return;
+    }
+
+    if (kind === "magic_cast") {
+      for (const [idx, freq] of [440, 659.25, 880, 1318.51, 1760].entries()) {
+        const t = now + idx * 0.04;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, t);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.12, t + 0.28);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(vol * 0.28, t + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.38);
+      }
+      return;
+    }
+
+    if (kind === "lock_click") {
+      for (const [offset, freq] of [[0, 1480], [0.032, 960]] as const) {
+        const t = now + offset;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, t);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.45, t + 0.018);
+        gain.gain.setValueAtTime(vol * 0.42, t);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.022);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.026);
+      }
+      return;
+    }
+
+    if (kind === "coin_clink") {
+      for (const [offset, freq] of [[0, 3150], [0.045, 4280]] as const) {
+        const t = now + offset;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(vol * 0.28, t + 0.006);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.24);
+      }
+      return;
+    }
+
+    if (kind === "bell_toll") {
+      for (const [mult, amp] of [[1, 0.38], [2.01, 0.2], [2.99, 0.12]] as const) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(293.66 * mult, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(vol * amp, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.15);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 1.2);
+      }
+      return;
+    }
+
+    if (kind === "paper_tear") {
+      const buf = this.createNoiseBuffer(ctx, 0.24, "pink");
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(2400, now);
+      bp.frequency.linearRampToValueAtTime(3800, now + 0.2);
+      bp.Q.setValueAtTime(1.8, now);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(vol * 0.45, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+      src.connect(bp);
+      bp.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.24);
       return;
     }
 
@@ -720,6 +873,105 @@ export class AmbientSynth {
           }
         }, 1200);
         this.bedTimers.push(cricketTimer);
+      }
+      return;
+    }
+
+    if (
+      preset === "coffee_shop" ||
+      preset === "clocktower" ||
+      preset === "desert_wind" ||
+      preset === "harbor" ||
+      preset === "dungeon_drips" ||
+      preset === "vinyl_crackle"
+    ) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.createNoiseBuffer(ctx, 3, preset === "desert_wind" || preset === "vinyl_crackle" ? "pink" : "brown");
+      noise.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = preset === "desert_wind" ? "bandpass" : "lowpass";
+      filter.frequency.value = preset === "desert_wind" ? 640 : preset === "harbor" ? 420 : preset === "coffee_shop" ? 560 : 340;
+      const gain = ctx.createGain();
+      gain.gain.value = preset === "vinyl_crackle" ? 0.22 : preset === "dungeon_drips" ? 0.28 : 0.44;
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(out);
+      noise.start();
+      this.bedNodes.push(noise, filter, gain);
+
+      if (preset === "clocktower") {
+        let heavyTick = false;
+        const tmr = setInterval(() => {
+          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(heavyTick ? 210 : 165, now);
+          heavyTick = !heavyTick;
+          g.gain.setValueAtTime(0.14, now);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+          osc.connect(g);
+          g.connect(this.enclosureFilter);
+          osc.start(now);
+          osc.stop(now + 0.09);
+        }, 1250);
+        this.bedTimers.push(tmr);
+      } else if (preset === "dungeon_drips") {
+        const tmr = setInterval(() => {
+          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive) return;
+          if (Math.random() > 0.55) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = "sine";
+          const base = 980 + Math.random() * 520;
+          osc.frequency.setValueAtTime(base, now);
+          osc.frequency.exponentialRampToValueAtTime(base * 1.45, now + 0.06);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.exponentialRampToValueAtTime(0.11, now + 0.01);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+          osc.connect(g);
+          g.connect(this.enclosureFilter);
+          osc.start(now);
+          osc.stop(now + 0.16);
+        }, 1500);
+        this.bedTimers.push(tmr);
+      } else if (preset === "vinyl_crackle") {
+        const tmr = setInterval(() => {
+          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive) return;
+          if (Math.random() > 0.6) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = "square";
+          osc.frequency.setValueAtTime(2200 + Math.random() * 2600, now);
+          g.gain.setValueAtTime(0.045, now);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.009);
+          osc.connect(g);
+          g.connect(this.enclosureFilter);
+          osc.start(now);
+          osc.stop(now + 0.012);
+        }, 320);
+        this.bedTimers.push(tmr);
+      } else if (preset === "harbor") {
+        const tmr = setInterval(() => {
+          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive) return;
+          if (Math.random() > 0.45) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(520, now);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.exponentialRampToValueAtTime(0.07, now + 0.04);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.9);
+          osc.connect(g);
+          g.connect(this.enclosureFilter);
+          osc.start(now);
+          osc.stop(now + 0.95);
+        }, 2800);
+        this.bedTimers.push(tmr);
       }
       return;
     }

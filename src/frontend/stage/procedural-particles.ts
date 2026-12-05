@@ -95,6 +95,12 @@ export function generateAmbientMarkup(effect: AmbientEffect): string {
       return generateCandlelightMarkup();
     case "neon_haze":
       return generateNeonHazeMarkup();
+    case "starfield":
+      return generateStarfieldMarkup();
+    case "dandelion":
+      return generateDandelionMarkup();
+    case "ash_fall":
+      return generateAshFallMarkup();
     case "vignette_dark":
     case "sepia_flashback":
     case "desaturate":
@@ -130,6 +136,10 @@ export function generateCueEffectMarkup(effect: StageEffect, instanceId?: string
       return generateLensFlareMarkup();
     case "shatter":
       return generateShatterMarkup();
+    case "petal_burst":
+      return generatePetalBurstMarkup();
+    case "iris_focus":
+      return generateIrisFocusMarkup();
 
     default:
       return "";
@@ -833,4 +843,83 @@ function generateShatterMarkup(): string {
     "32,34 26,18", "68,30 72,44", "64,74 44,88"
   ].map(pts => `<polyline points="${pts}" fill="none" stroke="rgba(224,247,255,0.88)" stroke-width="0.55" stroke-linecap="round"/>`).join("");
   return `<div class="vn-fx-shatter"><svg class="vn-shatter-web" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${cracks}</svg>${shards.join("")}</div>`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Wave F2 Ambient & One-Shot Visual Effects                                  */
+/* -------------------------------------------------------------------------- */
+
+function generateStarfieldMarkup(): string {
+  const count = 36;
+  const stars: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const dur = pseudo(211, i, 2.4, 5.4);
+    stars.push(`<i class="vn-pt vn-starfield-star${i % 4 === 0 ? " vn-starfield-star--bright" : ""}" style="${vars({
+      left: `${n(strat(210, i, count, 2, 98))}%`,
+      top: `${n(pseudo(212, i, 3, 72))}%`,
+      "--sz": `${n(pseudo(213, i, 2, i % 4 === 0 ? 5.2 : 3.4))}px`,
+      "--o": n(pseudo(214, i, 0.35, 0.92), 2),
+      "--fd": `${n(dur, 2)}s`,
+      "--dl": `${n(-pseudo(215, i, 0, dur), 2)}s`,
+    })}"></i>`);
+  }
+  return `<div class="vn-starfield-glow"></div><div class="vn-fx-layer vn-starfield">${stars.join("")}</div>`;
+}
+
+function generateDandelionMarkup(): string {
+  const count = 24;
+  const seeds: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const dur = pseudo(221, i, 7.5, 13.5);
+    seeds.push(`<i class="vn-pt vn-dandelion-seed" style="${vars({
+      left: `${n(strat(220, i, count, 2, 98))}%`,
+      top: `${n(pseudo(222, i, 8, 92))}%`,
+      "--sz": `${n(pseudo(223, i, 6, 13))}px`,
+      "--dx": `${n(pseudo(224, i, 14, 34))}cqw`,
+      "--dy": `${n(pseudo(225, i, -18, 12))}cqh`,
+      "--o": n(pseudo(226, i, 0.45, 0.92), 2),
+      "--fd": `${n(dur, 2)}s`,
+      "--dl": `${n(-pseudo(227, i, 0, dur), 2)}s`,
+    })}"></i>`);
+  }
+  return `<div class="vn-dandelion-haze"></div><div class="vn-fx-layer vn-dandelion">${seeds.join("")}</div>`;
+}
+
+function generateAshFallMarkup(): string {
+  const count = 36;
+  const flakes: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const dur = pseudo(231, i, 6.2, 11.5);
+    flakes.push(`<i class="vn-pt vn-ash-flake${i % 6 === 0 ? " vn-ash-flake--ember" : ""}" style="${vars({
+      left: `${n(strat(230, i, count, 1, 99))}%`,
+      "--y": `${n(pseudo(232, i, 2, 96))}cqh`,
+      "--sz": `${n(pseudo(233, i, 3.5, 9))}px`,
+      "--dx": `${n(pseudo(234, i, -10, 12))}cqw`,
+      "--o": n(pseudo(235, i, 0.38, 0.86), 2),
+      "--fd": `${n(dur, 2)}s`,
+      "--dl": `${n(-pseudo(236, i, 0, dur), 2)}s`,
+    })}"></i>`);
+  }
+  return `<div class="vn-ash-haze"></div><div class="vn-fx-layer vn-ash-fall">${flakes.join("")}</div>`;
+}
+
+function generatePetalBurstMarkup(): string {
+  const count = 22;
+  const petals: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const angle = ((i + pseudo(240, i, -0.25, 0.25)) / count) * Math.PI * 2;
+    const dist = pseudo(241, i, 18, 46);
+    petals.push(burstParticle(`vn-petal-burst-piece vn-petal-burst--${"abc"[i % 3]}`, {
+      "--tx": `${n(Math.cos(angle) * dist)}cqmin`,
+      "--ty": `${n(Math.sin(angle) * dist * 0.85)}cqmin`,
+      "--sz": `${n(pseudo(242, i, 14, 28))}px`,
+      "--rot": `${Math.round(pseudo(243, i, -220, 220))}deg`,
+      "--dl": `${Math.round(pseudo(244, i, 0, 110))}ms`,
+    }));
+  }
+  return `<div class="vn-burst vn-burst--petals">${petals.join("")}</div>`;
+}
+
+function generateIrisFocusMarkup(): string {
+  return `<div class="vn-fx-iris-focus"><div class="vn-iris-vignette"></div><div class="vn-iris-ring"></div></div>`;
 }

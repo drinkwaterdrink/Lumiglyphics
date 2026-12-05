@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
+  applyTextEffectAnnotations,
   isTextEffectId,
+  normalizeTextEffectAnnotations,
   stripTextEffectTags,
   TEXT_EFFECT_AUTHOR_GUIDE,
   TEXT_EFFECT_CATALOGUE,
@@ -64,5 +66,32 @@ describe("README text effects table", () => {
       expect(section).toContain(`| \`${effect.example}\` | ${effect.label} | ${effect.description} |`);
     }
     for (const line of TEXT_EFFECT_AUTHOR_GUIDE.split("\n")) expect(section).toContain(line);
+  });
+});
+
+describe("sidecar text effect annotations", () => {
+  test("validates verbatim quotes, caps per paragraph, and rejects unknown effects or fabricated quotes", () => {
+    const paragraphs = [{ index: 0, text: 'She hissed, "Get down!" as the frost crept across the glass.' }];
+    const normalized = normalizeTextEffectAnnotations([
+      { paragraphIndex: 0, quote: "Get down!", effect: "shake" },
+      { paragraphIndex: 0, quote: "frost crept", effect: "frost" },
+      { paragraphIndex: 0, quote: "glass", effect: "burn" }, // exceeds 2 per paragraph cap
+      { paragraphIndex: 0, quote: "Get down!", effect: "sparkle" }, // unknown effect
+      { paragraphIndex: 0, quote: "not in text", effect: "dread" }, // hallucinated quote
+    ], paragraphs);
+    expect(normalized).toEqual([
+      { paragraphIndex: 0, quote: "Get down!", effect: "shake" },
+      { paragraphIndex: 0, quote: "frost crept", effect: "frost" },
+    ]);
+    const applied = applyTextEffectAnnotations(paragraphs[0]!.text, normalized);
+    expect(applied).toBe('She hissed, "<shake>Get down!</shake>" as the <frost>frost crept</frost> across the glass.');
+  });
+
+  test("never double-wraps paragraphs that already contain manual text-effect tags", () => {
+    const manual = 'She whispered, "<whisper>stay quiet</whisper>" as the frost crept.';
+    const applied = applyTextEffectAnnotations(manual, [
+      { paragraphIndex: 0, quote: "frost crept", effect: "frost" },
+    ]);
+    expect(applied).toBe(manual);
   });
 });

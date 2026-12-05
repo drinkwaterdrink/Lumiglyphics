@@ -31,6 +31,20 @@ export type ReaderTypographyId = (typeof READER_TYPOGRAPHY_OPTIONS)[number]["id"
 
 export const READER_TYPOGRAPHY_IDS: readonly ReaderTypographyId[] = READER_TYPOGRAPHY_OPTIONS.map((o) => o.id);
 
+export const TYPEWRITER_AUDIO_MODES = [
+  "off",
+  "blip",
+  "click",
+  "pip",
+  "quill",
+  "mechanical",
+  "harp",
+  "terminal",
+  "soft_chime",
+] as const;
+
+export type TypewriterAudioMode = (typeof TYPEWRITER_AUDIO_MODES)[number];
+
 export type ReaderPreferences = {
   adjustableSheetEnabled: boolean;
   layout: "overlay" | "image-first";
@@ -41,7 +55,7 @@ export type ReaderPreferences = {
   typography?: ReaderTypographyId | undefined;
   dialogueStyle?: ReaderDialogueStyle | undefined;
   smartPacing?: boolean | undefined;
-  typewriterAudio?: ("off" | "blip" | "click" | "pip") | undefined;
+  typewriterAudio?: TypewriterAudioMode | undefined;
   typewriterVolume?: number | undefined;
   chapterTitleCards?: boolean | undefined;
   atmosphericLighting?: boolean | undefined;
@@ -98,7 +112,7 @@ export function normalizeReaderPreferences(value: unknown): ReaderPreferences {
     ...(typeof input.typography === "string" && (READER_TYPOGRAPHY_IDS as readonly string[]).includes(input.typography) ? { typography: input.typography as ReaderTypographyId } : {}),
     ...(typeof input.dialogueStyle === "string" && (READER_DIALOGUE_STYLES as readonly string[]).includes(input.dialogueStyle) ? { dialogueStyle: input.dialogueStyle as ReaderDialogueStyle } : {}),
     ...(input.smartPacing !== undefined ? { smartPacing: input.smartPacing === true } : {}),
-    ...(input.typewriterAudio === "off" || input.typewriterAudio === "blip" || input.typewriterAudio === "click" || input.typewriterAudio === "pip" ? { typewriterAudio: input.typewriterAudio } : {}),
+    ...(typeof input.typewriterAudio === "string" && (TYPEWRITER_AUDIO_MODES as readonly string[]).includes(input.typewriterAudio) ? { typewriterAudio: input.typewriterAudio as TypewriterAudioMode } : {}),
     ...(typeof input.typewriterVolume === "number" && Number.isFinite(input.typewriterVolume) ? { typewriterVolume: Math.max(0, Math.min(1, input.typewriterVolume)) } : {}),
     ...(input.chapterTitleCards !== undefined ? { chapterTitleCards: input.chapterTitleCards === true } : {}),
     ...(input.atmosphericLighting !== undefined ? { atmosphericLighting: input.atmosphericLighting === true } : {}),

@@ -335,7 +335,7 @@ export type BackendResponse =
   | { type: "vn_sidecar_status"; chatId: string; messageId: string; swipeId: number; sourceFingerprint: string; revision: number; notice: string; receipt?: import("./shared/sidecar-receipt.js").SidecarReceipt }
   | { type: "vn_chat_lore_cleaned"; chatId: string; requestId: string; removedCharacters: number; removedLocations: number; removedItems: number; removedDocuments: number; removedRegistry: number; summary: string }
   | { type: "vn_text_filter_preview"; chatId: string; requestId: string; summary: string; currentCounts: { prose: number; panels: number; metadata: number; hidden: number }; draftCounts: { prose: number; panels: number; metadata: number; hidden: number }; blocks: Array<{ sourceIndex: number; kind: "prose" | "metadata" | "panel" | "hidden"; reason: string; excerpt: string }>; ruleIssues: string[] }
-  | { type: "vn_turn_lore_patch"; chatId: string; messageId: string; swipeId: number; sourceFingerprint: string; revision: number; presentation?: ReaderPresentation; referenceHistory?: ReferenceHistory; speechDirections?: TurnView["speechDirections"] }
+  | { type: "vn_turn_lore_patch"; chatId: string; messageId: string; swipeId: number; sourceFingerprint: string; revision: number; presentation?: ReaderPresentation; referenceHistory?: ReferenceHistory; speechDirections?: TurnView["speechDirections"]; paragraphTexts?: ReadonlyArray<{ index: number; text: string }> }
   | { type: "vn_turn_snapshot"; chatId: string; messageId: string; swipeId: number; turn: TurnView | null; requestId?: string }
   | {type:'vn_reference_history_invalidated';chatId:string}
   | { type: "vn_asset"; chatId: string; messageId: string; asset: AssetView; sourceFingerprint?: string; swipeId?: number; revision?: number }

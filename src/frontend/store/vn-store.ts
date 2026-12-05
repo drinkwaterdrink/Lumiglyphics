@@ -39,7 +39,9 @@ export type StageEffect =
   | "slash_arc"
   | "shockwave"
   | "lens_flare"
-  | "shatter";
+  | "shatter"
+  | "petal_burst"
+  | "iris_focus";
 
 export type AmbientEffect =
   | "rain"
@@ -64,7 +66,10 @@ export type AmbientEffect =
   | "sepia_flashback"
   | "desaturate"
   | "dream_haze"
-  | "danger_pulse";
+  | "danger_pulse"
+  | "starfield"
+  | "dandelion"
+  | "ash_fall";
 
 export interface VnParagraph {
   id: string;

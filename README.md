@@ -333,6 +333,12 @@ Dialogue can style a few words with an inline tag. Wrap the words and close the 
 | `<whisper>don't tell anyone</whisper>` | Whisper | Small, faint, slightly italic. Secrets, asides. | none |
 | `<shout>STOP!</shout>` | Shout | Large and bold; each letter punches in. Yelling. | letters |
 | `<fade>Remember me...</fade>` | Fade | Letters drift in slowly, then flicker like a ghost. Memories, the uncanny. | letters |
+| `<float>Drifting away...</float>` | Float | Letters drift weightlessly up and down. Zero-gravity, spirits, serenity. | letters |
+| `<burn>Burn it all.</burn>` | Burn | Smoldering ember glow with heat-shimmer flicker. Fire, fury, curses. | letters |
+| `<frost>Frozen solid.</frost>` | Frost | Crystalline icy tint with a brittle shimmer. Winter, cold resolve. | letters |
+| `<sway>Sleep now...</sway>` | Sway | Letters tilt gently side to side like a pendulum. Hypnosis, lullabies. | letters |
+| `<slam>GUILTY.</slam>` | Slam | Heavy letters drop in with forceful weight. Impacts, revelations. | letters |
+| `<dread>Don't look behind you.</dread>` | Dread | Slow ominous breathing shadow and unsettling tension. Horror, foreboding. | whole words |
 
 - Tags are case-insensitive and nest: `<rainbow><wave>la la</wave></rainbow>` gives rainbow letters that also ripple. Markdown works inside (`<shout>**NO**</shout>`).
 - A tag that is never closed, or a stray closing tag, is dropped; it never swallows the rest of the paragraph. Unknown tags (`<sparkle>`) and tags with attributes stay visible as plain text, like other unsupported HTML. Tags inside backticks stay literal.
@@ -344,7 +350,7 @@ Dialogue can style a few words with an inline tag. Wrap the words and close the 
 
   ```text
   Text effects: in dialogue you may wrap a few words in one of these tags to style them in the visual novel:
-  <shake> <tremble> <wave> <bounce> <rainbow> <glow> <pulse> <glitch> <whisper> <shout> <fade>
+  <shake> <tremble> <wave> <bounce> <rainbow> <glow> <pulse> <glitch> <whisper> <shout> <fade> <float> <burn> <frost> <sway> <slam> <dread>
   Examples: "<shake>Get down!</shake>", "<whisper>don't tell anyone</whisper>", "<rainbow><wave>la la la</wave></rainbow>".
   Use them rarely (at most one or two per reply), only for strong moments, wrap only the words that need it, and always close every tag.
   ```

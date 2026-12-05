@@ -745,6 +745,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       void syncImageForParagraph(paragraphIndex);
     },
     onChoice: async (choice: VnChoice) => {
+      audioEngine.playFoley("lock_click", 0.32);
       const raw = choice.value?.trim() ?? "";
       const isNumeric = /^\s*(?:\d+|choice[_-]?\d+|option\s*\d+)\s*$/i.test(raw);
       const submission = (!raw || isNumeric) ? choice.label : raw;
@@ -754,6 +755,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       await handleUserSubmission(content);
     },
     onGameChoice: async (choice) => {
+      audioEngine.playFoley("lock_click", 0.32);
       const activeChatId = chatId();
       const picked = gameBridge?.resolve(activeChatId,choice);
       if (!picked || !gameBridge) {gameBridge?.request(activeChatId);throw new Error("That move changed or isn't available anymore. Refresh the available moves and choose again.");}
@@ -1886,7 +1888,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       audioEngine.setSfxVolume(configRef.current.sfxVolume);
       audioEngine.setAmbientVolume(configRef.current.ambientVolume);
       audioEngine.setBuiltInAudioEnabled(configRef.current.builtInAudioEnabled);
-      if(turn&&active)syncAudioForParagraph(turn,stage.getState().currentParagraphIndex,false);
+      if (turn && active) syncAudioForParagraph(turn, stage.getState().currentParagraphIndex, false);
       speech.setSettings(configRef.current.speech);
       speechDock.setEnabled(configRef.current.speech.enabled);
       syncSpeechDockSetup();
@@ -1942,7 +1944,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       audioEngine.setSfxVolume(configRef.current.sfxVolume);
       audioEngine.setAmbientVolume(configRef.current.ambientVolume);
       audioEngine.setBuiltInAudioEnabled(configRef.current.builtInAudioEnabled);
-      if(turn&&active)syncAudioForParagraph(turn,stage.getState().currentParagraphIndex,false);
+      if (turn && active) syncAudioForParagraph(turn, stage.getState().currentParagraphIndex, false);
       speech.setSettings(configRef.current.speech);
       speechDock.setEnabled(configRef.current.speech.enabled);
       syncSpeechDockSetup();
@@ -2019,8 +2021,15 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
         }
       }
       if (invalidatedReferenceTurn === referenceTurnToken(turn) && message.referenceHistory !== undefined) return;
+      const patchedParagraphs = message.paragraphTexts?.length
+        ? turn.paragraphs.map((p, idx) => {
+            const patch = message.paragraphTexts?.find((entry) => entry.index === idx);
+            return patch ? patch.text : p;
+          })
+        : turn.paragraphs;
       turn = {
         ...turn,
+        paragraphs: patchedParagraphs,
         ...(message.presentation !== undefined ? { presentation: message.presentation } : {}),
         ...(message.referenceHistory !== undefined ? { referenceHistory: message.referenceHistory } : {}),
       };
@@ -2028,6 +2037,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       stage.patchTurnLore({
         presentation: message.presentation,
         referenceHistory: message.referenceHistory,
+        paragraphTexts: message.paragraphTexts,
       });
       refreshStoryLore();
       return;

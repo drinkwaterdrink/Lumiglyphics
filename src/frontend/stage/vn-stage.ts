@@ -1634,7 +1634,21 @@ export class VnStage {
   }
   stopPreparationPreview():void{this.preparationPreview.stopped();}
   setReferenceHistory(history:ReferenceHistory|undefined):void{this.dossiers.setHistory(history);}
-  patchTurnLore(patch:{presentation?:TurnView["presentation"]|undefined;referenceHistory?:ReferenceHistory|undefined}):void{
+  patchTurnLore(patch:{presentation?:TurnView["presentation"]|undefined;referenceHistory?:ReferenceHistory|undefined;paragraphTexts?:ReadonlyArray<{index:number;text:string}>|undefined}):void{
+    let currentParagraphChanged = false;
+    if (patch.paragraphTexts?.length) {
+      let anyChanged = false;
+      const nextParagraphs = this.state.paragraphs.map((existing, idx) => {
+        const entry = patch.paragraphTexts?.find((item) => item.index === idx);
+        if (!entry || existing.text === entry.text) return existing;
+        anyChanged = true;
+        if (idx === this.state.currentParagraphIndex) currentParagraphChanged = true;
+        return { ...existing, text: entry.text };
+      });
+      if (anyChanged) {
+        this.state = { ...this.state, paragraphs: nextParagraphs };
+      }
+    }
     const paragraphs=this.state.paragraphs.map(p=>p.text);
     this.dossiers.patchLore(patch.presentation,paragraphs,patch.referenceHistory);
     this.renderSceneHud();
@@ -1643,6 +1657,15 @@ export class VnStage {
     if (sceneSpan && activePlace) {
       sceneSpan.textContent = activePlace.trim();
       sceneSpan.title = sceneSpan.textContent;
+    }
+    if (currentParagraphChanged && !this.isTyping && !this.isReadingUserParagraph()) {
+      const rewinding = this.isRewinding;
+      this.isRewinding = true;
+      try {
+        this.renderDialogueContent();
+      } finally {
+        this.isRewinding = rewinding;
+      }
     }
   }
 
@@ -1952,6 +1975,12 @@ export class VnStage {
         break;
       case "shatter":
         this.triggerFxBurst("shatter", 680);
+        break;
+      case "petal_burst":
+        this.triggerFxBurst("petal_burst", 860);
+        break;
+      case "iris_focus":
+        this.triggerFxBurst("iris_focus", 740);
         break;
     }
   }

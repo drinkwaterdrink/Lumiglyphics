@@ -245,7 +245,7 @@ try {
       waveAnims: (wave.getAnimations() as CSSAnimation[]).map((a) => a.animationName),
     };
   });
-  assert.equal(card.ids.length, 11, "card shows every catalogue effect");
+  assert.equal(card.ids.length, 17, "card shows every catalogue effect");
   assert.ok(card.ids.every(Boolean), "every card example renders an effect span");
   assert.ok(card.waveAnims.includes("vn-tfx-wave"), "the CSS works outside the stage root");
   await page.screenshot({ path: ".cache/text-effects/card.png" });

@@ -731,7 +731,13 @@ var TEXT_EFFECT_IDS = [
   "glitch",
   "whisper",
   "shout",
-  "fade"
+  "fade",
+  "float",
+  "burn",
+  "frost",
+  "sway",
+  "slam",
+  "dread"
 ];
 var TEXT_EFFECT_CATALOGUE = [
   { id: "shake", label: "Shake", description: "Letters jolt hard and fast. Shouts, impacts, fear.", example: "<shake>Get down!</shake>", perLetter: true, motion: true },
@@ -744,7 +750,13 @@ var TEXT_EFFECT_CATALOGUE = [
   { id: "glitch", label: "Glitch", description: "Colour split with sudden digital tearing. Machines, corruption.", example: "<glitch>SYSTEM ERROR</glitch>", perLetter: true, motion: true },
   { id: "whisper", label: "Whisper", description: "Small, faint, slightly italic. Secrets, asides.", example: "<whisper>don't tell anyone</whisper>", perLetter: false, motion: false },
   { id: "shout", label: "Shout", description: "Large and bold; each letter punches in. Yelling.", example: "<shout>STOP!</shout>", perLetter: true, motion: true },
-  { id: "fade", label: "Fade", description: "Letters drift in slowly, then flicker like a ghost. Memories, the uncanny.", example: "<fade>Remember me...</fade>", perLetter: true, motion: true }
+  { id: "fade", label: "Fade", description: "Letters drift in slowly, then flicker like a ghost. Memories, the uncanny.", example: "<fade>Remember me...</fade>", perLetter: true, motion: true },
+  { id: "float", label: "Float", description: "Letters drift weightlessly up and down. Zero-gravity, spirits, serenity.", example: "<float>Drifting away...</float>", perLetter: true, motion: true },
+  { id: "burn", label: "Burn", description: "Smoldering ember glow with heat-shimmer flicker. Fire, fury, curses.", example: "<burn>Burn it all.</burn>", perLetter: true, motion: true },
+  { id: "frost", label: "Frost", description: "Crystalline icy tint with a brittle shimmer. Winter, cold resolve.", example: "<frost>Frozen solid.</frost>", perLetter: true, motion: true },
+  { id: "sway", label: "Sway", description: "Letters tilt gently side to side like a pendulum. Hypnosis, lullabies.", example: "<sway>Sleep now...</sway>", perLetter: true, motion: true },
+  { id: "slam", label: "Slam", description: "Heavy letters drop in with forceful weight. Impacts, revelations.", example: "<slam>GUILTY.</slam>", perLetter: true, motion: true },
+  { id: "dread", label: "Dread", description: "Slow ominous breathing shadow and unsettling tension. Horror, foreboding.", example: "<dread>Don't look behind you.</dread>", perLetter: false, motion: true }
 ];
 var TEXT_EFFECT_AUTHOR_GUIDE = [
   "Text effects: in dialogue you may wrap a few words in one of these tags to style them in the visual novel:",
@@ -19749,7 +19761,10 @@ var OUTDOOR_WEATHER_AMBIENTS = new Set([
   "sakura",
   "shooting_stars",
   "sandstorm",
-  "aurora"
+  "aurora",
+  "starfield",
+  "dandelion",
+  "ash_fall"
 ]);
 
 // src/frontend/stage/resume-card.ts
@@ -29913,7 +29928,10 @@ var AmbientEffectSchema = exports_external.enum([
   "sepia_flashback",
   "desaturate",
   "dream_haze",
-  "danger_pulse"
+  "danger_pulse",
+  "starfield",
+  "dandelion",
+  "ash_fall"
 ]);
 var SceneStateSchema = exports_external.object({
   sceneId: IdentifierSchema,
@@ -29977,7 +29995,9 @@ var StageEffectSchema = exports_external.enum([
   "slash_arc",
   "shockwave",
   "lens_flare",
-  "shatter"
+  "shatter",
+  "petal_burst",
+  "iris_focus"
 ]);
 var PlannerShotHintSchema = exports_external.object({
   intent: ShotIntentSchema.optional(),
@@ -37922,7 +37942,12 @@ var SPLIT_TEXT_EFFECTS = new Set([
   "pulse",
   "glitch",
   "shout",
-  "fade"
+  "fade",
+  "float",
+  "burn",
+  "frost",
+  "sway",
+  "slam"
 ]);
 var MAX_TEXT_EFFECT_LETTERS_PER_SPAN = 240;
 var MAX_TEXT_EFFECT_LETTERS_PER_CALL = 2400;
@@ -38310,6 +38335,17 @@ var READER_TYPOGRAPHY_OPTIONS = [
   { id: "accessible", label: "Accessible Sans", sample: "The lantern flickered in the rain.", fontFamily: "-apple-system, BlinkMacSystemFont, Arial, sans-serif" }
 ];
 var READER_TYPOGRAPHY_IDS = READER_TYPOGRAPHY_OPTIONS.map((o) => o.id);
+var TYPEWRITER_AUDIO_MODES = [
+  "off",
+  "blip",
+  "click",
+  "pip",
+  "quill",
+  "mechanical",
+  "harp",
+  "terminal",
+  "soft_chime"
+];
 var DEFAULT_READER_PREFERENCES = {
   adjustableSheetEnabled: false,
   layout: "overlay",
@@ -38349,7 +38385,7 @@ function normalizeReaderPreferences(value) {
     ...typeof input2.typography === "string" && READER_TYPOGRAPHY_IDS.includes(input2.typography) ? { typography: input2.typography } : {},
     ...typeof input2.dialogueStyle === "string" && READER_DIALOGUE_STYLES.includes(input2.dialogueStyle) ? { dialogueStyle: input2.dialogueStyle } : {},
     ...input2.smartPacing !== undefined ? { smartPacing: input2.smartPacing === true } : {},
-    ...input2.typewriterAudio === "off" || input2.typewriterAudio === "blip" || input2.typewriterAudio === "click" || input2.typewriterAudio === "pip" ? { typewriterAudio: input2.typewriterAudio } : {},
+    ...typeof input2.typewriterAudio === "string" && TYPEWRITER_AUDIO_MODES.includes(input2.typewriterAudio) ? { typewriterAudio: input2.typewriterAudio } : {},
     ...typeof input2.typewriterVolume === "number" && Number.isFinite(input2.typewriterVolume) ? { typewriterVolume: Math.max(0, Math.min(1, input2.typewriterVolume)) } : {},
     ...input2.chapterTitleCards !== undefined ? { chapterTitleCards: input2.chapterTitleCards === true } : {},
     ...input2.atmosphericLighting !== undefined ? { atmosphericLighting: input2.atmosphericLighting === true } : {},
@@ -38759,6 +38795,9 @@ class TypewriterAudioSynthesizer {
   getMode() {
     return this.mode;
   }
+  jitter(base, spread = 0.05) {
+    return base * (1 + (Math.random() * 2 - 1) * spread);
+  }
   initContext() {
     if (this.ctx)
       return this.ctx;
@@ -38773,6 +38812,18 @@ class TypewriterAudioSynthesizer {
       this.ctx = null;
     }
     return this.ctx;
+  }
+  ensureNoiseBuffer(ctx) {
+    if (!this.clickNoiseBuffer || this.clickNoiseBuffer.sampleRate !== ctx.sampleRate) {
+      const bufferSize = Math.floor(ctx.sampleRate * 0.018);
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0;i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.32));
+      }
+      this.clickNoiseBuffer = buffer;
+    }
+    return this.clickNoiseBuffer;
   }
   play() {
     if (this.mode === "off" || this.volume <= 0)
@@ -38795,6 +38846,21 @@ class TypewriterAudioSynthesizer {
         case "pip":
           this.playPip(ctx);
           break;
+        case "quill":
+          this.playQuill(ctx);
+          break;
+        case "mechanical":
+          this.playMechanical(ctx);
+          break;
+        case "harp":
+          this.playHarp(ctx);
+          break;
+        case "terminal":
+          this.playTerminal(ctx);
+          break;
+        case "soft_chime":
+          this.playSoftChime(ctx);
+          break;
         case "blip":
         default:
           this.playBlip(ctx);
@@ -38807,8 +38873,8 @@ class TypewriterAudioSynthesizer {
     const gain = ctx.createGain();
     const t = ctx.currentTime;
     osc.type = "sine";
-    osc.frequency.setValueAtTime(680, t);
-    osc.frequency.exponentialRampToValueAtTime(540, t + 0.025);
+    osc.frequency.setValueAtTime(this.jitter(680, 0.04), t);
+    osc.frequency.exponentialRampToValueAtTime(this.jitter(540, 0.04), t + 0.025);
     const masterVol = this.volume * 0.15;
     gain.gain.setValueAtTime(masterVol, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.026);
@@ -38818,20 +38884,11 @@ class TypewriterAudioSynthesizer {
     osc.stop(t + 0.028);
   }
   playClick(ctx) {
-    if (!this.clickNoiseBuffer || this.clickNoiseBuffer.sampleRate !== ctx.sampleRate) {
-      const bufferSize = Math.floor(ctx.sampleRate * 0.012);
-      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0;i < bufferSize; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.3));
-      }
-      this.clickNoiseBuffer = buffer;
-    }
     const noise = ctx.createBufferSource();
-    noise.buffer = this.clickNoiseBuffer;
+    noise.buffer = this.ensureNoiseBuffer(ctx);
     const filter = ctx.createBiquadFilter();
     filter.type = "bandpass";
-    filter.frequency.value = 1600;
+    filter.frequency.value = this.jitter(1600, 0.06);
     filter.Q.value = 2.5;
     const gain = ctx.createGain();
     const t = ctx.currentTime;
@@ -38847,8 +38904,8 @@ class TypewriterAudioSynthesizer {
     const gain = ctx.createGain();
     const t = ctx.currentTime;
     osc.type = "triangle";
-    osc.frequency.setValueAtTime(1150, t);
-    osc.frequency.exponentialRampToValueAtTime(920, t + 0.02);
+    osc.frequency.setValueAtTime(this.jitter(1150, 0.04), t);
+    osc.frequency.exponentialRampToValueAtTime(this.jitter(920, 0.04), t + 0.02);
     const masterVol = this.volume * 0.12;
     gain.gain.setValueAtTime(masterVol, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.022);
@@ -38856,6 +38913,97 @@ class TypewriterAudioSynthesizer {
     gain.connect(ctx.destination);
     osc.start(t);
     osc.stop(t + 0.024);
+  }
+  playQuill(ctx) {
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.ensureNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = this.jitter(3100, 0.08);
+    filter.Q.value = 3.2;
+    const gain = ctx.createGain();
+    const t = ctx.currentTime;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(this.volume * 0.16, t + 0.003);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.018);
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(t);
+  }
+  playMechanical(ctx) {
+    const t = ctx.currentTime;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.ensureNoiseBuffer(ctx);
+    const hp = ctx.createBiquadFilter();
+    hp.type = "bandpass";
+    hp.frequency.value = this.jitter(2250, 0.06);
+    hp.Q.value = 2;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(this.volume * 0.24, t);
+    ng.gain.exponentialRampToValueAtTime(0.001, t + 0.014);
+    noise.connect(hp);
+    hp.connect(ng);
+    ng.connect(ctx.destination);
+    noise.start(t);
+    const osc = ctx.createOscillator();
+    const og = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(this.jitter(195, 0.06), t);
+    osc.frequency.exponentialRampToValueAtTime(82, t + 0.02);
+    og.gain.setValueAtTime(this.volume * 0.14, t);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 0.022);
+    osc.connect(og);
+    og.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.024);
+  }
+  playHarp(ctx) {
+    const scale = [523.25, 587.33, 659.25, 783.99, 880];
+    const freq = this.jitter(scale[Math.floor(Math.random() * scale.length)], 0.015);
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, t);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(this.volume * 0.11, t + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.068);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.072);
+  }
+  playTerminal(ctx) {
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const lp = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = "square";
+    osc.frequency.setValueAtTime(this.jitter(840, 0.05), t);
+    lp.type = "lowpass";
+    lp.frequency.value = 1900;
+    gain.gain.setValueAtTime(this.volume * 0.08, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.016);
+    osc.connect(lp);
+    lp.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.018);
+  }
+  playSoftChime(ctx) {
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(this.jitter(1480, 0.04), t);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(this.volume * 0.09, t + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.06);
   }
   destroy() {
     this.clickNoiseBuffer = null;
@@ -41047,6 +41195,129 @@ var VN_EFFECTS_CSS = `
   opacity: 0.34;
 }
 
+/* Wave F2 Ambient & One-Shot Visual Effects */
+@keyframes vn-starfield-twinkle {
+  0%, 100% { opacity: 0.28; transform: scale(0.85); }
+  50% { opacity: var(--o, 0.9); transform: scale(1.22); }
+}
+.vn-starfield-glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 90% 55% at 50% 0%, rgba(99, 102, 241, 0.14), transparent 70%);
+  pointer-events: none;
+}
+.vn-starfield-star {
+  position: absolute;
+  width: var(--sz, 3px);
+  height: var(--sz, 3px);
+  border-radius: 50%;
+  background: #f8fafc;
+  box-shadow: 0 0 8px rgba(186, 230, 253, 0.82);
+  animation: vn-starfield-twinkle var(--fd, 3.6s) ease-in-out var(--dl, 0s) infinite;
+}
+.vn-starfield-star--bright {
+  background: #e0f2fe;
+  box-shadow: 0 0 12px rgba(125, 211, 252, 0.95);
+}
+
+@keyframes vn-dandelion-drift {
+  0% { transform: translate3d(0, 0, 0) rotate(-8deg); opacity: 0; }
+  14% { opacity: var(--o, 0.8); }
+  86% { opacity: var(--o, 0.72); }
+  100% { transform: translate3d(var(--dx, 24cqw), var(--dy, -10cqh), 0) rotate(24deg); opacity: 0; }
+}
+.vn-dandelion-haze {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 80% 70% at 75% 20%, rgba(254, 249, 195, 0.12), transparent 68%);
+  pointer-events: none;
+}
+.vn-dandelion-seed {
+  position: absolute;
+  width: var(--sz, 9px);
+  height: var(--sz, 9px);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 253, 240, 0.96) 0%, rgba(254, 240, 138, 0.52) 48%, transparent 74%);
+  animation: vn-dandelion-drift var(--fd, 10s) linear var(--dl, 0s) infinite;
+}
+
+@keyframes vn-ash-fall-drift {
+  0% { transform: translate3d(0, -10cqh, 0) rotate(0deg); opacity: 0; }
+  12% { opacity: var(--o, 0.75); }
+  88% { opacity: var(--o, 0.65); }
+  100% { transform: translate3d(var(--dx, 6cqw), 108cqh, 0) rotate(210deg); opacity: 0; }
+}
+.vn-ash-haze {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(30, 27, 26, 0.18) 0%, transparent 45%, rgba(120, 53, 15, 0.14) 100%);
+  pointer-events: none;
+}
+.vn-ash-flake {
+  position: absolute;
+  top: 0;
+  width: var(--sz, 6px);
+  height: calc(var(--sz, 6px) * 0.62);
+  border-radius: 40% 60% 55% 45%;
+  background: rgba(214, 211, 209, 0.78);
+  animation: vn-ash-fall-drift var(--fd, 8.5s) linear var(--dl, 0s) infinite;
+}
+.vn-ash-flake--ember {
+  background: rgba(251, 146, 60, 0.9);
+  box-shadow: 0 0 8px rgba(249, 115, 22, 0.75);
+}
+
+@keyframes vn-petal-burst-fly {
+  0% { transform: translate3d(-50%, -50%, 0) scale(0.35) rotate(0deg); opacity: 0; }
+  18% { opacity: 0.96; }
+  100% { transform: translate3d(calc(-50% + var(--tx, 20cqmin)), calc(-50% + var(--ty, 20cqmin)), 0) scale(1.05) rotate(var(--rot, 160deg)); opacity: 0; }
+}
+.vn-petal-burst-piece {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  width: var(--sz, 20px);
+  height: calc(var(--sz, 20px) * 0.65);
+  border-radius: 75% 25% 75% 25%;
+  background: linear-gradient(135deg, #ffe4ec 0%, #f9a8d4 65%, #f472b6 100%);
+  animation: vn-petal-burst-fly 820ms cubic-bezier(0.16, 1, 0.3, 1) var(--dl, 0ms) both;
+}
+.vn-petal-burst--b { background: linear-gradient(135deg, #fff1f5 0%, #fbcfe8 70%, #f9a8d4 100%); }
+.vn-petal-burst--c { background: linear-gradient(135deg, #fde68a 0%, #fda4af 70%, #fb7185 100%); }
+
+@keyframes vn-iris-vignette-pulse {
+  0% { opacity: 0; transform: scale(1.18); }
+  28% { opacity: 0.92; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.08); }
+}
+@keyframes vn-iris-ring-pulse {
+  0% { opacity: 0; transform: translate3d(-50%, -50%, 0) scale(1.35); }
+  30% { opacity: 0.85; transform: translate3d(-50%, -50%, 0) scale(0.95); }
+  100% { opacity: 0; transform: translate3d(-50%, -50%, 0) scale(0.72); }
+}
+.vn-fx-iris-focus {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.vn-iris-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 45%, transparent 30%, rgba(4, 6, 14, 0.56) 72%, rgba(2, 4, 10, 0.88) 100%);
+  animation: vn-iris-vignette-pulse 720ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.vn-iris-ring {
+  position: absolute;
+  left: 50%;
+  top: 45%;
+  width: 52vmin;
+  height: 52vmin;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 0 24px rgba(186, 230, 253, 0.45);
+  animation: vn-iris-ring-pulse 720ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 `;
 
 // src/frontend/stage/procedural-particles.ts
@@ -41108,6 +41379,12 @@ function generateAmbientMarkup(effect) {
       return generateCandlelightMarkup();
     case "neon_haze":
       return generateNeonHazeMarkup();
+    case "starfield":
+      return generateStarfieldMarkup();
+    case "dandelion":
+      return generateDandelionMarkup();
+    case "ash_fall":
+      return generateAshFallMarkup();
     case "vignette_dark":
     case "sepia_flashback":
     case "desaturate":
@@ -41140,6 +41417,10 @@ function generateCueEffectMarkup(effect, instanceId) {
       return generateLensFlareMarkup();
     case "shatter":
       return generateShatterMarkup();
+    case "petal_burst":
+      return generatePetalBurstMarkup();
+    case "iris_focus":
+      return generateIrisFocusMarkup();
     default:
       return "";
   }
@@ -41704,6 +41985,76 @@ function generateShatterMarkup() {
     "64,74 44,88"
   ].map((pts) => `<polyline points="${pts}" fill="none" stroke="rgba(224,247,255,0.88)" stroke-width="0.55" stroke-linecap="round"/>`).join("");
   return `<div class="vn-fx-shatter"><svg class="vn-shatter-web" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${cracks}</svg>${shards.join("")}</div>`;
+}
+function generateStarfieldMarkup() {
+  const count = 36;
+  const stars = [];
+  for (let i = 0;i < count; i++) {
+    const dur = pseudo(211, i, 2.4, 5.4);
+    stars.push(`<i class="vn-pt vn-starfield-star${i % 4 === 0 ? " vn-starfield-star--bright" : ""}" style="${vars({
+      left: `${n(strat(210, i, count, 2, 98))}%`,
+      top: `${n(pseudo(212, i, 3, 72))}%`,
+      "--sz": `${n(pseudo(213, i, 2, i % 4 === 0 ? 5.2 : 3.4))}px`,
+      "--o": n(pseudo(214, i, 0.35, 0.92), 2),
+      "--fd": `${n(dur, 2)}s`,
+      "--dl": `${n(-pseudo(215, i, 0, dur), 2)}s`
+    })}"></i>`);
+  }
+  return `<div class="vn-starfield-glow"></div><div class="vn-fx-layer vn-starfield">${stars.join("")}</div>`;
+}
+function generateDandelionMarkup() {
+  const count = 24;
+  const seeds = [];
+  for (let i = 0;i < count; i++) {
+    const dur = pseudo(221, i, 7.5, 13.5);
+    seeds.push(`<i class="vn-pt vn-dandelion-seed" style="${vars({
+      left: `${n(strat(220, i, count, 2, 98))}%`,
+      top: `${n(pseudo(222, i, 8, 92))}%`,
+      "--sz": `${n(pseudo(223, i, 6, 13))}px`,
+      "--dx": `${n(pseudo(224, i, 14, 34))}cqw`,
+      "--dy": `${n(pseudo(225, i, -18, 12))}cqh`,
+      "--o": n(pseudo(226, i, 0.45, 0.92), 2),
+      "--fd": `${n(dur, 2)}s`,
+      "--dl": `${n(-pseudo(227, i, 0, dur), 2)}s`
+    })}"></i>`);
+  }
+  return `<div class="vn-dandelion-haze"></div><div class="vn-fx-layer vn-dandelion">${seeds.join("")}</div>`;
+}
+function generateAshFallMarkup() {
+  const count = 36;
+  const flakes = [];
+  for (let i = 0;i < count; i++) {
+    const dur = pseudo(231, i, 6.2, 11.5);
+    flakes.push(`<i class="vn-pt vn-ash-flake${i % 6 === 0 ? " vn-ash-flake--ember" : ""}" style="${vars({
+      left: `${n(strat(230, i, count, 1, 99))}%`,
+      "--y": `${n(pseudo(232, i, 2, 96))}cqh`,
+      "--sz": `${n(pseudo(233, i, 3.5, 9))}px`,
+      "--dx": `${n(pseudo(234, i, -10, 12))}cqw`,
+      "--o": n(pseudo(235, i, 0.38, 0.86), 2),
+      "--fd": `${n(dur, 2)}s`,
+      "--dl": `${n(-pseudo(236, i, 0, dur), 2)}s`
+    })}"></i>`);
+  }
+  return `<div class="vn-ash-haze"></div><div class="vn-fx-layer vn-ash-fall">${flakes.join("")}</div>`;
+}
+function generatePetalBurstMarkup() {
+  const count = 22;
+  const petals = [];
+  for (let i = 0;i < count; i++) {
+    const angle = (i + pseudo(240, i, -0.25, 0.25)) / count * Math.PI * 2;
+    const dist = pseudo(241, i, 18, 46);
+    petals.push(burstParticle(`vn-petal-burst-piece vn-petal-burst--${"abc"[i % 3]}`, {
+      "--tx": `${n(Math.cos(angle) * dist)}cqmin`,
+      "--ty": `${n(Math.sin(angle) * dist * 0.85)}cqmin`,
+      "--sz": `${n(pseudo(242, i, 14, 28))}px`,
+      "--rot": `${Math.round(pseudo(243, i, -220, 220))}deg`,
+      "--dl": `${Math.round(pseudo(244, i, 0, 110))}ms`
+    }));
+  }
+  return `<div class="vn-burst vn-burst--petals">${petals.join("")}</div>`;
+}
+function generateIrisFocusMarkup() {
+  return `<div class="vn-fx-iris-focus"><div class="vn-iris-vignette"></div><div class="vn-iris-ring"></div></div>`;
 }
 
 // src/frontend/stage/rpg-hud.ts
@@ -42703,10 +43054,111 @@ var VN_TEXT_EFFECTS_CSS = `
   50% { opacity: 0.62; }
 }
 
+/* ---- float: weightless ethereal drift ----------------------------------- */
+[data-vn-text-fx="float"] {
+  --vn-tfx-move: var(--vn-tfx-gate-motion, vn-tfx-float);
+  --vn-tfx-move-dur: 2.8s;
+  --vn-tfx-move-lag: 120ms;
+  --vn-tfx-move-ease: ease-in-out;
+}
+@keyframes vn-tfx-float {
+  0%, 100% { translate: 0 calc(var(--vn-tfx-amp) * 0.04em); }
+  50% { translate: 0 calc(var(--vn-tfx-amp) * -0.26em); }
+}
+
+/* ---- burn: smoldering ember glow and heat shimmer ----------------------- */
+[data-vn-text-fx="burn"] {
+  --vn-tfx-burn-a: var(--vn-text-fx-burn-a, #ff7a33);
+  --vn-tfx-burn-b: var(--vn-text-fx-burn-b, #ffd166);
+  color: color-mix(in oklab, var(--vn-tfx-burn-a) 72%, currentColor);
+  filter: drop-shadow(0 0 0.18em color-mix(in srgb, var(--vn-tfx-burn-a) 75%, transparent));
+  --vn-tfx-move: var(--vn-tfx-gate-motion, vn-tfx-burn-rise);
+  --vn-tfx-move-dur: 1.35s;
+  --vn-tfx-move-lag: 85ms;
+  --vn-tfx-move-ease: ease-in-out;
+  --vn-tfx-tint: var(--vn-tfx-gate-color, vn-tfx-burn-tint);
+  --vn-tfx-tint-dur: 1.5s;
+  --vn-tfx-tint-lag: 110ms;
+}
+@keyframes vn-tfx-burn-rise {
+  0%, 100% { translate: 0 0; }
+  35% { translate: calc(var(--vn-tfx-amp) * 0.02em) calc(var(--vn-tfx-amp) * -0.07em); }
+  70% { translate: calc(var(--vn-tfx-amp) * -0.02em) calc(var(--vn-tfx-amp) * -0.03em); }
+}
+@keyframes vn-tfx-burn-tint {
+  0%, 100% { color: color-mix(in oklab, var(--vn-tfx-burn-a) 76%, currentColor); }
+  50% { color: color-mix(in oklab, var(--vn-tfx-burn-b) 84%, currentColor); }
+}
+
+/* ---- frost: crystalline icy shimmer ------------------------------------- */
+[data-vn-text-fx="frost"] {
+  --vn-tfx-frost-a: var(--vn-text-fx-frost-a, #7dd3fc);
+  --vn-tfx-frost-b: var(--vn-text-fx-frost-b, #e0f2fe);
+  color: color-mix(in oklab, var(--vn-tfx-frost-a) 72%, currentColor);
+  filter: drop-shadow(0 0 0.18em color-mix(in srgb, var(--vn-tfx-frost-a) 68%, transparent));
+  --vn-tfx-tint: var(--vn-tfx-gate-color, vn-tfx-frost-shimmer);
+  --vn-tfx-tint-dur: 2.2s;
+  --vn-tfx-tint-lag: 130ms;
+  --vn-tfx-flicker: var(--vn-tfx-gate-motion, vn-tfx-frost-glint);
+  --vn-tfx-flicker-dur: 2.6s;
+  --vn-tfx-flicker-lag: 95ms;
+}
+@keyframes vn-tfx-frost-shimmer {
+  0%, 100% { color: color-mix(in oklab, var(--vn-tfx-frost-a) 76%, currentColor); }
+  50% { color: color-mix(in oklab, var(--vn-tfx-frost-b) 86%, currentColor); }
+}
+@keyframes vn-tfx-frost-glint {
+  0%, 100% { opacity: 0.9; }
+  45% { opacity: 1; }
+  75% { opacity: 0.76; }
+}
+
+/* ---- sway: gentle pendulum tilt ----------------------------------------- */
+[data-vn-text-fx="sway"] {
+  --vn-tfx-move: var(--vn-tfx-gate-motion, vn-tfx-sway);
+  --vn-tfx-move-dur: 2.4s;
+  --vn-tfx-move-lag: 110ms;
+  --vn-tfx-move-ease: ease-in-out;
+}
+@keyframes vn-tfx-sway {
+  0%, 100% { rotate: calc(var(--vn-tfx-amp) * -5deg); }
+  50% { rotate: calc(var(--vn-tfx-amp) * 5deg); }
+}
+
+/* ---- slam: heavy weight drop entrance ----------------------------------- */
+[data-vn-text-fx="slam"] {
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  --vn-tfx-enter: var(--vn-tfx-gate-motion, vn-tfx-slam-in);
+  --vn-tfx-enter-dur: 0.34s;
+  --vn-tfx-enter-ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes vn-tfx-slam-in {
+  0% { opacity: 0; translate: 0 calc(var(--vn-tfx-amp) * -0.65em); scale: 1.25 1.35; }
+  65% { opacity: 1; translate: 0 calc(var(--vn-tfx-amp) * 0.06em); scale: 1.06 0.92; }
+  100% { opacity: 1; translate: 0 0; scale: 1 1; }
+}
+
+/* ---- dread: slow ominous breathing shadow ------------------------------- */
+[data-vn-text-fx="dread"] {
+  --vn-tfx-dread-ink: var(--vn-text-fx-dread-ink, #c084fc);
+  letter-spacing: 0.04em;
+  filter: drop-shadow(0 0 0.24em color-mix(in srgb, var(--vn-tfx-dread-ink) 55%, #000000));
+  animation: var(--vn-tfx-gate-motion, vn-tfx-dread) calc(3.4s / var(--vn-tfx-speed, 1)) ease-in-out infinite;
+  animation-play-state: var(--vn-tfx-play, running);
+}
+@keyframes vn-tfx-dread {
+  0%, 100% { opacity: 0.94; filter: drop-shadow(0 0 0.2em color-mix(in srgb, var(--vn-tfx-dread-ink) 45%, #000000)); }
+  50% { opacity: 0.72; filter: drop-shadow(0 0 0.45em color-mix(in srgb, var(--vn-tfx-dread-ink) 80%, #000000)); }
+}
+
 /* ---- light presets ------------------------------------------------------
    Dark ink on paper: deeper rainbow, a warm amber glow that keeps dark text,
    and a softer colour split. */
-[data-vn-preset="paper-novel"] {
+[data-vn-preset="paper-novel"],
+[data-vn-preset="sumi-scroll"],
+[data-vn-preset="botanical-herbarium"],
+[data-vn-preset="literature-club"] {
   --vn-text-fx-rainbow-mix: 90%;
   --vn-text-fx-rainbow-1: #c21f3c;
   --vn-text-fx-rainbow-2: #b04a00;
@@ -42719,6 +43171,11 @@ var VN_TEXT_EFFECTS_CSS = `
   --vn-text-fx-glow-ink: 88%;
   --vn-text-fx-split-a: rgba(214, 0, 72, 0.55);
   --vn-text-fx-split-b: rgba(0, 150, 200, 0.55);
+  --vn-text-fx-burn-a: #b8320a;
+  --vn-text-fx-burn-b: #9a5b00;
+  --vn-text-fx-frost-a: #0369a1;
+  --vn-text-fx-frost-b: #0284c7;
+  --vn-text-fx-dread-ink: #6b21a8;
 }
 
 /* ---- off: effect spans read as plain text --------------------------------
@@ -47142,7 +47599,9 @@ var STAGE_EFFECT_IDS = new Set([
   "slash_arc",
   "shockwave",
   "lens_flare",
-  "shatter"
+  "shatter",
+  "petal_burst",
+  "iris_focus"
 ]);
 var AMBIENT_EFFECT_IDS = new Set([
   "rain",
@@ -47167,7 +47626,10 @@ var AMBIENT_EFFECT_IDS = new Set([
   "sepia_flashback",
   "desaturate",
   "dream_haze",
-  "danger_pulse"
+  "danger_pulse",
+  "starfield",
+  "dandelion",
+  "ash_fall"
 ]);
 function isStageEffect(value) {
   return typeof value === "string" && STAGE_EFFECT_IDS.has(value);
@@ -48959,6 +49421,22 @@ class VnStage {
     this.dossiers.setHistory(history);
   }
   patchTurnLore(patch) {
+    let currentParagraphChanged = false;
+    if (patch.paragraphTexts?.length) {
+      let anyChanged = false;
+      const nextParagraphs = this.state.paragraphs.map((existing, idx) => {
+        const entry = patch.paragraphTexts?.find((item) => item.index === idx);
+        if (!entry || existing.text === entry.text)
+          return existing;
+        anyChanged = true;
+        if (idx === this.state.currentParagraphIndex)
+          currentParagraphChanged = true;
+        return { ...existing, text: entry.text };
+      });
+      if (anyChanged) {
+        this.state = { ...this.state, paragraphs: nextParagraphs };
+      }
+    }
     const paragraphs = this.state.paragraphs.map((p) => p.text);
     this.dossiers.patchLore(patch.presentation, paragraphs, patch.referenceHistory);
     this.renderSceneHud();
@@ -48967,6 +49445,15 @@ class VnStage {
     if (sceneSpan && activePlace) {
       sceneSpan.textContent = activePlace.trim();
       sceneSpan.title = sceneSpan.textContent;
+    }
+    if (currentParagraphChanged && !this.isTyping && !this.isReadingUserParagraph()) {
+      const rewinding = this.isRewinding;
+      this.isRewinding = true;
+      try {
+        this.renderDialogueContent();
+      } finally {
+        this.isRewinding = rewinding;
+      }
     }
   }
   syncComposeUi() {
@@ -49265,6 +49752,12 @@ class VnStage {
         break;
       case "shatter":
         this.triggerFxBurst("shatter", 680);
+        break;
+      case "petal_burst":
+        this.triggerFxBurst("petal_burst", 860);
+        break;
+      case "iris_focus":
+        this.triggerFxBurst("iris_focus", 740);
         break;
     }
   }
@@ -51431,7 +51924,13 @@ var BUILTIN_AMBIENT_AUDITION_LIST = [
   { id: "wind_chimes", label: "\uD83C\uDF90 Wind Chimes" },
   { id: "cathedral", label: "⛪ Cathedral" },
   { id: "crickets", label: "\uD83E\uDD97 Summer Night" },
-  { id: "spaceship", label: "\uD83D\uDE80 Starship" }
+  { id: "spaceship", label: "\uD83D\uDE80 Starship" },
+  { id: "coffee_shop", label: "☕ Coffee Shop" },
+  { id: "clocktower", label: "\uD83D\uDD70️ Clocktower" },
+  { id: "desert_wind", label: "\uD83C\uDFDC️ Desert Wind" },
+  { id: "harbor", label: "⚓ Harbor" },
+  { id: "dungeon_drips", label: "\uD83D\uDCA7 Dungeon Drips" },
+  { id: "vinyl_crackle", label: "\uD83D\uDCFB Vinyl Crackle" }
 ];
 var BUILTIN_FOLEY_AUDITION_LIST = [
   { id: "page_turn", label: "\uD83D\uDCD6 Page Turn" },
@@ -51443,7 +51942,13 @@ var BUILTIN_FOLEY_AUDITION_LIST = [
   { id: "door_creak", label: "\uD83D\uDEAA Door Creak" },
   { id: "heartbeat", label: "\uD83D\uDC93 Heartbeat" },
   { id: "glass_clink", label: "\uD83E\uDD42 Glass Clink" },
-  { id: "footstep", label: "\uD83D\uDC63 Footstep" }
+  { id: "footstep", label: "\uD83D\uDC63 Footstep" },
+  { id: "thunder_crack", label: "⚡ Thunder" },
+  { id: "magic_cast", label: "\uD83E\uDE84 Magic Cast" },
+  { id: "lock_click", label: "\uD83D\uDD12 Lock Click" },
+  { id: "coin_clink", label: "\uD83E\uDE99 Coin Clink" },
+  { id: "bell_toll", label: "\uD83D\uDECE️ Bell Toll" },
+  { id: "paper_tear", label: "\uD83D\uDCC4 Paper Tear" }
 ];
 var KNOWN_PRESETS = new Set([
   "rain",
@@ -51467,7 +51972,13 @@ var KNOWN_PRESETS = new Set([
   "wind_chimes",
   "cathedral",
   "crickets",
-  "spaceship"
+  "spaceship",
+  "coffee_shop",
+  "clocktower",
+  "desert_wind",
+  "harbor",
+  "dungeon_drips",
+  "vinyl_crackle"
 ]);
 function normalizeAmbientPreset(raw) {
   if (!raw || typeof raw !== "string")
@@ -51505,8 +52016,18 @@ function normalizeAmbientPreset(raw) {
     return "cathedral";
   if (cleaned.includes("library") || cleaned.includes("study") || cleaned.includes("archive"))
     return "library";
-  if (cleaned.includes("train") || cleaned.includes("rail") || cleaned.includes("carriage"))
-    return "train";
+  if (cleaned.includes("coffee") || cleaned.includes("cafe") || cleaned.includes("bistro") || cleaned.includes("bakery"))
+    return "coffee_shop";
+  if (cleaned.includes("clock") || cleaned.includes("belfry") || cleaned.includes("tower"))
+    return "clocktower";
+  if (cleaned.includes("desert") || cleaned.includes("dune") || cleaned.includes("sand"))
+    return "desert_wind";
+  if (cleaned.includes("harbor") || cleaned.includes("harbour") || cleaned.includes("dock") || cleaned.includes("pier"))
+    return "harbor";
+  if (cleaned.includes("dungeon") || cleaned.includes("cave") || cleaned.includes("cavern") || cleaned.includes("sewer"))
+    return "dungeon_drips";
+  if (cleaned.includes("vinyl") || cleaned.includes("record") || cleaned.includes("gramophone") || cleaned.includes("lofi"))
+    return "vinyl_crackle";
   if (cleaned.includes("cricket") || cleaned.includes("cicada") || cleaned.includes("meadow"))
     return "crickets";
   if (cleaned.includes("ship") || cleaned.includes("bridge") || cleaned.includes("station") || cleaned.includes("cockpit"))
@@ -51538,6 +52059,7 @@ class AmbientSynth {
   duckFactor = 1;
   userTrackActive = false;
   disposed = false;
+  lastFoleyAt = new Map;
   setEnabled(enabled) {
     this.enabled = Boolean(enabled);
     if (!this.enabled) {
@@ -51591,6 +52113,11 @@ class AmbientSynth {
   playFoley(kind, sfxVolume = 0.8) {
     if (this.disposed || !this.enabled || sfxVolume <= 0)
       return;
+    const wallNow = Date.now();
+    const prev = this.lastFoleyAt.get(kind) ?? 0;
+    if (wallNow - prev < 150)
+      return;
+    this.lastFoleyAt.set(kind, wallNow);
     const ctx = this.ensureContext();
     if (!ctx)
       return;
@@ -51747,6 +52274,113 @@ class AmbientSynth {
       gain2.connect(ctx.destination);
       src2.start(now);
       src2.stop(now + 0.15);
+      return;
+    }
+    if (kind === "thunder_crack") {
+      const buf2 = this.createNoiseBuffer(ctx, 0.85, "brown");
+      const src2 = ctx.createBufferSource();
+      src2.buffer = buf2;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(1400, now);
+      lp.frequency.exponentialRampToValueAtTime(140, now + 0.78);
+      const gain2 = ctx.createGain();
+      gain2.gain.setValueAtTime(0.0001, now);
+      gain2.gain.exponentialRampToValueAtTime(vol * 0.9, now + 0.018);
+      gain2.gain.exponentialRampToValueAtTime(0.0001, now + 0.82);
+      src2.connect(lp);
+      lp.connect(gain2);
+      gain2.connect(ctx.destination);
+      src2.start(now);
+      src2.stop(now + 0.85);
+      return;
+    }
+    if (kind === "magic_cast") {
+      for (const [idx, freq] of [440, 659.25, 880, 1318.51, 1760].entries()) {
+        const t = now + idx * 0.04;
+        const osc = ctx.createOscillator();
+        const gain2 = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, t);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.12, t + 0.28);
+        gain2.gain.setValueAtTime(0.0001, t);
+        gain2.gain.exponentialRampToValueAtTime(vol * 0.28, t + 0.025);
+        gain2.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
+        osc.connect(gain2);
+        gain2.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.38);
+      }
+      return;
+    }
+    if (kind === "lock_click") {
+      for (const [offset, freq] of [[0, 1480], [0.032, 960]]) {
+        const t = now + offset;
+        const osc = ctx.createOscillator();
+        const gain2 = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, t);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.45, t + 0.018);
+        gain2.gain.setValueAtTime(vol * 0.42, t);
+        gain2.gain.exponentialRampToValueAtTime(0.0001, t + 0.022);
+        osc.connect(gain2);
+        gain2.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.026);
+      }
+      return;
+    }
+    if (kind === "coin_clink") {
+      for (const [offset, freq] of [[0, 3150], [0.045, 4280]]) {
+        const t = now + offset;
+        const osc = ctx.createOscillator();
+        const gain2 = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, t);
+        gain2.gain.setValueAtTime(0.0001, t);
+        gain2.gain.exponentialRampToValueAtTime(vol * 0.28, t + 0.006);
+        gain2.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+        osc.connect(gain2);
+        gain2.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.24);
+      }
+      return;
+    }
+    if (kind === "bell_toll") {
+      for (const [mult, amp] of [[1, 0.38], [2.01, 0.2], [2.99, 0.12]]) {
+        const osc = ctx.createOscillator();
+        const gain2 = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(293.66 * mult, now);
+        gain2.gain.setValueAtTime(0.0001, now);
+        gain2.gain.exponentialRampToValueAtTime(vol * amp, now + 0.015);
+        gain2.gain.exponentialRampToValueAtTime(0.0001, now + 1.15);
+        osc.connect(gain2);
+        gain2.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 1.2);
+      }
+      return;
+    }
+    if (kind === "paper_tear") {
+      const buf2 = this.createNoiseBuffer(ctx, 0.24, "pink");
+      const src2 = ctx.createBufferSource();
+      src2.buffer = buf2;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(2400, now);
+      bp.frequency.linearRampToValueAtTime(3800, now + 0.2);
+      bp.Q.setValueAtTime(1.8, now);
+      const gain2 = ctx.createGain();
+      gain2.gain.setValueAtTime(0.0001, now);
+      gain2.gain.exponentialRampToValueAtTime(vol * 0.45, now + 0.02);
+      gain2.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+      src2.connect(bp);
+      bp.connect(gain2);
+      gain2.connect(ctx.destination);
+      src2.start(now);
+      src2.stop(now + 0.24);
       return;
     }
     const duration3 = kind === "parchment" ? 0.22 : 0.12;
@@ -52112,6 +52746,103 @@ class AmbientSynth {
       }
       return;
     }
+    if (preset === "coffee_shop" || preset === "clocktower" || preset === "desert_wind" || preset === "harbor" || preset === "dungeon_drips" || preset === "vinyl_crackle") {
+      const noise2 = ctx.createBufferSource();
+      noise2.buffer = this.createNoiseBuffer(ctx, 3, preset === "desert_wind" || preset === "vinyl_crackle" ? "pink" : "brown");
+      noise2.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = preset === "desert_wind" ? "bandpass" : "lowpass";
+      filter.frequency.value = preset === "desert_wind" ? 640 : preset === "harbor" ? 420 : preset === "coffee_shop" ? 560 : 340;
+      const gain2 = ctx.createGain();
+      gain2.gain.value = preset === "vinyl_crackle" ? 0.22 : preset === "dungeon_drips" ? 0.28 : 0.44;
+      noise2.connect(filter);
+      filter.connect(gain2);
+      gain2.connect(out);
+      noise2.start();
+      this.bedNodes.push(noise2, filter, gain2);
+      if (preset === "clocktower") {
+        let heavyTick = false;
+        const tmr = setInterval(() => {
+          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive)
+            return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(heavyTick ? 210 : 165, now);
+          heavyTick = !heavyTick;
+          g.gain.setValueAtTime(0.14, now);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+          osc.connect(g);
+          g.connect(this.enclosureFilter);
+          osc.start(now);
+          osc.stop(now + 0.09);
+        }, 1250);
+        this.bedTimers.push(tmr);
+      } else if (preset === "dungeon_drips") {
+        const tmr = setInterval(() => {
+          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive)
+            return;
+          if (Math.random() > 0.55)
+            return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = "sine";
+          const base = 980 + Math.random() * 520;
+          osc.frequency.setValueAtTime(base, now);
+          osc.frequency.exponentialRampToValueAtTime(base * 1.45, now + 0.06);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.exponentialRampToValueAtTime(0.11, now + 0.01);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+          osc.connect(g);
+          g.connect(this.enclosureFilter);
+          osc.start(now);
+          osc.stop(now + 0.16);
+        }, 1500);
+        this.bedTimers.push(tmr);
+      } else if (preset === "vinyl_crackle") {
+        const tmr = setInterval(() => {
+          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive)
+            return;
+          if (Math.random() > 0.6)
+            return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = "square";
+          osc.frequency.setValueAtTime(2200 + Math.random() * 2600, now);
+          g.gain.setValueAtTime(0.045, now);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.009);
+          osc.connect(g);
+          g.connect(this.enclosureFilter);
+          osc.start(now);
+          osc.stop(now + 0.012);
+        }, 320);
+        this.bedTimers.push(tmr);
+      } else if (preset === "harbor") {
+        const tmr = setInterval(() => {
+          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive)
+            return;
+          if (Math.random() > 0.45)
+            return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(520, now);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.exponentialRampToValueAtTime(0.07, now + 0.04);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.9);
+          osc.connect(g);
+          g.connect(this.enclosureFilter);
+          osc.start(now);
+          osc.stop(now + 0.95);
+        }, 2800);
+        this.bedTimers.push(tmr);
+      }
+      return;
+    }
     const noise = ctx.createBufferSource();
     noise.buffer = this.createNoiseBuffer(ctx, 3, "brown");
     noise.loop = true;
@@ -52315,10 +53046,11 @@ class AudioEngine {
       return;
     this.ambientSynth.setAtmosphere(preset, options);
   }
-  playFoley(kind) {
+  playFoley(kind, volumeScale = 1) {
     if (this.destroyed)
       return;
-    this.ambientSynth.playFoley(kind, this.sfxVolume);
+    const scaled = Math.max(0, Math.min(1, this.sfxVolume * volumeScale));
+    this.ambientSynth.playFoley(kind, scaled);
   }
   getSfxVolume() {
     return this.sfxVolume;
@@ -56702,7 +57434,10 @@ var SCENE_EFFECT_CATEGORIES = [
       { id: "spores", label: "Bioluminescent Spores", desc: "Drifting luminous twilight spores for caves and woods" },
       { id: "aurora", label: "Aurora Borealis", desc: "Shimmering emerald and violet polar ribbons across night skies" },
       { id: "candlelight_warmth", label: "Candlelight & Hearth", desc: "Warm flickering amber hearth glow and gentle golden motes" },
-      { id: "neon_haze", label: "Neon Haze", desc: "Cyberpunk cyan-magenta prism wash and holographic scan sheen" }
+      { id: "neon_haze", label: "Neon Haze", desc: "Cyberpunk cyan-magenta prism wash and holographic scan sheen" },
+      { id: "starfield", label: "Starfield", desc: "Twinkling parallax starlight across night skies" },
+      { id: "dandelion", label: "Dandelion Drift", desc: "Luminous sunlit dandelion seeds drifting on a gentle breeze" },
+      { id: "ash_fall", label: "Ashfall", desc: "Drifting volcanic ash and occasional glowing cinders" }
     ]
   },
   {
@@ -56752,7 +57487,9 @@ var SCENE_EFFECT_CATEGORIES = [
       { id: "slash_arc", label: "Blade Slash Arc", desc: "Crisp diagonal sword or claw strike arc with luminous trail" },
       { id: "shockwave", label: "Force Shockwave", desc: "Expanding radial shockwave ripple on magic blasts and impacts" },
       { id: "lens_flare", label: "Anamorphic Flare", desc: "Dramatic optical light flare sweep on heroic entrances and reveals" },
-      { id: "shatter", label: "Crystal Shatter", desc: "Jagged ice or glass fracture lines on broken barriers and reveals" }
+      { id: "shatter", label: "Crystal Shatter", desc: "Jagged ice or glass fracture lines on broken barriers and reveals" },
+      { id: "petal_burst", label: "Petal Burst", desc: "Dramatic radial scatter of cherry blossom petals" },
+      { id: "iris_focus", label: "Iris Focus", desc: "Cinematic radial iris vignette pulse on sudden realizations" }
     ]
   }
 ];
@@ -57779,7 +58516,7 @@ class VisualNovelSettingsPanel {
           ${pane("sound", `
             <section data-workspace-page="audio"><div data-page-links>${this.pageLink("speech")}${this.pageLink("music")}</div></section>
             ${group("Typewriter sound effects", `
-              <label data-field ${find("Typewriter sound", "typewriter audio click blip pip typing sfx sound effect sound synthesizer")}><span>Typewriter sound</span><select name="typewriterAudio"><option value="blip">Soft Game Blip</option><option value="click">Tactile Key Click</option><option value="pip">Crystal Digital Pip</option><option value="off">Off (Silent)</option></select></label>
+              <label data-field ${find("Typewriter sound", "typewriter audio click blip pip quill mechanical harp terminal chime typing sfx sound effect sound synthesizer")}><span>Typewriter sound</span><select name="typewriterAudio"><option value="blip">Soft Game Blip</option><option value="click">Tactile Key Click</option><option value="pip">Crystal Digital Pip</option><option value="quill">Fountain Quill</option><option value="mechanical">Vintage Typewriter</option><option value="harp">Soft Plucked Harp</option><option value="terminal">Retro Terminal</option><option value="soft_chime">Warm Glass Chime</option><option value="off">Off (Silent)</option></select></label>
               <label data-field ${find("Typewriter sound volume", "typewriter volume loudness audio typing sound effect")}><span>Typewriter sound volume <output data-typewriter-volume-output style="font:11px ui-monospace,monospace;margin-left:6px;"></output></span><input name="typewriterVolume" type="range" min="0" max="1" step="0.05" /></label>
             `, { find: find("Typewriter sound effects", "typewriter sound typing audio click blip pip sfx volume") })}
             ${group("Music library", `
@@ -67405,7 +68142,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.44-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.45-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;

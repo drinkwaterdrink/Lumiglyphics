@@ -681,6 +681,9 @@ export const SCENE_EFFECT_CATEGORIES: ReadonlyArray<SceneEffectCategory> = [
       { id: "aurora", label: "Aurora Borealis", desc: "Shimmering emerald and violet polar ribbons across night skies" },
       { id: "candlelight_warmth", label: "Candlelight & Hearth", desc: "Warm flickering amber hearth glow and gentle golden motes" },
       { id: "neon_haze", label: "Neon Haze", desc: "Cyberpunk cyan-magenta prism wash and holographic scan sheen" },
+      { id: "starfield", label: "Starfield", desc: "Twinkling parallax starlight across night skies" },
+      { id: "dandelion", label: "Dandelion Drift", desc: "Luminous sunlit dandelion seeds drifting on a gentle breeze" },
+      { id: "ash_fall", label: "Ashfall", desc: "Drifting volcanic ash and occasional glowing cinders" },
     ]
   },
   {
@@ -731,6 +734,8 @@ export const SCENE_EFFECT_CATEGORIES: ReadonlyArray<SceneEffectCategory> = [
       { id: "shockwave", label: "Force Shockwave", desc: "Expanding radial shockwave ripple on magic blasts and impacts" },
       { id: "lens_flare", label: "Anamorphic Flare", desc: "Dramatic optical light flare sweep on heroic entrances and reveals" },
       { id: "shatter", label: "Crystal Shatter", desc: "Jagged ice or glass fracture lines on broken barriers and reveals" },
+      { id: "petal_burst", label: "Petal Burst", desc: "Dramatic radial scatter of cherry blossom petals" },
+      { id: "iris_focus", label: "Iris Focus", desc: "Cinematic radial iris vignette pulse on sudden realizations" },
     ]
   }
 ];

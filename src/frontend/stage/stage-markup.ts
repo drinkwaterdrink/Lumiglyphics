@@ -28,6 +28,8 @@ export const STAGE_EFFECT_IDS: ReadonlySet<string> = new Set([
   "shockwave",
   "lens_flare",
   "shatter",
+  "petal_burst",
+  "iris_focus",
 ]);
 
 export const AMBIENT_EFFECT_IDS: ReadonlySet<string> = new Set([
@@ -54,6 +56,9 @@ export const AMBIENT_EFFECT_IDS: ReadonlySet<string> = new Set([
   "desaturate",
   "dream_haze",
   "danger_pulse",
+  "starfield",
+  "dandelion",
+  "ash_fall",
 ]);
 
 export function isStageEffect(value: unknown): value is StageEffect {

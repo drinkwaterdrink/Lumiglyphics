@@ -59,7 +59,7 @@ export function deriveWeatherAmbient(weather:unknown):AmbientEffect|null {
 }
 const weatherEffects=new Set<AmbientEffect>(['rain','heavy_rain','snow','snowstorm','fog']);
 export const OUTDOOR_WEATHER_AMBIENTS:ReadonlySet<AmbientEffect>=new Set<AmbientEffect>([
- 'rain','heavy_rain','snow','snowstorm','fog','autumn_leaves','sakura','shooting_stars','sandstorm','aurora'
+ 'rain','heavy_rain','snow','snowstorm','fog','autumn_leaves','sakura','shooting_stars','sandstorm','aurora','starfield','dandelion','ash_fall'
 ]);
 const OUTDOOR_LOCATION_RE=/\b(outside|outdoor|outdoors|exterior|open[- ]air|garden|terrace|balcony|courtyard|patio|veranda|porch|rooftop|street|alley|alleyway|road|path|trail|park|forest|woods|glade|clearing|meadow|field|beach|shore|coast|cliff|mountain|peak|bridge|harbor|harbour|dock|pier|plaza|square|market|graveyard|cemetery|camp|campsite|ruins|swamp|marsh|desert|dunes|tundra|glacier|deck|bow|stern)\b/;
 const INTERIOR_LOCATION_RE=/\b(inside|indoor|indoors|interior|room|hall|hallway|corridor|foyer|lobby|lounge|parlor|parlour|study|den|restaurant|diner|bistro|bakery|bedroom|kitchen|bathroom|restroom|library|archive|cafe|café|coffee\s*shop|tavern|inn|pub|bar|saloon|house|home|apartment|flat|suite|penthouse|loft|dorm|dormitory|office|cubicle|shop|store|boutique|cabin|cottage|shack|hut|classroom|lecture\s*hall|lab|laboratory|workshop|studio|forge|smithy|temple|church|chapel|cathedral|cellar|basement|attic|vault|chamber|throne\s*room|ballroom|salon|clinic|hospital|ward|infirmary|prison|cell|dungeon|bunker|shelter|carriage|train\s*car|subway\s*car|elevator|cockpit|galley|quarters|tent|yurt|cave|cavern|grotto|tunnel|mine|sewer|bathhouse|sauna)\b/;
@@ -88,6 +88,9 @@ export function inferContextualAmbient(input:{location:string;description?:strin
  if(/\b(embers|flying\s+sparks|wildfire|burning\s+ruins|raging\s+inferno|blazing\s+forge|molten\s+lava)\b/.test(envText))return 'embers';
  if(/\b(sunbeams?|god\s+rays|shafts\s+of\s+(?:sunlight|light)|sunlight\s+streaming)\b/.test(litText))return 'sunbeams';
  if(!input.interior&&/\b(aurora(?: borealis)?|northern\s+lights)\b/.test(envText))return 'aurora';
+ if(!input.interior&&/\b(starry\s+(?:sky|night)|starfield|milky\s+way|constellations?\s+overhead)\b/.test(envText))return 'starfield';
+ if(!input.interior&&/\b(dandelion\s+(?:seeds?|fluff|tufts?)|drifting\s+dandelions?)\b/.test(envText))return 'dandelion';
+ if(/\b(ashfall|falling\s+ash|volcanic\s+ash|snowing\s+ash)\b/.test(envText))return 'ash_fall';
  if(/\b(neon\s+(?:haze|lights?|signs?|lit)|holographic\s+haze|cyberpunk)\b/.test(litText))return 'neon_haze';
  if(input.interior&&!/\b(pitch\s+(?:black|dark)|unlit|extinguished|snuffed|dungeon)\b/.test(litText)&&/\b(fireplace|crackling\s+hearth|hearth\s+fire|roaring\s+fire|candlelit|candlelight|candelabra)\b/.test(litText))return 'candlelight_warmth';
  return null;

@@ -162,7 +162,10 @@ export const AmbientEffectSchema = z.enum([
   "sepia_flashback",
   "desaturate",
   "dream_haze",
-  "danger_pulse"
+  "danger_pulse",
+  "starfield",
+  "dandelion",
+  "ash_fall"
 ]);
 export type AmbientEffect = z.infer<typeof AmbientEffectSchema>;
 
@@ -232,7 +235,9 @@ export const StageEffectSchema = z.enum([
   "slash_arc",
   "shockwave",
   "lens_flare",
-  "shatter"
+  "shatter",
+  "petal_burst",
+  "iris_focus"
 ]);
 export type StageEffect = z.infer<typeof StageEffectSchema>;
 

@@ -9,10 +9,10 @@ import { createEmptyCharacterDNA, findCharacterDNA, formatCharacterDNAForImagePr
 import { scrubStoryDNASwipes } from '../../shared/story-dna.js';
 import { purgeDeletedCharacterFromStorage } from './storage.js';
 import { resolvePlannerConnection } from './connections.js';
-import { structuredJsonParametersFor } from './planner.js';
+import { autoTextEffectsSidecarEnabled, structuredJsonParametersFor } from './planner.js';
 import { jsonObject } from './planner/json-repair.js';
 import { filterStrictStoryDocuments, mergeStoryDocuments, validateStoryDocuments } from '../../shared/story-documents.js';
-import { stripTextEffectTags } from '../../shared/text-effects.js';
+import { applyTextEffectAnnotations, stripTextEffectTags } from '../../shared/text-effects.js';
 import { characterAppearanceKey } from '../../shared/identity.js';
 import type { StructuredTurnHints } from '../core/paragraphs.js';
 import type { AssetScheduler } from '../core/asset-scheduler.js';
@@ -176,6 +176,7 @@ const pendingLoreJobs = new Map<string, { timer?: ReturnType<typeof setTimeout>;
 
 function sidecarEnabled(config: VisualNovelConfig): boolean {
   return config.enabled && (sceneSpeechEnabled(config.speech)
+    || autoTextEffectsSidecarEnabled(config)
     || ((config.collectEntityReferences || config.tooltips.enabled) && config.sidecarCollection.selected.length > 0));
 }
 
@@ -288,12 +289,13 @@ export function scheduleSplitHorizonLore(
         && lore.wardrobeDeltas.length === 0
         && lore.suppressedDocumentNouns.length === 0
       );
-      if (!hasLore && !lore.speechDirections.length) {
+      if (!hasLore && !lore.speechDirections.length && !lore.textEffectAnnotations.length) {
         await mutateActiveTurnRecord(spindle, params.chatId, params.path, params.userId, current =>
           compareTurnKeys(current.plan.key, params.turnKey).accepted ? { ...current, sidecarState: 'settled' } : null, isCurrent);
         return;
       }
       let previousDocIds = new Set<string>();
+      const patchedParagraphTexts: Array<{ index: number; text: string }> = [];
       const updated = await mutateActiveTurnRecord(spindle, params.chatId, params.path, params.userId, (current) => {
         if (!compareTurnKeys(current.plan.key, params.turnKey).accepted) return null;
         previousDocIds = new Set((current.plan.storyDocuments ?? []).map((d) => d.id));
@@ -313,10 +315,32 @@ export function scheduleSplitHorizonLore(
         const mergedDocs = lore.storyDocuments.length > 0 || current.plan.storyDocuments !== undefined
           ? mergeStoryDocuments(lore.storyDocuments, retained)
           : undefined;
+        patchedParagraphTexts.length = 0;
+        let nextParagraphs = current.plan.paragraphs;
+        if (lore.textEffectAnnotations.length > 0) {
+          const byParagraph = new Map<number, typeof lore.textEffectAnnotations>();
+          for (const ann of lore.textEffectAnnotations) {
+            const list = byParagraph.get(ann.paragraphIndex) ?? [];
+            list.push(ann);
+            byParagraph.set(ann.paragraphIndex, list);
+          }
+          let anyChanged = false;
+          nextParagraphs = current.plan.paragraphs.map((p, idx) => {
+            const anns = byParagraph.get(idx);
+            if (!anns?.length) return p;
+            const tagged = applyTextEffectAnnotations(p.text, anns);
+            if (tagged === p.text) return p;
+            anyChanged = true;
+            patchedParagraphTexts.push({ index: idx, text: tagged });
+            return { ...p, text: tagged };
+          });
+          if (!anyChanged) nextParagraphs = current.plan.paragraphs;
+        }
         return {
           ...current,
           plan: {
             ...current.plan,
+            paragraphs: nextParagraphs,
             ...(mergedRefs.length ? { storyReferences: mergedRefs } : {}),
             ...(mergedDocs !== undefined ? { storyDocuments: mergedDocs } : {}),
             ...(lore.speechDirections.length ? { speechDirections: lore.speechDirections } : {}),
@@ -369,6 +393,7 @@ export function scheduleSplitHorizonLore(
         ...(presentation ? { presentation } : {}),
         ...(referenceHistory ? { referenceHistory } : {}),
         ...(lore.speechDirections.length ? { speechDirections: lore.speechDirections } : {}),
+        ...(patchedParagraphTexts.length ? { paragraphTexts: patchedParagraphTexts } : {}),
       }, params.userId);
       if (!config.useNativeCardImages && config.generateImages && !config.dataSaverMode && config.documentImageMode === "auto" && updated.plan.storyDocuments?.length) {
         const remainingSlots = Math.max(0, 3 - previousDocIds.size);

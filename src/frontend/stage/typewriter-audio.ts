@@ -1,4 +1,5 @@
-export type TypewriterAudioMode = "off" | "blip" | "click" | "pip";
+import type { TypewriterAudioMode } from "../../shared/reader-preferences.js";
+export type { TypewriterAudioMode };
 
 /**
  * Web Audio procedural typewriter click/blip synthesizer.
@@ -29,6 +30,10 @@ export class TypewriterAudioSynthesizer {
     return this.mode;
   }
 
+  private jitter(base: number, spread = 0.05): number {
+    return base * (1 + (Math.random() * 2 - 1) * spread);
+  }
+
   private initContext(): AudioContext | null {
     if (this.ctx) return this.ctx;
     if (typeof window === "undefined") return null;
@@ -40,6 +45,19 @@ export class TypewriterAudioSynthesizer {
       this.ctx = null;
     }
     return this.ctx;
+  }
+
+  private ensureNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (!this.clickNoiseBuffer || this.clickNoiseBuffer.sampleRate !== ctx.sampleRate) {
+      const bufferSize = Math.floor(ctx.sampleRate * 0.018);
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.32));
+      }
+      this.clickNoiseBuffer = buffer;
+    }
+    return this.clickNoiseBuffer;
   }
 
   play(): void {
@@ -63,6 +81,21 @@ export class TypewriterAudioSynthesizer {
         case "pip":
           this.playPip(ctx);
           break;
+        case "quill":
+          this.playQuill(ctx);
+          break;
+        case "mechanical":
+          this.playMechanical(ctx);
+          break;
+        case "harp":
+          this.playHarp(ctx);
+          break;
+        case "terminal":
+          this.playTerminal(ctx);
+          break;
+        case "soft_chime":
+          this.playSoftChime(ctx);
+          break;
         case "blip":
         default:
           this.playBlip(ctx);
@@ -79,9 +112,8 @@ export class TypewriterAudioSynthesizer {
     const t = ctx.currentTime;
 
     osc.type = "sine";
-    // Pitch micro-decay for organic game chatter feel (680Hz -> 540Hz)
-    osc.frequency.setValueAtTime(680, t);
-    osc.frequency.exponentialRampToValueAtTime(540, t + 0.025);
+    osc.frequency.setValueAtTime(this.jitter(680, 0.04), t);
+    osc.frequency.exponentialRampToValueAtTime(this.jitter(540, 0.04), t + 0.025);
 
     const masterVol = this.volume * 0.15;
     gain.gain.setValueAtTime(masterVol, t);
@@ -95,23 +127,12 @@ export class TypewriterAudioSynthesizer {
   }
 
   private playClick(ctx: AudioContext): void {
-    // Mechanical micro-click: reuse cached bandpassed noise buffer matching current sampleRate
-    if (!this.clickNoiseBuffer || this.clickNoiseBuffer.sampleRate !== ctx.sampleRate) {
-      const bufferSize = Math.floor(ctx.sampleRate * 0.012);
-      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < bufferSize; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.3));
-      }
-      this.clickNoiseBuffer = buffer;
-    }
-
     const noise = ctx.createBufferSource();
-    noise.buffer = this.clickNoiseBuffer;
+    noise.buffer = this.ensureNoiseBuffer(ctx);
 
     const filter = ctx.createBiquadFilter();
     filter.type = "bandpass";
-    filter.frequency.value = 1600;
+    filter.frequency.value = this.jitter(1600, 0.06);
     filter.Q.value = 2.5;
 
     const gain = ctx.createGain();
@@ -132,8 +153,8 @@ export class TypewriterAudioSynthesizer {
     const t = ctx.currentTime;
 
     osc.type = "triangle";
-    osc.frequency.setValueAtTime(1150, t);
-    osc.frequency.exponentialRampToValueAtTime(920, t + 0.02);
+    osc.frequency.setValueAtTime(this.jitter(1150, 0.04), t);
+    osc.frequency.exponentialRampToValueAtTime(this.jitter(920, 0.04), t + 0.02);
 
     const masterVol = this.volume * 0.12;
     gain.gain.setValueAtTime(masterVol, t);
@@ -144,6 +165,110 @@ export class TypewriterAudioSynthesizer {
 
     osc.start(t);
     osc.stop(t + 0.024);
+  }
+
+  private playQuill(ctx: AudioContext): void {
+    // Soft scratch of fountain nib on rag paper
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.ensureNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = this.jitter(3100, 0.08);
+    filter.Q.value = 3.2;
+
+    const gain = ctx.createGain();
+    const t = ctx.currentTime;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(this.volume * 0.16, t + 0.003);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.018);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(t);
+  }
+
+  private playMechanical(ctx: AudioContext): void {
+    // Crisp vintage typewriter keystrike (transient snap + low woody thock)
+    const t = ctx.currentTime;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.ensureNoiseBuffer(ctx);
+    const hp = ctx.createBiquadFilter();
+    hp.type = "bandpass";
+    hp.frequency.value = this.jitter(2250, 0.06);
+    hp.Q.value = 2.0;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(this.volume * 0.24, t);
+    ng.gain.exponentialRampToValueAtTime(0.001, t + 0.014);
+    noise.connect(hp);
+    hp.connect(ng);
+    ng.connect(ctx.destination);
+    noise.start(t);
+
+    const osc = ctx.createOscillator();
+    const og = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(this.jitter(195, 0.06), t);
+    osc.frequency.exponentialRampToValueAtTime(82, t + 0.02);
+    og.gain.setValueAtTime(this.volume * 0.14, t);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 0.022);
+    osc.connect(og);
+    og.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.024);
+  }
+
+  private playHarp(ctx: AudioContext): void {
+    // Gentle pentatonic plucked string note
+    const scale = [523.25, 587.33, 659.25, 783.99, 880.0];
+    const freq = this.jitter(scale[Math.floor(Math.random() * scale.length)]!, 0.015);
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, t);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(this.volume * 0.11, t + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.068);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.072);
+  }
+
+  private playTerminal(ctx: AudioContext): void {
+    // Retro phosphor CRT terminal square-pulse chirp
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const lp = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = "square";
+    osc.frequency.setValueAtTime(this.jitter(840, 0.05), t);
+    lp.type = "lowpass";
+    lp.frequency.value = 1900;
+    gain.gain.setValueAtTime(this.volume * 0.08, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.016);
+    osc.connect(lp);
+    lp.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.018);
+  }
+
+  private playSoftChime(ctx: AudioContext): void {
+    // Warm glass celesta micro-chime
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(this.jitter(1480, 0.04), t);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(this.volume * 0.09, t + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.06);
   }
 
   destroy(): void {

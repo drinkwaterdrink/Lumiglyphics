@@ -6,6 +6,7 @@ import type {ImagePromptProfile} from "../../shared/image-prompt-profile.js";
 import {freshPlanPreferences} from './presentation-rules.js';
 import { filterStrictStoryDocuments, mergeStoryDocuments, normalizeStoryDocuments, senseDocumentsDeterministically, STORY_DOCUMENT_KINDS } from '../../shared/story-documents.js';
 import { MASTER_LORE_REFERENCE_PROMPT } from '../../shared/master-system-prompts.js';
+import { TEXT_EFFECT_IDS, normalizeTextEffectAnnotations, type TextEffectAnnotation } from '../../shared/text-effects.js';
 import {imageDetailGuidance} from './prompt-detail.js';
 import { normalizeStoryReferences } from "../../shared/story-references.js";
 import { loadCardRole } from "./storage.js";
@@ -2946,9 +2947,17 @@ export interface SidecarWardrobeDelta {
   activeOutfit: string;
 }
 
-const SIDECAR_CHANNELS = ["storyReferences", "storyDocuments", "suppressedDocumentNouns", "npcBeliefs", "threadUpdates", "wardrobeDeltas", "speechDirections"] as const;
+const SIDECAR_CHANNELS = ["storyReferences", "storyDocuments", "suppressedDocumentNouns", "npcBeliefs", "threadUpdates", "wardrobeDeltas", "speechDirections", "textEffectAnnotations"] as const;
 type SidecarChannel = (typeof SIDECAR_CHANNELS)[number];
 type SidecarChannelStatus = "disabled" | "unavailable" | "invalid" | "partial" | "valid";
+
+export function autoTextEffectsSidecarEnabled(
+  config: Pick<VisualNovelConfig, "textEffects" | "sidecarCollection">,
+): boolean {
+  if (config.textEffects === "off") return false;
+  if (config.sidecarCollection.profile === "custom" && config.sidecarCollection.selected.length === 0) return false;
+  return true;
+}
 
 function sidecarChannelStatuses(status: SidecarChannelStatus): Record<SidecarChannel, SidecarChannelStatus> {
   return Object.fromEntries(SIDECAR_CHANNELS.map(key => [key, status])) as Record<SidecarChannel, SidecarChannelStatus>;
@@ -2965,6 +2974,7 @@ export interface SidecarCuratorResult {
   threadUpdates: SidecarThreadUpdate[];
   wardrobeDeltas: SidecarWardrobeDelta[];
   speechDirections: SpeechDirection[];
+  textEffectAnnotations: TextEffectAnnotation[];
 }
 
 function parseSidecarNpcBeliefs(raw: unknown): SidecarNpcBelief[] {
@@ -3027,6 +3037,7 @@ export function buildSidecarSystemPrompt(
     threadUpdates: 'Only meaningful narrative threads anchored to the paragraph where they change. Shape: [{title,action:"open"|"advance"|"resolve",summary?,paragraphIndex}].',
     wardrobeDeltas: "Only visible outfit changes anchored to the exact paragraph where the change appears. Shape: [{character,activeOutfit,paragraphIndex}].",
     speechDirections: "Act as an expressive voice director. Return [{paragraphIndex,anchor,event}], at most one event per passage, whenever the passage has a clear vocal beat, breath, pause, sigh, gasp, laugh, whisper, groan, or emotional shift evidenced by the scene. Copy an exact unique phrase including any adjacent punctuation from the speech transcript. The cue plays immediately after that phrase. Use only " + JSON.stringify(SPEECH_EVENTS) + ". Vocal events must belong to the audible speaker and be clearly evidenced in the scene. Skip character vocalizations on ambiguous speakers, and never rewrite the transcript or invent non-vocal sound effects (like applause or door slams).",
+    textEffectAnnotations: "Act as a visual-novel typographic director. Pick only dramatic or emotionally charged words/short phrases (1-6 words) that deserve an inline text effect. Return [{paragraphIndex,quote,effect}] with at most 1-2 annotations per dramatic paragraph (0 for calm/ordinary prose). Copy quote EXACTLY verbatim from the numbered paragraph; never rewrite text. Use only effect ids from " + JSON.stringify(TEXT_EFFECT_IDS) + ".",
   };
   const selectedKeys = SIDECAR_CHANNELS.filter((key) => selected.has(key));
   const refOverride = referencePromptOverride?.trim();
@@ -3066,6 +3077,7 @@ export async function extractTurnLoreAsync(
   const baseSelected = new Set<SidecarChannel>(loreEnabled ? params.config.sidecarCollection.selected : []);
   if (baseSelected.has("storyDocuments")) baseSelected.add("suppressedDocumentNouns");
   if (sceneSpeechEnabled(params.config.speech)) baseSelected.add("speechDirections");
+  if (autoTextEffectsSidecarEnabled(params.config)) baseSelected.add("textEffectAnnotations");
   const selected = params.onlyChannels?.length
     ? new Set<SidecarChannel>(params.onlyChannels.filter((ch) => baseSelected.has(ch)))
     : baseSelected;
@@ -3081,6 +3093,7 @@ export async function extractTurnLoreAsync(
     threadUpdates: [],
     wardrobeDeltas: [],
     speechDirections: [],
+    textEffectAnnotations: [],
   });
   const strict = params.config.strictDocumentSensing !== false;
   if (!params.paragraphs.length || (!loreEnabled && !selected.size)) {
@@ -3200,11 +3213,12 @@ export async function extractTurnLoreAsync(
   const threadUpdates = parseSidecarThreadUpdates(rec.threadUpdates);
   const wardrobeDeltas = parseSidecarWardrobeDeltas(rec.wardrobeDeltas);
   const speechDirections = normalizeSpeechDirections(rec.speechDirections, params.paragraphs);
+  const textEffectAnnotations = normalizeTextEffectAnnotations(rec.textEffectAnnotations, params.paragraphs);
   const acceptedCounts: Record<SidecarChannel, number> = {
     storyReferences: storyReferences.length, storyDocuments: llmDocs.length,
     suppressedDocumentNouns: suppressedDocumentNouns.length, npcBeliefs: npcBeliefs.length,
     threadUpdates: threadUpdates.length, wardrobeDeltas: wardrobeDeltas.length,
-    speechDirections: speechDirections.length,
+    speechDirections: speechDirections.length, textEffectAnnotations: textEffectAnnotations.length,
   };
   const channels = sidecarChannelStatuses("unavailable");
   for (const key of SIDECAR_CHANNELS) {
@@ -3215,7 +3229,7 @@ export async function extractTurnLoreAsync(
       ? "invalid" : acceptedCounts[key] < raw.length ? "partial" : "valid";
   }
   return {
-    storyReferences, storyDocuments, channels, acceptedCounts, suppressedDocumentNouns, npcBeliefs, threadUpdates, wardrobeDeltas, speechDirections,
+    storyReferences, storyDocuments, channels, acceptedCounts, suppressedDocumentNouns, npcBeliefs, threadUpdates, wardrobeDeltas, speechDirections, textEffectAnnotations,
     sidecarSucceeded: Object.values(channels).some(status => status === "valid" || status === "partial"),
   };
 }

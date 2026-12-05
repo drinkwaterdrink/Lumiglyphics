@@ -27,6 +27,12 @@ export const TEXT_EFFECT_IDS = [
   "whisper",
   "shout",
   "fade",
+  "float",
+  "burn",
+  "frost",
+  "sway",
+  "slam",
+  "dread",
 ] as const;
 
 export type TextEffectId = (typeof TEXT_EFFECT_IDS)[number];
@@ -57,6 +63,12 @@ export const TEXT_EFFECT_CATALOGUE: readonly TextEffectInfo[] = [
   { id: "whisper", label: "Whisper", description: "Small, faint, slightly italic. Secrets, asides.", example: "<whisper>don't tell anyone</whisper>", perLetter: false, motion: false },
   { id: "shout", label: "Shout", description: "Large and bold; each letter punches in. Yelling.", example: "<shout>STOP!</shout>", perLetter: true, motion: true },
   { id: "fade", label: "Fade", description: "Letters drift in slowly, then flicker like a ghost. Memories, the uncanny.", example: "<fade>Remember me...</fade>", perLetter: true, motion: true },
+  { id: "float", label: "Float", description: "Letters drift weightlessly up and down. Zero-gravity, spirits, serenity.", example: "<float>Drifting away...</float>", perLetter: true, motion: true },
+  { id: "burn", label: "Burn", description: "Smoldering ember glow with heat-shimmer flicker. Fire, fury, curses.", example: "<burn>Burn it all.</burn>", perLetter: true, motion: true },
+  { id: "frost", label: "Frost", description: "Crystalline icy tint with a brittle shimmer. Winter, cold resolve.", example: "<frost>Frozen solid.</frost>", perLetter: true, motion: true },
+  { id: "sway", label: "Sway", description: "Letters tilt gently side to side like a pendulum. Hypnosis, lullabies.", example: "<sway>Sleep now...</sway>", perLetter: true, motion: true },
+  { id: "slam", label: "Slam", description: "Heavy letters drop in with forceful weight. Impacts, revelations.", example: "<slam>GUILTY.</slam>", perLetter: true, motion: true },
+  { id: "dread", label: "Dread", description: "Slow ominous breathing shadow and unsettling tension. Horror, foreboding.", example: "<dread>Don't look behind you.</dread>", perLetter: false, motion: true },
 ];
 
 /**
@@ -130,4 +142,75 @@ export function prepareSpeechText(text: string): string {
   out = out.replace(/\*/g, "");
   out = out.replace(/(^|[^\w])_([^_\n]+)_([^\w]|$)/g, "$1$2$3");
   return out.replace(/[ \t\r\n]+/g, " ").trim();
+}
+
+export interface TextEffectAnnotation {
+  paragraphIndex: number;
+  quote: string;
+  effect: TextEffectId;
+}
+
+/**
+ * Validate and normalize sidecar-generated inline text effect annotations against
+ * the actual turn paragraphs. Guarantees every quote is a verbatim substring so
+ * the sidecar can never rewrite or hallucinate dialogue text.
+ */
+export function normalizeTextEffectAnnotations(
+  raw: unknown,
+  paragraphs: readonly { index: number; text: string }[],
+): TextEffectAnnotation[] {
+  if (!Array.isArray(raw) || !paragraphs.length) return [];
+  const byIndex = new Map<number, string>();
+  for (const p of paragraphs) byIndex.set(p.index, p.text);
+  const perParagraphCount = new Map<number, number>();
+  const out: TextEffectAnnotation[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (out.length >= 16) break;
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const paragraphIndex = typeof rec.paragraphIndex === "number" && Number.isInteger(rec.paragraphIndex)
+      ? rec.paragraphIndex
+      : -1;
+    const paragraphText = byIndex.get(paragraphIndex);
+    if (!paragraphText) continue;
+    const effect = typeof rec.effect === "string" ? rec.effect.trim().toLowerCase() : "";
+    if (!isTextEffectId(effect)) continue;
+    const quote = typeof rec.quote === "string" ? rec.quote.trim() : "";
+    if (!quote || quote.length > 64 || quote.includes("<") || quote.includes(">")) continue;
+    if (!paragraphText.includes(quote)) continue;
+    if ((perParagraphCount.get(paragraphIndex) ?? 0) >= 2) continue;
+    const dedupeKey = `${paragraphIndex}::${quote.toLowerCase()}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    perParagraphCount.set(paragraphIndex, (perParagraphCount.get(paragraphIndex) ?? 0) + 1);
+    out.push({ paragraphIndex, quote, effect });
+  }
+  return out;
+}
+
+/**
+ * Wrap verbatim quotes in `<effect>quote</effect>` tags on a paragraph.
+ * Skips paragraphs that already contain manual text-effect tags so author or
+ * preset tags always take priority and never double-wrap.
+ */
+export function applyTextEffectAnnotations(
+  text: string,
+  annotations: readonly TextEffectAnnotation[],
+): string {
+  if (!text || !annotations.length) return text;
+  if (new RegExp(TEXT_EFFECT_TAG_PATTERN.source, "i").test(text)) return text;
+  let result = text;
+  for (const ann of annotations) {
+    if (!ann.quote || ann.quote.includes("<") || ann.quote.includes(">")) continue;
+    const pos = result.indexOf(ann.quote);
+    if (pos === -1) continue;
+    // Avoid nesting inside a tag we just inserted earlier in this loop.
+    const before = result.slice(0, pos);
+    const openTags = (before.match(/<[a-z]+>/gi) ?? []).length;
+    const closeTags = (before.match(/<\/[a-z]+>/gi) ?? []).length;
+    if (openTags > closeTags) continue;
+    result = `${before}<${ann.effect}>${ann.quote}</${ann.effect}>${result.slice(pos + ann.quote.length)}`;
+  }
+  return result;
 }
