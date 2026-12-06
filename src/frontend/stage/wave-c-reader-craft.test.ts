@@ -82,6 +82,34 @@ describe("Wave C — Reader Craft, Chromatic Rim, Constellation & Quick Tuner", 
     expect(mount.querySelector("[data-vn-quick-tuner]")).toBeNull();
   });
 
+  test("toolbarOpacity normalizes cleanly, QuickTunerDrawer exposes toolbarOpacity slider & grid presets, and toolbars use --vn-toolbar-opacity", () => {
+    expect(DEFAULT_READER_PREFERENCES.toolbarOpacity).toBe(0.86);
+    expect(normalizeReaderPreferences({ toolbarOpacity: 1.5 }).toolbarOpacity).toBe(1);
+    expect(normalizeReaderPreferences({ toolbarOpacity: -0.2 }).toolbarOpacity).toBe(0);
+    expect(normalizeReaderPreferences({ toolbarOpacity: 0.45 }).toolbarOpacity).toBe(0.45);
+
+    const mount = document.createElement("div");
+    document.body.appendChild(mount);
+    const patches: any[] = [];
+    const tuner = new QuickTunerDrawer({ mount, onPatch: (patch) => patches.push(patch) });
+    tuner.setConfig({ ...DEFAULT_CONFIG });
+    const shadow = tuner.getShadowRoot();
+    const styleText = shadow.querySelector("style")?.textContent ?? "";
+    expect(styleText).toContain("grid-template-columns: repeat(auto-fill");
+    expect(styleText).not.toContain("flex-wrap: nowrap");
+
+    const toolbarInput = shadow.querySelector('[data-tuner-range="toolbarOpacity"]') as HTMLInputElement;
+    expect(toolbarInput).toBeTruthy();
+    toolbarInput.value = "0.5";
+    toolbarInput.dispatchEvent({ type: "input", bubbles: true } as any);
+    expect(patches.some((p) => p.readerPreferences?.toolbarOpacity === 0.5)).toBe(true);
+    tuner.destroy();
+
+    expect(APERTURE_CSS_ROUTE_BAR_READER).toContain("--vn-toolbar-opacity");
+    expect(APERTURE_CSS_LENS_FOLIO).toContain(".vn-frame-crest");
+    expect(APERTURE_CSS_LENS_FOLIO).toContain(".vn-progress-ornament");
+  });
+
   test("Aperture CSS contains Ken Burns transform keyframes, Chromatic Rim, Constellation art-state, and Studio badge", () => {
     expect(APERTURE_CSS_LENS_FOLIO).toContain("@keyframes vn-kb-drift");
     expect(APERTURE_CSS_LENS_FOLIO).toContain("var(--vn-scene-rim-tint");

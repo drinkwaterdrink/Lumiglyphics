@@ -51,6 +51,7 @@ export type ReaderPreferences = {
   layout: "overlay" | "image-first";
   sheetSize: "compact" | "reading" | "expanded";
   backgroundOpacity: number;
+  toolbarOpacity?: number | undefined;
   heightRatio?: number | undefined;
   theme?: ("light" | "dark") | undefined;
   typography?: ReaderTypographyId | undefined;
@@ -78,6 +79,7 @@ export const DEFAULT_READER_PREFERENCES: ReaderPreferences = {
   layout: "overlay",
   sheetSize: "reading",
   backgroundOpacity: 0.9,
+  toolbarOpacity: 0.86,
   theme: "light",
   smartProseFilter: true,
   smartDialogueExtraction: true,
@@ -108,6 +110,8 @@ export function normalizeReaderPreferences(value: unknown): ReaderPreferences {
     sheetSize: input.sheetSize === "compact" || input.sheetSize === "expanded" ? input.sheetSize : "reading",
     backgroundOpacity: typeof input.backgroundOpacity === "number" && Number.isFinite(input.backgroundOpacity)
       ? Math.max(0, Math.min(1, input.backgroundOpacity)) : 0.9,
+    toolbarOpacity: typeof input.toolbarOpacity === "number" && Number.isFinite(input.toolbarOpacity)
+      ? Math.max(0, Math.min(1, input.toolbarOpacity)) : (DEFAULT_READER_PREFERENCES.toolbarOpacity ?? 0.86),
     theme: input.theme === "dark" ? "dark" : "light",
     ...(typeof input.heightRatio === "number" && Number.isFinite(input.heightRatio) ? { heightRatio: Math.max(.05, Math.min(1, input.heightRatio)) } : {}),
     ...(typeof input.typography === "string" && (READER_TYPOGRAPHY_IDS as readonly string[]).includes(input.typography) ? { typography: input.typography as ReaderTypographyId } : {}),

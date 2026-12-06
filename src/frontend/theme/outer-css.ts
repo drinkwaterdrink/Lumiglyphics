@@ -49,7 +49,7 @@ const LEGACY_OUTER_CSS = `
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #08090d;
+  background: var(--vn-shell-surface-gradient, #08090d);
 }
 
 [data-vn-shell][data-vn-preset="lumiverse"] {

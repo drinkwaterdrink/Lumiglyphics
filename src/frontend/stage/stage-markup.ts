@@ -104,6 +104,7 @@ export const THEME_MARKUP = `
 
     <section data-vn-narrative hidden aria-label="Dialogue">
       <div data-vn-dialogue class="reader-caption refined-caption">
+        <span class="vn-frame-crest" aria-hidden="true"></span>
         <div class="caption-head" data-vn-sheet-header>
           <div class="speaker">
             <span class="speaker-avatar" data-vn-speaker-avatar hidden aria-hidden="true"></span>
@@ -123,7 +124,9 @@ export const THEME_MARKUP = `
           <span data-vn-reading-state aria-live="polite" style="display:none"></span>
         </div>
         <div class="reader-progress">
+          <span class="vn-progress-ornament" aria-hidden="true"></span>
           <label class="reader-passage-picker">
+            <span class="reader-passage-icon" aria-hidden="true"><svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4.2C6.6 3.2 4.6 2.8 2.5 3v9.4c2.1-.2 4.1.2 5.5 1.2 1.4-1 3.4-1.4 5.5-1.2V3c-2.1-.2-4.1.2-5.5 1.2z"/><path d="M8 4.2v9.4"/></svg></span>
             <small data-vn-step-left aria-hidden="true">1 / 1</small>
             <select data-vn-passage-picker aria-label="Jump to a revealed paragraph"></select>
           </label>

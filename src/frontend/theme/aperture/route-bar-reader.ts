@@ -163,7 +163,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   border-radius: 0 !important;
 }
 
-/* Reader topbar — unified frosted pill bar that follows --caption-opacity */
+/* Reader topbar — unified frosted pill bar that follows --vn-toolbar-opacity */
 .reader-topbar,
 [data-vn-reader-header].reader-topbar {
   position: absolute !important;
@@ -171,19 +171,21 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   left: 10px !important;
   right: 10px !important;
   height: auto !important;
-  min-height: 46px !important;
+  min-height: 38px !important;
   display: flex !important;
   flex-wrap: nowrap !important;
   align-items: center !important;
   justify-content: space-between !important;
   gap: 6px !important;
-  padding: 4px 8px !important;
+  padding: 3px 8px !important;
   border-radius: var(--vn-bar-radius, 999px) !important;
-  background: color-mix(in srgb, var(--aperture-bottom-bar-bg, var(--vn-shell-panel, #0a1018)) calc(var(--caption-opacity, 0.84) * 100%), transparent) !important;
-  -webkit-backdrop-filter: blur(calc(var(--caption-opacity, 0.84) * 20px)) !important;
-  backdrop-filter: blur(calc(var(--caption-opacity, 0.84) * 20px)) !important;
-  border: 1px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) calc(var(--caption-opacity, 0.84) * 26%), rgba(255, 255, 255, 0.1)) !important;
-  box-shadow: var(--vn-bar-shadow, 0 12px 32px rgba(0, 0, 0, calc(var(--caption-opacity, 0.84) * 0.55)), inset 0 1px 0 rgba(255, 255, 255, calc(var(--caption-opacity, 0.84) * 0.18))) !important;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--aperture-accent, var(--vn-shell-accent, #52d5ff)) calc(var(--vn-toolbar-opacity, 0.86) * 14%), transparent), transparent 68%),
+    color-mix(in srgb, var(--vn-shell-panel, #08162b) calc(var(--vn-toolbar-opacity, 0.86) * 100%), transparent) !important;
+  -webkit-backdrop-filter: blur(calc(var(--vn-toolbar-opacity, 0.86) * 18px)) !important;
+  backdrop-filter: blur(calc(var(--vn-toolbar-opacity, 0.86) * 18px)) !important;
+  border: 1px solid color-mix(in srgb, var(--aperture-accent, var(--vn-shell-accent, #52d5ff)) calc(var(--vn-toolbar-opacity, 0.86) * 42%), var(--aperture-bottom-bar-border, rgba(255, 255, 255, 0.14))) !important;
+  box-shadow: var(--vn-bar-shadow, 0 10px 28px rgba(0, 0, 0, calc(var(--vn-toolbar-opacity, 0.86) * 0.5)), inset 0 1px 0 rgba(255, 255, 255, calc(var(--vn-toolbar-opacity, 0.86) * 0.18))) !important;
   z-index: 35 !important;
   transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease !important;
 }
@@ -489,11 +491,11 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   left: 10px !important;
   right: 10px !important;
   top: auto !important;
-  bottom: calc(66px + env(safe-area-inset-bottom, 0px) + var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px))) !important;
+  bottom: calc(58px + env(safe-area-inset-bottom, 0px) + var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px))) !important;
   height: var(--caption-height, 184px);
   min-height: 76px;
-  max-height: min(var(--vn-caption-content-limit, 100%), calc(100% - 130px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px)))) !important;
-  padding: 12px 16px 11px !important;
+  max-height: min(var(--vn-caption-content-limit, 100%), calc(100% - 116px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px)))) !important;
+  padding: 8px 14px 7px !important;
   display: flex !important;
   flex-direction: column !important;
   gap: 6px !important;
@@ -765,10 +767,10 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 
 [data-vn-reader-header] .round-ghost {
   position: relative !important;
-  width: 44px;
-  height: var(--vn-header-control-height, 44px);
-  min-width: 44px;
-  min-height: var(--vn-header-control-height, 44px);
+  width: 32px;
+  height: var(--vn-header-control-height, 30px);
+  min-width: 32px;
+  min-height: var(--vn-header-control-height, 30px);
   flex-shrink: 0 !important;
   border-color: transparent !important;
   background: transparent !important;
@@ -781,20 +783,12 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 [data-vn-reader-header] .round-ghost::after {
   content: "";
   position: absolute;
-  inset: calc((var(--vn-header-control-height, 32px) - 44px) / 2) -6px;
-}
-
-@media (pointer: coarse) {
-  [data-vn-reader-header] .round-ghost {
-    --vn-header-control-height: 44px;
-    width: 44px;
-    min-width: 44px;
-  }
+  inset: calc((var(--vn-header-control-height, 30px) - 44px) / 2) -6px;
 }
 
 [data-vn-reader-header] .round-ghost svg {
-  width: 15px !important;
-  height: 15px !important;
+  width: 14px !important;
+  height: 14px !important;
 }
 
 [data-vn-reader-header] .round-ghost:hover {
@@ -830,8 +824,8 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 }
 
 [data-vn-reader-header] .round-ghost.vn-pyramid-menu-btn svg {
-  width: 18px !important;
-  height: 18px !important;
+  width: 15px !important;
+  height: 15px !important;
   filter: drop-shadow(0 0 5px color-mix(in srgb, var(--aperture-accent, #c4b5fd) 48%, transparent));
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), filter 0.22s ease !important;
 }
@@ -865,22 +859,24 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   inset: auto 10px calc(8px + env(safe-area-inset-bottom, 0px) + var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px))) 10px !important;
   left: 10px !important;
   right: 10px !important;
-  height: 50px !important;
+  height: 44px !important;
   z-index: 40 !important;
   display: flex !important;
   flex-direction: row !important;
   align-items: center !important;
   justify-content: space-between !important;
-  gap: 10px !important;
-  padding: 0 6px 0 12px !important;
+  gap: 8px !important;
+  padding: 0 5px 0 8px !important;
   margin: 0 !important;
   border-radius: var(--vn-bar-radius, 999px) !important;
   pointer-events: auto !important;
-  background: color-mix(in srgb, var(--aperture-bottom-bar-bg, var(--vn-shell-panel, #0b1018)) calc(var(--caption-opacity, 0.84) * 100%), transparent) !important;
-  -webkit-backdrop-filter: blur(calc(var(--caption-opacity, 0.84) * 20px)) !important;
-  backdrop-filter: blur(calc(var(--caption-opacity, 0.84) * 20px)) !important;
-  border: 1px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) calc(var(--caption-opacity, 0.84) * 24%), rgba(255, 255, 255, 0.1)) !important;
-  box-shadow: var(--vn-bar-shadow, 0 14px 36px rgba(0, 0, 0, calc(var(--caption-opacity, 0.84) * 0.58)), 0 0 20px color-mix(in srgb, var(--aperture-accent, #c4b5fd) 6%, transparent), inset 0 1px 0 rgba(255, 255, 255, calc(var(--caption-opacity, 0.84) * 0.18))) !important;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--aperture-accent, var(--vn-shell-accent, #52d5ff)) calc(var(--vn-toolbar-opacity, 0.86) * 14%), transparent), transparent 68%),
+    color-mix(in srgb, var(--vn-shell-panel, #08162b) calc(var(--vn-toolbar-opacity, 0.86) * 100%), transparent) !important;
+  -webkit-backdrop-filter: blur(calc(var(--vn-toolbar-opacity, 0.86) * 18px)) !important;
+  backdrop-filter: blur(calc(var(--vn-toolbar-opacity, 0.86) * 18px)) !important;
+  border: 1px solid color-mix(in srgb, var(--aperture-accent, var(--vn-shell-accent, #52d5ff)) calc(var(--vn-toolbar-opacity, 0.86) * 42%), var(--aperture-bottom-bar-border, rgba(255, 255, 255, 0.14))) !important;
+  box-shadow: var(--vn-bar-shadow, 0 12px 32px rgba(0, 0, 0, calc(var(--vn-toolbar-opacity, 0.86) * 0.52)), 0 0 20px color-mix(in srgb, var(--aperture-accent, #c4b5fd) 8%, transparent), inset 0 1px 0 rgba(255, 255, 255, calc(var(--vn-toolbar-opacity, 0.86) * 0.18))) !important;
   box-sizing: border-box !important;
   transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease !important;
 }
@@ -923,10 +919,10 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 
 .reader-action-row > .action:not(.nav-step-btn) {
   position: relative !important;
-  height: var(--vn-reader-tool-size, 38px) !important;
-  width: var(--vn-reader-tool-size, 38px) !important;
-  min-width: var(--vn-reader-tool-size, 38px) !important;
-  max-width: var(--vn-reader-tool-size, 40px) !important;
+  height: var(--vn-reader-tool-size, 30px) !important;
+  width: var(--vn-reader-tool-size, 30px) !important;
+  min-width: var(--vn-reader-tool-size, 30px) !important;
+  max-width: var(--vn-reader-tool-size, 32px) !important;
   display: grid !important;
   place-items: center !important;
   border-radius: var(--vn-control-radius, 50%) !important;
@@ -937,6 +933,18 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   cursor: pointer !important;
   padding: 0 !important;
   transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease !important;
+}
+
+.reader-action-row > .action:not(.nav-step-btn)[data-vn-control="log"]::before {
+  content: "";
+  position: absolute;
+  right: -4px;
+  top: 50%;
+  width: 1px;
+  height: 16px;
+  transform: translateY(-50%);
+  background: color-mix(in srgb, var(--aperture-accent, #c4b5fd) 24%, rgba(255, 255, 255, 0.14));
+  pointer-events: none;
 }
 
 /* Strictly limit bottom toolbar to the 4 primary icons: Settings, World Lens, Char Folio, History */
@@ -951,14 +959,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 .reader-action-row > .action:not(.nav-step-btn)::after {
   content: "";
   position: absolute;
-  inset: var(--vn-reader-tool-hit-padding, -4px);
-}
-
-@media (pointer: coarse) {
-  .reader-action-row {
-    --vn-reader-tool-size: 44px;
-    --vn-reader-tool-hit-padding: 0px;
-  }
+  inset: var(--vn-reader-tool-hit-padding, -7px -5px);
 }
 
 .reader-action-row > .action:not(.nav-step-btn):hover {
@@ -978,8 +979,8 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 }
 
 .reader-action-row > .action:not(.nav-step-btn) [data-vn-control-icon] svg {
-  width: 18px !important;
-  height: 18px !important;
+  width: 15px !important;
+  height: 15px !important;
 }
 
 /* Right permanent inline Message pill */
@@ -987,16 +988,16 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 [data-vn-inline-composer] {
   flex: 1 1 auto !important;
   min-width: 118px !important;
-  height: 38px !important;
+  height: 32px !important;
   display: flex !important;
   align-items: center !important;
   gap: 6px !important;
-  padding: 3px 4px 3px 14px !important;
+  padding: 2px 3px 2px 12px !important;
   margin: 0 !important;
   border-radius: var(--vn-composer-radius, 999px) !important;
-  background: color-mix(in srgb, var(--vn-shell-field, #141b26) 76%, rgba(255, 255, 255, 0.05)) !important;
-  border: 1px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) 22%, rgba(255, 255, 255, 0.14)) !important;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.36) !important;
+  background: color-mix(in srgb, var(--vn-shell-field, #141b26) calc(var(--vn-toolbar-opacity, 0.86) * 86%), rgba(255, 255, 255, 0.05)) !important;
+  border: 1px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) 26%, rgba(255, 255, 255, 0.14)) !important;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.32) !important;
   box-sizing: border-box !important;
   transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease !important;
 }
@@ -1035,10 +1036,10 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 
 [data-vn-inline-send] {
   position: relative !important;
-  width: 30px !important;
-  height: 30px !important;
-  min-width: 30px !important;
-  min-height: 30px !important;
+  width: 26px !important;
+  height: 26px !important;
+  min-width: 26px !important;
+  min-height: 26px !important;
   border-radius: var(--vn-control-radius, 50%) !important;
   border: 0 !important;
   flex: none !important;
@@ -1055,12 +1056,12 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 [data-vn-inline-send]::after {
   content: "";
   position: absolute;
-  inset: -7px;
+  inset: -9px;
 }
 
 [data-vn-inline-send] svg {
-  width: 14px !important;
-  height: 14px !important;
+  width: 12.5px !important;
+  height: 12.5px !important;
   transform: translate(-0.5px, 0.5px);
 }
 

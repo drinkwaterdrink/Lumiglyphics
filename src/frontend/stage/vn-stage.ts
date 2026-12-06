@@ -1117,6 +1117,9 @@ export class VnStage {
       this.panelMount.style.setProperty("--vn-sheet-opacity", String(preferences.backgroundOpacity));
       this.panelMount.style.setProperty("--caption-opacity", String(preferences.backgroundOpacity));
     }
+    const toolbarOpacity = typeof preferences.toolbarOpacity === "number" ? preferences.toolbarOpacity : 0.86;
+    this.root.style.setProperty("--vn-toolbar-opacity", String(toolbarOpacity));
+    this.panelMount.style.setProperty("--vn-toolbar-opacity", String(toolbarOpacity));
     if (!this.dialogueSheet) {
       this.dialogueSheet = new DialogueSheet(this.root, queryRequired(this.themeRoot, "[data-vn-dialogue]"), () => {
         this.toggleAutoPlay(false);

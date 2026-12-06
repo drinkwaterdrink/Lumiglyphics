@@ -878,6 +878,7 @@ export class VisualNovelSettingsPanel {
               <label data-field ${find("Reader layout", "layout overlay text over picture image first")}><span>Reader layout</span><select name="readerLayout"><option value="overlay">Text over picture</option><option value="image-first">Image first</option></select></label>
               <label data-field ${find("Text panel size", "panel size compact reading expanded sheet")}><span>Text panel size</span><select name="readerSheetSize"><option value="custom" disabled>Custom (dragged)</option><option value="compact">Compact</option><option value="reading">Reading</option><option value="expanded">Expanded</option></select></label>
               <label data-field ${find("Dialogue background opacity", "opacity transparent solid subtitle background")}><span>Dialogue background opacity <output data-opacity-output style="font:11px ui-monospace,monospace;margin-left:6px;"></output></span><input name="readerBackgroundOpacity" type="range" min="0" max="1" step="0.01" /></label>
+              <label data-field ${find("Toolbar background opacity", "toolbar top bottom bar opacity transparent solid")}><span>Toolbar background opacity <output data-toolbar-opacity-output style="font:11px ui-monospace,monospace;margin-left:6px;"></output></span><input name="readerToolbarOpacity" type="range" min="0" max="1" step="0.01" /></label>
               <label data-field ${find("Reading typography", "font typography typeface serif sans dyslexic font size style novelist modern retro accessible cinematic terminal manga fantasy editorial manuscript rounded humanist slab calligraphy")}><span>Reading typography</span><select name="readerTypography">${READER_TYPOGRAPHY_OPTIONS.map((opt) => `<option value="${opt.id}" style="font-family:${esc(opt.fontFamily)}">${esc(opt.label)}</option>`).join("")}</select><div data-typography-preview-grid role="group" aria-label="Live font previews">${READER_TYPOGRAPHY_OPTIONS.map((opt) => `<button type="button" data-typography-card="${opt.id}" aria-pressed="false" style="font-family:${esc(opt.fontFamily)}"><strong>${esc(opt.label)}</strong><span>${esc(opt.sample)}</span></button>`).join("")}</div></label>
               <label data-field ${find("Text viewer style", "dialogue box viewer style frame subtitle cinema bar editorial bookplate terminal hud glass card")}><span>Text viewer style</span><select name="readerDialogueStyle"><option value="preset">Theme signature (crafted borders &amp; framing)</option><option value="glass-card">Frosted glass slab (rounded prism edge)</option><option value="cinema-bar">Cinema subtitle ribbon (full-width edge gradient)</option><option value="editorial-page">Editorial bookplate (margin rule &amp; double ink line)</option><option value="terminal-hud">Tactical console HUD (scanlines &amp; crisp frame)</option></select></label>
               <fieldset ${find("Text size", "font scale bigger smaller large")}>
@@ -2242,6 +2243,15 @@ export class VisualNovelSettingsPanel {
         if (mini) mini.style.setProperty("--caption-opacity", String(opacity));
         return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, backgroundOpacity: opacity }) };
       }
+      case "readerToolbarOpacity": {
+        const opacity = Number(target.value);
+        this.host.style.setProperty("--vn-toolbar-opacity", String(opacity));
+        const shell = this.host.closest?.<HTMLElement>("[data-vn-shell]");
+        if (shell) shell.style.setProperty("--vn-toolbar-opacity", String(opacity));
+        const out = this.root.querySelector<HTMLElement>("[data-toolbar-opacity-output]");
+        if (out) out.textContent = `${Math.round(opacity * 100)}%`;
+        return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, toolbarOpacity: opacity }) };
+      }
       case "readerTypography": {
         this.syncTypographyPreviewCards(target.value);
         return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, typography: target.value }) };
@@ -2889,6 +2899,11 @@ export class VisualNovelSettingsPanel {
     this.control<HTMLInputElement>("readerBackgroundOpacity").value = String(config.readerPreferences.backgroundOpacity);
     const opacityOut = this.root.querySelector<HTMLElement>("[data-opacity-output]");
     if (opacityOut) opacityOut.textContent = `${Math.round(config.readerPreferences.backgroundOpacity * 100)}%`;
+    const toolbarOpacity = config.readerPreferences.toolbarOpacity ?? 0.86;
+    const toolbarOpacityCtrl = this.root.querySelector<HTMLInputElement>('input[name="readerToolbarOpacity"]');
+    if (toolbarOpacityCtrl) toolbarOpacityCtrl.value = String(toolbarOpacity);
+    const toolbarOpacityOut = this.root.querySelector<HTMLElement>("[data-toolbar-opacity-output]");
+    if (toolbarOpacityOut) toolbarOpacityOut.textContent = `${Math.round(toolbarOpacity * 100)}%`;
     const mini = this.root.querySelector<HTMLElement>("[data-mini-caption-preview]");
     if (mini) mini.style.setProperty("--caption-opacity", String(config.readerPreferences.backgroundOpacity));
     this.control<HTMLSelectElement>("readerTypography").value = config.readerPreferences.typography ?? "modern";

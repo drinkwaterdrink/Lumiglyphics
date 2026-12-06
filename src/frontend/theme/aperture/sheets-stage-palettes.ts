@@ -918,6 +918,7 @@ export const APERTURE_STAGE_PRESET_PALETTES = `
   text-shadow: 0 0 10px rgba(255, 95, 210, 0.55);
 }
 [data-vn-root][data-vn-preset="vaporwave-plaza"] [data-vn-speaker]::before { content: "◈ "; color: #22f0ff; }
+[data-vn-shell][data-vn-preset="vaporwave-plaza"] .reader-topbar,
 [data-vn-root][data-vn-preset="vaporwave-plaza"] :is(.reader-topbar, .reader-actions) {
   border-color: rgba(34, 240, 255, 0.42) !important;
   box-shadow: 3px 3px 0 rgba(255, 95, 210, 0.28), 0 12px 30px rgba(8, 2, 24, 0.7), inset 0 1px 0 rgba(34, 240, 255, 0.4) !important;
@@ -992,6 +993,7 @@ export const APERTURE_STAGE_PRESET_PALETTES = `
   text-shadow: none !important;
 }
 [data-vn-root][data-vn-preset="literature-club"] [data-vn-speaker]::before { content: "♡ "; }
+[data-vn-shell][data-vn-preset="literature-club"] .reader-topbar,
 [data-vn-root][data-vn-preset="literature-club"] :is(.reader-topbar, .reader-actions) {
   border: 2px solid rgba(255, 255, 255, 0.95) !important;
   outline: 1px dashed rgba(199, 50, 98, 0.36) !important;
@@ -1208,6 +1210,7 @@ export const APERTURE_STAGE_PRESET_PALETTES = `
   position: absolute;
   inset: auto 10% 0 10%;
   height: 2px;
+  border: 0;
   background: linear-gradient(90deg, transparent, #e5a982, #f4c8a8, #e5a982, transparent);
   opacity: 0.78;
   pointer-events: none;
@@ -1215,9 +1218,13 @@ export const APERTURE_STAGE_PRESET_PALETTES = `
 [data-vn-root][data-vn-preset="velvet-opera"] [data-vn-dialogue]::after {
   content: '✦';
   position: absolute;
+  top: auto;
+  right: auto;
   bottom: 6px;
   left: 50%;
   transform: translateX(-50%);
+  border: 0;
+  clip-path: none;
   font-size: 10px;
   color: #f4c8a8;
   text-shadow: 0 0 8px rgba(229, 169, 130, 0.8);
@@ -1239,18 +1246,40 @@ export const APERTURE_STAGE_PRESET_PALETTES = `
 }
 
 /* Full-Shell Toolbar & Choice Silhouette Flourishes for Core Themes */
+[data-vn-shell][data-vn-preset="boxed-console"] .reader-topbar,
 [data-vn-root][data-vn-preset="boxed-console"] :is(.reader-topbar, .reader-actions) {
   background-image: repeating-linear-gradient(0deg, rgba(125, 255, 161, 0.03) 0 1px, transparent 1px 4px) !important;
 }
 [data-vn-root][data-vn-preset="boxed-console"] [data-vn-choice-list] button {
   box-shadow: inset 3px 0 0 rgba(125, 255, 161, 0.55), 3px 3px 0 rgba(0, 0, 0, 0.5) !important;
 }
+[data-vn-shell][data-vn-preset="midnight-noir"] .reader-topbar,
 [data-vn-root][data-vn-preset="midnight-noir"] :is(.reader-topbar, .reader-actions) {
   outline: 1px solid rgba(217, 164, 65, 0.22) !important;
   outline-offset: -4px !important;
 }
+[data-vn-shell][data-vn-preset="paper-novel"] .reader-topbar,
 [data-vn-root][data-vn-preset="paper-novel"] :is(.reader-topbar, .reader-actions) {
   box-shadow: inset 3px 0 0 #8a2f23, 0 8px 22px rgba(42, 28, 14, 0.18) !important;
+}
+
+/* Per-theme Crest & Progress Ornament Adaptations */
+[data-vn-root][data-vn-preset="boxed-console"] :is(.vn-frame-crest, .vn-progress-ornament),
+[data-vn-root][data-vn-preset="cobalt-blueprint"] :is(.vn-frame-crest, .vn-progress-ornament) {
+  border-radius: 0;
+  width: 6px;
+  height: 6px;
+}
+[data-vn-root][data-vn-preset="paper-novel"] :is(.vn-frame-crest, .vn-progress-ornament),
+[data-vn-root][data-vn-preset="sumi-scroll"] :is(.vn-frame-crest, .vn-progress-ornament),
+[data-vn-root][data-vn-preset="botanical-herbarium"] :is(.vn-frame-crest, .vn-progress-ornament) {
+  box-shadow: none;
+  border-color: currentColor;
+  opacity: 0.72;
+}
+[data-vn-root][data-vn-preset="literature-club"] :is(.vn-frame-crest, .vn-progress-ornament) {
+  border-radius: 50%;
+  box-shadow: 0 0 8px rgba(232, 80, 124, 0.45);
 }
 [data-vn-root][data-vn-preset="neon-rain"] [data-vn-choice-list] button {
   clip-path: polygon(0 5px, 5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%);
@@ -1274,11 +1303,14 @@ export const APERTURE_STAGE_PRESET_PALETTES = `
 [data-vn-root][data-vn-preset="paper-novel"] [data-vn-dialogue]::after {
   content: '';
   position: absolute;
+  top: auto;
+  left: auto;
   bottom: 0;
   right: 22px;
   transform: rotate(180deg);
   width: 10px;
   height: 18px;
+  border: 0;
   background: linear-gradient(180deg, #9d3629, #77241a);
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
   opacity: 0.85;
@@ -1476,7 +1508,7 @@ export const APERTURE_CSS_SHEETS_STAGE_PALETTES = APERTURE_CSS_SHEETS_STAGE_PALE
 [data-vn-root][data-vn-dialogue-style="cinema-bar"] [data-vn-dialogue]:not([hidden]):not([data-hidden="true"]) {
   left: 0 !important;
   right: 0 !important;
-  bottom: calc(66px + env(safe-area-inset-bottom, 0px) + var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px))) !important;
+  bottom: calc(58px + env(safe-area-inset-bottom, 0px) + var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px))) !important;
   border-radius: 0 !important;
   border-left: 0 !important;
   border-right: 0 !important;

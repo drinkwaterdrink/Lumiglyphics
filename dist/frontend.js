@@ -26642,7 +26642,7 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
   border-radius: 0 !important;
 }
 
-/* Reader topbar — unified frosted pill bar that follows --caption-opacity */
+/* Reader topbar — unified frosted pill bar that follows --vn-toolbar-opacity */
 .reader-topbar,
 [data-vn-reader-header].reader-topbar {
   position: absolute !important;
@@ -26650,19 +26650,21 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
   left: 10px !important;
   right: 10px !important;
   height: auto !important;
-  min-height: 46px !important;
+  min-height: 38px !important;
   display: flex !important;
   flex-wrap: nowrap !important;
   align-items: center !important;
   justify-content: space-between !important;
   gap: 6px !important;
-  padding: 4px 8px !important;
+  padding: 3px 8px !important;
   border-radius: var(--vn-bar-radius, 999px) !important;
-  background: color-mix(in srgb, var(--aperture-bottom-bar-bg, var(--vn-shell-panel, #0a1018)) calc(var(--caption-opacity, 0.84) * 100%), transparent) !important;
-  -webkit-backdrop-filter: blur(calc(var(--caption-opacity, 0.84) * 20px)) !important;
-  backdrop-filter: blur(calc(var(--caption-opacity, 0.84) * 20px)) !important;
-  border: 1px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) calc(var(--caption-opacity, 0.84) * 26%), rgba(255, 255, 255, 0.1)) !important;
-  box-shadow: var(--vn-bar-shadow, 0 12px 32px rgba(0, 0, 0, calc(var(--caption-opacity, 0.84) * 0.55)), inset 0 1px 0 rgba(255, 255, 255, calc(var(--caption-opacity, 0.84) * 0.18))) !important;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--aperture-accent, var(--vn-shell-accent, #52d5ff)) calc(var(--vn-toolbar-opacity, 0.86) * 14%), transparent), transparent 68%),
+    color-mix(in srgb, var(--vn-shell-panel, #08162b) calc(var(--vn-toolbar-opacity, 0.86) * 100%), transparent) !important;
+  -webkit-backdrop-filter: blur(calc(var(--vn-toolbar-opacity, 0.86) * 18px)) !important;
+  backdrop-filter: blur(calc(var(--vn-toolbar-opacity, 0.86) * 18px)) !important;
+  border: 1px solid color-mix(in srgb, var(--aperture-accent, var(--vn-shell-accent, #52d5ff)) calc(var(--vn-toolbar-opacity, 0.86) * 42%), var(--aperture-bottom-bar-border, rgba(255, 255, 255, 0.14))) !important;
+  box-shadow: var(--vn-bar-shadow, 0 10px 28px rgba(0, 0, 0, calc(var(--vn-toolbar-opacity, 0.86) * 0.5)), inset 0 1px 0 rgba(255, 255, 255, calc(var(--vn-toolbar-opacity, 0.86) * 0.18))) !important;
   z-index: 35 !important;
   transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease !important;
 }
@@ -26968,11 +26970,11 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
   left: 10px !important;
   right: 10px !important;
   top: auto !important;
-  bottom: calc(66px + env(safe-area-inset-bottom, 0px) + var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px))) !important;
+  bottom: calc(58px + env(safe-area-inset-bottom, 0px) + var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px))) !important;
   height: var(--caption-height, 184px);
   min-height: 76px;
-  max-height: min(var(--vn-caption-content-limit, 100%), calc(100% - 130px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px)))) !important;
-  padding: 12px 16px 11px !important;
+  max-height: min(var(--vn-caption-content-limit, 100%), calc(100% - 116px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px)))) !important;
+  padding: 8px 14px 7px !important;
   display: flex !important;
   flex-direction: column !important;
   gap: 6px !important;
@@ -27244,10 +27246,10 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
 
 [data-vn-reader-header] .round-ghost {
   position: relative !important;
-  width: 44px;
-  height: var(--vn-header-control-height, 44px);
-  min-width: 44px;
-  min-height: var(--vn-header-control-height, 44px);
+  width: 32px;
+  height: var(--vn-header-control-height, 30px);
+  min-width: 32px;
+  min-height: var(--vn-header-control-height, 30px);
   flex-shrink: 0 !important;
   border-color: transparent !important;
   background: transparent !important;
@@ -27260,20 +27262,12 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
 [data-vn-reader-header] .round-ghost::after {
   content: "";
   position: absolute;
-  inset: calc((var(--vn-header-control-height, 32px) - 44px) / 2) -6px;
-}
-
-@media (pointer: coarse) {
-  [data-vn-reader-header] .round-ghost {
-    --vn-header-control-height: 44px;
-    width: 44px;
-    min-width: 44px;
-  }
+  inset: calc((var(--vn-header-control-height, 30px) - 44px) / 2) -6px;
 }
 
 [data-vn-reader-header] .round-ghost svg {
-  width: 15px !important;
-  height: 15px !important;
+  width: 14px !important;
+  height: 14px !important;
 }
 
 [data-vn-reader-header] .round-ghost:hover {
@@ -27309,8 +27303,8 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
 }
 
 [data-vn-reader-header] .round-ghost.vn-pyramid-menu-btn svg {
-  width: 18px !important;
-  height: 18px !important;
+  width: 15px !important;
+  height: 15px !important;
   filter: drop-shadow(0 0 5px color-mix(in srgb, var(--aperture-accent, #c4b5fd) 48%, transparent));
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), filter 0.22s ease !important;
 }
@@ -27344,22 +27338,24 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
   inset: auto 10px calc(8px + env(safe-area-inset-bottom, 0px) + var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px))) 10px !important;
   left: 10px !important;
   right: 10px !important;
-  height: 50px !important;
+  height: 44px !important;
   z-index: 40 !important;
   display: flex !important;
   flex-direction: row !important;
   align-items: center !important;
   justify-content: space-between !important;
-  gap: 10px !important;
-  padding: 0 6px 0 12px !important;
+  gap: 8px !important;
+  padding: 0 5px 0 8px !important;
   margin: 0 !important;
   border-radius: var(--vn-bar-radius, 999px) !important;
   pointer-events: auto !important;
-  background: color-mix(in srgb, var(--aperture-bottom-bar-bg, var(--vn-shell-panel, #0b1018)) calc(var(--caption-opacity, 0.84) * 100%), transparent) !important;
-  -webkit-backdrop-filter: blur(calc(var(--caption-opacity, 0.84) * 20px)) !important;
-  backdrop-filter: blur(calc(var(--caption-opacity, 0.84) * 20px)) !important;
-  border: 1px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) calc(var(--caption-opacity, 0.84) * 24%), rgba(255, 255, 255, 0.1)) !important;
-  box-shadow: var(--vn-bar-shadow, 0 14px 36px rgba(0, 0, 0, calc(var(--caption-opacity, 0.84) * 0.58)), 0 0 20px color-mix(in srgb, var(--aperture-accent, #c4b5fd) 6%, transparent), inset 0 1px 0 rgba(255, 255, 255, calc(var(--caption-opacity, 0.84) * 0.18))) !important;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--aperture-accent, var(--vn-shell-accent, #52d5ff)) calc(var(--vn-toolbar-opacity, 0.86) * 14%), transparent), transparent 68%),
+    color-mix(in srgb, var(--vn-shell-panel, #08162b) calc(var(--vn-toolbar-opacity, 0.86) * 100%), transparent) !important;
+  -webkit-backdrop-filter: blur(calc(var(--vn-toolbar-opacity, 0.86) * 18px)) !important;
+  backdrop-filter: blur(calc(var(--vn-toolbar-opacity, 0.86) * 18px)) !important;
+  border: 1px solid color-mix(in srgb, var(--aperture-accent, var(--vn-shell-accent, #52d5ff)) calc(var(--vn-toolbar-opacity, 0.86) * 42%), var(--aperture-bottom-bar-border, rgba(255, 255, 255, 0.14))) !important;
+  box-shadow: var(--vn-bar-shadow, 0 12px 32px rgba(0, 0, 0, calc(var(--vn-toolbar-opacity, 0.86) * 0.52)), 0 0 20px color-mix(in srgb, var(--aperture-accent, #c4b5fd) 8%, transparent), inset 0 1px 0 rgba(255, 255, 255, calc(var(--vn-toolbar-opacity, 0.86) * 0.18))) !important;
   box-sizing: border-box !important;
   transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease !important;
 }
@@ -27402,10 +27398,10 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
 
 .reader-action-row > .action:not(.nav-step-btn) {
   position: relative !important;
-  height: var(--vn-reader-tool-size, 38px) !important;
-  width: var(--vn-reader-tool-size, 38px) !important;
-  min-width: var(--vn-reader-tool-size, 38px) !important;
-  max-width: var(--vn-reader-tool-size, 40px) !important;
+  height: var(--vn-reader-tool-size, 30px) !important;
+  width: var(--vn-reader-tool-size, 30px) !important;
+  min-width: var(--vn-reader-tool-size, 30px) !important;
+  max-width: var(--vn-reader-tool-size, 32px) !important;
   display: grid !important;
   place-items: center !important;
   border-radius: var(--vn-control-radius, 50%) !important;
@@ -27416,6 +27412,18 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
   cursor: pointer !important;
   padding: 0 !important;
   transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease !important;
+}
+
+.reader-action-row > .action:not(.nav-step-btn)[data-vn-control="log"]::before {
+  content: "";
+  position: absolute;
+  right: -4px;
+  top: 50%;
+  width: 1px;
+  height: 16px;
+  transform: translateY(-50%);
+  background: color-mix(in srgb, var(--aperture-accent, #c4b5fd) 24%, rgba(255, 255, 255, 0.14));
+  pointer-events: none;
 }
 
 /* Strictly limit bottom toolbar to the 4 primary icons: Settings, World Lens, Char Folio, History */
@@ -27430,14 +27438,7 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
 .reader-action-row > .action:not(.nav-step-btn)::after {
   content: "";
   position: absolute;
-  inset: var(--vn-reader-tool-hit-padding, -4px);
-}
-
-@media (pointer: coarse) {
-  .reader-action-row {
-    --vn-reader-tool-size: 44px;
-    --vn-reader-tool-hit-padding: 0px;
-  }
+  inset: var(--vn-reader-tool-hit-padding, -7px -5px);
 }
 
 .reader-action-row > .action:not(.nav-step-btn):hover {
@@ -27457,8 +27458,8 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
 }
 
 .reader-action-row > .action:not(.nav-step-btn) [data-vn-control-icon] svg {
-  width: 18px !important;
-  height: 18px !important;
+  width: 15px !important;
+  height: 15px !important;
 }
 
 /* Right permanent inline Message pill */
@@ -27466,16 +27467,16 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
 [data-vn-inline-composer] {
   flex: 1 1 auto !important;
   min-width: 118px !important;
-  height: 38px !important;
+  height: 32px !important;
   display: flex !important;
   align-items: center !important;
   gap: 6px !important;
-  padding: 3px 4px 3px 14px !important;
+  padding: 2px 3px 2px 12px !important;
   margin: 0 !important;
   border-radius: var(--vn-composer-radius, 999px) !important;
-  background: color-mix(in srgb, var(--vn-shell-field, #141b26) 76%, rgba(255, 255, 255, 0.05)) !important;
-  border: 1px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) 22%, rgba(255, 255, 255, 0.14)) !important;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.36) !important;
+  background: color-mix(in srgb, var(--vn-shell-field, #141b26) calc(var(--vn-toolbar-opacity, 0.86) * 86%), rgba(255, 255, 255, 0.05)) !important;
+  border: 1px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) 26%, rgba(255, 255, 255, 0.14)) !important;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.32) !important;
   box-sizing: border-box !important;
   transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease !important;
 }
@@ -27514,10 +27515,10 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
 
 [data-vn-inline-send] {
   position: relative !important;
-  width: 30px !important;
-  height: 30px !important;
-  min-width: 30px !important;
-  min-height: 30px !important;
+  width: 26px !important;
+  height: 26px !important;
+  min-width: 26px !important;
+  min-height: 26px !important;
   border-radius: var(--vn-control-radius, 50%) !important;
   border: 0 !important;
   flex: none !important;
@@ -27534,12 +27535,12 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
 [data-vn-inline-send]::after {
   content: "";
   position: absolute;
-  inset: -7px;
+  inset: -9px;
 }
 
 [data-vn-inline-send] svg {
-  width: 14px !important;
-  height: 14px !important;
+  width: 12.5px !important;
+  height: 12.5px !important;
   transform: translate(-0.5px, 0.5px);
 }
 
@@ -28036,7 +28037,7 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
    APERTURE UNIFIED READER DIALOGUE & INTEGRATED CONTROLS
    ========================================================================= */
 
-/* Symmetrical, perfectly centered dialogue card with 8px gap above bottom bar */
+/* Symmetrical, perfectly centered dialogue card with crisp gap above bottom bar */
 [data-vn-dialogue],
 [data-vn-root] [data-vn-dialogue],
 [data-vn-root][data-vn-adjustable-sheet="true"] [data-vn-dialogue],
@@ -28050,29 +28051,55 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
   margin: 0 !important;
   box-sizing: border-box !important;
   top: auto !important;
-  bottom: calc(66px + env(safe-area-inset-bottom, 0px) + var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px))) !important;
-  height: var(--caption-height, 184px);
+  bottom: calc(58px + env(safe-area-inset-bottom, 0px) + var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px))) !important;
+  height: var(--caption-height, 176px);
   min-height: 76px;
-  padding: 12px 16px 11px !important;
+  padding: 8px 14px 7px !important;
   display: flex !important;
   flex-direction: column !important;
-  gap: 6px !important;
+  gap: 4px !important;
   overflow: hidden !important;
   pointer-events: auto !important;
   touch-action: pan-y !important;
-  display: flex !important;
-  flex-direction: column !important;
   justify-content: space-between !important;
   transition: box-shadow 0.4s ease, border-color 0.4s ease, opacity 0.24s ease, transform 0.24s ease !important;
 }
 
 :where([data-vn-root]) [data-vn-dialogue] {
-  border: 1px solid color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 38%, var(--aperture-dialogue-border, var(--vn-dialogue-border, rgba(255, 255, 255, 0.16))));
-  border-radius: var(--vn-shell-radius, 20px);
-  background: var(--aperture-dialogue-bg, var(--vn-dialogue-bg, rgba(8, 14, 22, var(--caption-opacity, 0.84))));
+  border: 1px solid color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #52d5ff)) 46%, var(--aperture-dialogue-border, var(--vn-dialogue-border, rgba(255, 255, 255, 0.2))));
+  border-radius: var(--vn-shell-radius, 18px);
+  background:
+    radial-gradient(ellipse 68% 42% at 50% 0%, color-mix(in srgb, var(--aperture-accent, #52d5ff) 12%, transparent), transparent 72%),
+    radial-gradient(ellipse 55% 36% at 50% 100%, color-mix(in srgb, var(--aperture-accent, #52d5ff) 8%, transparent), transparent 72%),
+    var(--aperture-dialogue-bg, var(--vn-dialogue-bg, rgba(8, 14, 22, var(--caption-opacity, 0.84))));
   -webkit-backdrop-filter: blur(var(--caption-blur, 18px));
   backdrop-filter: blur(var(--caption-blur, 18px));
-  box-shadow: var(--vn-dialogue-shadow, 0 18px 46px rgba(0, 0, 0, 0.45)), 0 4px 28px var(--vn-atmosphere-glow, rgba(0, 0, 0, 0.32)), 0 0 22px color-mix(in srgb, var(--vn-scene-rim-tint, transparent) 16%, transparent), inset 0 1px 0 color-mix(in srgb, var(--vn-scene-rim-tint, #ffffff) 42%, rgba(255, 255, 255, 0.22));
+  box-shadow:
+    var(--vn-dialogue-shadow, 0 18px 46px rgba(0, 0, 0, 0.52)),
+    0 4px 28px var(--vn-atmosphere-glow, rgba(0, 0, 0, 0.34)),
+    0 0 24px color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #52d5ff)) 18%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--aperture-accent, #52d5ff) 18%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #ffffff)) 52%, rgba(255, 255, 255, 0.24));
+}
+
+.vn-frame-crest {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translate(-50%, -45%) rotate(45deg);
+  width: 7px;
+  height: 7px;
+  border-radius: 1.5px;
+  background: color-mix(in srgb, var(--aperture-accent, #52d5ff) 78%, #ffffff);
+  border: 1px solid color-mix(in srgb, #ffffff 65%, var(--aperture-accent, #52d5ff));
+  box-shadow: 0 0 10px var(--vn-edge-glow, var(--aperture-accent-glow, rgba(82, 213, 255, 0.72)));
+  pointer-events: none;
+  z-index: 42;
+}
+[data-vn-root][data-vn-effect-intensity="off"] .vn-frame-crest,
+[data-vn-root][data-vn-effect-intensity="off"] .vn-progress-ornament {
+  opacity: 0.45;
+  box-shadow: none;
 }
 
 /* Draggable Top Resize Grip — narrow centered handle so it never blocks top-right Play/Hide tools */
@@ -28125,12 +28152,13 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
   align-items: center !important;
   justify-content: space-between !important;
   gap: 8px !important;
-  min-height: 34px !important;
+  min-height: 28px !important;
   touch-action: none !important;
   margin-top: 0 !important;
-  margin-bottom: 2px !important;
-  padding-bottom: 6px !important;
-  border-bottom: 1px solid color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 24%, rgba(255, 255, 255, 0.08)) !important;
+  margin-bottom: 1px !important;
+  padding-bottom: 5px !important;
+  border-bottom: 1px solid color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #52d5ff)) 28%, rgba(255, 255, 255, 0.1)) !important;
+  background: linear-gradient(120deg, transparent 58%, color-mix(in srgb, var(--aperture-accent, #52d5ff) 11%, transparent) 100%) !important;
   flex: none !important;
   transition: border-color 0.4s ease;
 }
@@ -28138,7 +28166,7 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
 .caption-head .speaker {
   display: inline-flex !important;
   align-items: center !important;
-  gap: 7px !important;
+  gap: 6px !important;
   white-space: nowrap !important;
   min-width: 0 !important;
   overflow: hidden !important;
@@ -28147,23 +28175,36 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
 .speaker-avatar,
 [data-vn-speaker-avatar] {
   position: relative !important;
-  width: 32px !important;
-  height: 32px !important;
-  min-width: 32px !important;
-  min-height: 32px !important;
+  width: 26px !important;
+  height: 26px !important;
+  min-width: 26px !important;
+  min-height: 26px !important;
   border-radius: 50% !important;
   overflow: visible !important;
   flex: none !important;
   display: inline-grid !important;
   place-items: center !important;
   cursor: pointer !important;
+  margin-right: 4px !important;
   background: color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 18%, var(--vn-shell-panel, rgba(15, 23, 42, 0.85))) !important;
-  border: 1.5px solid color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 68%, var(--vn-shell-border-strong, rgba(255, 255, 255, 0.45))) !important;
-  box-shadow: 0 0 12px color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 34%, transparent) !important;
+  border: 1.5px solid color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 72%, var(--vn-shell-border-strong, rgba(255, 255, 255, 0.45))) !important;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) 38%, transparent) !important;
   color: var(--vn-scene-rim-tint, var(--aperture-accent, #c4b5fd)) !important;
-  font-size: 13px !important;
+  font-size: 11px !important;
   font-weight: 750 !important;
   transition: border-color 0.4s ease, box-shadow 0.4s ease, color 0.4s ease;
+}
+
+[data-vn-speaker-avatar]::before {
+  content: "";
+  position: absolute;
+  right: -6px;
+  top: 50%;
+  width: 1px;
+  height: 13px;
+  transform: translateY(-50%);
+  background: color-mix(in srgb, var(--aperture-accent, #52d5ff) 30%, rgba(255, 255, 255, 0.16));
+  pointer-events: none;
 }
 
 [data-vn-speaker-avatar]::after {
@@ -28199,43 +28240,58 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
 }
 
 .caption-head [data-vn-speaker] {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   padding: 0 !important;
   background: transparent !important;
   border: 0 !important;
-  font-size: 13.5px !important;
+  font-size: 12.5px !important;
   font-weight: 700 !important;
-  color: color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-text, #f8fafc)) 22%, var(--aperture-text, #f8fafc)) !important;
-  text-shadow: 0 0 12px color-mix(in srgb, var(--vn-scene-rim-tint, transparent) 28%, transparent);
+  color: color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-text, #f8fafc)) 20%, var(--aperture-text, #f8fafc)) !important;
+  text-shadow: 0 0 10px color-mix(in srgb, var(--vn-scene-rim-tint, transparent) 28%, transparent);
   letter-spacing: 0.01em !important;
   text-transform: none !important;
   transition: color 0.4s ease, text-shadow 0.4s ease;
 }
 
 .caption-head .caption-split {
+  position: relative !important;
   display: inline-flex !important;
   align-items: center !important;
   color: color-mix(in srgb, var(--aperture-muted, #94a3b8) 85%, transparent) !important;
-  margin-left: 3px !important;
+  margin-left: 5px !important;
+  padding-left: 8px !important;
   flex: none !important;
 }
 
+.caption-head .caption-split::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1px;
+  height: 11px;
+  transform: translateY(-50%);
+  background: color-mix(in srgb, var(--aperture-accent, #52d5ff) 26%, rgba(255, 255, 255, 0.16));
+  pointer-events: none;
+}
+
 .caption-head [data-vn-caption-scene] {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   min-width: 0;
-  font-size: 12px !important;
+  font-size: 10.5px !important;
   font-weight: 500 !important;
   color: var(--aperture-muted, #9cb5a8) !important;
-  letter-spacing: 0.01em !important;
-  text-transform: none !important;
+  letter-spacing: 0.03em !important;
+  text-transform: uppercase !important;
   white-space: nowrap !important;
   overflow: hidden !important;
   text-overflow: ellipsis !important;
 }
 .caption-head .speaker:has([data-vn-speaker]:not([hidden])) [data-vn-caption-scene] {
-  max-width: 45%;
+  max-width: 34%;
 }
 
 .caption-head-actions,
@@ -28247,29 +28303,49 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
   width: auto !important;
   display: inline-flex !important;
   align-items: center !important;
-  gap: 2px !important;
+  gap: 0 !important;
   margin-left: auto !important;
-  padding: 2px 5px !important;
-  border-radius: 999px !important;
-  background: color-mix(in srgb, var(--aperture-button-bg, #131b26) 72%, rgba(255, 255, 255, 0.05)) !important;
-  border: 1px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) 22%, rgba(255, 255, 255, 0.14)) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1) !important;
+  padding: 1px 4px !important;
+  border-radius: var(--vn-choice-radius, 999px) !important;
+  background: color-mix(in srgb, var(--aperture-button-bg, #131b26) 76%, rgba(255, 255, 255, 0.05)) !important;
+  border: 1px solid color-mix(in srgb, var(--aperture-accent, #52d5ff) 32%, rgba(255, 255, 255, 0.16)) !important;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--aperture-accent, #52d5ff) 14%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+}
+
+.caption-head-actions button + button,
+[data-vn-sheet-tools] button + button {
+  margin-left: 3px !important;
+  padding-left: 3px !important;
+}
+
+.caption-head-actions button + button::before,
+[data-vn-sheet-tools] button + button::before {
+  content: "";
+  position: absolute;
+  left: -2px;
+  top: 50%;
+  width: 1px;
+  height: 12px;
+  transform: translateY(-50%);
+  background: color-mix(in srgb, var(--aperture-accent, #52d5ff) 28%, rgba(255, 255, 255, 0.16));
+  pointer-events: none;
 }
 
 .caption-tool,
 [data-vn-hide-text],
+[data-vn-sheet-tools] button,
 [data-vn-root][data-vn-adjustable-sheet="true"][data-vn-reader-layout] [data-vn-sheet-tools] button,
 [data-vn-root][data-vn-adjustable-sheet="true"][data-vn-reader-layout] [data-vn-hide-text] {
   position: relative !important;
-  width: var(--vn-caption-tool-size, 30px);
-  height: var(--vn-caption-tool-size, 26px);
-  min-width: var(--vn-caption-tool-size, 30px);
-  min-height: var(--vn-caption-tool-size, 26px);
+  width: var(--vn-caption-tool-size, 26px);
+  height: var(--vn-caption-tool-height, 22px);
+  min-width: var(--vn-caption-tool-size, 26px);
+  min-height: var(--vn-caption-tool-height, 22px);
   border-radius: 999px !important;
   border: 0 !important;
   background: transparent !important;
   color: var(--aperture-button-text, #edf3ea) !important;
-  opacity: 0.86 !important;
+  opacity: 0.88 !important;
   display: grid !important;
   place-items: center !important;
   padding: 0 !important;
@@ -28281,7 +28357,7 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
 [data-vn-hide-text]::after {
   content: "";
   position: absolute;
-  inset: var(--vn-caption-hit-padding, -10px -8px);
+  inset: var(--vn-caption-hit-padding, -10px -6px);
 }
 
 .caption-tool:hover,
@@ -28294,8 +28370,8 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
 
 .caption-tool svg,
 [data-vn-hide-text] svg {
-  width: 14px !important;
-  height: 14px !important;
+  width: 12.5px !important;
+  height: 12.5px !important;
 }
 
 /* Scrollable Copy */
@@ -28395,21 +28471,37 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
 
 /* Integrated Luminous Constellation Progress Track & Step Navigation Row inside Dialogue Card Footer */
 .reader-progress {
-  position: static !important;
+  position: relative !important;
   width: 100% !important;
   max-width: none !important;
-  height: 46px !important;
+  height: 30px !important;
   display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
-  gap: 12px !important;
-  margin: 2px 0 0 !important;
-  padding: 5px 0 0 !important;
-  border-top: 1px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) 10%, rgba(255, 255, 255, 0.05)) !important;
+  gap: 8px !important;
+  margin: 1px 0 0 !important;
+  padding: 4px 0 0 !important;
+  border-top: 1px solid color-mix(in srgb, var(--aperture-accent, #52d5ff) 24%, rgba(255, 255, 255, 0.08)) !important;
   box-sizing: border-box !important;
   flex: none !important;
   z-index: 45 !important;
   pointer-events: auto !important;
+}
+
+.vn-progress-ornament {
+  position: absolute;
+  top: -3.5px;
+  left: 50%;
+  transform: translateX(-50%) rotate(45deg);
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--aperture-accent, #52d5ff) 85%, #ffffff);
+  box-shadow:
+    -11px 11px 0 -1px color-mix(in srgb, var(--aperture-accent, #52d5ff) 55%, transparent),
+    11px -11px 0 -1px color-mix(in srgb, var(--aperture-accent, #52d5ff) 55%, transparent),
+    0 0 8px var(--vn-edge-glow, var(--aperture-accent-glow, rgba(82, 213, 255, 0.72)));
+  pointer-events: none;
 }
 
 .reader-passage-picker {
@@ -28418,8 +28510,37 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
   flex: none;
   align-items: center;
   justify-content: center;
-  min-height: 40px;
-  border-radius: 999px;
+  gap: 5px;
+  min-height: 22px;
+  padding: 0 9px;
+  margin-right: 4px;
+  border-radius: var(--vn-choice-radius, 999px);
+  background: color-mix(in srgb, var(--aperture-button-bg, #131a26) 78%, rgba(255, 255, 255, 0.05));
+  border: 1px solid color-mix(in srgb, var(--aperture-accent, #52d5ff) 28%, rgba(255, 255, 255, 0.16));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  color: var(--aperture-text, #f1f5f9);
+}
+.reader-passage-picker::after {
+  content: "";
+  position: absolute;
+  inset: -9px -4px;
+}
+.reader-passage-picker::before {
+  content: "";
+  position: absolute;
+  right: -7px;
+  top: 50%;
+  width: 1px;
+  height: 12px;
+  transform: translateY(-50%);
+  background: color-mix(in srgb, var(--aperture-accent, #52d5ff) 28%, rgba(255, 255, 255, 0.14));
+  pointer-events: none;
+}
+.reader-passage-icon {
+  display: inline-flex;
+  align-items: center;
+  color: color-mix(in srgb, var(--aperture-accent, #52d5ff) 78%, var(--aperture-text, #f1f5f9));
+  opacity: 0.9;
 }
 .reader-passage-picker select {
   position: absolute;
@@ -28432,18 +28553,18 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
 .reader-passage-picker select:disabled { cursor: default; }
 .reader-passage-picker:focus-within {
   outline: 2px solid var(--aperture-accent, #c4b5fd);
-  outline-offset: -2px;
+  outline-offset: 1px;
 }
 
 .reader-progress [data-vn-step-left] {
-  padding: 4px 12px !important;
-  border-radius: var(--vn-choice-radius, 999px) !important;
-  background: color-mix(in srgb, var(--aperture-button-bg, #131a26) 78%, rgba(255, 255, 255, 0.05)) !important;
-  border: 1px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) 24%, rgba(255, 255, 255, 0.14)) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1) !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
   color: var(--aperture-text, #f1f5f9) !important;
   opacity: 0.96 !important;
-  font-size: 11.5px !important;
+  font-size: 10.5px !important;
   font-weight: 700 !important;
   font-variant-numeric: tabular-nums !important;
   letter-spacing: 0.04em !important;
@@ -28544,20 +28665,34 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
   50% { opacity: 1; }
 }
 
-/* Previous & Continue circular buttons paired cleanly on the right side of the dialogue card footer */
+/* Previous & Continue segmented pill paired cleanly on the right side of the dialogue card footer */
 .reader-step-nav {
+  position: relative !important;
   display: inline-flex !important;
   align-items: center !important;
-  gap: 8px !important;
+  gap: 0 !important;
+  padding: 1px 3px !important;
+  border-radius: var(--vn-choice-radius, 999px) !important;
+  background: color-mix(in srgb, var(--aperture-button-bg, rgba(19, 26, 38, 0.85)) 78%, rgba(255, 255, 255, 0.05)) !important;
+  border: 1px solid color-mix(in srgb, var(--aperture-accent, #52d5ff) 32%, rgba(255, 255, 255, 0.16)) !important;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--aperture-accent, #52d5ff) 14%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
   flex: none !important;
 }
 
-@media (pointer: coarse) {
-  [data-vn-root] {
-    --vn-step-hit-size: 44px;
-    --vn-caption-tool-size: 44px;
-    --vn-caption-hit-padding: 0px;
-  }
+.reader-step-nav > button + button {
+  margin-left: 3px !important;
+}
+
+.reader-step-nav > button + button::before {
+  content: "" !important;
+  position: absolute !important;
+  left: -2px !important;
+  top: 50% !important;
+  width: 1px !important;
+  height: 12px !important;
+  transform: translateY(-50%) !important;
+  background: color-mix(in srgb, var(--aperture-accent, #52d5ff) 28%, rgba(255, 255, 255, 0.16)) !important;
+  pointer-events: none !important;
 }
 
 .reader-step-nav > [data-vn-control="previous"].nav-step-btn,
@@ -28573,23 +28708,28 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
   top: auto !important;
   bottom: auto !important;
   transform: none !important;
-  width: var(--vn-step-hit-size, 44px) !important;
-  height: var(--vn-step-hit-size, 44px) !important;
-  min-width: var(--vn-step-hit-size, 44px) !important;
-  min-height: var(--vn-step-hit-size, 44px) !important;
+  width: var(--vn-step-hit-size, 26px) !important;
+  height: var(--vn-step-hit-height, 22px) !important;
+  min-width: var(--vn-step-hit-size, 26px) !important;
+  min-height: var(--vn-step-hit-height, 22px) !important;
   padding: 0 !important;
   margin: 0 !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  border-radius: var(--vn-control-radius, 50%) !important;
-  background: color-mix(in srgb, var(--aperture-button-bg, rgba(19, 26, 38, 0.85)) 78%, rgba(255, 255, 255, 0.05)) !important;
-  border: 1px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) 26%, rgba(255, 255, 255, 0.16)) !important;
+  border-radius: var(--vn-control-radius, 999px) !important;
+  background: transparent !important;
+  border: 0 !important;
   color: var(--aperture-button-text, #f8fafc) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 2px 8px rgba(0, 0, 0, 0.35) !important;
+  box-shadow: none !important;
   cursor: pointer !important;
   z-index: 45 !important;
-  transition: background 0.16s ease, transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, color 0.16s ease !important;
+  transition: background 0.16s ease, transform 0.16s ease, color 0.16s ease !important;
+}
+
+.reader-step-nav > .nav-step-btn svg {
+  width: 12.5px !important;
+  height: 12.5px !important;
 }
 
 [data-vn-control="previous"].nav-step-btn::after,
@@ -28597,16 +28737,14 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
 [data-vn-root][data-vn-preset] [data-vn-continue].nav-step-btn::after {
   content: "" !important;
   position: absolute;
-  inset: calc((var(--vn-step-hit-size, 44px) - 44px) / 2);
+  inset: -10px -4px;
 }
 
 [data-vn-control="previous"].nav-step-btn:hover:not(:disabled),
 [data-vn-continue].nav-step-btn:hover:not(:disabled),
 [data-vn-continue].action.advance:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--aperture-accent, #c4b5fd) 22%, var(--aperture-button-hover-bg, rgba(30, 41, 59, 0.92))) !important;
-  border-color: var(--aperture-accent, #c4b5fd) !important;
+  background: color-mix(in srgb, var(--aperture-accent, #c4b5fd) 22%, transparent) !important;
   color: var(--aperture-accent, #c4b5fd) !important;
-  box-shadow: 0 0 12px var(--aperture-accent-glow, rgba(167, 139, 250, 0.38)) !important;
   transform: scale(1.06) !important;
 }
 
@@ -30741,6 +30879,7 @@ var APERTURE_STAGE_PRESET_PALETTES = `
   text-shadow: 0 0 10px rgba(255, 95, 210, 0.55);
 }
 [data-vn-root][data-vn-preset="vaporwave-plaza"] [data-vn-speaker]::before { content: "◈ "; color: #22f0ff; }
+[data-vn-shell][data-vn-preset="vaporwave-plaza"] .reader-topbar,
 [data-vn-root][data-vn-preset="vaporwave-plaza"] :is(.reader-topbar, .reader-actions) {
   border-color: rgba(34, 240, 255, 0.42) !important;
   box-shadow: 3px 3px 0 rgba(255, 95, 210, 0.28), 0 12px 30px rgba(8, 2, 24, 0.7), inset 0 1px 0 rgba(34, 240, 255, 0.4) !important;
@@ -30815,6 +30954,7 @@ var APERTURE_STAGE_PRESET_PALETTES = `
   text-shadow: none !important;
 }
 [data-vn-root][data-vn-preset="literature-club"] [data-vn-speaker]::before { content: "♡ "; }
+[data-vn-shell][data-vn-preset="literature-club"] .reader-topbar,
 [data-vn-root][data-vn-preset="literature-club"] :is(.reader-topbar, .reader-actions) {
   border: 2px solid rgba(255, 255, 255, 0.95) !important;
   outline: 1px dashed rgba(199, 50, 98, 0.36) !important;
@@ -31031,6 +31171,7 @@ var APERTURE_STAGE_PRESET_PALETTES = `
   position: absolute;
   inset: auto 10% 0 10%;
   height: 2px;
+  border: 0;
   background: linear-gradient(90deg, transparent, #e5a982, #f4c8a8, #e5a982, transparent);
   opacity: 0.78;
   pointer-events: none;
@@ -31038,9 +31179,13 @@ var APERTURE_STAGE_PRESET_PALETTES = `
 [data-vn-root][data-vn-preset="velvet-opera"] [data-vn-dialogue]::after {
   content: '✦';
   position: absolute;
+  top: auto;
+  right: auto;
   bottom: 6px;
   left: 50%;
   transform: translateX(-50%);
+  border: 0;
+  clip-path: none;
   font-size: 10px;
   color: #f4c8a8;
   text-shadow: 0 0 8px rgba(229, 169, 130, 0.8);
@@ -31062,18 +31207,40 @@ var APERTURE_STAGE_PRESET_PALETTES = `
 }
 
 /* Full-Shell Toolbar & Choice Silhouette Flourishes for Core Themes */
+[data-vn-shell][data-vn-preset="boxed-console"] .reader-topbar,
 [data-vn-root][data-vn-preset="boxed-console"] :is(.reader-topbar, .reader-actions) {
   background-image: repeating-linear-gradient(0deg, rgba(125, 255, 161, 0.03) 0 1px, transparent 1px 4px) !important;
 }
 [data-vn-root][data-vn-preset="boxed-console"] [data-vn-choice-list] button {
   box-shadow: inset 3px 0 0 rgba(125, 255, 161, 0.55), 3px 3px 0 rgba(0, 0, 0, 0.5) !important;
 }
+[data-vn-shell][data-vn-preset="midnight-noir"] .reader-topbar,
 [data-vn-root][data-vn-preset="midnight-noir"] :is(.reader-topbar, .reader-actions) {
   outline: 1px solid rgba(217, 164, 65, 0.22) !important;
   outline-offset: -4px !important;
 }
+[data-vn-shell][data-vn-preset="paper-novel"] .reader-topbar,
 [data-vn-root][data-vn-preset="paper-novel"] :is(.reader-topbar, .reader-actions) {
   box-shadow: inset 3px 0 0 #8a2f23, 0 8px 22px rgba(42, 28, 14, 0.18) !important;
+}
+
+/* Per-theme Crest & Progress Ornament Adaptations */
+[data-vn-root][data-vn-preset="boxed-console"] :is(.vn-frame-crest, .vn-progress-ornament),
+[data-vn-root][data-vn-preset="cobalt-blueprint"] :is(.vn-frame-crest, .vn-progress-ornament) {
+  border-radius: 0;
+  width: 6px;
+  height: 6px;
+}
+[data-vn-root][data-vn-preset="paper-novel"] :is(.vn-frame-crest, .vn-progress-ornament),
+[data-vn-root][data-vn-preset="sumi-scroll"] :is(.vn-frame-crest, .vn-progress-ornament),
+[data-vn-root][data-vn-preset="botanical-herbarium"] :is(.vn-frame-crest, .vn-progress-ornament) {
+  box-shadow: none;
+  border-color: currentColor;
+  opacity: 0.72;
+}
+[data-vn-root][data-vn-preset="literature-club"] :is(.vn-frame-crest, .vn-progress-ornament) {
+  border-radius: 50%;
+  box-shadow: 0 0 8px rgba(232, 80, 124, 0.45);
 }
 [data-vn-root][data-vn-preset="neon-rain"] [data-vn-choice-list] button {
   clip-path: polygon(0 5px, 5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%);
@@ -31097,11 +31264,14 @@ var APERTURE_STAGE_PRESET_PALETTES = `
 [data-vn-root][data-vn-preset="paper-novel"] [data-vn-dialogue]::after {
   content: '';
   position: absolute;
+  top: auto;
+  left: auto;
   bottom: 0;
   right: 22px;
   transform: rotate(180deg);
   width: 10px;
   height: 18px;
+  border: 0;
   background: linear-gradient(180deg, #9d3629, #77241a);
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
   opacity: 0.85;
@@ -31298,7 +31468,7 @@ var APERTURE_CSS_SHEETS_STAGE_PALETTES = APERTURE_CSS_SHEETS_STAGE_PALETTES_BASE
 [data-vn-root][data-vn-dialogue-style="cinema-bar"] [data-vn-dialogue]:not([hidden]):not([data-hidden="true"]) {
   left: 0 !important;
   right: 0 !important;
-  bottom: calc(66px + env(safe-area-inset-bottom, 0px) + var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px))) !important;
+  bottom: calc(58px + env(safe-area-inset-bottom, 0px) + var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px))) !important;
   border-radius: 0 !important;
   border-left: 0 !important;
   border-right: 0 !important;
@@ -39470,6 +39640,7 @@ var DEFAULT_READER_PREFERENCES = {
   layout: "overlay",
   sheetSize: "reading",
   backgroundOpacity: 0.9,
+  toolbarOpacity: 0.86,
   theme: "light",
   smartProseFilter: true,
   smartDialogueExtraction: true,
@@ -39499,6 +39670,7 @@ function normalizeReaderPreferences(value) {
     layout: input2.layout === "image-first" ? "image-first" : "overlay",
     sheetSize: input2.sheetSize === "compact" || input2.sheetSize === "expanded" ? input2.sheetSize : "reading",
     backgroundOpacity: typeof input2.backgroundOpacity === "number" && Number.isFinite(input2.backgroundOpacity) ? Math.max(0, Math.min(1, input2.backgroundOpacity)) : 0.9,
+    toolbarOpacity: typeof input2.toolbarOpacity === "number" && Number.isFinite(input2.toolbarOpacity) ? Math.max(0, Math.min(1, input2.toolbarOpacity)) : DEFAULT_READER_PREFERENCES.toolbarOpacity ?? 0.86,
     theme: input2.theme === "dark" ? "dark" : "light",
     ...typeof input2.heightRatio === "number" && Number.isFinite(input2.heightRatio) ? { heightRatio: Math.max(0.05, Math.min(1, input2.heightRatio)) } : {},
     ...typeof input2.typography === "string" && READER_TYPOGRAPHY_IDS.includes(input2.typography) ? { typography: input2.typography } : {},
@@ -46823,7 +46995,7 @@ var LEGACY_OUTER_CSS = `
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #08090d;
+  background: var(--vn-shell-surface-gradient, #08090d);
 }
 
 [data-vn-shell][data-vn-preset="lumiverse"] {
@@ -48874,6 +49046,7 @@ var THEME_MARKUP = `
 
     <section data-vn-narrative hidden aria-label="Dialogue">
       <div data-vn-dialogue class="reader-caption refined-caption">
+        <span class="vn-frame-crest" aria-hidden="true"></span>
         <div class="caption-head" data-vn-sheet-header>
           <div class="speaker">
             <span class="speaker-avatar" data-vn-speaker-avatar hidden aria-hidden="true"></span>
@@ -48893,7 +49066,9 @@ var THEME_MARKUP = `
           <span data-vn-reading-state aria-live="polite" style="display:none"></span>
         </div>
         <div class="reader-progress">
+          <span class="vn-progress-ornament" aria-hidden="true"></span>
           <label class="reader-passage-picker">
+            <span class="reader-passage-icon" aria-hidden="true"><svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4.2C6.6 3.2 4.6 2.8 2.5 3v9.4c2.1-.2 4.1.2 5.5 1.2 1.4-1 3.4-1.4 5.5-1.2V3c-2.1-.2-4.1.2-5.5 1.2z"/><path d="M8 4.2v9.4"/></svg></span>
             <small data-vn-step-left aria-hidden="true">1 / 1</small>
             <select data-vn-passage-picker aria-label="Jump to a revealed paragraph"></select>
           </label>
@@ -50107,6 +50282,9 @@ class VnStage {
       this.panelMount.style.setProperty("--vn-sheet-opacity", String(preferences.backgroundOpacity));
       this.panelMount.style.setProperty("--caption-opacity", String(preferences.backgroundOpacity));
     }
+    const toolbarOpacity = typeof preferences.toolbarOpacity === "number" ? preferences.toolbarOpacity : 0.86;
+    this.root.style.setProperty("--vn-toolbar-opacity", String(toolbarOpacity));
+    this.panelMount.style.setProperty("--vn-toolbar-opacity", String(toolbarOpacity));
     if (!this.dialogueSheet) {
       this.dialogueSheet = new DialogueSheet(this.root, queryRequired(this.themeRoot, "[data-vn-dialogue]"), () => {
         this.toggleAutoPlay(false);
@@ -54720,7 +54898,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 }
 .tuner-sheet {
   width: min(460px, 100%);
-  max-height: 72dvh;
+  max-height: 76dvh;
   overflow-y: auto;
   overscroll-behavior: contain;
   border-radius: min(var(--vn-shell-radius, 18px), 20px);
@@ -54735,6 +54913,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   gap: 12px;
 }
 .tuner-head {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -54758,17 +54937,18 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   cursor: pointer;
 }
 .tuner-presets {
-  display: flex;
-  flex-wrap: nowrap;
-  overflow-x: auto;
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
   gap: 6px;
-  padding-bottom: 2px;
-  scrollbar-width: none;
-}
-.tuner-presets::-webkit-scrollbar {
-  display: none;
+  max-height: 152px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 2px 4px;
+  scrollbar-width: thin;
 }
 .sheet-tabs {
+  flex: 0 0 auto;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px;
@@ -54799,17 +54979,21 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 6px;
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0 12px;
+  min-height: 36px;
+  min-width: 0;
+  padding: 4px 10px;
   border-radius: 999px;
   border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.18));
   background: var(--vn-shell-field, rgba(255, 255, 255, 0.06));
   color: var(--vn-shell-text, #f4f7ee);
   font: inherit;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 .tuner-swatch {
@@ -54831,6 +55015,7 @@ input:focus-visible {
   font-weight: 750;
 }
 .tuner-field {
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -54852,6 +55037,7 @@ input[type="range"] {
   accent-color: var(--vn-shell-accent, #dcebad);
 }
 .tuner-toggle {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -54883,6 +55069,8 @@ class QuickTunerDrawer {
   presetButtons = new Map;
   opacityInput;
   opacityVal;
+  toolbarOpacityInput;
+  toolbarOpacityVal;
   textScaleInput;
   textScaleVal;
   ambientInput;
@@ -55017,6 +55205,18 @@ class QuickTunerDrawer {
       this.config = { ...this.config, readerPreferences: nextPrefs };
       this.options.onPatch({ readerPreferences: nextPrefs });
     });
+    const top = makeRange("Toolbar Opacity", 0.15, 1, 0.05, "toolbarOpacity");
+    this.toolbarOpacityInput = top.input;
+    this.toolbarOpacityVal = top.val;
+    this.toolbarOpacityInput.addEventListener("input", () => {
+      if (!this.config)
+        return;
+      const v = Number(this.toolbarOpacityInput.value);
+      this.toolbarOpacityVal.textContent = `${Math.round(v * 100)}%`;
+      const nextPrefs = normalizeReaderPreferences({ ...this.config.readerPreferences, toolbarOpacity: v });
+      this.config = { ...this.config, readerPreferences: nextPrefs };
+      this.options.onPatch({ readerPreferences: nextPrefs });
+    });
     const ts = makeRange("Text Scale", 0.8, 1.6, 0.05, "textScale");
     this.textScaleInput = ts.input;
     this.textScaleVal = ts.val;
@@ -55124,7 +55324,7 @@ class QuickTunerDrawer {
       } catch {}
     });
     memoryLabel.append(memoryText, memoryCheckbox);
-    sheet.append(head, tabs, presetsWrap, op.wrap, ts.wrap, bgm.wrap, amb.wrap, tw.wrap, tts.wrap, rimLabel, letterboxLabel, memoryLabel);
+    sheet.append(head, tabs, presetsWrap, op.wrap, top.wrap, ts.wrap, bgm.wrap, amb.wrap, tw.wrap, tts.wrap, rimLabel, letterboxLabel, memoryLabel);
     backdrop.appendChild(sheet);
     this.shadow.append(style, backdrop);
     options.mount.appendChild(this.host);
@@ -55175,6 +55375,9 @@ class QuickTunerDrawer {
     const opacity = cfg.readerPreferences.backgroundOpacity ?? 0.9;
     this.opacityInput.value = String(opacity);
     this.opacityVal.textContent = `${Math.round(opacity * 100)}%`;
+    const toolbarOpacity = cfg.readerPreferences.toolbarOpacity ?? 0.86;
+    this.toolbarOpacityInput.value = String(toolbarOpacity);
+    this.toolbarOpacityVal.textContent = `${Math.round(toolbarOpacity * 100)}%`;
     this.textScaleInput.value = String(cfg.textScale);
     this.textScaleVal.textContent = `${Math.round(cfg.textScale * 100)}%`;
     const bgmVol = cfg.bgmVolume ?? 0.5;
@@ -60576,6 +60779,7 @@ class VisualNovelSettingsPanel {
               <label data-field ${find("Reader layout", "layout overlay text over picture image first")}><span>Reader layout</span><select name="readerLayout"><option value="overlay">Text over picture</option><option value="image-first">Image first</option></select></label>
               <label data-field ${find("Text panel size", "panel size compact reading expanded sheet")}><span>Text panel size</span><select name="readerSheetSize"><option value="custom" disabled>Custom (dragged)</option><option value="compact">Compact</option><option value="reading">Reading</option><option value="expanded">Expanded</option></select></label>
               <label data-field ${find("Dialogue background opacity", "opacity transparent solid subtitle background")}><span>Dialogue background opacity <output data-opacity-output style="font:11px ui-monospace,monospace;margin-left:6px;"></output></span><input name="readerBackgroundOpacity" type="range" min="0" max="1" step="0.01" /></label>
+              <label data-field ${find("Toolbar background opacity", "toolbar top bottom bar opacity transparent solid")}><span>Toolbar background opacity <output data-toolbar-opacity-output style="font:11px ui-monospace,monospace;margin-left:6px;"></output></span><input name="readerToolbarOpacity" type="range" min="0" max="1" step="0.01" /></label>
               <label data-field ${find("Reading typography", "font typography typeface serif sans dyslexic font size style novelist modern retro accessible cinematic terminal manga fantasy editorial manuscript rounded humanist slab calligraphy")}><span>Reading typography</span><select name="readerTypography">${READER_TYPOGRAPHY_OPTIONS.map((opt) => `<option value="${opt.id}" style="font-family:${escapeHtml2(opt.fontFamily)}">${escapeHtml2(opt.label)}</option>`).join("")}</select><div data-typography-preview-grid role="group" aria-label="Live font previews">${READER_TYPOGRAPHY_OPTIONS.map((opt) => `<button type="button" data-typography-card="${opt.id}" aria-pressed="false" style="font-family:${escapeHtml2(opt.fontFamily)}"><strong>${escapeHtml2(opt.label)}</strong><span>${escapeHtml2(opt.sample)}</span></button>`).join("")}</div></label>
               <label data-field ${find("Text viewer style", "dialogue box viewer style frame subtitle cinema bar editorial bookplate terminal hud glass card")}><span>Text viewer style</span><select name="readerDialogueStyle"><option value="preset">Theme signature (crafted borders &amp; framing)</option><option value="glass-card">Frosted glass slab (rounded prism edge)</option><option value="cinema-bar">Cinema subtitle ribbon (full-width edge gradient)</option><option value="editorial-page">Editorial bookplate (margin rule &amp; double ink line)</option><option value="terminal-hud">Tactical console HUD (scanlines &amp; crisp frame)</option></select></label>
               <fieldset ${find("Text size", "font scale bigger smaller large")}>
@@ -62111,6 +62315,17 @@ class VisualNovelSettingsPanel {
           mini.style.setProperty("--caption-opacity", String(opacity));
         return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, backgroundOpacity: opacity }) };
       }
+      case "readerToolbarOpacity": {
+        const opacity = Number(target2.value);
+        this.host.style.setProperty("--vn-toolbar-opacity", String(opacity));
+        const shell = this.host.closest?.("[data-vn-shell]");
+        if (shell)
+          shell.style.setProperty("--vn-toolbar-opacity", String(opacity));
+        const out = this.root.querySelector("[data-toolbar-opacity-output]");
+        if (out)
+          out.textContent = `${Math.round(opacity * 100)}%`;
+        return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, toolbarOpacity: opacity }) };
+      }
       case "readerTypography": {
         this.syncTypographyPreviewCards(target2.value);
         return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, typography: target2.value }) };
@@ -62851,6 +63066,13 @@ More invalid rows follow.` : ""}` : result.rules.length ? `${result.rules.length
     const opacityOut = this.root.querySelector("[data-opacity-output]");
     if (opacityOut)
       opacityOut.textContent = `${Math.round(config2.readerPreferences.backgroundOpacity * 100)}%`;
+    const toolbarOpacity = config2.readerPreferences.toolbarOpacity ?? 0.86;
+    const toolbarOpacityCtrl = this.root.querySelector('input[name="readerToolbarOpacity"]');
+    if (toolbarOpacityCtrl)
+      toolbarOpacityCtrl.value = String(toolbarOpacity);
+    const toolbarOpacityOut = this.root.querySelector("[data-toolbar-opacity-output]");
+    if (toolbarOpacityOut)
+      toolbarOpacityOut.textContent = `${Math.round(toolbarOpacity * 100)}%`;
     const mini = this.root.querySelector("[data-mini-caption-preview]");
     if (mini)
       mini.style.setProperty("--caption-opacity", String(config2.readerPreferences.backgroundOpacity));
@@ -65175,7 +65397,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.47-beta.187";
+var LUMIGLYPHICS_VERSION = "0.2.47-beta.188";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;

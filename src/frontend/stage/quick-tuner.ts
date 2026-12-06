@@ -57,7 +57,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 }
 .tuner-sheet {
   width: min(460px, 100%);
-  max-height: 72dvh;
+  max-height: 76dvh;
   overflow-y: auto;
   overscroll-behavior: contain;
   border-radius: min(var(--vn-shell-radius, 18px), 20px);
@@ -72,6 +72,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   gap: 12px;
 }
 .tuner-head {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -95,17 +96,18 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   cursor: pointer;
 }
 .tuner-presets {
-  display: flex;
-  flex-wrap: nowrap;
-  overflow-x: auto;
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
   gap: 6px;
-  padding-bottom: 2px;
-  scrollbar-width: none;
-}
-.tuner-presets::-webkit-scrollbar {
-  display: none;
+  max-height: 152px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 2px 4px;
+  scrollbar-width: thin;
 }
 .sheet-tabs {
+  flex: 0 0 auto;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px;
@@ -136,17 +138,21 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 6px;
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0 12px;
+  min-height: 36px;
+  min-width: 0;
+  padding: 4px 10px;
   border-radius: 999px;
   border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.18));
   background: var(--vn-shell-field, rgba(255, 255, 255, 0.06));
   color: var(--vn-shell-text, #f4f7ee);
   font: inherit;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 .tuner-swatch {
@@ -168,6 +174,7 @@ input:focus-visible {
   font-weight: 750;
 }
 .tuner-field {
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -189,6 +196,7 @@ input[type="range"] {
   accent-color: var(--vn-shell-accent, #dcebad);
 }
 .tuner-toggle {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -224,6 +232,8 @@ export class QuickTunerDrawer {
   private readonly presetButtons = new Map<VisualNovelThemePreset, HTMLButtonElement>();
   private readonly opacityInput: HTMLInputElement;
   private readonly opacityVal: HTMLElement;
+  private readonly toolbarOpacityInput: HTMLInputElement;
+  private readonly toolbarOpacityVal: HTMLElement;
   private readonly textScaleInput: HTMLInputElement;
   private readonly textScaleVal: HTMLElement;
   private readonly ambientInput: HTMLInputElement;
@@ -364,6 +374,18 @@ export class QuickTunerDrawer {
       this.options.onPatch({ readerPreferences: nextPrefs });
     });
 
+    const top = makeRange("Toolbar Opacity", 0.15, 1, 0.05, "toolbarOpacity");
+    this.toolbarOpacityInput = top.input;
+    this.toolbarOpacityVal = top.val;
+    this.toolbarOpacityInput.addEventListener("input", () => {
+      if (!this.config) return;
+      const v = Number(this.toolbarOpacityInput.value);
+      this.toolbarOpacityVal.textContent = `${Math.round(v * 100)}%`;
+      const nextPrefs = normalizeReaderPreferences({ ...this.config.readerPreferences, toolbarOpacity: v });
+      this.config = { ...this.config, readerPreferences: nextPrefs };
+      this.options.onPatch({ readerPreferences: nextPrefs });
+    });
+
     const ts = makeRange("Text Scale", 0.8, 1.6, 0.05, "textScale");
     this.textScaleInput = ts.input;
     this.textScaleVal = ts.val;
@@ -463,7 +485,7 @@ export class QuickTunerDrawer {
     });
     memoryLabel.append(memoryText, memoryCheckbox);
 
-    sheet.append(head, tabs, presetsWrap, op.wrap, ts.wrap, bgm.wrap, amb.wrap, tw.wrap, tts.wrap, rimLabel, letterboxLabel, memoryLabel);
+    sheet.append(head, tabs, presetsWrap, op.wrap, top.wrap, ts.wrap, bgm.wrap, amb.wrap, tw.wrap, tts.wrap, rimLabel, letterboxLabel, memoryLabel);
     backdrop.appendChild(sheet);
     this.shadow.append(style, backdrop);
     options.mount.appendChild(this.host);
@@ -519,6 +541,10 @@ export class QuickTunerDrawer {
     const opacity = cfg.readerPreferences.backgroundOpacity ?? 0.9;
     this.opacityInput.value = String(opacity);
     this.opacityVal.textContent = `${Math.round(opacity * 100)}%`;
+
+    const toolbarOpacity = cfg.readerPreferences.toolbarOpacity ?? 0.86;
+    this.toolbarOpacityInput.value = String(toolbarOpacity);
+    this.toolbarOpacityVal.textContent = `${Math.round(toolbarOpacity * 100)}%`;
 
     this.textScaleInput.value = String(cfg.textScale);
     this.textScaleVal.textContent = `${Math.round(cfg.textScale * 100)}%`;
