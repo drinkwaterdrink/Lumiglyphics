@@ -93,7 +93,17 @@ stage.setTooltipPreferences(normalizeTooltipPreferences({
 
 stage.loadTurn({
   mode,
-  initialParagraphIndex: 3,
+  initialParagraphIndex: 0,
+  ambient: "rain",
+  worldAtmosphere: [
+    {
+      paragraphIndex: 0,
+      weather: "rain",
+      indoor: true,
+      timeOfDay: "Evening",
+      season: "Autumn",
+    },
+  ],
   presentation,
   paragraphs: [
     { id: "p0", speaker: "NARRATOR", text: "The recruits crossed an archway into a cold corridor. Their footsteps echoed against the high stone walls." },

@@ -1571,10 +1571,10 @@ export const VN_EFFECTS_CSS = `
   animation: vn-star-shoot var(--fd) ease-out var(--dl) infinite;
 }
 @keyframes vn-star-shoot {
-  0% { translate: 0 0; opacity: 0; transform: rotate(var(--rot)) scale(0.3); }
-  12% { opacity: 1; transform: rotate(var(--rot)) scale(1); }
+  0% { translate: 0 0; opacity: 0; transform: rotate(calc(var(--rot) + 180deg)) scale(0.3); }
+  12% { opacity: 1; transform: rotate(calc(var(--rot) + 180deg)) scale(1); }
   70% { opacity: 0.9; }
-  100% { translate: var(--tx) var(--ty); opacity: 0; transform: rotate(var(--rot)) scale(0.5); }
+  100% { translate: var(--tx) var(--ty); opacity: 0; transform: rotate(calc(var(--rot) + 180deg)) scale(0.5); }
 }
 
 /* Autumn Leaves */
@@ -2000,8 +2000,8 @@ export const VN_EFFECTS_CSS = `
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 72vmin;
-  height: 72vmin;
+  width: 72cqmin;
+  height: 72cqmin;
   border-radius: 50%;
   pointer-events: none;
 }
@@ -2045,8 +2045,8 @@ export const VN_EFFECTS_CSS = `
   position: absolute;
   left: 50%;
   top: 46%;
-  width: 34vmin;
-  height: 34vmin;
+  width: 34cqmin;
+  height: 34cqmin;
   border-radius: 50%;
   background: radial-gradient(circle, rgba(255, 255, 255, 0.92) 0%, rgba(253, 224, 71, 0.45) 36%, transparent 72%);
   pointer-events: none;
@@ -2056,8 +2056,8 @@ export const VN_EFFECTS_CSS = `
   position: absolute;
   left: 62%;
   top: 42%;
-  width: 48vmin;
-  height: 48vmin;
+  width: 48cqmin;
+  height: 48cqmin;
   border-radius: 50%;
   background: radial-gradient(circle, transparent 48%, rgba(56, 189, 248, 0.28) 62%, rgba(251, 191, 36, 0.2) 72%, transparent 82%);
   pointer-events: none;
@@ -2099,7 +2099,13 @@ export const VN_EFFECTS_CSS = `
 [data-vn-ambient][data-vn-indoor="true"].vn-ambient-rain,
 [data-vn-ambient][data-vn-indoor="true"].vn-ambient-heavy_rain,
 [data-vn-ambient][data-vn-indoor="true"].vn-ambient-snow,
-[data-vn-ambient][data-vn-indoor="true"].vn-ambient-snowstorm {
+[data-vn-ambient][data-vn-indoor="true"].vn-ambient-snowstorm,
+[data-vn-ambient][data-vn-indoor="true"].vn-ambient-autumn_leaves,
+[data-vn-ambient][data-vn-indoor="true"].vn-ambient-sandstorm,
+[data-vn-ambient][data-vn-indoor="true"].vn-ambient-dandelion,
+[data-vn-ambient][data-vn-indoor="true"].vn-ambient-shooting_stars,
+[data-vn-ambient][data-vn-indoor="true"].vn-ambient-aurora,
+[data-vn-ambient][data-vn-indoor="true"].vn-ambient-starfield {
   opacity: 0.34;
 }
 
@@ -2217,8 +2223,8 @@ export const VN_EFFECTS_CSS = `
   position: absolute;
   left: 50%;
   top: 45%;
-  width: 52vmin;
-  height: 52vmin;
+  width: 52cqmin;
+  height: 52cqmin;
   border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, 0.65);
   box-shadow: 0 0 24px rgba(186, 230, 253, 0.45);

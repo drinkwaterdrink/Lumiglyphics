@@ -121,7 +121,7 @@ export function renderWorldAtmosphereStrip(
     const docBadge = document.createElement('span');
     docBadge.className = 'vn-world-doc-badge';
     docBadge.dataset.vnWorldDocCount = String(options.documentCount);
-    docBadge.textContent = `📄 ${options.documentCount}`;
+    docBadge.innerHTML = `<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" style="vertical-align:-2px;margin-right:3px"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg>${options.documentCount}`;
     strip.append(docBadge);
   }
 
@@ -170,7 +170,7 @@ export function createScenePostcardPopover(
     img.alt = '';
     thumb.append(img);
   } else {
-    thumb.textContent = '📍';
+    thumb.innerHTML = '<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 14s4.5-4.3 4.5-7.7a4.5 4.5 0 1 0-9 0C3.5 9.7 8 14 8 14Z"/><circle cx="8" cy="6.3" r="1.5"/></svg>';
   }
 
   const titleWrap = document.createElement('div');
@@ -206,7 +206,8 @@ export function createScenePostcardPopover(
       btn.type = 'button';
       btn.className = 'vn-postcard-pill';
       btn.dataset.postcardCast = c.name;
-      btn.textContent = `👤 ${c.name}`;
+      btn.innerHTML = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"><circle cx="8" cy="5.5" r="2.5"/><path d="M3.5 13.5c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4"/></svg>';
+      btn.append(document.createTextNode(c.name));
       btn.onclick = () => {
         handlers.onClose();
         handlers.onOpenCharacter?.(c.name);
@@ -224,7 +225,8 @@ export function createScenePostcardPopover(
       btn.type = 'button';
       btn.className = 'vn-postcard-pill';
       btn.dataset.postcardDoc = d.id;
-      btn.textContent = `📄 ${d.name}`;
+      btn.innerHTML = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg>';
+      btn.append(document.createTextNode(d.name));
       btn.onclick = () => {
         handlers.onClose();
         handlers.onOpenDocument?.(d.id);

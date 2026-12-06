@@ -815,7 +815,7 @@ export class VisualNovelSettingsPanel {
             </div>
             <div class="section-head" style="margin: 14px 0 11px; font-weight:650; font-size:12px;">Adjust your experience <span class="micro" style="opacity:0.7;">4 GROUPS</span></div>
             <div data-home-categories>${SETTINGS_HOME_GROUPS.map(group=>`<section data-settings-home-group><h2 style="font-size:1rem;margin:1.2rem 0 .5rem">${esc(group.title)}</h2><div class="settings-menu">${group.sections.map(id=>{const section=SETTINGS_SECTIONS.find(s=>s.id===id)!;return `<button type="button" data-page-link="${id==='sound'?'audio':id}">${icon(ICONS[id])}<span><b>${esc(section.label)}</b><small>${esc(section.blurb)}</small></span><span aria-hidden="true">›</span></button>`;}).join('')}</div></section>`).join('')}</div>
-            <div style="margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><button type="button" data-open-preview>Open reader</button><button type="button" data-quiet data-cleanup-lore-home>Rescan &amp; clean up dangling lore</button></div><small data-cleanup-lore-status role="status" style="display:block;margin-top:6px;opacity:0.8"></small><small style="display:block;margin-top:4px;opacity:0.75">Opening the reader can prepare the current reply using your existing settings. Rescan prunes deleted-message or swiped-away NPCs and lore.</small>
+            <div style="margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><button type="button" data-open-preview>Open reader</button></div><small data-cleanup-lore-status role="status" style="display:block;margin-top:6px;opacity:0.8"></small><small style="display:block;margin-top:4px;opacity:0.75">Opening the reader can prepare the current reply using your existing settings. Rescan prunes deleted-message or swiped-away NPCs and lore.</small>
           </section>
           ${pane("reading", `
             <label data-check ${find('Relationship & presence history','relationships connections presence history evidence tracker')}><input name="relationshipTrackerEnabled" type="checkbox"><span>Relationship &amp; presence history<small>Off by default. Adds recorded relationship quotes and separate presence/location history to History. No scores, canon changes or extra generation.</small></span></label>
@@ -3397,7 +3397,7 @@ export class VisualNovelSettingsPanel {
     const card = this.root.querySelector<HTMLElement>("[data-setup]")!;
     card.hidden = this.sessionSetupHidden || this.setupDone();
     this.root.querySelector<HTMLElement>("[data-show-setup]")!.hidden = !card.hidden;
-    this.root.querySelector<HTMLElement>('[data-shell]')!.toggleAttribute('data-show-onboarding',!card.hidden&&this.page==='reset');
+    this.root.querySelector<HTMLElement>('[data-shell]')!.toggleAttribute('data-show-onboarding',!card.hidden&&(this.page==='home'||this.page==='reset'));
   }
 
   /* ---------------------------------------------------------------------- */

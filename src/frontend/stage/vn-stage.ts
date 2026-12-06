@@ -210,6 +210,9 @@ export class VnStage {
   private chapterCardTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly typewriterAudio = new TypewriterAudioSynthesizer();
   private readonly bookmarkedIndices = new Set<number>();
+  private readonly activeSteeringIds = new Set<string>();
+  private pendingAfterChapterCard: (() => void) | null = null;
+  private pendingRpgRoll: { paragraphs: readonly VnParagraph[]; choiceId: string; value: string } | null = null;
   private readerPreferences: ReaderPreferences | null = null;
   private currentAmbient: AmbientEffect | null = null;
   private turnLocation: string | null = null;
@@ -462,15 +465,14 @@ export class VnStage {
       btn.type = "button";
       btn.dataset.vnSteeringChip = chip.id;
       btn.setAttribute("aria-pressed", "false");
-      btn.title = `${chip.note} (appends to draft; never auto-sends)`;
+      btn.title = `${chip.note} (attaches as tone seal on send)`;
       btn.textContent = `${chip.icon} ${chip.label}`;
       btn.addEventListener("click", (event) => {
         event.stopPropagation();
-        const nextDraft = toggleSteeringNote(this.state.draft, chip.note);
-        if (this.storeReplyDraft(nextDraft)) {
-          this.syncSteeringChips();
-          this.input.focus();
-        }
+        if (this.activeSteeringIds.has(chip.id)) this.activeSteeringIds.delete(chip.id);
+        else this.activeSteeringIds.add(chip.id);
+        btn.setAttribute("aria-pressed", String(this.activeSteeringIds.has(chip.id)));
+        this.input.focus();
       });
       this.steeringBar.append(btn);
       this.steeringButtons.push({ chip, button: btn });
@@ -785,15 +787,28 @@ export class VnStage {
     const el = document.createElement("div");
     el.dataset.vnBondBanner = "";
     el.setAttribute("role", "status");
+    const avatarUrl = this.dossiers.speakerAvatarUrl?.(info.name);
+    if (avatarUrl) {
+      const av = document.createElement("img");
+      av.src = avatarUrl;
+      av.alt = "";
+      av.style.cssText = "width:32px;height:32px;border-radius:50%;object-fit:cover;float:left;margin-right:10px;border:1px solid var(--vn-shell-accent,#85d9fa);";
+      el.append(av);
+    }
     const eyebrow = document.createElement("div");
     eyebrow.dataset.vnBondTier = "";
-    eyebrow.textContent = `Bond Resonance · ${info.tier}`;
+    eyebrow.textContent = `✦ Bond Resonance · ${info.tier}`;
     const title = document.createElement("strong");
     title.textContent = `${info.name} → ${info.target}`;
     const meta = document.createElement("small");
     meta.textContent = `${info.label} (${info.affinity >= 0 ? `+${info.affinity}` : info.affinity})`;
     el.append(eyebrow, title, meta);
-    el.addEventListener("click", (e) => { e.stopPropagation(); this.dismissBondBanner(); });
+    el.style.cursor = "pointer";
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.dismissBondBanner();
+      this.folioOpenCallback?.(info.name);
+    });
     this.root.append(el);
     this.bondBannerEl = el;
     this.bondBannerTimer = setTimeout(() => {
@@ -1146,6 +1161,9 @@ export class VnStage {
     }
     delete this.chapterCard.dataset.vnActive;
     this.chapterCard.hidden = true;
+    const pending = this.pendingAfterChapterCard;
+    this.pendingAfterChapterCard = null;
+    pending?.();
   }
 
   showReaderText(): void {
@@ -2099,8 +2117,9 @@ export class VnStage {
   }
 
   private triggerHeartbeat(): void {
-    this.triggerSceneAnimation("vnTilt", "false", "vn-heartbeat", 850);
-    delete this.scene.dataset.vnTilt;
+    this.scene.classList.remove("vn-heartbeat");
+    if (typeof this.scene.offsetWidth === "number") void this.scene.offsetWidth;
+    this.scene.classList.add("vn-heartbeat");
     this.scene.dataset.vnHeartbeat = "true";
     this.flashOverlay.classList.remove("vn-heartbeat-flash");
     if (typeof this.flashOverlay.offsetWidth === "number") {
@@ -2526,9 +2545,18 @@ export class VnStage {
       this.previous();
     });
     this.exitButton.addEventListener("click", () => this.callbacks.onExit?.());
+    this.speaker.setAttribute("role", "button");
+    this.speaker.tabIndex = 0;
     this.speaker.addEventListener("click", (event) => {
       event.stopPropagation();
       this.toggleSpeakerPeek();
+    });
+    this.speaker.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        event.stopPropagation();
+        this.toggleSpeakerPeek();
+      }
     });
     this.rpgHud.onRollEffect = (fx) => this.triggerEffect(fx);
     const passagePicker = this.themeRoot.querySelector<HTMLSelectElement>("[data-vn-passage-picker]");
@@ -2706,6 +2734,7 @@ export class VnStage {
         if (!isScrollingText && dt < 450 && Math.abs(dx) > 45 && Math.abs(dx) > 1.6 * Math.abs(dy)) {
           cancelLongPress();
           isTouchSwiping = true;
+          setTimeout(() => { isTouchSwiping = false; }, 350);
           if (sheetGesture) sheetGesture.moved = true; // suppress tap advance
           if (dx < -45) {
             this.advance();
@@ -3201,8 +3230,12 @@ export class VnStage {
     this.pendingChoiceId = choice.id;
     this.dispatch({ type: "submit-started" });
     try {
-      const resolvedValue = this.rpgHud.resolveChoiceSubmission(choice);
-      await this.callbacks.onChoice({ ...choice, value: resolvedValue });
+      const cachedRoll = this.pendingRpgRoll?.paragraphs === paragraphs && this.pendingRpgRoll?.choiceId === choice.id
+        ? this.pendingRpgRoll.value
+        : this.rpgHud.resolveChoiceSubmission(choice);
+      this.pendingRpgRoll = { paragraphs, choiceId: choice.id, value: cachedRoll };
+      await this.callbacks.onChoice({ ...choice, value: cachedRoll });
+      this.pendingRpgRoll = null;
     } catch (error) {
       if (this.state.paragraphs === paragraphs && this.state.phase === "submitting") {
         this.pendingChoiceId = null;
@@ -3256,11 +3289,19 @@ export class VnStage {
       this.dispatch({ type: "submit-failed", error: "Waiting for current response — draft saved." });
       return;
     }
+    let outbound = trimmed;
+    for (const { chip, button } of this.steeringButtons) {
+      if (this.activeSteeringIds.has(chip.id)) {
+        outbound = toggleSteeringNote(outbound, chip.note);
+        button.setAttribute("aria-pressed", "false");
+      }
+    }
     this.closeQuickReplyDrawer(false);
     this.storeReplyDraft(trimmed);
     this.dispatch({ type: "submit-started" });
     try {
-      await this.callbacks.onSubmit(trimmed);
+      await this.callbacks.onSubmit(outbound);
+      this.activeSteeringIds.clear();
       this.storeReplyDraft("");
       this.syncComposeUi();
     } catch (error) {
@@ -3273,10 +3314,18 @@ export class VnStage {
     if (!selectVnStageView(this.state).showStandardInput || !text || !this.callbacks.onSubmit) {
       return;
     }
+    let outbound = text;
+    for (const { chip, button } of this.steeringButtons) {
+      if (this.activeSteeringIds.has(chip.id)) {
+        outbound = toggleSteeringNote(outbound, chip.note);
+        button.setAttribute("aria-pressed", "false");
+      }
+    }
     this.dispatch({ type: "submit-started" });
 
     try {
-      await this.callbacks.onSubmit(text);
+      await this.callbacks.onSubmit(outbound);
+      this.activeSteeringIds.clear();
     } catch (error) {
       this.dispatch({ type: "submit-failed", error: errorMessage(error) });
     }
@@ -3766,6 +3815,10 @@ export class VnStage {
       this.isTyping = false;
       this.updateContinueButton();
       this.onTextRenderFinished();
+    } else if (!this.chapterCard.hidden && this.chapterCard.dataset.vnActive === "true") {
+      this.pendingAfterChapterCard = () => {
+        if (!this.destroyed) this.startTypewriter(formatted);
+      };
     } else {
       this.startTypewriter(formatted);
     }

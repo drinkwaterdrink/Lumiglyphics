@@ -55418,7 +55418,7 @@ var init_prompt_lint = () => {};
 function resolveSubjectPromptMode(input2) {
   if (!input2.profile.features.references)
     return "full-prose";
-  if (/\/text-to-image$/i.test(input2.modelId ?? ""))
+  if (/text-to-image|txt2img/i.test(input2.modelId ?? ""))
     return "full-prose";
   if (input2.profile.dialect === "novelai" || input2.profile.dialect === "anima")
     return "full-prose";
@@ -55575,7 +55575,7 @@ function compileModelPrompt(input2) {
   }
   const activeTemplate = input2.template ?? cue?.imageTemplate;
   const templateDirective = extractTemplateDirective(activeTemplate);
-  if (templateDirective.positiveDirective && !isIdeogramJson) {
+  if (templateDirective.positiveDirective) {
     const directiveText = isTagDialect ? templateDirective.positiveDirective.replace(/[,;:\s]+$/, "") : formatProseSentence(templateDirective.positiveDirective, true);
     if (directiveText) {
       sections = [
@@ -55591,7 +55591,7 @@ function compileModelPrompt(input2) {
       ];
     }
   }
-  if (originalReference && !isIdeogramJson) {
+  if (originalReference) {
     const cleanOrig = originalCreationName?.trim();
     const origText = isTagDialect ? cleanOrig ? `original, ${cleanOrig}` : "original" : cleanOrig ? `Original creation: ${cleanOrig}.` : "Original character and world design.";
     sections = [

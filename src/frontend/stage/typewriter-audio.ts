@@ -153,7 +153,8 @@ export class TypewriterAudioSynthesizer {
     osc.frequency.exponentialRampToValueAtTime(this.jitter(540, 0.04), t + 0.025);
 
     const masterVol = this.volume * 0.15;
-    gain.gain.setValueAtTime(masterVol, t);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(masterVol, t + 0.0025);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.026);
 
     osc.connect(gain);
@@ -174,7 +175,8 @@ export class TypewriterAudioSynthesizer {
 
     const gain = ctx.createGain();
     const t = ctx.currentTime;
-    gain.gain.setValueAtTime(this.volume * 0.22, t);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(this.volume * 0.22, t + 0.0025);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.012);
 
     noise.connect(filter);
@@ -235,7 +237,8 @@ export class TypewriterAudioSynthesizer {
     hp.frequency.value = this.jitter(2250, 0.06);
     hp.Q.value = 2.0;
     const ng = ctx.createGain();
-    ng.gain.setValueAtTime(this.volume * 0.24, t);
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.linearRampToValueAtTime(this.volume * 0.24, t + 0.0025);
     ng.gain.exponentialRampToValueAtTime(0.001, t + 0.014);
     noise.connect(hp);
     hp.connect(ng);
@@ -247,7 +250,8 @@ export class TypewriterAudioSynthesizer {
     osc.type = "triangle";
     osc.frequency.setValueAtTime(this.jitter(195, 0.06), t);
     osc.frequency.exponentialRampToValueAtTime(82, t + 0.02);
-    og.gain.setValueAtTime(this.volume * 0.14, t);
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.linearRampToValueAtTime(this.volume * 0.14, t + 0.0025);
     og.gain.exponentialRampToValueAtTime(0.001, t + 0.022);
     osc.connect(og);
     og.connect(ctx.destination);

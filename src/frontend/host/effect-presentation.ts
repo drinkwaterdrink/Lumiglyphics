@@ -26,6 +26,11 @@ export const STRONG_STAGE_EFFECTS: ReadonlySet<StageEffect> = new Set<StageEffec
   "zoom_punch",
   "blur_pulse",
   "heartbeat",
+  "glitch",
+  "shatter",
+  "shockwave",
+  "slash_arc",
+  "lens_flare",
 ]);
 
 /** Strong effects that still have a mild equivalent at "gentle". */

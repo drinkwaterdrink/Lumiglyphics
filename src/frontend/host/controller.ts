@@ -1885,9 +1885,11 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       if (message.chatId !== chatId() || (message.requestId !== undefined && message.requestId !== stateRequestId)) return;
       configRef.current = message.config;
       try {
-        const rememberedPreset = globalThis.localStorage?.getItem(`lumiglyphics.storyTheme.${message.chatId}`);
-        if (rememberedPreset && rememberedPreset !== configRef.current.themePreset) {
-          configRef.current = { ...configRef.current, themePreset: rememberedPreset as VisualNovelConfig["themePreset"] };
+        if (globalThis.localStorage?.getItem("lumiglyphics.rememberStoryTheme") !== "false") {
+          const rememberedPreset = globalThis.localStorage?.getItem(`lumiglyphics.storyTheme.${message.chatId}`);
+          if (rememberedPreset && rememberedPreset !== configRef.current.themePreset) {
+            configRef.current = { ...configRef.current, themePreset: rememberedPreset as VisualNovelConfig["themePreset"] };
+          }
         }
       } catch {}
       savedReadingPosition = message.readingPosition ?? null;

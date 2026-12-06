@@ -45,7 +45,7 @@ export function resolveSubjectPromptMode(input: {
   denoiseStrength?: number | undefined;
 }): SubjectPromptMode {
   if (!input.profile.features.references) return 'full-prose';
-  if (/\/text-to-image$/i.test(input.modelId ?? '')) return 'full-prose';
+  if (/text-to-image|txt2img/i.test(input.modelId ?? '')) return 'full-prose';
   if (input.profile.dialect === 'novelai' || input.profile.dialect === 'anima') return 'full-prose';
   if (typeof input.denoiseStrength === 'number' && input.denoiseStrength >= 0.5) return 'full-prose';
   const hasWiredIdentity = Boolean(
@@ -266,7 +266,7 @@ export function compileModelPrompt(input: ModelPromptCompilerInput): ModelPrompt
 
   const activeTemplate = input.template ?? cue?.imageTemplate;
   const templateDirective = extractTemplateDirective(activeTemplate);
-  if (templateDirective.positiveDirective && !isIdeogramJson) {
+  if (templateDirective.positiveDirective) {
     const directiveText = isTagDialect
       ? templateDirective.positiveDirective.replace(/[,;:\s]+$/, '')
       : formatProseSentence(templateDirective.positiveDirective, true);
@@ -285,7 +285,7 @@ export function compileModelPrompt(input: ModelPromptCompilerInput): ModelPrompt
     }
   }
 
-  if (originalReference && !isIdeogramJson) {
+  if (originalReference) {
     const cleanOrig = originalCreationName?.trim();
     const origText = isTagDialect
       ? (cleanOrig ? `original, ${cleanOrig}` : 'original')

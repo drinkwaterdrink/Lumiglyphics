@@ -450,7 +450,20 @@ export class QuickTunerDrawer {
     });
     letterboxLabel.append(letterboxText, letterboxCheckbox);
 
-    sheet.append(head, tabs, presetsWrap, op.wrap, ts.wrap, bgm.wrap, amb.wrap, tw.wrap, tts.wrap, rimLabel, letterboxLabel);
+    const memoryLabel = document.createElement("label");
+    memoryLabel.className = "tuner-toggle";
+    const memoryText = document.createElement("span");
+    memoryText.textContent = "Remember look for this story";
+    const memoryCheckbox = document.createElement("input");
+    memoryCheckbox.type = "checkbox";
+    memoryCheckbox.dataset.tunerStoryMemory = "";
+    try { memoryCheckbox.checked = globalThis.localStorage?.getItem("lumiglyphics.rememberStoryTheme") !== "false"; } catch { memoryCheckbox.checked = true; }
+    memoryCheckbox.addEventListener("change", () => {
+      try { globalThis.localStorage?.setItem("lumiglyphics.rememberStoryTheme", memoryCheckbox.checked ? "true" : "false"); } catch {}
+    });
+    memoryLabel.append(memoryText, memoryCheckbox);
+
+    sheet.append(head, tabs, presetsWrap, op.wrap, ts.wrap, bgm.wrap, amb.wrap, tw.wrap, tts.wrap, rimLabel, letterboxLabel, memoryLabel);
     backdrop.appendChild(sheet);
     this.shadow.append(style, backdrop);
     options.mount.appendChild(this.host);

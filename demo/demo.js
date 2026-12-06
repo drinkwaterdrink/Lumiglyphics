@@ -25287,7 +25287,6 @@ var APERTURE_ICONS = {
 var APERTURE_SETTINGS_CSS = [APERTURE_CSS_FOUNDATION, APERTURE_CSS_WORKSPACE_SETTINGS].join("");
 var APERTURE_OUTER_CSS = [APERTURE_CSS_FOUNDATION, APERTURE_CSS_ROUTE_BAR_READER, APERTURE_CSS_WORKSPACE_SETTINGS, APERTURE_CSS_LENS_FOLIO, APERTURE_CSS_SHEETS_STAGE_PALETTES].join("");
 var APERTURE_STAGE_CSS = [APERTURE_CSS_FOUNDATION, APERTURE_CSS_ROUTE_BAR_READER, APERTURE_CSS_LENS_FOLIO, APERTURE_CSS_SHEETS_STAGE_PALETTES].join("");
-var APERTURE_THEME_CSS = [APERTURE_CSS_FOUNDATION, APERTURE_CSS_ROUTE_BAR_READER, APERTURE_CSS_WORKSPACE_SETTINGS, APERTURE_CSS_LENS_FOLIO, APERTURE_CSS_SHEETS_STAGE_PALETTES].join("");
 
 // src/frontend/stage/reader-workspace.ts
 var destinations = [
@@ -26059,7 +26058,12 @@ var STRONG_STAGE_EFFECTS = new Set([
   "lightning",
   "zoom_punch",
   "blur_pulse",
-  "heartbeat"
+  "heartbeat",
+  "glitch",
+  "shatter",
+  "shockwave",
+  "slash_arc",
+  "lens_flare"
 ]);
 var GENTLE_DOWNGRADES = {
   shake_hard: "shake",
@@ -33173,7 +33177,7 @@ class FullscreenLightbox {
     this.galleryItems = options.gallery && options.gallery.length > 0 ? options.gallery : [];
     const requestedIdx = options.galleryIndex ?? 0;
     this.galleryIndex = this.galleryItems.length > 0 ? Math.min(Math.max(0, requestedIdx), this.galleryItems.length - 1) : 0;
-    this.presentItem(options);
+    this.presentItem(this.galleryItems[this.galleryIndex] ?? options);
     this.renderGalleryRail();
     if (!this.backdrop.parentNode) {
       document.body.appendChild(this.backdrop);
@@ -38042,7 +38046,7 @@ function renderWorldAtmosphereStrip(strip, snapshot, options) {
     const docBadge = document.createElement("span");
     docBadge.className = "vn-world-doc-badge";
     docBadge.dataset.vnWorldDocCount = String(options.documentCount);
-    docBadge.textContent = `\uD83D\uDCC4 ${options.documentCount}`;
+    docBadge.innerHTML = `<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" style="vertical-align:-2px;margin-right:3px"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg>${options.documentCount}`;
     strip.append(docBadge);
   }
   const chevron = document.createElement("span");
@@ -38070,7 +38074,7 @@ function createScenePostcardPopover(model, handlers) {
     img.alt = "";
     thumb.append(img);
   } else {
-    thumb.textContent = "\uD83D\uDCCD";
+    thumb.innerHTML = '<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 14s4.5-4.3 4.5-7.7a4.5 4.5 0 1 0-9 0C3.5 9.7 8 14 8 14Z"/><circle cx="8" cy="6.3" r="1.5"/></svg>';
   }
   const titleWrap = document.createElement("div");
   titleWrap.className = "vn-postcard-title";
@@ -38102,7 +38106,8 @@ function createScenePostcardPopover(model, handlers) {
       btn.type = "button";
       btn.className = "vn-postcard-pill";
       btn.dataset.postcardCast = c.name;
-      btn.textContent = `\uD83D\uDC64 ${c.name}`;
+      btn.innerHTML = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"><circle cx="8" cy="5.5" r="2.5"/><path d="M3.5 13.5c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4"/></svg>';
+      btn.append(document.createTextNode(c.name));
       btn.onclick = () => {
         handlers.onClose();
         handlers.onOpenCharacter?.(c.name);
@@ -38119,7 +38124,8 @@ function createScenePostcardPopover(model, handlers) {
       btn.type = "button";
       btn.className = "vn-postcard-pill";
       btn.dataset.postcardDoc = d.id;
-      btn.textContent = `\uD83D\uDCC4 ${d.name}`;
+      btn.innerHTML = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg>';
+      btn.append(document.createTextNode(d.name));
       btn.onclick = () => {
         handlers.onClose();
         handlers.onOpenDocument?.(d.id);
@@ -39121,7 +39127,8 @@ class TypewriterAudioSynthesizer {
     osc.frequency.setValueAtTime(this.jitter(680, 0.04), t);
     osc.frequency.exponentialRampToValueAtTime(this.jitter(540, 0.04), t + 0.025);
     const masterVol = this.volume * 0.15;
-    gain.gain.setValueAtTime(masterVol, t);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(masterVol, t + 0.0025);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.026);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -39137,7 +39144,8 @@ class TypewriterAudioSynthesizer {
     filter.Q.value = 2.5;
     const gain = ctx.createGain();
     const t = ctx.currentTime;
-    gain.gain.setValueAtTime(this.volume * 0.22, t);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(this.volume * 0.22, t + 0.0025);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.012);
     noise.connect(filter);
     filter.connect(gain);
@@ -39185,7 +39193,8 @@ class TypewriterAudioSynthesizer {
     hp.frequency.value = this.jitter(2250, 0.06);
     hp.Q.value = 2;
     const ng = ctx.createGain();
-    ng.gain.setValueAtTime(this.volume * 0.24, t);
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.linearRampToValueAtTime(this.volume * 0.24, t + 0.0025);
     ng.gain.exponentialRampToValueAtTime(0.001, t + 0.014);
     noise.connect(hp);
     hp.connect(ng);
@@ -39196,7 +39205,8 @@ class TypewriterAudioSynthesizer {
     osc.type = "triangle";
     osc.frequency.setValueAtTime(this.jitter(195, 0.06), t);
     osc.frequency.exponentialRampToValueAtTime(82, t + 0.02);
-    og.gain.setValueAtTime(this.volume * 0.14, t);
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.linearRampToValueAtTime(this.volume * 0.14, t + 0.0025);
     og.gain.exponentialRampToValueAtTime(0.001, t + 0.022);
     osc.connect(og);
     og.connect(ctx.destination);
@@ -40914,10 +40924,10 @@ var VN_EFFECTS_CSS = `
   animation: vn-star-shoot var(--fd) ease-out var(--dl) infinite;
 }
 @keyframes vn-star-shoot {
-  0% { translate: 0 0; opacity: 0; transform: rotate(var(--rot)) scale(0.3); }
-  12% { opacity: 1; transform: rotate(var(--rot)) scale(1); }
+  0% { translate: 0 0; opacity: 0; transform: rotate(calc(var(--rot) + 180deg)) scale(0.3); }
+  12% { opacity: 1; transform: rotate(calc(var(--rot) + 180deg)) scale(1); }
   70% { opacity: 0.9; }
-  100% { translate: var(--tx) var(--ty); opacity: 0; transform: rotate(var(--rot)) scale(0.5); }
+  100% { translate: var(--tx) var(--ty); opacity: 0; transform: rotate(calc(var(--rot) + 180deg)) scale(0.5); }
 }
 
 /* Autumn Leaves */
@@ -41343,8 +41353,8 @@ var VN_EFFECTS_CSS = `
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 72vmin;
-  height: 72vmin;
+  width: 72cqmin;
+  height: 72cqmin;
   border-radius: 50%;
   pointer-events: none;
 }
@@ -41388,8 +41398,8 @@ var VN_EFFECTS_CSS = `
   position: absolute;
   left: 50%;
   top: 46%;
-  width: 34vmin;
-  height: 34vmin;
+  width: 34cqmin;
+  height: 34cqmin;
   border-radius: 50%;
   background: radial-gradient(circle, rgba(255, 255, 255, 0.92) 0%, rgba(253, 224, 71, 0.45) 36%, transparent 72%);
   pointer-events: none;
@@ -41399,8 +41409,8 @@ var VN_EFFECTS_CSS = `
   position: absolute;
   left: 62%;
   top: 42%;
-  width: 48vmin;
-  height: 48vmin;
+  width: 48cqmin;
+  height: 48cqmin;
   border-radius: 50%;
   background: radial-gradient(circle, transparent 48%, rgba(56, 189, 248, 0.28) 62%, rgba(251, 191, 36, 0.2) 72%, transparent 82%);
   pointer-events: none;
@@ -41442,7 +41452,13 @@ var VN_EFFECTS_CSS = `
 [data-vn-ambient][data-vn-indoor="true"].vn-ambient-rain,
 [data-vn-ambient][data-vn-indoor="true"].vn-ambient-heavy_rain,
 [data-vn-ambient][data-vn-indoor="true"].vn-ambient-snow,
-[data-vn-ambient][data-vn-indoor="true"].vn-ambient-snowstorm {
+[data-vn-ambient][data-vn-indoor="true"].vn-ambient-snowstorm,
+[data-vn-ambient][data-vn-indoor="true"].vn-ambient-autumn_leaves,
+[data-vn-ambient][data-vn-indoor="true"].vn-ambient-sandstorm,
+[data-vn-ambient][data-vn-indoor="true"].vn-ambient-dandelion,
+[data-vn-ambient][data-vn-indoor="true"].vn-ambient-shooting_stars,
+[data-vn-ambient][data-vn-indoor="true"].vn-ambient-aurora,
+[data-vn-ambient][data-vn-indoor="true"].vn-ambient-starfield {
   opacity: 0.34;
 }
 
@@ -41560,8 +41576,8 @@ var VN_EFFECTS_CSS = `
   position: absolute;
   left: 50%;
   top: 45%;
-  width: 52vmin;
-  height: 52vmin;
+  width: 52cqmin;
+  height: 52cqmin;
   border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, 0.65);
   box-shadow: 0 0 24px rgba(186, 230, 253, 0.45);
@@ -47958,6 +47974,7 @@ var THEME_MARKUP = `
       <div data-vn-empty-card>
         <span data-vn-empty-icon aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4.2C6.6 3.2 4.6 2.8 2.5 3v9.4c2.1-.2 4.1.2 5.5 1.2 1.4-1 3.4-1.4 5.5-1.2V3c-2.1-.2-4.1.2-5.5 1.2z" /><path d="M8 4.2v9.4" /></svg></span>
         <p data-vn-empty-text>There is no reply to show yet. Go back to chat, send the first message, then open Visual novel again.</p>
+        <small data-vn-empty-invite style="display:block;margin-top:6px;opacity:.75">Or open Settings to preview themes, fonts &amp; procedural soundscapes.</small>
       </div>
     </div>
 
@@ -48238,6 +48255,9 @@ class VnStage {
   chapterCardTimer = null;
   typewriterAudio = new TypewriterAudioSynthesizer;
   bookmarkedIndices = new Set;
+  activeSteeringIds = new Set;
+  pendingAfterChapterCard = null;
+  pendingRpgRoll = null;
   readerPreferences = null;
   currentAmbient = null;
   turnLocation = null;
@@ -48472,15 +48492,16 @@ class VnStage {
       btn.type = "button";
       btn.dataset.vnSteeringChip = chip.id;
       btn.setAttribute("aria-pressed", "false");
-      btn.title = `${chip.note} (appends to draft; never auto-sends)`;
+      btn.title = `${chip.note} (attaches as tone seal on send)`;
       btn.textContent = `${chip.icon} ${chip.label}`;
       btn.addEventListener("click", (event) => {
         event.stopPropagation();
-        const nextDraft = toggleSteeringNote(this.state.draft, chip.note);
-        if (this.storeReplyDraft(nextDraft)) {
-          this.syncSteeringChips();
-          this.input.focus();
-        }
+        if (this.activeSteeringIds.has(chip.id))
+          this.activeSteeringIds.delete(chip.id);
+        else
+          this.activeSteeringIds.add(chip.id);
+        btn.setAttribute("aria-pressed", String(this.activeSteeringIds.has(chip.id)));
+        this.input.focus();
       });
       this.steeringBar.append(btn);
       this.steeringButtons.push({ chip, button: btn });
@@ -48843,17 +48864,27 @@ class VnStage {
     const el = document.createElement("div");
     el.dataset.vnBondBanner = "";
     el.setAttribute("role", "status");
+    const avatarUrl = this.dossiers.speakerAvatarUrl?.(info.name);
+    if (avatarUrl) {
+      const av = document.createElement("img");
+      av.src = avatarUrl;
+      av.alt = "";
+      av.style.cssText = "width:32px;height:32px;border-radius:50%;object-fit:cover;float:left;margin-right:10px;border:1px solid var(--vn-shell-accent,#85d9fa);";
+      el.append(av);
+    }
     const eyebrow = document.createElement("div");
     eyebrow.dataset.vnBondTier = "";
-    eyebrow.textContent = `Bond Resonance · ${info.tier}`;
+    eyebrow.textContent = `✦ Bond Resonance · ${info.tier}`;
     const title = document.createElement("strong");
     title.textContent = `${info.name} → ${info.target}`;
     const meta3 = document.createElement("small");
     meta3.textContent = `${info.label} (${info.affinity >= 0 ? `+${info.affinity}` : info.affinity})`;
     el.append(eyebrow, title, meta3);
+    el.style.cursor = "pointer";
     el.addEventListener("click", (e) => {
       e.stopPropagation();
       this.dismissBondBanner();
+      this.folioOpenCallback?.(info.name);
     });
     this.root.append(el);
     this.bondBannerEl = el;
@@ -49228,6 +49259,9 @@ class VnStage {
     }
     delete this.chapterCard.dataset.vnActive;
     this.chapterCard.hidden = true;
+    const pending = this.pendingAfterChapterCard;
+    this.pendingAfterChapterCard = null;
+    pending?.();
   }
   showReaderText() {
     delete this.narrative.dataset.hidden;
@@ -50161,8 +50195,10 @@ class VnStage {
     }, duration3);
   }
   triggerHeartbeat() {
-    this.triggerSceneAnimation("vnTilt", "false", "vn-heartbeat", 850);
-    delete this.scene.dataset.vnTilt;
+    this.scene.classList.remove("vn-heartbeat");
+    if (typeof this.scene.offsetWidth === "number")
+      this.scene.offsetWidth;
+    this.scene.classList.add("vn-heartbeat");
     this.scene.dataset.vnHeartbeat = "true";
     this.flashOverlay.classList.remove("vn-heartbeat-flash");
     if (typeof this.flashOverlay.offsetWidth === "number") {
@@ -50576,9 +50612,18 @@ class VnStage {
       this.previous();
     });
     this.exitButton.addEventListener("click", () => this.callbacks.onExit?.());
+    this.speaker.setAttribute("role", "button");
+    this.speaker.tabIndex = 0;
     this.speaker.addEventListener("click", (event) => {
       event.stopPropagation();
       this.toggleSpeakerPeek();
+    });
+    this.speaker.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        event.stopPropagation();
+        this.toggleSpeakerPeek();
+      }
     });
     this.rpgHud.onRollEffect = (fx) => this.triggerEffect(fx);
     const passagePicker = this.themeRoot.querySelector("[data-vn-passage-picker]");
@@ -50768,6 +50813,9 @@ class VnStage {
         if (!isScrollingText && dt < 450 && Math.abs(dx) > 45 && Math.abs(dx) > 1.6 * Math.abs(dy)) {
           cancelLongPress();
           isTouchSwiping = true;
+          setTimeout(() => {
+            isTouchSwiping = false;
+          }, 350);
           if (sheetGesture)
             sheetGesture.moved = true;
           if (dx < -45) {
@@ -51310,8 +51358,10 @@ class VnStage {
     this.pendingChoiceId = choice.id;
     this.dispatch({ type: "submit-started" });
     try {
-      const resolvedValue = this.rpgHud.resolveChoiceSubmission(choice);
-      await this.callbacks.onChoice({ ...choice, value: resolvedValue });
+      const cachedRoll = this.pendingRpgRoll?.paragraphs === paragraphs && this.pendingRpgRoll?.choiceId === choice.id ? this.pendingRpgRoll.value : this.rpgHud.resolveChoiceSubmission(choice);
+      this.pendingRpgRoll = { paragraphs, choiceId: choice.id, value: cachedRoll };
+      await this.callbacks.onChoice({ ...choice, value: cachedRoll });
+      this.pendingRpgRoll = null;
     } catch (error61) {
       if (this.state.paragraphs === paragraphs && this.state.phase === "submitting") {
         this.pendingChoiceId = null;
@@ -51365,11 +51415,19 @@ class VnStage {
       this.dispatch({ type: "submit-failed", error: "Waiting for current response — draft saved." });
       return;
     }
+    let outbound = trimmed;
+    for (const { chip, button } of this.steeringButtons) {
+      if (this.activeSteeringIds.has(chip.id)) {
+        outbound = toggleSteeringNote(outbound, chip.note);
+        button.setAttribute("aria-pressed", "false");
+      }
+    }
     this.closeQuickReplyDrawer(false);
     this.storeReplyDraft(trimmed);
     this.dispatch({ type: "submit-started" });
     try {
-      await this.callbacks.onSubmit(trimmed);
+      await this.callbacks.onSubmit(outbound);
+      this.activeSteeringIds.clear();
       this.storeReplyDraft("");
       this.syncComposeUi();
     } catch (error61) {
@@ -51381,9 +51439,17 @@ class VnStage {
     if (!selectVnStageView(this.state).showStandardInput || !text || !this.callbacks.onSubmit) {
       return;
     }
+    let outbound = text;
+    for (const { chip, button } of this.steeringButtons) {
+      if (this.activeSteeringIds.has(chip.id)) {
+        outbound = toggleSteeringNote(outbound, chip.note);
+        button.setAttribute("aria-pressed", "false");
+      }
+    }
     this.dispatch({ type: "submit-started" });
     try {
-      await this.callbacks.onSubmit(text);
+      await this.callbacks.onSubmit(outbound);
+      this.activeSteeringIds.clear();
     } catch (error61) {
       this.dispatch({ type: "submit-failed", error: errorMessage(error61) });
     }
@@ -51881,6 +51947,11 @@ class VnStage {
       this.isTyping = false;
       this.updateContinueButton();
       this.onTextRenderFinished();
+    } else if (!this.chapterCard.hidden && this.chapterCard.dataset.vnActive === "true") {
+      this.pendingAfterChapterCard = () => {
+        if (!this.destroyed)
+          this.startTypewriter(formatted);
+      };
     } else {
       this.startTypewriter(formatted);
     }
@@ -52580,6 +52651,7 @@ class AmbientSynth {
       return;
     const vol = Math.max(0, Math.min(1, sfxVolume)) * 0.25;
     const now = ctx.currentTime;
+    const foleyOut = (kind === "thunder_crack" ? this.enclosureFilter : null) ?? this.duckGain ?? ctx.destination;
     if (kind === "bond_chime") {
       for (const [idx, freq] of [523.25, 659.25, 783.99].entries()) {
         const osc = ctx.createOscillator();
@@ -52590,7 +52662,7 @@ class AmbientSynth {
         gain2.gain.exponentialRampToValueAtTime(vol * 0.35, now + idx * 0.045 + 0.03);
         gain2.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.045 + 0.55);
         osc.connect(gain2);
-        gain2.connect(ctx.destination);
+        gain2.connect(foleyOut);
         osc.start(now + idx * 0.045);
         osc.stop(now + idx * 0.045 + 0.6);
       }
@@ -52603,10 +52675,11 @@ class AmbientSynth {
         osc.type = "triangle";
         osc.frequency.setValueAtTime(240 + offset * 600, now + offset);
         osc.frequency.exponentialRampToValueAtTime(90, now + offset + 0.035);
-        gain2.gain.setValueAtTime(vol * 0.5, now + offset);
+        gain2.gain.setValueAtTime(0.0001, now + offset);
+        gain2.gain.linearRampToValueAtTime(vol * 0.5, now + offset + 0.003);
         gain2.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.04);
         osc.connect(gain2);
-        gain2.connect(ctx.destination);
+        gain2.connect(foleyOut);
         osc.start(now + offset);
         osc.stop(now + offset + 0.05);
       }
@@ -53058,7 +53131,8 @@ class AmbientSynth {
         const g = this.ctx.createGain();
         pop.type = "square";
         pop.frequency.setValueAtTime(1400 + Math.random() * 1800, now);
-        g.gain.setValueAtTime(0.08, now);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.08, now + 0.003);
         g.gain.exponentialRampToValueAtTime(0.0001, now + 0.028);
         pop.connect(g);
         g.connect(this.enclosureFilter);
@@ -53146,7 +53220,8 @@ class AmbientSynth {
           osc.type = "triangle";
           osc.frequency.setValueAtTime(tickToggle ? 920 : 780, now);
           tickToggle = !tickToggle;
-          g.gain.setValueAtTime(0.06, now);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(0.06, now + 0.003);
           g.gain.exponentialRampToValueAtTime(0.0001, now + 0.025);
           osc.connect(g);
           g.connect(this.enclosureFilter);
@@ -53165,7 +53240,8 @@ class AmbientSynth {
             osc.type = "triangle";
             osc.frequency.setValueAtTime(125, now + offset);
             osc.frequency.exponentialRampToValueAtTime(52, now + offset + 0.06);
-            g.gain.setValueAtTime(0.16, now + offset);
+            g.gain.setValueAtTime(0.0001, now + offset);
+            g.gain.linearRampToValueAtTime(0.16, now + offset + 0.003);
             g.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.08);
             osc.connect(g);
             g.connect(this.enclosureFilter);
@@ -53246,7 +53322,8 @@ class AmbientSynth {
           osc.type = "triangle";
           osc.frequency.setValueAtTime(heavyTick ? 210 : 165, now);
           heavyTick = !heavyTick;
-          g.gain.setValueAtTime(0.14, now);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(0.14, now + 0.003);
           g.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
           osc.connect(g);
           g.connect(this.enclosureFilter);
@@ -53287,7 +53364,8 @@ class AmbientSynth {
           const g = this.ctx.createGain();
           osc.type = "square";
           osc.frequency.setValueAtTime(2200 + Math.random() * 2600, now);
-          g.gain.setValueAtTime(0.045, now);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(0.045, now + 0.002);
           g.gain.exponentialRampToValueAtTime(0.0001, now + 0.009);
           osc.connect(g);
           g.connect(this.enclosureFilter);
@@ -58707,7 +58785,7 @@ class VisualNovelSettingsPanel {
       const section = SETTINGS_SECTIONS.find((s) => s.id === id6);
       return `<button type="button" data-page-link="${id6 === "sound" ? "audio" : id6}">${icon(ICONS[id6])}<span><b>${escapeHtml2(section.label)}</b><small>${escapeHtml2(section.blurb)}</small></span><span aria-hidden="true">›</span></button>`;
     }).join("")}</div></section>`).join("")}</div>
-            <div style="margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><button type="button" data-open-preview>Open reader</button><button type="button" data-quiet data-cleanup-lore-home>Rescan &amp; clean up dangling lore</button></div><small data-cleanup-lore-status role="status" style="display:block;margin-top:6px;opacity:0.8"></small><small style="display:block;margin-top:4px;opacity:0.75">Opening the reader can prepare the current reply using your existing settings. Rescan prunes deleted-message or swiped-away NPCs and lore.</small>
+            <div style="margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><button type="button" data-open-preview>Open reader</button></div><small data-cleanup-lore-status role="status" style="display:block;margin-top:6px;opacity:0.8"></small><small style="display:block;margin-top:4px;opacity:0.75">Opening the reader can prepare the current reply using your existing settings. Rescan prunes deleted-message or swiped-away NPCs and lore.</small>
           </section>
           ${pane("reading", `
             <label data-check ${find("Relationship & presence history", "relationships connections presence history evidence tracker")}><input name="relationshipTrackerEnabled" type="checkbox"><span>Relationship &amp; presence history<small>Off by default. Adds recorded relationship quotes and separate presence/location history to History. No scores, canon changes or extra generation.</small></span></label>
@@ -61528,7 +61606,7 @@ ${override || MASTER_LORE_REFERENCE_PROMPT}`;
     const card = this.root.querySelector("[data-setup]");
     card.hidden = this.sessionSetupHidden || this.setupDone();
     this.root.querySelector("[data-show-setup]").hidden = !card.hidden;
-    this.root.querySelector("[data-shell]").toggleAttribute("data-show-onboarding", !card.hidden && this.page === "reset");
+    this.root.querySelector("[data-shell]").toggleAttribute("data-show-onboarding", !card.hidden && (this.page === "home" || this.page === "reset"));
   }
   setStatus(text, kind, clearAfterMs) {
     if (this.statusTimer) {
@@ -62546,7 +62624,25 @@ class QuickTunerDrawer {
       this.options.onCinemaLetterbox?.(letterboxCheckbox.checked);
     });
     letterboxLabel.append(letterboxText, letterboxCheckbox);
-    sheet.append(head, tabs, presetsWrap, op.wrap, ts.wrap, bgm.wrap, amb.wrap, tw.wrap, tts.wrap, rimLabel, letterboxLabel);
+    const memoryLabel = document.createElement("label");
+    memoryLabel.className = "tuner-toggle";
+    const memoryText = document.createElement("span");
+    memoryText.textContent = "Remember look for this story";
+    const memoryCheckbox = document.createElement("input");
+    memoryCheckbox.type = "checkbox";
+    memoryCheckbox.dataset.tunerStoryMemory = "";
+    try {
+      memoryCheckbox.checked = globalThis.localStorage?.getItem("lumiglyphics.rememberStoryTheme") !== "false";
+    } catch {
+      memoryCheckbox.checked = true;
+    }
+    memoryCheckbox.addEventListener("change", () => {
+      try {
+        globalThis.localStorage?.setItem("lumiglyphics.rememberStoryTheme", memoryCheckbox.checked ? "true" : "false");
+      } catch {}
+    });
+    memoryLabel.append(memoryText, memoryCheckbox);
+    sheet.append(head, tabs, presetsWrap, op.wrap, ts.wrap, bgm.wrap, amb.wrap, tw.wrap, tts.wrap, rimLabel, letterboxLabel, memoryLabel);
     backdrop.appendChild(sheet);
     this.shadow.append(style, backdrop);
     options.mount.appendChild(this.host);
@@ -64462,7 +64558,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.47-beta.186";
+var LUMIGLYPHICS_VERSION = "0.2.47-beta.187";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -76427,7 +76523,17 @@ stage.setTooltipPreferences(normalizeTooltipPreferences({
 }));
 stage.loadTurn({
   mode,
-  initialParagraphIndex: 3,
+  initialParagraphIndex: 0,
+  ambient: "rain",
+  worldAtmosphere: [
+    {
+      paragraphIndex: 0,
+      weather: "rain",
+      indoor: true,
+      timeOfDay: "Evening",
+      season: "Autumn"
+    }
+  ],
   presentation,
   paragraphs: [
     { id: "p0", speaker: "NARRATOR", text: "The recruits crossed an archway into a cold corridor. Their footsteps echoed against the high stone walls." },

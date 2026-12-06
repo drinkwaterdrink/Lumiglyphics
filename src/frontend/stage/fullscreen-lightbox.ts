@@ -654,7 +654,7 @@ export class FullscreenLightbox {
     this.galleryIndex = this.galleryItems.length > 0
       ? Math.min(Math.max(0, requestedIdx), this.galleryItems.length - 1)
       : 0;
-    this.presentItem(options);
+    this.presentItem(this.galleryItems[this.galleryIndex] ?? options);
     this.renderGalleryRail();
 
     if (!this.backdrop.parentNode) {

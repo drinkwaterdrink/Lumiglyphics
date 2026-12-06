@@ -237,6 +237,7 @@ export class AmbientSynth {
     const vol = Math.max(0, Math.min(1, sfxVolume)) * 0.25;
     const now = ctx.currentTime;
 
+    const foleyOut: AudioNode = (kind === "thunder_crack" ? this.enclosureFilter : null) ?? this.duckGain ?? ctx.destination;
     if (kind === "bond_chime") {
       // Warm crystalline harmonic triad (C5 - E5 - G5)
       for (const [idx, freq] of [523.25, 659.25, 783.99].entries()) {
@@ -248,7 +249,7 @@ export class AmbientSynth {
         gain.gain.exponentialRampToValueAtTime(vol * 0.35, now + idx * 0.045 + 0.03);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.045 + 0.55);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(foleyOut);
         osc.start(now + idx * 0.045);
         osc.stop(now + idx * 0.045 + 0.6);
       }
@@ -263,10 +264,11 @@ export class AmbientSynth {
         osc.type = "triangle";
         osc.frequency.setValueAtTime(240 + offset * 600, now + offset);
         osc.frequency.exponentialRampToValueAtTime(90, now + offset + 0.035);
-        gain.gain.setValueAtTime(vol * 0.5, now + offset);
+        gain.gain.setValueAtTime(0.0001, now + offset);
+        gain.gain.linearRampToValueAtTime(vol * 0.5, now + offset + 0.003);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.04);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(foleyOut);
         osc.start(now + offset);
         osc.stop(now + offset + 0.05);
       }
@@ -736,7 +738,8 @@ export class AmbientSynth {
         const g = this.ctx.createGain();
         pop.type = "square";
         pop.frequency.setValueAtTime(1400 + Math.random() * 1800, now);
-        g.gain.setValueAtTime(0.08, now);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.08, now + 0.003);
         g.gain.exponentialRampToValueAtTime(0.0001, now + 0.028);
         pop.connect(g);
         g.connect(this.enclosureFilter as AudioNode);
@@ -829,7 +832,8 @@ export class AmbientSynth {
           osc.type = "triangle";
           osc.frequency.setValueAtTime(tickToggle ? 920 : 780, now);
           tickToggle = !tickToggle;
-          g.gain.setValueAtTime(0.06, now);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(0.06, now + 0.003);
           g.gain.exponentialRampToValueAtTime(0.0001, now + 0.025);
           osc.connect(g);
           g.connect(this.enclosureFilter as AudioNode);
@@ -847,7 +851,8 @@ export class AmbientSynth {
             osc.type = "triangle";
             osc.frequency.setValueAtTime(125, now + offset);
             osc.frequency.exponentialRampToValueAtTime(52, now + offset + 0.06);
-            g.gain.setValueAtTime(0.16, now + offset);
+            g.gain.setValueAtTime(0.0001, now + offset);
+            g.gain.linearRampToValueAtTime(0.16, now + offset + 0.003);
             g.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.08);
             osc.connect(g);
             g.connect(this.enclosureFilter as AudioNode);
@@ -932,7 +937,8 @@ export class AmbientSynth {
           osc.type = "triangle";
           osc.frequency.setValueAtTime(heavyTick ? 210 : 165, now);
           heavyTick = !heavyTick;
-          g.gain.setValueAtTime(0.14, now);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(0.14, now + 0.003);
           g.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
           osc.connect(g);
           g.connect(this.enclosureFilter as AudioNode);
@@ -969,7 +975,8 @@ export class AmbientSynth {
           const g = this.ctx.createGain();
           osc.type = "square";
           osc.frequency.setValueAtTime(2200 + Math.random() * 2600, now);
-          g.gain.setValueAtTime(0.045, now);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(0.045, now + 0.002);
           g.gain.exponentialRampToValueAtTime(0.0001, now + 0.009);
           osc.connect(g);
           g.connect(this.enclosureFilter as AudioNode);
