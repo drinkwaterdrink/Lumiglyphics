@@ -45,6 +45,7 @@ export class ParagraphReadAlong {
   private lastElapsed = 0;
   private lastDuration = 0;
   private playbackRate = 1;
+  private lastLineTop: number | null = null;
 
   constructor(private readonly target: HTMLElement) {}
 
@@ -73,6 +74,7 @@ export class ParagraphReadAlong {
     this.words = [];
     this.totalWeight = 0;
     this.activeWordIndex = -1;
+    this.lastLineTop = null;
   }
 
   update(progress: SpeechPlaybackProgress | null): boolean {
@@ -123,6 +125,7 @@ export class ParagraphReadAlong {
     delete this.target.dataset.vnAutoReading;
     delete this.target.dataset.vnSpeechWordIndex;
     this.activeWordIndex = -1;
+    this.lastLineTop = null;
     this.clearVisualHighlights();
   }
 
@@ -198,8 +201,13 @@ export class ParagraphReadAlong {
       let match: RegExpExecArray | null;
       while ((match = regex.exec(value)) !== null) {
         const wordText = match[0];
-        const start = match.index;
-        const end = start + wordText.length;
+        const rawStart = match.index;
+        const rawEnd = rawStart + wordText.length;
+        const leadTrim = wordText.match(/^["'“‘(\[]+/)?.[0].length ?? 0;
+        const trailTrim = wordText.match(/["'”’),.!?;:\]]+$/)?.[0].length ?? 0;
+        const hasCore = rawStart + leadTrim < rawEnd - trailTrim;
+        const start = hasCore ? rawStart + leadTrim : rawStart;
+        const end = hasCore ? rawEnd - trailTrim : rawEnd;
         const pauseBonus = /[.!?…]["'”’)]*$/.test(wordText)
           ? 5.5
           : /[,;:—–]["'”’)]*$/.test(wordText)
@@ -301,12 +309,26 @@ export class ParagraphReadAlong {
       this.auraEl = el;
     }
 
-    const relTop = wordRect.top - containerRect.top + scrollCopy.scrollTop;
-    const relLeft = wordRect.left - containerRect.left + scrollCopy.scrollLeft;
+    const scaleX = scrollCopy.clientWidth > 0 && containerRect.width > 0 ? containerRect.width / scrollCopy.clientWidth : 1;
+    const scaleY = scrollCopy.clientHeight > 0 && containerRect.height > 0 ? containerRect.height / scrollCopy.clientHeight : 1;
+    const relTop = (wordRect.top - containerRect.top) / scaleY + scrollCopy.scrollTop - (scrollCopy.clientTop || 0);
+    const relLeft = (wordRect.left - containerRect.left) / scaleX + scrollCopy.scrollLeft - (scrollCopy.clientLeft || 0);
+    const w = wordRect.width / scaleX;
+    const h = wordRect.height / scaleY;
+    const lineJump = this.lastLineTop !== null && Math.abs(relTop - this.lastLineTop) > h * 0.6;
+    this.lastLineTop = relTop;
+
     this.auraEl.hidden = false;
-    this.auraEl.style.transform = `translate3d(${Math.round(relLeft - 3)}px, ${Math.round(relTop - 1)}px, 0)`;
-    this.auraEl.style.width = `${Math.round(wordRect.width + 6)}px`;
-    this.auraEl.style.height = `${Math.round(wordRect.height + 2)}px`;
+    if (lineJump) {
+      this.auraEl.style.transition = 'none';
+    }
+    this.auraEl.style.transform = `translate3d(${Math.round(relLeft - 2)}px, ${Math.round(relTop)}px, 0)`;
+    this.auraEl.style.width = `${Math.round(w + 4)}px`;
+    this.auraEl.style.height = `${Math.round(h)}px`;
+    if (lineJump) {
+      void this.auraEl.offsetWidth;
+      this.auraEl.style.transition = '';
+    }
 
     // Smooth auto-scroll inside .scroll-copy so the active spoken line stays comfortably in view
     const visibleTop = wordRect.top - containerRect.top;

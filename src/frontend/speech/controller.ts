@@ -40,6 +40,7 @@ export type SpeechCursor = {
   aliases?: readonly string[];
   poseExpressionId?: string | null;
   speechDirection?: SpeechDirection | undefined;
+  speechDirections?: readonly SpeechDirection[] | undefined;
 };
 
 export type SpeechStatus =
@@ -402,7 +403,7 @@ export class SpeechController {
     const spoken = prepareSpeechText(cursor.text);
     const baseFormatted = options.deliveryOverride === "plain"
       ? { text: spoken, tag: null }
-      : formatSpeechDelivery(spoken, cursor.text, this.settings, snapshot.model, cursor.speechDirection, cursor.poseExpressionId);
+      : formatSpeechDelivery(spoken, cursor.text, this.settings, snapshot.model, cursor.speechDirections ?? cursor.speechDirection, cursor.poseExpressionId);
     const formatted = options.deliveryOverride === "plain"
       ? baseFormatted
       : this.applySpeakerHandoff(cursor, snapshot.model, baseFormatted);
@@ -521,7 +522,7 @@ export class SpeechController {
         if (this.disposed || myEpoch !== this.epoch || abort.signal.aborted) return;
         const spoken = prepareSpeechText(nextCursor.text);
         if (!spoken.trim()) return;
-        const formatted = formatSpeechDelivery(spoken, nextCursor.text, this.settings, snapshot.model, nextCursor.speechDirection, nextCursor.poseExpressionId);
+        const formatted = formatSpeechDelivery(spoken, nextCursor.text, this.settings, snapshot.model, nextCursor.speechDirections ?? nextCursor.speechDirection, nextCursor.poseExpressionId);
         const prevTurn = this.cursor ? {
           chatId: this.cursor.chatId,
           messageId: this.cursor.messageId,
@@ -634,25 +635,12 @@ export class SpeechController {
    * already open with an inline tag, reducing voice bleed across turns.
    */
   private applySpeakerHandoff(
-    cursor: SpeechCursor,
-    model: string,
+    _cursor: SpeechCursor,
+    _model: string,
     formatted: { text: string; tag: string | null },
-    precedingTurn?: { chatId: string; messageId: string; swipeId: number; paragraphIndex: number; speaker: string } | null,
+    _precedingTurn?: { chatId: string; messageId: string; swipeId: number; paragraphIndex: number; speaker: string } | null,
   ): { text: string; tag: string | null } {
-    const prev = precedingTurn !== undefined ? precedingTurn : this.lastSpokenTurn;
-    if (!prev) return formatted;
-    if (!deliveryTagAllowedForModel(this.settings.deliveryMode, model, this.settings.deliveryAllProviders)) return formatted;
-    if (!usesAngleDeliveryTags(this.settings, model)) return formatted;
-    const sameTurn = prev.chatId === cursor.chatId
-      && prev.messageId === cursor.messageId
-      && prev.swipeId === (cursor.swipeId ?? 0);
-    if (!sameTurn || prev.paragraphIndex === cursor.paragraphIndex) return formatted;
-    if (prev.speaker === this.resolvedSpeakerKey(cursor)) return formatted;
-    if (/^\s*[<\[]/.test(formatted.text)) return formatted;
-    return {
-      text: `<breath> ${formatted.text}`,
-      tag: formatted.tag ?? "<breath>",
-    };
+    return formatted;
   }
 
   private eligible(): boolean {
@@ -698,7 +686,7 @@ export class SpeechController {
         this.cursor.text,
         this.settings,
         snapshot?.model ?? "",
-        this.cursor.speechDirection,
+        this.cursor.speechDirections ?? this.cursor.speechDirection,
         this.cursor.poseExpressionId,
       );
       const directed = this.applySpeakerHandoff(this.cursor, snapshot?.model ?? "", baseDirected);

@@ -219,6 +219,7 @@ export function nameplateForParagraph(view: TurnView, index: number): string {
 export function speechCursorFor(view: TurnView, index: number, aliases?: readonly string[]): SpeechCursor | null {
   const text = view.paragraphs[index];
   if (typeof text !== "string") return null;
+  const matchingDirections = view.speechDirections?.filter(cue => cue.paragraphIndex === index);
   return {
     chatId: view.chatId,
     messageId: view.messageId,
@@ -226,7 +227,8 @@ export function speechCursorFor(view: TurnView, index: number, aliases?: readonl
     swipeId:view.swipeId,revision:view.revision,
     paragraphIndex: index,
     text,
-    speechDirection: view.speechDirections?.find(cue => cue.paragraphIndex === index),
+    speechDirection: matchingDirections?.[0],
+    ...(matchingDirections?.length ? { speechDirections: matchingDirections } : {}),
     paragraphSpeaker: effectiveSpeakerAttribution(view, index),
     turnSpeaker: view.speaker,
     ...(aliases ? { aliases } : {}),

@@ -7,7 +7,10 @@ test("keeps a uniquely grounded direction on the cleaned speech copy", () => {
   expect(normalizeSpeechDirections([
     { ...cue, anchor: "hear", event: "door slam" }, { ...cue, paragraphIndex: 2 }, cue,
     { ...cue, anchor: "hear that?" }, { ...cue, paragraphIndex: 0, anchor: "Look" },
-  ], [{ index: 1, text }, { index: 0, text: "Look around. Look again." }])).toEqual([cue]);
+  ], [{ index: 1, text }, { index: 0, text: "Look around. Look again." }])).toEqual([
+    cue,
+    { ...cue, anchor: "hear that?" },
+  ]);
   expect(insertSpeechEvent(text, cue, "<short pause>")).toBe("Wait… <short pause> did you hear that?");
   expect(insertSpeechEvent("That line changed.", cue, "<short pause>")).toBe("That line changed.");
 });

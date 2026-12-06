@@ -1,3 +1,4 @@
+import { renderStageBacklogContent } from "./stage-backlog.js";
 import type { QuickDirectorOutfitOption } from "./quick-director.js";
 import {ParagraphReadAlong,type SpeechPlaybackProgress} from '../speech/read-along.js';
 import type {SpeechTagMarker} from '../speech/controller.js';
@@ -1344,51 +1345,16 @@ export class VnStage {
     this.panelMount.dataset.vnHistoryOpen='true';
     this.backlogModal.hidden = false;
     this.logButton.setAttribute("aria-expanded", "true");
-    this.backlogContent.innerHTML = this.backlogEntries
-      .map(
-        (entry, index) => `
-        <div data-vn-backlog-item data-vn-step="${index + 1}">
-          <div class="backlog-item-header">
-            ${entry.speaker ? `<span data-vn-backlog-speaker>${escapeHtml(entry.speaker)}</span>` : "<span></span>"}
-            ${typeof entry.paragraphIndex === "number" ? `<button type="button" data-vn-backlog-jump="${entry.paragraphIndex}" class="backlog-jump-btn" title="Jump to this passage" aria-label="Jump to passage">Replay</button>` : ""}
-          </div>
-          <p data-vn-backlog-text>${entry.formatted}</p>
-        </div>
-      `,
-      )
-      .join("");
-    for (const btn of this.backlogContent.querySelectorAll<HTMLButtonElement>("[data-vn-backlog-jump]")) {
-      btn.onclick = (e) => {
-        e.stopPropagation();
-        const pIdx = parseInt(btn.dataset.vnBacklogJump ?? "", 10);
-        if (!isNaN(pIdx)) {
-          this.closeBacklog();
-          this.jumpToParagraph(pIdx);
-        }
-      };
-    }
-    const searchInput = this.themeRoot.querySelector<HTMLInputElement>("[data-vn-backlog-search]");
-    const countSpan = this.themeRoot.querySelector<HTMLElement>("[data-vn-backlog-search-count]");
-    if (searchInput) {
-      searchInput.value = "";
-      if (countSpan) countSpan.textContent = "";
-      searchInput.oninput = () => {
-        const query = searchInput.value.trim().toLocaleLowerCase();
-        const items = this.backlogContent.querySelectorAll<HTMLElement>("[data-vn-backlog-item]");
-        let matchCount = 0;
-        items.forEach((item) => {
-          const text = (item.textContent ?? "").toLocaleLowerCase();
-          const matches = !query || text.includes(query);
-          item.hidden = !matches;
-          if (matches) matchCount++;
-        });
-        if (countSpan) countSpan.textContent = query ? `${matchCount} found` : "";
-      };
-    }
-    // History shows effects frozen (colours and sizes kept, no motion).
-    this.syncBacklogTextEffects();
-    applyTextEffects(this.backlogContent);
-    this.backlogContent.scrollTop = this.backlogContent.scrollHeight;
+    renderStageBacklogContent({
+      container: this.backlogContent,
+      themeRoot: this.themeRoot,
+      entries: this.backlogEntries,
+      onJump: (pIdx) => {
+        this.closeBacklog();
+        this.jumpToParagraph(pIdx);
+      },
+      onSyncEffects: () => this.syncBacklogTextEffects(),
+    });
     this.backlogClose.focus({ preventScroll: true });
   }
 

@@ -40,6 +40,7 @@ export const APERTURE_ICONS = {
   check: `<svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`
 };
 
+import { compactCss } from "./css-minify.js";
 import { APERTURE_CSS_FOUNDATION } from "./aperture/foundation.js";
 import { APERTURE_CSS_ROUTE_BAR_READER } from "./aperture/route-bar-reader.js";
 import { APERTURE_CSS_WORKSPACE_SETTINGS } from "./aperture/workspace-settings.js";
@@ -47,6 +48,6 @@ import { APERTURE_CSS_LENS_FOLIO } from "./aperture/lens-folio.js";
 import { APERTURE_CSS_SHEETS_STAGE_PALETTES } from "./aperture/sheets-stage-palettes.js";
 
 /** Shadow-root-scoped Aperture CSS bundles so each shadow boundary loads only its own rules. */
-export const APERTURE_SETTINGS_CSS = [APERTURE_CSS_FOUNDATION, APERTURE_CSS_WORKSPACE_SETTINGS].join("");
-export const APERTURE_OUTER_CSS = [APERTURE_CSS_FOUNDATION, APERTURE_CSS_ROUTE_BAR_READER, APERTURE_CSS_WORKSPACE_SETTINGS, APERTURE_CSS_LENS_FOLIO, APERTURE_CSS_SHEETS_STAGE_PALETTES].join("");
-export const APERTURE_STAGE_CSS = [APERTURE_CSS_FOUNDATION, APERTURE_CSS_ROUTE_BAR_READER, APERTURE_CSS_LENS_FOLIO, APERTURE_CSS_SHEETS_STAGE_PALETTES].join("");
+export const APERTURE_SETTINGS_CSS = compactCss([APERTURE_CSS_FOUNDATION, APERTURE_CSS_WORKSPACE_SETTINGS].join(""));
+export const APERTURE_OUTER_CSS = compactCss([APERTURE_CSS_FOUNDATION, APERTURE_CSS_ROUTE_BAR_READER, APERTURE_CSS_WORKSPACE_SETTINGS, APERTURE_CSS_LENS_FOLIO, APERTURE_CSS_SHEETS_STAGE_PALETTES].join(""));
+export const APERTURE_STAGE_CSS = compactCss([APERTURE_CSS_FOUNDATION, APERTURE_CSS_ROUTE_BAR_READER, APERTURE_CSS_LENS_FOLIO, APERTURE_CSS_SHEETS_STAGE_PALETTES].join(""));

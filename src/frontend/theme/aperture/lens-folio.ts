@@ -605,6 +605,7 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   position: absolute !important;
   top: 0 !important;
   left: 0 !important;
+  box-sizing: border-box !important;
   pointer-events: none !important;
   z-index: 0 !important;
   border-radius: var(--vn-tts-glow-radius, var(--vn-control-radius, 5px)) !important;
@@ -671,9 +672,9 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   width: 100% !important;
   max-width: none !important;
   height: 30px !important;
-  display: flex !important;
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(96px, 1.35fr) minmax(0, 1fr) !important;
   align-items: center !important;
-  justify-content: space-between !important;
   gap: 8px !important;
   margin: 1px 0 0 !important;
   padding: 4px 0 0 !important;
@@ -702,14 +703,17 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
 
 .reader-passage-picker {
   position: relative;
+  justify-self: start;
   display: inline-flex;
-  flex: none;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
   min-height: 22px;
-  padding: 0 9px;
-  margin-right: 4px;
+  padding: 0 7px;
+  margin-right: 0;
+  overflow: hidden;
   border-radius: var(--vn-choice-radius, 999px);
   background: color-mix(in srgb, var(--aperture-button-bg, #131a26) 78%, rgba(255, 255, 255, 0.05));
   border: 1px solid color-mix(in srgb, var(--aperture-accent, #52d5ff) 28%, rgba(255, 255, 255, 0.16));
@@ -721,19 +725,9 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   position: absolute;
   inset: -9px -4px;
 }
-.reader-passage-picker::before {
-  content: "";
-  position: absolute;
-  right: -7px;
-  top: 50%;
-  width: 1px;
-  height: 12px;
-  transform: translateY(-50%);
-  background: color-mix(in srgb, var(--aperture-accent, #52d5ff) 28%, rgba(255, 255, 255, 0.14));
-  pointer-events: none;
-}
 .reader-passage-icon {
   display: inline-flex;
+  flex: none;
   align-items: center;
   color: color-mix(in srgb, var(--aperture-accent, #52d5ff) 78%, var(--aperture-text, #f1f5f9));
   opacity: 0.9;
@@ -760,12 +754,15 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   box-shadow: none !important;
   color: var(--aperture-text, #f1f5f9) !important;
   opacity: 0.96 !important;
-  font-size: 10.5px !important;
+  font-size: 10px !important;
   font-weight: 700 !important;
   font-variant-numeric: tabular-nums !important;
-  letter-spacing: 0.04em !important;
+  letter-spacing: 0.03em !important;
   white-space: nowrap !important;
-  flex: none !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  min-width: 0 !important;
+  flex: 0 1 auto !important;
 }
 
 .reader-progress [data-vn-step-right] {
@@ -774,13 +771,14 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
 
 .reader-progress [data-vn-scrubber] {
   position: relative;
-  flex: 1 1 auto;
+  justify-self: center;
+  width: 100%;
   min-width: 0;
-  max-width: 260px;
+  max-width: 100%;
   display: flex;
   justify-content: center;
   height: 100%;
-  margin: 0 auto;
+  margin: 0;
   touch-action: none;
 }
 
@@ -864,6 +862,7 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
 /* Previous & Continue segmented pill paired cleanly on the right side of the dialogue card footer */
 .reader-step-nav {
   position: relative !important;
+  justify-self: end !important;
   display: inline-flex !important;
   align-items: center !important;
   gap: 0 !important;

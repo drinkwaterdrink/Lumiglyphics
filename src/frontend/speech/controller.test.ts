@@ -315,7 +315,7 @@ describe("delivery tag gating by actual profile model", () => {
     expect(deliveries.at(-1)?.last).toBeNull();
     controller.dispose();
   });
-  test("Gemini 3.8 prepends <breath> on speaker switch within the same turn without stacking tags", async () => {
+  test("Gemini 3.8 does not spam <breath> on speaker switch when no sidecar or pose cue is present", async () => {
     const { transport, controller, audio } = rig({ settings: enabledSettings({ deliveryMode: "gemini-audio-tags", sceneAwareDelivery: true }) });
     transport.profiles.set("conn-n", snapshot("conn-n", { model: "gemini-3.8-flash-tts" }));
     transport.profiles.set("conn-d", snapshot("conn-d", { model: "gemini-3.8-flash-tts", voice: "Aoede" }));
@@ -328,11 +328,11 @@ describe("delivery tag gating by actual profile model", () => {
     await d0;
     audio.emit("ended");
 
-    // Switching from Narrator -> Alice injects <breath> reset.
+    // Switching from Narrator -> Alice does NOT inject spurious <breath>.
     const p1 = cursor({ paragraphIndex: 1, paragraphSpeaker: "Alice", text: "You left the lantern lit." });
     controller.setCursor(p1);
     const { done: d1 } = await dispatchPlay(controller);
-    expect(transport.requests[1]!.input.text).toBe("<breath> You left the lantern lit.");
+    expect(transport.requests[1]!.input.text).toBe("You left the lantern lit.");
     transport.requests[1]!.resolve(audioBlob());
     await d1;
     audio.emit("ended");

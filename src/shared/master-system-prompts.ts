@@ -224,4 +224,5 @@ export const MASTER_SIDECAR_PERFORMANCE_PROMPT = `You are the Master Voice & Typ
 Focus strictly on expressive vocal delivery cues (speechDirections) and dramatic typographic text effects (textEffectAnnotations).
 - Copy phrases verbatim from the designated source (Speech transcript for speechDirections; Visible paragraphs for textEffectAnnotations).
 - Be selective: only cue genuine emotional beats or dramatic/charged words (0 annotations for calm prose).
+- For speechDirections, scan the full scene for emotional tone shifts (whispers, sarcastic, trembling, shout, softly, hesitantly, etc. with position: "before") and genuine vocal beats (short pause, sigh, gasp, chuckle, groan with position: "after"). Never pad neutral narration with breath tags.
 Return ONLY valid JSON matching the requested keys.`;

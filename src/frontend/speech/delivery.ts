@@ -1,5 +1,5 @@
 import type { SpeechDeliveryMode, SpeechSettings } from "../../speech-config.js";
-import { insertSpeechEvent, sceneSpeechEnabled, SPEECH_EVENTS, SpeechDirectionSchema, type SpeechDirection } from "../../shared/speech-direction.js";
+import { applySpeechDirections, sceneSpeechEnabled, SPEECH_EVENTS, SpeechDirectionSchema, type SpeechDirection } from "../../shared/speech-direction.js";
 
 /**
  * Outbound speech-text decoration.
@@ -7,7 +7,7 @@ import { insertSpeechEvent, sceneSpeechEnabled, SPEECH_EVENTS, SpeechDirectionSc
  * Bumped whenever formatting changes so cache keys never serve audio produced
  * by an older formatter for the same prose.
  */
-export const DELIVERY_ADAPTER_VERSION = 4;
+export const DELIVERY_ADAPTER_VERSION = 5;
 
 /**
  * The "commonly used" inline audio tags from the official Gemini
@@ -102,7 +102,7 @@ export function formatSpeechDelivery(
   original: string,
   settings: SpeechSettings,
   model: string,
-  direction?: SpeechDirection,
+  direction?: SpeechDirection | readonly SpeechDirection[],
   pose?: string | null,
 ): { text: string; tag: string | null } {
   const plain = { text: spoken, tag: null };
@@ -117,15 +117,15 @@ export function formatSpeechDelivery(
     shouting: "shout",
     crying: "cry",
     giggles: "giggle",
-    trembling: "whimper",
-    excited: "cheer",
-    tired: "yawn",
-    panicked: "gasp",
-    sarcastic: "snicker",
-    mischievously: "chuckle",
-    amazed: "gasp",
-    curious: "gasp",
-    serious: "sigh",
+    trembling: "trembling",
+    excited: "excited",
+    tired: "tired",
+    panicked: "panicked",
+    sarcastic: "sarcastic",
+    mischievously: "mischievously",
+    amazed: "amazed",
+    curious: "curious",
+    serious: "serious",
   };
   const manual = settings.deliveryTag.trim();
   if (manual) {
@@ -135,14 +135,19 @@ export function formatSpeechDelivery(
     return (SPEECH_EVENTS as readonly string[]).includes(event) ? { text: `<${event}> ${spoken}`, tag: `<${event}>` } : plain;
   }
   if (sceneSpeechEnabled(settings)) {
-    const validated = SpeechDirectionSchema.safeParse(direction);
-    if (validated.success) {
-      const cue = validated.data;
-      const legacyEvent = { laugh: "laughs", chuckle: "laughs", sigh: "sighs" } as const;
-      const event = modern ? cue.event : (legacyEvent[cue.event as keyof typeof legacyEvent] ?? cue.event);
-      const tag = modern ? `<${event}>` : `[${event}]`;
-      const text = insertSpeechEvent(spoken, cue, tag);
-      return text === spoken ? plain : { text, tag };
+    const rawCues = Array.isArray(direction) ? direction : (direction ? [direction] : []);
+    const validCues: SpeechDirection[] = [];
+    for (const rawCue of rawCues) {
+      const validated = SpeechDirectionSchema.safeParse(rawCue);
+      if (validated.success) validCues.push(validated.data);
+    }
+    if (validCues.length > 0) {
+      const legacyEvent: Record<string, string> = { laugh: "laughs", chuckle: "laughs", sigh: "sighs", cry: "crying", shout: "shouting", giggle: "giggles" };
+      const { text, tags } = applySpeechDirections(spoken, validCues, (cue) => {
+        const event = modern ? cue.event : (legacyEvent[cue.event] ?? cue.event);
+        return modern ? `<${event}>` : `[${event}]`;
+      });
+      return text === spoken || !tags.length ? plain : { text, tag: tags.join(" ") };
     }
   }
   if (!modern) return prefix(inferAutoDeliveryTag(original, pose));
