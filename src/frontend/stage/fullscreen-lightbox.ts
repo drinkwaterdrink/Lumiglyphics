@@ -3,6 +3,7 @@
  */
 import { deepActiveElement, trapFocusWithin } from "../image-review/focus-trap.js";
 import { escapeHtml } from "../../shared/html-escape.js";
+import { downloadSceneKeepsake } from "./keepsake-card.js";
 
 export interface LightboxGalleryItem {
   src: string;
@@ -287,6 +288,7 @@ export class FullscreenLightbox {
           <button type="button" class="vn-lightbox-btn" data-action="face-ref" hidden title="Set as face reference">Face Ref</button>
           <button type="button" class="vn-lightbox-btn" data-action="outfit-ref" hidden title="Set as outfit reference">Outfit Ref</button>
           <button type="button" class="vn-lightbox-btn" data-action="delete" hidden title="Delete image">Delete</button>
+          <button type="button" class="vn-lightbox-btn" data-action="keepsake" title="Save keepsake card">Keepsake</button>
           <button type="button" class="vn-lightbox-btn" data-action="zoom-toggle" title="Toggle zoom">100%</button>
           <button type="button" class="vn-lightbox-btn" data-action="info-toggle" aria-expanded="false" title="Prompt details">Info</button>
           <button type="button" class="vn-lightbox-btn vn-lightbox-close" data-action="close" aria-label="Close" title="Close (Esc)">✕</button>
@@ -344,6 +346,20 @@ export class FullscreenLightbox {
     const outfitBtn = this.backdrop.querySelector('[data-action="outfit-ref"]') as HTMLButtonElement;
     const deleteBtn = this.backdrop.querySelector('[data-action="delete"]') as HTMLButtonElement;
     const zoomBtn = this.backdrop.querySelector('[data-action="zoom-toggle"]') as HTMLButtonElement;
+    const keepsakeBtn = this.backdrop.querySelector('[data-action="keepsake"]') as HTMLButtonElement | null;
+    keepsakeBtn?.addEventListener("click", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const item = this.galleryItems[this.galleryIndex] ?? this.currentOptions;
+      if (!item) return;
+      void downloadSceneKeepsake({
+        title: item.title,
+        subtitle: item.subtitle,
+        imageUrl: item.src,
+        accent: this.backdrop.style.getPropertyValue("--vn-shell-accent").trim() || undefined,
+        panel: this.backdrop.style.getPropertyValue("--vn-shell-panel").trim() || undefined,
+        text: this.backdrop.style.getPropertyValue("--vn-shell-text").trim() || undefined,
+      });
+    });
     faceBtn.addEventListener("click", (e) => {
       e.preventDefault(); e.stopPropagation();
       const item = this.galleryItems[this.galleryIndex] ?? this.currentOptions;
@@ -450,6 +466,37 @@ export class FullscreenLightbox {
         }
       }
     }, { passive: true });
+
+    let mousePanning = false;
+    let mouseStartX = 0;
+    let mouseStartY = 0;
+    viewport.addEventListener("mousedown", (e) => {
+      if (e.button !== 0 || this.zoomLevel <= 1) return;
+      mousePanning = true;
+      mouseStartX = e.clientX;
+      mouseStartY = e.clientY;
+      this.panStartX = this.panX;
+      this.panStartY = this.panY;
+      e.preventDefault();
+    });
+    window.addEventListener("mousemove", (e) => {
+      if (!mousePanning) return;
+      const dx = e.clientX - mouseStartX;
+      const dy = e.clientY - mouseStartY;
+      if (Math.hypot(dx, dy) > 4) suppressNextClick = true;
+      this.panX = this.panStartX + dx;
+      this.panY = this.panStartY + dy;
+      this.applyTransform();
+    });
+    window.addEventListener("mouseup", () => {
+      mousePanning = false;
+    });
+    viewport.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.35 : -0.35;
+      const nextZoom = Math.min(4, Math.max(1, Math.round((this.zoomLevel + delta) * 100) / 100));
+      this.setZoom(nextZoom);
+    }, { passive: false });
   }
 
   private applyTransform(): void {
@@ -468,6 +515,20 @@ export class FullscreenLightbox {
     }
     const viewport = this.backdrop.querySelector("[data-viewport]") as HTMLElement;
     const zoomBtn = this.backdrop.querySelector('[data-action="zoom-toggle"]') as HTMLButtonElement;
+    const keepsakeBtn = this.backdrop.querySelector('[data-action="keepsake"]') as HTMLButtonElement | null;
+    keepsakeBtn?.addEventListener("click", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const item = this.galleryItems[this.galleryIndex] ?? this.currentOptions;
+      if (!item) return;
+      void downloadSceneKeepsake({
+        title: item.title,
+        subtitle: item.subtitle,
+        imageUrl: item.src,
+        accent: this.backdrop.style.getPropertyValue("--vn-shell-accent").trim() || undefined,
+        panel: this.backdrop.style.getPropertyValue("--vn-shell-panel").trim() || undefined,
+        text: this.backdrop.style.getPropertyValue("--vn-shell-text").trim() || undefined,
+      });
+    });
 
     this.applyTransform();
     if (level > 1) {

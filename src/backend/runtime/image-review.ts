@@ -241,6 +241,11 @@ export class ImageReviewGate {
       if(item.signal.aborted)throw aborted('Image request cancelled during template preparation.');
       item.request = request; item.record = record;
       item.metadata = rebuilt.metadata;
+      if (options?.generate) {
+        await this.onRecord({ ...record, state: "approved" });
+        item.resolve(request);
+        return true;
+      }
       this.pending.set(record.requestId, item);
       await this.onRecord(record);
       if (item.signal.aborted) throw aborted("Image request cancelled during template preparation.");
@@ -256,53 +261,50 @@ export class ImageReviewGate {
   }
 
   async regenerate(requestId:string,edits?:ImageRequestEdits,guidance?:string,pinnedClauses?:readonly string[]):Promise<boolean> {
-    const item=this.pending.get(requestId);
-    if((!item?.metadata.regeneratePrompt && !item?.metadata.enrichPrompt)||item.signal.aborted)return false;
-    const draft=applyImageRewriteDraft(item.request,edits);
-    // An in-flight reroll exclusively owns this approval. Failed rewrites
-    // restore the original preview instead of losing a usable request.
-    this.pending.delete(requestId);
-    try {
-      const runner = (guidance && item.metadata.enrichPrompt) ? item.metadata.enrichPrompt : item.metadata.regeneratePrompt ?? item.metadata.enrichPrompt!;
-      const request=await runner(structuredClone(draft), guidance, pinnedClauses);
-      if(item.signal.aborted)throw aborted('Prompt regeneration cancelled.');
-      assertPromptLengths(request.prompt,request.negativePrompt,request.promptProfile);
-      const {promptAdaptationError: _previousAdaptationError,...metadata}=item.metadata;
-      const record=reviewRecord(item.record.jobId,item.record.paragraphIndex,request,metadata,true);
-      await this.onRecord({...item.record,state:'cancelled'});
-      if(item.signal.aborted)throw aborted('Prompt regeneration cancelled.');
-      item.request=request;item.record=record;item.metadata=metadata;
-      this.pending.set(record.requestId,item);
-      await this.onRecord(record);
-      if(item.signal.aborted)throw aborted('Prompt regeneration cancelled.');
-      return true;
-    }catch(error){
-      if(!item.signal.aborted)this.pending.set(item.record.requestId,item);
-      throw error;
-    }
+    return this.rewritePending(requestId, false, edits, guidance, pinnedClauses);
   }
 
   async enrich(requestId: string, guidance?: string, edits?: ImageRequestEdits, pinnedClauses?: readonly string[]): Promise<boolean> {
+    return this.rewritePending(requestId, true, edits, guidance, pinnedClauses);
+  }
+
+  private async rewritePending(
+    requestId: string,
+    preferEnrich: boolean,
+    edits?: ImageRequestEdits,
+    guidance?: string,
+    pinnedClauses?: readonly string[],
+  ): Promise<boolean> {
     const item = this.pending.get(requestId);
     if ((!item?.metadata.enrichPrompt && !item?.metadata.regeneratePrompt) || item.signal.aborted) return false;
     const draft = applyImageRewriteDraft(item.request, edits);
     this.pending.delete(requestId);
+    const original = { request: item.request, record: item.record, metadata: item.metadata };
+    let retired = false;
     try {
-      const runner = item.metadata.enrichPrompt ?? item.metadata.regeneratePrompt!;
+      const runner = preferEnrich
+        ? (item.metadata.enrichPrompt ?? item.metadata.regeneratePrompt!)
+        : ((guidance && item.metadata.enrichPrompt) ? item.metadata.enrichPrompt : (item.metadata.regeneratePrompt ?? item.metadata.enrichPrompt!));
       const request = await runner(structuredClone(draft), guidance, pinnedClauses);
-      if (item.signal.aborted) throw aborted('Prompt enrichment cancelled.');
+      if (item.signal.aborted) throw aborted('Prompt rewrite cancelled.');
       assertPromptLengths(request.prompt, request.negativePrompt, request.promptProfile);
       const { promptAdaptationError: _previousAdaptationError, ...metadata } = item.metadata;
       const record = reviewRecord(item.record.jobId, item.record.paragraphIndex, request, metadata, true);
-      await this.onRecord({ ...item.record, state: 'cancelled' });
-      if (item.signal.aborted) throw aborted('Prompt enrichment cancelled.');
+      retired = true;
+      await this.onRecord({ ...original.record, state: 'cancelled' });
+      if (item.signal.aborted) throw aborted('Prompt rewrite cancelled.');
       item.request = request; item.record = record; item.metadata = metadata;
       this.pending.set(record.requestId, item);
       await this.onRecord(record);
-      if (item.signal.aborted) throw aborted('Prompt enrichment cancelled.');
+      if (item.signal.aborted) throw aborted('Prompt rewrite cancelled.');
       return true;
     } catch (error) {
-      if (!item.signal.aborted) this.pending.set(item.record.requestId, item);
+      this.pending.delete(item.record.requestId);
+      if (!item.signal.aborted) {
+        Object.assign(item, original);
+        this.pending.set(original.record.requestId, item);
+        if (retired) await this.onRecord(original.record).catch(() => {});
+      }
       throw error;
     }
   }

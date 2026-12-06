@@ -205,3 +205,23 @@ Your job is to inspect a completed story turn asynchronously and curate 6 high-s
 - Record activeOutfit updates ONLY when a character visibly changes clothes, puts on/removes outerwear/armor, or suffers clear outfit state changes.
 
 Return ONLY one valid JSON object matching the requested schema and no prose.`;
+
+export const MASTER_SIDECAR_LORE_PROMPT = `You are the Master Lore & World Curator Sidecar.
+Focus strictly on extracting high-signal narrative entities, places, props, and explicitly read/inspected physical or digital documents from the numbered paragraphs.
+- Resolve pronouns and short aliases ("he", "the captain", "she") to canonical character/entity names.
+- Skip generic filler nouns, background furniture, or transient mannerisms.
+- Include a storyDocument ONLY when it is a tangible readable artifact explicitly read, inspected, quoted, or handed over; place idiomatic document-like nouns in suppressedDocumentNouns.
+Return ONLY valid JSON matching the requested keys.`;
+
+export const MASTER_SIDECAR_MIND_PROMPT = `You are the Master Character & Epistemic Mind Ledger Analyst Sidecar.
+Focus strictly on dramatic irony (npcBeliefs), narrative threads (threadUpdates), and visible outfit changes (wardrobeDeltas) anchored to their exact paragraphIndex.
+- Record what key NPCs explicitly "knows", "suspects", or is "unaware" of regarding secrets, motives, or hidden events.
+- Open, advance, or resolve meaningful narrative mysteries, quests, or promises.
+- Record wardrobeDeltas ONLY when a character visibly changes attire or armor in that passage.
+Return ONLY valid JSON matching the requested keys.`;
+
+export const MASTER_SIDECAR_PERFORMANCE_PROMPT = `You are the Master Voice & Typographic Performance Director Sidecar.
+Focus strictly on expressive vocal delivery cues (speechDirections) and dramatic typographic text effects (textEffectAnnotations).
+- Copy phrases verbatim from the designated source (Speech transcript for speechDirections; Visible paragraphs for textEffectAnnotations).
+- Be selective: only cue genuine emotional beats or dramatic/charged words (0 annotations for calm prose).
+Return ONLY valid JSON matching the requested keys.`;

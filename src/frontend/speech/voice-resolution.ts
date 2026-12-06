@@ -90,8 +90,8 @@ export type AutoCastResult = {
   assignments: Array<{ name: string; connectionId: string; voice: string }>;
 };
 
-const FEMALE_RE = /\b(female|woman|girl|lady|she|her|feminine|soprano|alto|princess|queen)\b/i;
-const MALE_RE = /\b(male|man|boy|gentleman|he|him|masculine|baritone|bass|tenor|prince|king)\b/i;
+const FEMALE_RE = /\b(female|woman|girl|lady|she|her|feminine|soprano|alto|princess|queen|aoede|kore|leda|zephyr|autonoe|callirrhoe|despina|erinome|laomedeia|pulcherrima|sulafat|vindemiatrix|nova|shimmer|rachel|bella|elli|domi|sarah|emily|charlotte|matilda|freya|grace|lily|alice|dorothy|serena|mimi)\b/i;
+const MALE_RE = /\b(male|man|boy|gentleman|he|him|masculine|baritone|bass|tenor|prince|king|fenrir|charon|puck|orus|achird|algenib|algieba|alnilam|enceladus|gacrux|iapetus|rasalgethi|sadachbia|sadaltager|schedar|umbriel|zubenelgenubi|onyx|echo|fable|adam|antoni|arnold|josh|sam|daniel|thomas|charlie|george|liam|harry|callum|jeremy|ethan|michael|patrick|joseph|james|bill|brian|chris)\b/i;
 
 /**
  * Distributes distinct TTS voices across discovered cast members without
@@ -102,6 +102,7 @@ export function autoCastVoicesForCast(input: {
   cast: ReadonlyArray<AutoCastMember>;
   availableVoices: ReadonlyArray<AutoCastVoiceOption>;
   existingOverrides: Readonly<Record<string, SpeechVoiceRef>>;
+  excludeVoiceRefs?: ReadonlyArray<SpeechVoiceRef | null | undefined>;
 }): AutoCastResult {
   const nextOverrides: Record<string, SpeechVoiceRef> = { ...input.existingOverrides };
   const assignments: Array<{ name: string; connectionId: string; voice: string }> = [];
@@ -109,9 +110,17 @@ export function autoCastVoicesForCast(input: {
     return { nextOverrides, assignedCount: 0, assignments };
   }
 
+  const chatPrefix = `${input.chatId}\u0000`;
   const usedVoiceKeys = new Set(
-    Object.values(input.existingOverrides).map((ref) => `${ref.connectionId}\u0000${ref.voice}`),
+    Object.entries(input.existingOverrides)
+      .filter(([key]) => key.startsWith(chatPrefix) || !key.includes("\u0000"))
+      .map(([, ref]) => `${ref.connectionId}\u0000${ref.voice}`),
   );
+  for (const ref of input.excludeVoiceRefs ?? []) {
+    if (ref?.connectionId && ref.voice) {
+      usedVoiceKeys.add(`${ref.connectionId}\u0000${ref.voice}`);
+    }
+  }
 
   for (const member of input.cast) {
     const cleanName = member.name.trim();

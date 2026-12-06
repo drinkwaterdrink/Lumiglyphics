@@ -37,7 +37,6 @@ export const SPLIT_TEXT_EFFECTS: ReadonlySet<TextEffectId> = new Set<TextEffectI
   "wave",
   "bounce",
   "rainbow",
-  "pulse",
   "glitch",
   "shout",
   "fade",

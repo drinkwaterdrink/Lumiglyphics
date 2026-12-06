@@ -25,7 +25,7 @@ export class SceneScrubber {
 
  private ensureStructure():void{
   if(this.element.querySelector('[data-scene-history-details]'))return;
-  this.element.innerHTML=`<details data-scene-history-details style="margin-bottom:12px;border:1px solid rgba(134,219,178,.18);border-radius:10px;padding:8px 12px;background:rgba(0,0,0,.15)">
+  this.element.innerHTML=`<details data-scene-history-details open style="margin-bottom:12px;border:1px solid rgba(134,219,178,.18);border-radius:10px;padding:8px 12px;background:rgba(0,0,0,.15)">
     <summary style="font-weight:700;font-size:13px;cursor:pointer;color:var(--vn-shell-accent,#86dbb2);display:flex;align-items:center;justify-content:space-between;min-height:44px">
       <span>Scene Navigation &amp; Markers</span>
       <small data-scene-summary-tag style="opacity:0.75;font-weight:500;font-size:11px"></small>

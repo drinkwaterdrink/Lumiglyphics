@@ -798,7 +798,7 @@ const YAMAKU_CLASSIC_CSS = `
   --vn-dialogue-bg: linear-gradient(to top, rgba(20, 17, 15, 0.88) 0%, rgba(25, 22, 19, 0.7) 50%, rgba(28, 24, 20, 0.45) 100%);
   --vn-dialogue-border: rgba(175, 160, 145, 0.7);
   --vn-dialogue-width: min(78rem, calc(100 * var(--vn-vw, 1vw) - 1.8rem));
-  --vn-font-family: "Segoe Print", "Comic Sans MS", "Trebuchet MS", cursive;
+  --vn-font-family: "Segoe Print", "Bradley Hand", "Trebuchet MS", cursive;
   --vn-dialogue-font-size: clamp(1.18rem, 1.25 * var(--vn-vw, 1vw) + 0.75rem, 1.58rem);
   --vn-transition-duration: 280ms;
   --vn-nameplate-lift: 1.4rem;
@@ -856,7 +856,7 @@ const YAMAKU_CLASSIC_CSS = `
   background: transparent;
   box-shadow: none;
   color: #ff7095;
-  font-family: "Segoe Print", "Comic Sans MS", cursive;
+  font-family: "Segoe Print", "Bradley Hand", cursive;
   font-size: 1.45rem;
   font-weight: 700;
   line-height: 1.2;
@@ -869,7 +869,7 @@ const YAMAKU_CLASSIC_CSS = `
   position: relative;
   z-index: 1;
   color: #ffffff;
-  font-family: "Comic Sans MS", "Segoe Print", "Trebuchet MS", cursive;
+  font-family: "Segoe Print", "Bradley Hand", "Trebuchet MS", cursive;
   font-weight: 600;
   line-height: 1.45;
   letter-spacing: 0.005em;
@@ -970,7 +970,7 @@ const YAMAKU_CLASSIC_CSS = `
   background-color: rgba(36, 32, 28, 0.92);
   background-image: linear-gradient(to top, rgba(0, 0, 0, 0.2), rgba(255, 255, 255, 0.04));
   color: #ffffff;
-  font-family: "Comic Sans MS", "Segoe Print", "Trebuchet MS", cursive;
+  font-family: "Segoe Print", "Bradley Hand", "Trebuchet MS", cursive;
   font-weight: 600;
   text-align: center;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -1030,7 +1030,7 @@ const LITERATURE_CLUB_CSS = `
   --vn-dialogue-bg: linear-gradient(to bottom, rgba(255, 150, 197, 0.94) 0%, rgba(250, 146, 193, 0.86) 45%, rgba(229, 140, 184, 0.64) 100%);
   --vn-dialogue-border: #ffd9ea;
   --vn-dialogue-width: min(74rem, calc(100 * var(--vn-vw, 1vw) - 2.5rem));
-  --vn-font-family: "Comic Sans MS", "Comfortaa", "Nunito", "Trebuchet MS", ui-rounded, sans-serif;
+  --vn-font-family: "Comfortaa", "Nunito", "Trebuchet MS", ui-rounded, sans-serif;
   --vn-dialogue-font-size: clamp(1.12rem, 1.2 * var(--vn-vw, 1vw) + 0.8rem, 1.46rem);
   --vn-transition-duration: 260ms;
   --vn-nameplate-lift: 1.3rem;
@@ -1074,7 +1074,7 @@ const LITERATURE_CLUB_CSS = `
   border-radius: 0.7rem;
   background: linear-gradient(180deg, #ffdcea 0%, #ffb9d5 55%, #ffa9cb 100%);
   color: #ffffff;
-  font-family: "Comic Sans MS", "Comfortaa", ui-rounded, sans-serif;
+  font-family: "Comfortaa", "Nunito", ui-rounded, sans-serif;
   font-weight: 800;
   font-size: 1.3rem;
   letter-spacing: 0.02em;
@@ -1084,7 +1084,7 @@ const LITERATURE_CLUB_CSS = `
 }
 [data-vn-root][data-vn-preset="literature-club"] [data-vn-dialogue-text] {
   color: #ffffff;
-  font-family: "Comic Sans MS", "Comfortaa", "Trebuchet MS", ui-rounded, sans-serif;
+  font-family: "Comfortaa", "Nunito", "Trebuchet MS", ui-rounded, sans-serif;
   font-weight: 700;
   line-height: 1.45;
   text-shadow: 0 1.5px 2px rgba(97, 58, 78, 0.95), 1.5px 0 2px rgba(97, 58, 78, 0.95), 0 -1.5px 2px rgba(97, 58, 78, 0.95), -1.5px 0 2px rgba(97, 58, 78, 0.95);

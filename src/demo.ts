@@ -9,9 +9,6 @@ import { normalizeTooltipPreferences } from "./shared/dossiers.js";
 import type { TurnKey } from "./shared/contracts.js";
 import type { PresentationEntity } from "./shared/presentation-entities.js";
 
-document.body.classList.add("theme-dark");
-document.documentElement.dataset.apertureMode = "dark";
-
 const mount = document.querySelector<HTMLElement>("#preview");
 if (!mount) throw new Error("Preview mount is missing.");
 

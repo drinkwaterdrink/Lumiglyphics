@@ -3,11 +3,12 @@ import type {SpeechCursor} from './controller.js';
 export type SpeechTimingCapability='none'|'sentence'|'word';
 export type SpeechPlaybackCursor=Pick<SpeechCursor,'chatId'|'messageId'|'sourceFingerprint'|'paragraphIndex'> & {swipeId:number;revision:number};
 /** Buffered audio has a media clock, but no evidence mapping time to text offsets. */
-export type SpeechPlaybackProgress={cursor:SpeechPlaybackCursor;elapsedSeconds:number;durationSeconds:number|null;timing:'none'};
-export function speechPlaybackProgress(cursor:SpeechCursor,elapsed:number,duration?:number):SpeechPlaybackProgress{
+export type SpeechPlaybackProgress={cursor:SpeechPlaybackCursor;elapsedSeconds:number;durationSeconds:number|null;timing:'none';playbackRate?:number};
+export function speechPlaybackProgress(cursor:SpeechCursor,elapsed:number,duration?:number,playbackRate?:number):SpeechPlaybackProgress{
  const knownDuration=typeof duration==='number'&&Number.isFinite(duration)&&duration>0?duration:null;
  const time=Number.isFinite(elapsed)?Math.max(0,elapsed):0;
- return {cursor:{chatId:cursor.chatId,messageId:cursor.messageId,sourceFingerprint:cursor.sourceFingerprint,paragraphIndex:cursor.paragraphIndex,swipeId:cursor.swipeId??0,revision:cursor.revision??0},elapsedSeconds:knownDuration===null?time:Math.min(time,knownDuration),durationSeconds:knownDuration,timing:BUFFERED_TTS_TIMING};
+ const rate=typeof playbackRate==='number'&&Number.isFinite(playbackRate)&&playbackRate>0?playbackRate:undefined;
+ return {cursor:{chatId:cursor.chatId,messageId:cursor.messageId,sourceFingerprint:cursor.sourceFingerprint,paragraphIndex:cursor.paragraphIndex,swipeId:cursor.swipeId??0,revision:cursor.revision??0},elapsedSeconds:knownDuration===null?time:Math.min(time,knownDuration),durationSeconds:knownDuration,timing:BUFFERED_TTS_TIMING,...(rate!==undefined?{playbackRate:rate}:{})};
 }
 export function progressForCursor(progress:SpeechPlaybackProgress|null,cursor:SpeechCursor|null):SpeechPlaybackProgress|null{
  if(!progress||!cursor)return null;const key=progress.cursor;
@@ -17,6 +18,7 @@ export function audioProgressFraction(progress:SpeechPlaybackProgress):number|nu
 
 type WordSpanRef = {
   node: Text;
+  endNode?: Text;
   start: number;
   end: number;
   cumStart: number;
@@ -42,8 +44,21 @@ export class ParagraphReadAlong {
   private lastAnchorTime = 0;
   private lastElapsed = 0;
   private lastDuration = 0;
+  private playbackRate = 1;
 
   constructor(private readonly target: HTMLElement) {}
+
+  setPlaybackRate(rate: number): void {
+    this.playbackRate = Number.isFinite(rate) && rate > 0 ? Math.max(0.5, Math.min(2.5, rate)) : 1;
+  }
+
+  private calibratedFraction(elapsed: number, duration: number): number {
+    if (duration <= 0) return 0;
+    const headTrim = Math.min(0.18, duration * 0.04);
+    const tailTrim = Math.min(0.48, duration * 0.1);
+    const activeSpan = Math.max(0.25, duration - headTrim - tailTrim);
+    return Math.max(0, Math.min(1, (elapsed - headTrim) / activeSpan));
+  }
 
   setParagraph(id: string, index: number): void {
     if (id === this.paragraphId && index === this.index) return;
@@ -70,13 +85,16 @@ export class ParagraphReadAlong {
       this.clear();
       return false;
     }
+    if (typeof progress.playbackRate === 'number' && Number.isFinite(progress.playbackRate) && progress.playbackRate > 0) {
+      this.playbackRate = Math.max(0.5, Math.min(2.5, progress.playbackRate));
+    }
     this.target.dataset.vnSpeechSpeaking = 'true';
     this.ensureWordsIndexed();
     const estimatedDuration = Math.max(2.0, (this.target.textContent?.length ?? 40) / 14.5);
     const duration = progress.durationSeconds && progress.durationSeconds > 0
       ? progress.durationSeconds
       : estimatedDuration;
-    const fraction = Math.max(0, Math.min(1, progress.elapsedSeconds / duration));
+    const fraction = this.calibratedFraction(progress.elapsedSeconds, duration);
     this.lastElapsed = progress.elapsedSeconds;
     this.lastDuration = duration;
     this.lastAnchorTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -115,7 +133,7 @@ export class ParagraphReadAlong {
       if (this.target.dataset.vnSpeechSpeaking !== 'true' || this.lastDuration <= 0) return;
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
       const dt = Math.max(0, (now - this.lastAnchorTime) / 1000);
-      const interpolated = Math.min(1, (this.lastElapsed + dt) / this.lastDuration);
+      const interpolated = this.calibratedFraction(this.lastElapsed + dt * this.playbackRate, this.lastDuration);
       if (!this.words.length || !this.target.contains(this.words[0]!.node)) this.ensureWordsIndexed();
       this.applyWordFraction(interpolated);
       if (interpolated < 1) {
@@ -143,10 +161,39 @@ export class ParagraphReadAlong {
     if (!doc || typeof doc.createTreeWalker !== 'function') return;
     const NodeFilterShowText = 4; // NodeFilter.SHOW_TEXT
     const walker = doc.createTreeWalker(this.target, NodeFilterShowText);
-    const rawTokens: Array<{ node: Text; start: number; end: number; weight: number }> = [];
+    const rawTokens: Array<{ node: Text; endNode?: Text; start: number; end: number; weight: number }> = [];
     let current = walker.nextNode() as Text | null;
+    let openFxToken: { node: Text; endNode: Text; start: number; end: number; text: string } | null = null;
+    const flushOpenFx = () => {
+      if (!openFxToken) return;
+      const wordText = openFxToken.text;
+      const pauseBonus = /[.!?…]["'”’)]*$/.test(wordText)
+        ? 5.5
+        : /[,;:—–]["'”’)]*$/.test(wordText)
+          ? 2.8
+          : 0;
+      const weight = Math.max(1.5, wordText.length * 0.85 + pauseBonus);
+      rawTokens.push({ node: openFxToken.node, endNode: openFxToken.endNode, start: openFxToken.start, end: openFxToken.end, weight });
+      this.totalWeight += weight;
+      openFxToken = null;
+    };
     while (current) {
       const value = current.nodeValue ?? '';
+      const isFxChar = Boolean(current.parentElement?.hasAttribute('data-vn-text-fx-ch'));
+      if (isFxChar) {
+        if (!value || /^\s+$/.test(value)) {
+          flushOpenFx();
+        } else if (openFxToken) {
+          openFxToken.endNode = current;
+          openFxToken.end = value.length;
+          openFxToken.text += value;
+        } else {
+          openFxToken = { node: current, endNode: current, start: 0, end: value.length, text: value };
+        }
+        current = walker.nextNode() as Text | null;
+        continue;
+      }
+      flushOpenFx();
       const regex = /\S+/g;
       let match: RegExpExecArray | null;
       while ((match = regex.exec(value)) !== null) {
@@ -164,6 +211,7 @@ export class ParagraphReadAlong {
       }
       current = walker.nextNode() as Text | null;
     }
+    flushOpenFx();
     if (this.totalWeight <= 0) return;
     let acc = 0;
     this.words = rawTokens.map((tok, index) => {
@@ -172,6 +220,7 @@ export class ParagraphReadAlong {
       const cumEnd = acc / this.totalWeight;
       return {
         node: tok.node,
+        ...(tok.endNode ? { endNode: tok.endNode } : {}),
         start: tok.start,
         end: tok.end,
         cumStart,
@@ -211,12 +260,12 @@ export class ParagraphReadAlong {
     try {
       const activeRange = doc.createRange();
       activeRange.setStart(picked.node, picked.start);
-      activeRange.setEnd(picked.node, picked.end);
+      activeRange.setEnd(picked.endNode ?? picked.node, picked.end);
 
       const first = this.words[0]!;
       const spokenRange = doc.createRange();
       spokenRange.setStart(first.node, first.start);
-      spokenRange.setEnd(picked.node, picked.end);
+      spokenRange.setEnd(picked.endNode ?? picked.node, picked.end);
 
       const cssAny = (globalThis as unknown as { CSS?: { highlights?: Map<string, unknown> }; Highlight?: new (...ranges: Range[]) => unknown });
       if (cssAny.CSS?.highlights && typeof cssAny.Highlight === 'function') {

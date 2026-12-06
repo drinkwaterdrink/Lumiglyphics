@@ -136,6 +136,7 @@ export type VisualNovelConfig = {
   plannerReasoning: "off" | "inherit" | "auto" | "low" | "medium" | "high";
   sidecarConnectionId: string | null;
   sidecarCollection: SidecarCollection;
+  sidecarExecutionMode: "unified" | "multi-pass";
   sidecarModel: string;
   sidecarUseForAutofill: boolean;
   systemOneMode: "off" | "compare" | "on";
@@ -250,6 +251,7 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   plannerReasoning: "off",
   sidecarConnectionId: null,
   sidecarCollection: DEFAULT_SIDECAR_COLLECTION,
+  sidecarExecutionMode: "unified",
   sidecarModel: "",
   sidecarUseForAutofill: true,
   systemOneMode: "off",
@@ -509,6 +511,7 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     plannerReasoning: input.plannerReasoning === "inherit" || input.plannerReasoning === "auto" || input.plannerReasoning === "low" || input.plannerReasoning === "medium" || input.plannerReasoning === "high" ? input.plannerReasoning : "off",
     sidecarConnectionId: nullableString(input.sidecarConnectionId),
     sidecarCollection: normalizeSidecarCollection(input.sidecarCollection),
+    sidecarExecutionMode: input.sidecarExecutionMode === "multi-pass" ? "multi-pass" : "unified",
     sidecarModel: stringValue(input.sidecarModel, DEFAULT_CONFIG.sidecarModel).trim(),
     sidecarUseForAutofill: bool(input.sidecarUseForAutofill, DEFAULT_CONFIG.sidecarUseForAutofill),
     systemOneMode: input.systemOneMode === "compare" || input.systemOneMode === "on" ? input.systemOneMode : "off",

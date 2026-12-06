@@ -590,8 +590,9 @@ export class StageDossiers {
    this.showTrackSelectionPill(phrase,rect);
   };
   const onDocClick=(e:Event)=>{
-   const target=e.target as Element|null;
-   if(this.trackPill&&(!target||typeof (this.trackPill as any).contains!=='function'||!(this.trackPill as any).contains(target)))this.dismissTrackPill();
+   const path=typeof e.composedPath==='function'?e.composedPath():[];
+   const inside=path.length>0?path.includes(this.trackPill!):Boolean(e.target&&typeof (this.trackPill as any)?.contains==='function'&&(this.trackPill as any).contains(e.target));
+   if(this.trackPill&&!inside)this.dismissTrackPill();
   };
   this.text.addEventListener?.('pointerup',onPointerOrKeyUp);
   this.text.addEventListener?.('mouseup',onPointerOrKeyUp);
@@ -613,6 +614,7 @@ export class StageDossiers {
   bar.dataset.vnTrackSelection='';
   bar.setAttribute('role','toolbar');
   bar.setAttribute('aria-label',`Track "${clean}" in World Lens`);
+  bar.addEventListener('pointerdown',e=>e.stopPropagation());
   bar.addEventListener('click',e=>e.stopPropagation());
   const lbl=document.createElement('span');
   lbl.textContent=`＋ Track “${clean.length>24?`${clean.slice(0,22)}…`:clean}”:`;

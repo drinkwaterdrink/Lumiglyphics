@@ -185,7 +185,8 @@ describe("Council Wave 6: Split-Horizon Lore Patch, One-Thumb Stage, Theme Bridg
       expect(shell.textContent).not.toContain("Kit Hall");
 
       shell.querySelector('[data-aperture-open]')!.click();
-      shell.querySelector('[data-aperture-route="workspace"]')!.click();
+      shell.querySelector('[data-aperture-route="world"]')!.click();
+      (workspace as unknown as { openMore: () => void }).openMore();
       workspace.setCaption("Kael · 2 / 4");
       expect(shell.querySelector("[data-reader-caption-strong]")!.textContent).toBe("Kael");
       expect(shell.querySelector("[data-workspace-scene-title]")!.textContent).toBe("Kael");
@@ -243,14 +244,9 @@ describe("Council Wave 6: Split-Horizon Lore Patch, One-Thumb Stage, Theme Bridg
       await new Promise((r) => setTimeout(r, 510));
       expect(root.dataset.vnHudHidden === "true").toBe(initialHud);
 
-      Object.defineProperty(holdStart, "target", { value: stageSurface, configurable: true });
-      root.dispatchEvent(holdStart);
-
-      await new Promise((r) => setTimeout(r, 510));
+      const sceneEl = root.querySelector("[data-vn-scene]") ?? stageSurface;
+      sceneEl.dispatchEvent(new FakeEvent("dblclick", { bubbles: true }));
       expect(root.dataset.vnHudHidden === "true").toBe(!initialHud);
-
-      const holdUp = new FakeEvent("pointerup");
-      root.dispatchEvent(holdUp);
     } finally {
       stage.destroy();
     }
@@ -521,7 +517,7 @@ describe("Council Wave 6: Split-Horizon Lore Patch, One-Thumb Stage, Theme Bridg
       });
       const dialogueText = themeRoot.querySelector("[data-vn-dialogue-text]")!;
       expect(dialogueText.getAttribute("data-vn-speech-speaking")).toBe("true");
-      expect((dialogueText.style as unknown as Record<string, string>)["--vn-tts-progress"]).toBe("50%");
+      expect((dialogueText.style as unknown as Record<string, string>)["--vn-tts-progress"]).toBe("53.5%");
 
       // Submitting from the permanent inline composer sends reply
       input.value = "I step into the dorm.";

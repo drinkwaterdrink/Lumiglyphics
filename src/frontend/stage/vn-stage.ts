@@ -35,6 +35,7 @@ import { stripTextEffectTags } from "../../shared/text-effects.js";
 import { TypewriterController } from "./typewriter-controller.js";
 import { DialogueSheet } from "./dialogue-sheet.js";
 import { TypewriterAudioSynthesizer } from "./typewriter-audio.js";
+import { APERTURE_STAGE_PRESET_PALETTES } from "../theme/aperture/sheets-stage-palettes.js";
 import type { FoleyKind } from "./ambient-synth.js";
 import { normalizeReaderPreferences, type ReaderPreferences } from "../../shared/reader-preferences.js";
 import type { RehearsalScene } from "./scene-rehearsal.js";
@@ -532,7 +533,7 @@ export class VnStage {
         if (e.key === "Enter" && !e.shiftKey) {
           e.preventDefault();
           const text = (inlineInput.value || this.state.draft).trim();
-          if (!text) return;
+          if (!text || selectVnStageView(this.state).isBusy || this.state.isUserTurn) return;
           inlineInput.value = "";
           if (inlineSend) inlineSend.disabled = true;
           void this.submitQuickReply(text);
@@ -546,7 +547,7 @@ export class VnStage {
         e.preventDefault();
         e.stopPropagation();
         const text = (inlineInput.value || this.state.draft).trim();
-        if (!text) return;
+        if (!text || selectVnStageView(this.state).isBusy || this.state.isUserTurn) return;
         inlineInput.value = "";
         if (inlineSend) inlineSend.disabled = true;
         void this.submitQuickReply(text);
@@ -756,13 +757,16 @@ export class VnStage {
     const doc = this.root.ownerDocument;
     const onOutside = () => this.dismissScenePostcard();
     const onEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") this.dismissScenePostcard();
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        this.dismissScenePostcard();
+      }
     };
     doc?.addEventListener?.("click", onOutside);
-    doc?.addEventListener?.("keydown", onEsc);
+    doc?.addEventListener?.("keydown", onEsc, { capture: true });
     this.scenePostcardCleanup = () => {
       doc?.removeEventListener?.("click", onOutside);
-      doc?.removeEventListener?.("keydown", onEsc);
+      doc?.removeEventListener?.("keydown", onEsc, { capture: true });
     };
   }
 
@@ -871,10 +875,11 @@ export class VnStage {
     const quickRow = document.createElement("div");
     quickRow.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center;";
     const draftIntoComposer = (snippet: string) => {
+      const merged = mergeInteractionDraft(this.state.draft, snippet, "insert") ?? snippet;
+      this.dispatch({ type: "set-draft", draft: merged });
       const input = this.themeRoot.querySelector<HTMLInputElement>("[data-vn-inline-message]");
       if (input) {
-        input.value = snippet;
-        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.value = merged;
         input.focus?.();
       }
       this.closeSpeakerPeek();
@@ -906,6 +911,13 @@ export class VnStage {
       card.append(openBtn);
     }
 
+    if (this.speaker.parentElement) {
+      this.speaker.parentElement.style.position ||= "relative";
+    }
+    card.style.position = "absolute";
+    card.style.bottom = "100%";
+    card.style.left = "0";
+    card.style.zIndex = "30";
     this.speaker.parentElement?.append(card);
     this.speakerPeekEl = card;
   }
@@ -935,7 +947,7 @@ export class VnStage {
     const badge = existing ?? document.createElement("div");
     badge.dataset.vnChoiceEcho = "";
     badge.style.cssText = "font-size:12px;opacity:.88;margin:4px 0 6px;color:var(--vn-shell-accent,#85d9fa);";
-    badge.textContent = `Echoed here · Choice: ${match.choiceLabel}`;
+    badge.textContent = `✦ An echo of «${match.choiceLabel}» lingers here.`;
     if (!existing) {
       this.dialogueText.parentElement?.insertBefore(badge, this.dialogueText);
     }
@@ -1108,7 +1120,8 @@ export class VnStage {
     const subEl = this.chapterCard.querySelector<HTMLElement>("[data-vn-chapter-subtitle]");
     if (eyebrowEl) eyebrowEl.textContent = eyebrow;
     if (titleEl) titleEl.textContent = title;
-    if (subEl) subEl.textContent = subtitle;
+    const trimmedSub = subtitle.length > 96 ? `${subtitle.slice(0, 96).replace(/\s+\S*$/, "")}…` : subtitle;
+    if (subEl) subEl.textContent = trimmedSub;
     this.chapterCard.hidden = false;
     this.chapterCard.dataset.vnActive = "true";
     if (this.chapterCardTimer !== null) clearTimeout(this.chapterCardTimer);
@@ -1278,14 +1291,6 @@ export class VnStage {
     }
   }
 
-  setApertureMode(mode: "light" | "dark"): void {
-    if (this.destroyed) return;
-    this.host.dataset.apertureMode = mode;
-    this.root.dataset.apertureMode = mode;
-    const shell = this.outerRoot.querySelector<HTMLElement>("[data-vn-shell]");
-    if (shell) shell.dataset.apertureMode = mode;
-  }
-
   openEntity(id: string, trigger?: HTMLElement): void {
     if (this.destroyed) return;
     if (this.isTyping) this.completeTypewriter();
@@ -1434,7 +1439,7 @@ export class VnStage {
   }
 
   private applyThemePreset(preset: VisualNovelThemePreset): void {
-    this.presetStyle.textContent = THEME_PRESET_CSS[preset] ?? "";
+    this.presetStyle.textContent = (THEME_PRESET_CSS[preset] ?? "") + "\n" + APERTURE_STAGE_PRESET_PALETTES;
     this.root.dataset.vnPreset = preset;
     // Mirror the preset on the outer shell and every mounted tool/panel host so
     // menus, settings, studio, library, dossiers, and dock stay visually cohesive.
@@ -1442,7 +1447,7 @@ export class VnStage {
     delete this.root.dataset.apertureMode;
     delete this.panelMount.dataset.apertureMode;
     for (const child of this.panelMount.querySelectorAll?.<HTMLElement>(
-      "[data-vn-settings], [data-image-library], [data-image-studio], [data-vn-panel-layer], [data-vn-speech-dock], [data-vn-workspace], [data-vn-dossier], [data-vn-reference-sheet], [data-vn-dossier-card], [data-character-folio], .vn-speech-settings"
+      "[data-vn-settings], [data-image-library], [data-image-studio], [data-vn-panel-layer], [data-vn-speech-dock], [data-vn-workspace], [data-vn-dossier], [data-vn-reference-sheet], [data-vn-dossier-card], [data-character-folio], [data-vn-quick-tuner], [data-vn-quick-director], [data-vn-batch-review], .vn-speech-settings"
     ) ?? []) {
       child.dataset.vnPreset = preset;
       delete child.dataset.apertureMode;
@@ -1962,6 +1967,7 @@ export class VnStage {
         break;
       case "heartbeat":
         this.triggerHeartbeat();
+        this.callbacks.onFoley?.("heartbeat", 0.45);
         break;
       case "fade_from_black":
         this.triggerFlashPreset("fade_from_black", 800);
@@ -1973,6 +1979,7 @@ export class VnStage {
         // Double flash on the flash overlay plus a drawn bolt under the dialogue box.
         this.triggerFlashPreset("lightning", 550);
         this.triggerFxBurst("lightning", 550);
+        this.callbacks.onFoley?.("thunder_crack", 0.42);
         break;
       case "speed_lines":
         this.triggerFxBurst("speed_lines", 650);
@@ -1995,6 +2002,7 @@ export class VnStage {
         break;
       case "slash_arc":
         this.triggerFxBurst("slash_arc", 520);
+        this.callbacks.onFoley?.("sword_draw", 0.38);
         break;
       case "shockwave":
         this.triggerFxBurst("shockwave", 680);
@@ -2007,6 +2015,7 @@ export class VnStage {
         break;
       case "petal_burst":
         this.triggerFxBurst("petal_burst", 860);
+        this.callbacks.onFoley?.("magic_cast", 0.3);
         break;
       case "iris_focus":
         this.triggerFxBurst("iris_focus", 740);
@@ -2685,21 +2694,29 @@ export class VnStage {
       }
     }, { passive: true });
 
+    this.scene.addEventListener("dblclick", (event) => {
+      if (this.workspace.isOpen() || this.isBacklogOpen || this.dossiers.isOpen() || isInteractiveTarget(event.target)) return;
+      event.preventDefault();
+      this.toggleHud();
+    });
+    this.scene.addEventListener("pointermove", (event) => {
+      if (this.effectIntensity === "off" || this.workspace.isOpen()) return;
+      const rect = this.scene.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const nx = ((event.clientX - rect.left) / rect.width - 0.5) * 12;
+      const ny = ((event.clientY - rect.top) / rect.height - 0.5) * 8;
+      this.scene.style.setProperty("--vn-px", `${nx.toFixed(1)}px`);
+      this.scene.style.setProperty("--vn-py", `${ny.toFixed(1)}px`);
+    }, { passive: true });
+    this.scene.addEventListener("pointerleave", () => {
+      this.scene.style.setProperty("--vn-px", "0px");
+      this.scene.style.setProperty("--vn-py", "0px");
+    }, { passive: true });
     this.root.addEventListener("pointerdown", event => {
       sheetGesture = event.target instanceof Element && event.target.closest("[data-vn-dialogue]")
         ? { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false } : null;
       cancelLongPress();
       longPressHandled = false;
-      if (event.button === 0 && !this.workspace.isOpen() && !this.isBacklogOpen && !this.dossiers.isOpen() && !isInteractiveTarget(event.target)) {
-        longPressStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
-        this.longPressTimer = globalThis.setTimeout(() => {
-          this.longPressTimer = null;
-          longPressStart = null;
-          longPressHandled = true;
-          if (sheetGesture) sheetGesture.moved = true;
-          this.toggleHud();
-        }, 460);
-      }
     }, { passive: true });
     this.root.addEventListener("pointermove", event => {
       if (sheetGesture?.id === event.pointerId && Math.hypot(event.clientX - sheetGesture.x, event.clientY - sheetGesture.y) > 8) sheetGesture.moved = true;
@@ -2767,6 +2784,28 @@ export class VnStage {
         return;
       }
       if (event.key === "w" || event.key === "W") { if (this.dossiers.openTrayFromStage()) event.preventDefault(); return; }
+      if (event.key === "b" || event.key === "B") {
+        event.preventDefault();
+        const cur = this.narrative.dataset.bookmarked === "true";
+        const next = !cur;
+        this.narrative.dataset.bookmarked = String(next);
+        try {
+          const idx = this.state.currentParagraphIndex;
+          const key = `lumiglyphics.bookmark.${this.currentRenderedParagraphId || "default"}.${idx}`;
+          if (next) globalThis.localStorage?.setItem(key, "1");
+          else globalThis.localStorage?.removeItem(key);
+        } catch {}
+        return;
+      }
+      if (this.state.mode === "cyoa" && (event.key === "1" || event.key === "2" || event.key === "3" || event.key === "4")) {
+        const idx = Number(event.key) - 1;
+        const buttons = Array.from(this.choiceList.querySelectorAll<HTMLButtonElement>("[data-vn-choice]:not(:disabled)"));
+        if (buttons[idx]) {
+          event.preventDefault();
+          buttons[idx]!.click();
+          return;
+        }
+      }
       if (event.key === "ArrowLeft") {
         event.preventDefault();
         this.previous();
@@ -2832,11 +2871,15 @@ export class VnStage {
   private dispatch(action: VnStageAction): void {
     if (this.destroyed) return;
     if (action.type === "set-draft") {
+      const prevCustomOpen = this.state.customReplyOpen;
       this.state = reduceVnStage(this.state, action);
       if (this.input.value !== this.state.draft) this.input.value = this.state.draft;
       const view = selectVnStageView(this.state);
       this.submitButton.disabled = view.isBusy || this.state.draft.trim().length === 0;
       this.syncSteeringChips(view.isBusy);
+      if (prevCustomOpen !== this.state.customReplyOpen) {
+        this.renderInteraction(view.showChoices, view.showStandardInput, view.isBusy);
+      }
       return;
     }
     const previousPhase = this.state.phase;
@@ -3591,6 +3634,7 @@ export class VnStage {
     this.dialogueText.innerHTML = formatted;
     // Split effect letters first so the typewriter reveals them one by one.
     applyTextEffects(this.dialogueText);
+    this.typewriterAudio.setSpeaker(this.speaker.textContent);
     if ((this.isAutoPlay && this.isTypewriterAudioMuted?.()) || !this.typewriter.prepare(this.dialogueText)) {
       this.isTyping = false;
       this.updateContinueButton();
@@ -4169,7 +4213,7 @@ export class VnStage {
     const savingChoice = this.state.mode === "cyoa" && this.state.phase === "submitting" && this.pendingChoiceId !== null;
     showChoices = showChoices || savingChoice;
     if(!selectVnStageView(this.state).acceptsInput)this.closeMoveDraft();
-    const showGame = (showChoices || showStandardInput) && (this.gameChoices.length > 0 || this.gameBusyTimedOut);
+    const showGame = ((showChoices || showStandardInput) && this.gameChoices.length > 0) || this.gameBusyTimedOut;
     this.interaction.hidden = !showChoices && !showStandardInput;
     this.choiceList.hidden = !showChoices;
     this.gameChoiceList.hidden = !showGame;

@@ -153,10 +153,11 @@ class SpeechTransportError extends Error {
 }
 
 // src/frontend/speech/read-along.ts
-function speechPlaybackProgress(cursor, elapsed, duration) {
+function speechPlaybackProgress(cursor, elapsed, duration, playbackRate) {
   const knownDuration = typeof duration === "number" && Number.isFinite(duration) && duration > 0 ? duration : null;
   const time = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
-  return { cursor: { chatId: cursor.chatId, messageId: cursor.messageId, sourceFingerprint: cursor.sourceFingerprint, paragraphIndex: cursor.paragraphIndex, swipeId: cursor.swipeId ?? 0, revision: cursor.revision ?? 0 }, elapsedSeconds: knownDuration === null ? time : Math.min(time, knownDuration), durationSeconds: knownDuration, timing: BUFFERED_TTS_TIMING };
+  const rate = typeof playbackRate === "number" && Number.isFinite(playbackRate) && playbackRate > 0 ? playbackRate : undefined;
+  return { cursor: { chatId: cursor.chatId, messageId: cursor.messageId, sourceFingerprint: cursor.sourceFingerprint, paragraphIndex: cursor.paragraphIndex, swipeId: cursor.swipeId ?? 0, revision: cursor.revision ?? 0 }, elapsedSeconds: knownDuration === null ? time : Math.min(time, knownDuration), durationSeconds: knownDuration, timing: BUFFERED_TTS_TIMING, ...rate !== undefined ? { playbackRate: rate } : {} };
 }
 class ParagraphReadAlong {
   target;
@@ -171,8 +172,20 @@ class ParagraphReadAlong {
   lastAnchorTime = 0;
   lastElapsed = 0;
   lastDuration = 0;
+  playbackRate = 1;
   constructor(target) {
     this.target = target;
+  }
+  setPlaybackRate(rate) {
+    this.playbackRate = Number.isFinite(rate) && rate > 0 ? Math.max(0.5, Math.min(2.5, rate)) : 1;
+  }
+  calibratedFraction(elapsed, duration) {
+    if (duration <= 0)
+      return 0;
+    const headTrim = Math.min(0.18, duration * 0.04);
+    const tailTrim = Math.min(0.48, duration * 0.1);
+    const activeSpan = Math.max(0.25, duration - headTrim - tailTrim);
+    return Math.max(0, Math.min(1, (elapsed - headTrim) / activeSpan));
   }
   setParagraph(id, index) {
     if (id === this.paragraphId && index === this.index)
@@ -194,11 +207,14 @@ class ParagraphReadAlong {
       this.clear();
       return false;
     }
+    if (typeof progress.playbackRate === "number" && Number.isFinite(progress.playbackRate) && progress.playbackRate > 0) {
+      this.playbackRate = Math.max(0.5, Math.min(2.5, progress.playbackRate));
+    }
     this.target.dataset.vnSpeechSpeaking = "true";
     this.ensureWordsIndexed();
     const estimatedDuration = Math.max(2, (this.target.textContent?.length ?? 40) / 14.5);
     const duration = progress.durationSeconds && progress.durationSeconds > 0 ? progress.durationSeconds : estimatedDuration;
-    const fraction = Math.max(0, Math.min(1, progress.elapsedSeconds / duration));
+    const fraction = this.calibratedFraction(progress.elapsedSeconds, duration);
     this.lastElapsed = progress.elapsedSeconds;
     this.lastDuration = duration;
     this.lastAnchorTime = typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -235,7 +251,7 @@ class ParagraphReadAlong {
         return;
       const now = typeof performance !== "undefined" ? performance.now() : Date.now();
       const dt = Math.max(0, (now - this.lastAnchorTime) / 1000);
-      const interpolated = Math.min(1, (this.lastElapsed + dt) / this.lastDuration);
+      const interpolated = this.calibratedFraction(this.lastElapsed + dt * this.playbackRate, this.lastDuration);
       if (!this.words.length || !this.target.contains(this.words[0].node))
         this.ensureWordsIndexed();
       this.applyWordFraction(interpolated);
@@ -266,8 +282,34 @@ class ParagraphReadAlong {
     const walker = doc.createTreeWalker(this.target, NodeFilterShowText);
     const rawTokens = [];
     let current = walker.nextNode();
+    let openFxToken = null;
+    const flushOpenFx = () => {
+      if (!openFxToken)
+        return;
+      const wordText = openFxToken.text;
+      const pauseBonus = /[.!?…]["'”’)]*$/.test(wordText) ? 5.5 : /[,;:—–]["'”’)]*$/.test(wordText) ? 2.8 : 0;
+      const weight = Math.max(1.5, wordText.length * 0.85 + pauseBonus);
+      rawTokens.push({ node: openFxToken.node, endNode: openFxToken.endNode, start: openFxToken.start, end: openFxToken.end, weight });
+      this.totalWeight += weight;
+      openFxToken = null;
+    };
     while (current) {
       const value = current.nodeValue ?? "";
+      const isFxChar = Boolean(current.parentElement?.hasAttribute("data-vn-text-fx-ch"));
+      if (isFxChar) {
+        if (!value || /^\s+$/.test(value)) {
+          flushOpenFx();
+        } else if (openFxToken) {
+          openFxToken.endNode = current;
+          openFxToken.end = value.length;
+          openFxToken.text += value;
+        } else {
+          openFxToken = { node: current, endNode: current, start: 0, end: value.length, text: value };
+        }
+        current = walker.nextNode();
+        continue;
+      }
+      flushOpenFx();
       const regex = /\S+/g;
       let match;
       while ((match = regex.exec(value)) !== null) {
@@ -281,6 +323,7 @@ class ParagraphReadAlong {
       }
       current = walker.nextNode();
     }
+    flushOpenFx();
     if (this.totalWeight <= 0)
       return;
     let acc = 0;
@@ -290,6 +333,7 @@ class ParagraphReadAlong {
       const cumEnd = acc / this.totalWeight;
       return {
         node: tok.node,
+        ...tok.endNode ? { endNode: tok.endNode } : {},
         start: tok.start,
         end: tok.end,
         cumStart,
@@ -331,11 +375,11 @@ class ParagraphReadAlong {
     try {
       const activeRange = doc.createRange();
       activeRange.setStart(picked.node, picked.start);
-      activeRange.setEnd(picked.node, picked.end);
+      activeRange.setEnd(picked.endNode ?? picked.node, picked.end);
       const first = this.words[0];
       const spokenRange = doc.createRange();
       spokenRange.setStart(first.node, first.start);
-      spokenRange.setEnd(picked.node, picked.end);
+      spokenRange.setEnd(picked.endNode ?? picked.node, picked.end);
       const cssAny = globalThis;
       if (cssAny.CSS?.highlights && typeof cssAny.Highlight === "function") {
         cssAny.CSS.highlights.set("vn-tts-word", new cssAny.Highlight(activeRange));
@@ -640,9 +684,20 @@ class DisplayRuleExecutor {
   options;
   cancelCurrent = null;
   disposed = false;
+  worker = null;
+  workerReady = false;
   constructor(createWorker = defaultWorker, options = {}) {
     this.createWorker = createWorker;
     this.options = options;
+  }
+  dropWorker() {
+    if (!this.worker)
+      return;
+    try {
+      this.worker.terminate();
+    } catch {}
+    this.worker = null;
+    this.workerReady = false;
   }
   async evaluate(input, signal) {
     this.cancelCurrent?.();
@@ -657,24 +712,34 @@ class DisplayRuleExecutor {
     const compiled = compileDisplayRules(input.rulesSource);
     if (!compiled.rules.length)
       return { text: input.text, generation: input.generation, issues: compiled.issues };
-    let worker;
-    try {
-      worker = this.createWorker();
-    } catch {
-      return fallback("Display rule workers are unavailable; original text is shown.");
+    if (!this.worker) {
+      try {
+        this.worker = this.createWorker();
+        this.workerReady = false;
+      } catch {
+        return fallback("Display rule workers are unavailable; original text is shown.");
+      }
     }
+    const worker = this.worker;
     return new Promise((resolve, reject) => {
-      let settled = false, started = false;
+      let settled = false, started = this.workerReady;
       let execution;
-      const finish = (result, error) => {
+      let startup;
+      const finish = (result, error, resetWorker = false) => {
         if (settled)
           return;
         settled = true;
-        clearTimeout(startup);
+        if (startup !== undefined)
+          clearTimeout(startup);
         if (execution !== undefined)
           clearTimeout(execution);
         signal?.removeEventListener("abort", abort);
-        worker.terminate();
+        if (resetWorker)
+          this.dropWorker();
+        else {
+          worker.onmessage = null;
+          worker.onerror = null;
+        }
         if (this.cancelCurrent === abort)
           this.cancelCurrent = null;
         if (error)
@@ -682,32 +747,43 @@ class DisplayRuleExecutor {
         else
           resolve(result);
       };
-      const abort = () => finish(undefined, cancelled());
+      const abort = () => finish(undefined, cancelled(), false);
       this.cancelCurrent = abort;
-      const startup = setTimeout(() => finish(fallback("Display rule worker startup exceeded its deadline; original text is shown.")), this.options.startupMs ?? 1000);
-      worker.onerror = () => finish(fallback("Display rule workers are unavailable; original text is shown."));
+      const dispatchWork = () => {
+        execution = setTimeout(() => finish(fallback("Display rule execution exceeded its deadline; original text is shown."), undefined, true), this.options.timeoutMs ?? 50);
+        try {
+          worker.postMessage({ text: input.text, generation: input.generation, rules: compiled.rules.map((r) => ({ source: r.pattern.source, flags: r.pattern.flags, replacement: r.replacement, line: r.line })) });
+        } catch {
+          finish(fallback("Display rule workers are unavailable; original text is shown."), undefined, true);
+        }
+      };
+      worker.onerror = () => finish(fallback("Display rule workers are unavailable; original text is shown."), undefined, true);
       worker.onmessage = ({ data }) => {
         if (settled)
           return;
         if (data?.ready && !started) {
           started = true;
-          clearTimeout(startup);
-          execution = setTimeout(() => finish(fallback("Display rule execution exceeded its deadline; original text is shown.")), this.options.timeoutMs ?? 50);
-          try {
-            worker.postMessage({ text: input.text, generation: input.generation, rules: compiled.rules.map((r) => ({ source: r.pattern.source, flags: r.pattern.flags, replacement: r.replacement, line: r.line })) });
-          } catch {
-            finish(fallback("Display rule workers are unavailable; original text is shown."));
+          this.workerReady = true;
+          if (startup !== undefined) {
+            clearTimeout(startup);
+            startup = undefined;
           }
+          dispatchWork();
           return;
         }
         if (data?.generation !== input.generation)
           return;
         if (typeof data.text !== "string" || data.text.length > DISPLAY_EXECUTION_LIMIT || !Array.isArray(data.issues)) {
-          finish(fallback("Invalid display rule output; original text is shown."));
+          finish(fallback("Invalid display rule output; original text is shown."), undefined, true);
           return;
         }
         finish({ text: data.text, generation: input.generation, issues: [...compiled.issues, ...data.issues.filter((i) => Number.isInteger(i?.line) && typeof i?.message === "string").slice(0, 8).map((i) => ({ line: i.line, message: i.message.slice(0, 500) }))] });
       };
+      if (started) {
+        dispatchWork();
+      } else {
+        startup = setTimeout(() => finish(fallback("Display rule worker startup exceeded its deadline; original text is shown."), undefined, true), this.options.startupMs ?? 1000);
+      }
       signal?.addEventListener("abort", abort, { once: true });
       if (signal?.aborted)
         abort();
@@ -716,6 +792,7 @@ class DisplayRuleExecutor {
   dispose() {
     this.disposed = true;
     this.cancelCurrent?.();
+    this.dropWorker();
   }
 }
 
@@ -19931,6 +20008,7 @@ var SETTINGS_FIELD_PAGES = {
   sidecarConnectionId: "connections",
   sidecarCollection: "connections",
   sidecarModel: "connections",
+  sidecarExecutionMode: "connections",
   sidecarUseForAutofill: "connections",
   parserParameters: "parameters",
   systemOneMode: "system-one",
@@ -22157,10 +22235,10 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
   left: 0 !important;
   pointer-events: none !important;
   z-index: 0 !important;
-  border-radius: 5px !important;
-  background: color-mix(in srgb, var(--aperture-accent, #c4b5fd) 17%, transparent) !important;
-  border-bottom: 1.5px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) 72%, transparent) !important;
-  box-shadow: 0 1px 10px color-mix(in srgb, var(--aperture-accent, #c4b5fd) 22%, transparent) !important;
+  border-radius: var(--vn-tts-glow-radius, var(--vn-control-radius, 5px)) !important;
+  background: var(--vn-tts-glow-bg, color-mix(in srgb, var(--aperture-accent, #c4b5fd) 18%, transparent)) !important;
+  border-bottom: var(--vn-tts-glow-border, 1.5px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) 74%, transparent)) !important;
+  box-shadow: var(--vn-tts-glow-shadow, 0 1px 12px color-mix(in srgb, var(--aperture-accent, #c4b5fd) 26%, transparent)) !important;
   transition: transform 72ms cubic-bezier(0.22, 1, 0.36, 1), width 72ms ease, height 72ms ease, opacity 120ms ease !important;
 }
 
@@ -23653,7 +23731,7 @@ body[data-vn-preset="${id}"],
 `);
 
 // src/frontend/theme/aperture/sheets-stage-palettes.ts
-var APERTURE_CSS_SHEETS_STAGE_PALETTES = `/* =========================================================================
+var APERTURE_CSS_SHEETS_STAGE_PALETTES_BASE = `/* =========================================================================
    CANONICAL FULL-SCREEN SHEET GEOMETRY FOR WORKSPACE, FOLIO & LENS
    ========================================================================= */
 
@@ -23857,7 +23935,7 @@ aside[data-vn-workspace] > header > div {
 }
 
 [data-vn-dossier-card] header h2 {
-  font-family: Georgia, serif !important;
+  font-family: var(--vn-shell-display-font, Georgia, serif) !important;
   font-size: 16px !important;
   font-weight: 600 !important;
   margin: 0 !important;
@@ -23885,22 +23963,22 @@ aside[data-vn-workspace]:before,
 /* Dark Mode Radial Lines (Default) */
 aside[data-vn-workspace]:before,
 [data-workspace-content]:before {
-  background: repeating-radial-gradient(ellipse at 102% 96%, transparent 0 59px, var(--aperture-ring-color, rgba(140, 195, 160, 0.12)) 60px, transparent 61px) !important;
+  background: var(--vn-shell-card-pattern, none), repeating-radial-gradient(ellipse at 102% 96%, transparent 0 59px, var(--aperture-ring-color, rgba(140, 195, 160, 0.12)) 60px, transparent 61px) !important;
 }
 [data-vn-reference-sheet]:before,
 [data-surface="world"]:before {
-  background: repeating-radial-gradient(circle at -12% 35%, transparent 0 52px, var(--aperture-ring-color, rgba(140, 195, 160, 0.12)) 53px, transparent 54px) !important;
+  background: var(--vn-shell-card-pattern, none), repeating-radial-gradient(circle at -12% 35%, transparent 0 52px, var(--aperture-ring-color, rgba(140, 195, 160, 0.12)) 53px, transparent 54px) !important;
 }
 [data-vn-dossier]:before,
 [data-vn-dossier-card]:before,
 [data-surface="character"]:before {
-  background: repeating-radial-gradient(ellipse at 108% 18%, transparent 0 49px, var(--aperture-ring-color, rgba(140, 195, 160, 0.12)) 50px, transparent 51px) !important;
+  background: var(--vn-shell-card-pattern, none), repeating-radial-gradient(ellipse at 108% 18%, transparent 0 49px, var(--aperture-ring-color, rgba(140, 195, 160, 0.12)) 50px, transparent 51px) !important;
 }
 [data-vn-settings]:before,
 .settings-page:before,
 [data-settings-route]:before,
 [data-surface="settings"]:before {
-  background: repeating-radial-gradient(ellipse at 105% 88%, transparent 0 44px, var(--vn-shell-ring, var(--aperture-ring-color, rgba(140, 195, 160, 0.12))) 45px, transparent 46px) !important;
+  background: var(--vn-shell-card-pattern, none), repeating-radial-gradient(ellipse at 105% 88%, transparent 0 44px, var(--vn-shell-ring, var(--aperture-ring-color, rgba(140, 195, 160, 0.12))) 45px, transparent 46px) !important;
 }
 
 /* Hide reader header when workspace is open */
@@ -24050,7 +24128,7 @@ section[data-reference-observations] h3 {
 }
 
 [data-vn-backlog-item]:hover {
-  background: var(--vn-shell-hover-bg, rgba(22, 38, 42, 0.85)) !important;
+  background: var(--vn-shell-bg-hover, rgba(22, 38, 42, 0.85)) !important;
   border-color: var(--vn-shell-accent, rgba(134, 219, 178, 0.35)) !important;
 }
 
@@ -24443,7 +24521,8 @@ section[data-reference-observations] h3 {
    ========================================================================= */
 
 ${VN_SHELL_PRESET_TOKENS_CSS}
-
+`;
+var APERTURE_STAGE_PRESET_PALETTES = `
 /* 1. Lumiverse (Host Adaptive Obsidian Glass) */
 [data-vn-root][data-vn-preset="lumiverse"] [data-vn-dialogue] {
   border-radius: 16px;
@@ -24997,6 +25076,121 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 }
 [data-vn-root][data-vn-preset="obsidian-reliquary"] [data-vn-speaker]::before { content: "❖ "; color: #dbe6f5; }
 
+/* Subtle GPU-only micro-signatures for quiet editorial/glass/herbarium themes */
+@keyframes vn-theme-prism-shimmer {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.85; }
+}
+@keyframes vn-theme-ember-breathe {
+  0%, 100% { opacity: 0.72; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="astral-glass"] [data-vn-dialogue]::before {
+    animation: vn-theme-prism-shimmer 6.4s ease-in-out infinite;
+  }
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="obsidian-reliquary"] [data-vn-dialogue]::after {
+    animation: vn-theme-ember-breathe 5.2s ease-in-out infinite;
+  }
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="sumi-scroll"] [data-vn-dialogue]::after {
+    animation: vn-theme-ember-breathe 7.2s ease-in-out infinite;
+  }
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="botanical-herbarium"] [data-vn-dialogue]::after {
+    animation: vn-theme-prism-shimmer 6.8s ease-in-out infinite;
+  }
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="paper-novel"] [data-vn-dialogue]::after {
+    animation: vn-theme-ember-breathe 7.5s ease-in-out infinite;
+  }
+}
+
+/* 14 Theme-Native TTS Read-Along Glow Tokens */
+[data-vn-root][data-vn-preset="lumiverse"] {
+  --vn-tts-glow-bg: color-mix(in srgb, var(--lumiverse-primary, #dcebad) 19%, transparent);
+  --vn-tts-glow-border: 1.5px solid color-mix(in srgb, var(--lumiverse-primary, #dcebad) 78%, transparent);
+  --vn-tts-glow-shadow: 0 1px 12px color-mix(in srgb, var(--lumiverse-primary, #dcebad) 28%, transparent);
+  --vn-tts-glow-radius: 6px;
+}
+[data-vn-root][data-vn-preset="vaporwave-plaza"] {
+  --vn-tts-glow-bg: linear-gradient(90deg, rgba(255, 95, 210, 0.24), rgba(34, 240, 255, 0.22));
+  --vn-tts-glow-border: 1.5px solid #22f0ff;
+  --vn-tts-glow-shadow: 0 0 14px rgba(255, 95, 210, 0.42), 0 0 6px rgba(34, 240, 255, 0.35);
+  --vn-tts-glow-radius: 4px;
+}
+[data-vn-root][data-vn-preset="boxed-console"] {
+  --vn-tts-glow-bg: rgba(125, 255, 161, 0.22);
+  --vn-tts-glow-border: 1.5px solid #7dffa1;
+  --vn-tts-glow-shadow: 0 0 10px rgba(125, 255, 161, 0.34);
+  --vn-tts-glow-radius: 2px;
+}
+[data-vn-root][data-vn-preset="paper-novel"] {
+  --vn-tts-glow-bg: rgba(181, 122, 46, 0.22);
+  --vn-tts-glow-border: 2px solid #8a2f23;
+  --vn-tts-glow-shadow: 0 1px 6px rgba(138, 47, 35, 0.16);
+  --vn-tts-glow-radius: 3px;
+}
+[data-vn-root][data-vn-preset="midnight-noir"] {
+  --vn-tts-glow-bg: rgba(217, 164, 65, 0.2);
+  --vn-tts-glow-border: 1.5px solid #d9a441;
+  --vn-tts-glow-shadow: 0 0 12px rgba(217, 164, 65, 0.34);
+  --vn-tts-glow-radius: 3px;
+}
+[data-vn-root][data-vn-preset="yamaku-classic"] {
+  --vn-tts-glow-bg: rgba(255, 112, 149, 0.24);
+  --vn-tts-glow-border: 1.5px solid #ff7095;
+  --vn-tts-glow-shadow: 0 0 12px rgba(255, 112, 149, 0.36);
+  --vn-tts-glow-radius: 8px;
+}
+[data-vn-root][data-vn-preset="literature-club"] {
+  --vn-tts-glow-bg: rgba(199, 50, 98, 0.18);
+  --vn-tts-glow-border: 2px solid #c73262;
+  --vn-tts-glow-shadow: 0 1px 8px rgba(199, 50, 98, 0.22);
+  --vn-tts-glow-radius: 7px;
+}
+[data-vn-root][data-vn-preset="astral-glass"] {
+  --vn-tts-glow-bg: linear-gradient(90deg, rgba(183, 234, 255, 0.22), rgba(189, 154, 255, 0.22));
+  --vn-tts-glow-border: 1.5px solid #b7eaff;
+  --vn-tts-glow-shadow: 0 0 14px rgba(183, 234, 255, 0.34);
+  --vn-tts-glow-radius: 8px;
+}
+[data-vn-root][data-vn-preset="neon-rain"] {
+  --vn-tts-glow-bg: rgba(45, 212, 191, 0.2);
+  --vn-tts-glow-border: 1.5px solid #f472b6;
+  --vn-tts-glow-shadow: 0 0 14px rgba(45, 212, 191, 0.36);
+  --vn-tts-glow-radius: 4px;
+}
+[data-vn-root][data-vn-preset="obsidian-reliquary"] {
+  --vn-tts-glow-bg: rgba(201, 168, 248, 0.22);
+  --vn-tts-glow-border: 1.5px solid #c9a8f8;
+  --vn-tts-glow-shadow: 0 0 14px rgba(201, 168, 248, 0.36);
+  --vn-tts-glow-radius: 6px;
+}
+[data-vn-root][data-vn-preset="sumi-scroll"] {
+  --vn-tts-glow-bg: rgba(181, 43, 39, 0.14);
+  --vn-tts-glow-border: 2px solid #b52b27;
+  --vn-tts-glow-shadow: 0 1px 6px rgba(181, 43, 39, 0.18);
+  --vn-tts-glow-radius: 2px;
+}
+[data-vn-root][data-vn-preset="cobalt-blueprint"] {
+  --vn-tts-glow-bg: rgba(56, 189, 248, 0.22);
+  --vn-tts-glow-border: 1.5px solid #38bdf8;
+  --vn-tts-glow-shadow: 0 0 12px rgba(56, 189, 248, 0.36);
+  --vn-tts-glow-radius: 0px;
+}
+[data-vn-root][data-vn-preset="botanical-herbarium"] {
+  --vn-tts-glow-bg: rgba(36, 92, 67, 0.16);
+  --vn-tts-glow-border: 2px solid #245c43;
+  --vn-tts-glow-shadow: 0 1px 6px rgba(36, 92, 67, 0.18);
+  --vn-tts-glow-radius: 8px 2px 8px 2px;
+}
+[data-vn-root][data-vn-preset="velvet-opera"] {
+  --vn-tts-glow-bg: rgba(229, 169, 130, 0.22);
+  --vn-tts-glow-border: 1.5px solid #f4c8a8;
+  --vn-tts-glow-shadow: 0 0 14px rgba(229, 169, 130, 0.38);
+  --vn-tts-glow-radius: 6px;
+}
+`;
+var APERTURE_CSS_SHEETS_STAGE_PALETTES = APERTURE_CSS_SHEETS_STAGE_PALETTES_BASE + APERTURE_STAGE_PRESET_PALETTES + `
+
 /* =========================================================================
    ALTERNATE TEXT VIEWER STYLES (Independent of Theme Palette)
    ========================================================================= */
@@ -25046,7 +25240,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *:not([data-vn-text-fx-ch]):not([data-vn-text-fx-word]), *::before, *::after {
+  *:not([data-vn-text-fx-ch]):not([data-vn-text-fx-word]):not([data-vn-burst] *), *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -25201,9 +25395,8 @@ class ReaderWorkspace {
           <button type="button" data-aperture-route="studio" class="aperture-link"><span class="number">04</span><span>Art studio</span>${APERTURE_ICONS.image}</button>
           <button type="button" data-aperture-route="history" class="aperture-link"><span class="number">05</span><span>History</span>${APERTURE_ICONS.history}</button>
           <button type="button" data-aperture-route="settings" class="aperture-link"><span class="number">06</span><span>Settings</span>${APERTURE_ICONS.settings}</button>
-          <button type="button" data-aperture-route="workspace" class="aperture-link"><span class="number">07</span><span>Workspace</span>${APERTURE_ICONS.layers}</button>
-          <button type="button" data-action="cast-toggle" class="aperture-link" style="min-height:44px"><span class="number">08</span><span>Toggle cast portraits</span>${APERTURE_ICONS.cast}</button>
-          <button type="button" data-action="quick-tuner" class="aperture-link" style="min-height:44px"><span class="number">09</span><span>Scene &amp; Look</span>${APERTURE_ICONS.settings}</button>
+          <button type="button" data-action="cast-toggle" class="aperture-link" style="min-height:44px"><span class="number">07</span><span>Toggle cast portraits</span>${APERTURE_ICONS.cast}</button>
+          <button type="button" data-action="quick-tuner" class="aperture-link" style="min-height:44px"><span class="number">08</span><span>Scene &amp; Look</span>${APERTURE_ICONS.settings}</button>
           <button type="button" data-aperture-route="chat" class="aperture-link"><span class="number">→</span><span>Back to Lumiverse chat</span>${APERTURE_ICONS.chat}</button>
         </div>
         <div class="aperture-foot"><span data-aperture-chapter>CURRENT SCENE</span><span>EVERY DETAIL HAS A PLACE</span></div>
@@ -25346,12 +25539,6 @@ class ReaderWorkspace {
       if (tunerBtn) {
         this.toggleAperture(false);
         this.shell.dispatchEvent(new CustomEvent("lumiglyphics:quick-tuner", { bubbles: true, detail: { opener: openMenuBtn } }));
-        return;
-      }
-      const directorBtn = event.target instanceof Element ? event.target.closest('[data-action="quick-director"]') : null;
-      if (directorBtn) {
-        this.toggleAperture(false);
-        this.shell.dispatchEvent(new CustomEvent("lumiglyphics:quick-director", { bubbles: true, detail: { opener: openMenuBtn } }));
         return;
       }
       const link = event.target instanceof Element ? event.target.closest("[data-aperture-route]") : null;
@@ -25739,10 +25926,23 @@ class ReaderWorkspace {
       this.wrapFocus(event, path[0]);
       return;
     }
-    if ((event.key === "m" || event.key === "M") && !event.ctrlKey && !event.metaKey && !path.some((n) => n instanceof Element && ["INPUT", "TEXTAREA", "SELECT"].includes(n.tagName))) {
-      event.preventDefault();
-      this.toggleAperture();
-      return;
+    const inEditable = path.some((n) => n instanceof HTMLElement && (["INPUT", "TEXTAREA", "SELECT"].includes(n.tagName) || n.isContentEditable));
+    if (!inEditable && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (event.key === "/") {
+        event.preventDefault();
+        this.openSearch();
+        return;
+      }
+      if (event.key === "[") {
+        event.preventDefault();
+        this.shell.querySelector("[data-reader-focus]")?.click();
+        return;
+      }
+      if (event.key === "m" || event.key === "M") {
+        event.preventDefault();
+        this.toggleAperture();
+        return;
+      }
     }
     if (event.key !== "Escape")
       return;
@@ -26998,12 +27198,6 @@ var WorldClockCommandSchema = exports_external.discriminatedUnion("kind", [
   exports_external.object({ kind: exports_external.literal("advance"), clockId: id2, note: WorldClockEventSchema.shape.note }).strict(),
   exports_external.object({ kind: exports_external.literal("correct"), clockId: id2, note: WorldClockEventSchema.shape.note, value: WorldClockEventSchema.shape.value }).strict()
 ]);
-function visibleClockProgress(ledger, clockId) {
-  const clock = ledger.clocks.find((entry) => entry.id === clockId);
-  if (!clock)
-    return 0;
-  return ledger.events.reduce((progress, event) => event.clockId !== clockId ? progress : Math.min(clock.steps, event.kind === "advance" ? progress + 1 : event.value), 0);
-}
 
 // src/shared/story-dna.ts
 var LocationSpatialAnchorsSchema = exports_external.object({
@@ -29781,12 +29975,17 @@ var ChoiceRequirementsSchema = exports_external.object({
 var RpgCompanionDeltaSchema = exports_external.object({
   name: exports_external.string().trim().min(1).max(120),
   affinityDelta: exports_external.number().int().min(-100).max(100).default(0),
+  hpDelta: exports_external.number().int().min(-9999).max(9999).optional(),
   status: exports_external.string().trim().max(120).optional()
 }).strict();
 var RpgDeltasSchema = exports_external.object({
   hpDelta: exports_external.number().int().min(-9999).max(9999).optional(),
   staminaDelta: exports_external.number().int().min(-9999).max(9999).optional(),
   stressDelta: exports_external.number().int().min(-100).max(100).optional(),
+  currencyDelta: exports_external.number().int().min(-999999).max(999999).optional(),
+  levelDelta: exports_external.number().int().min(-10).max(10).optional(),
+  statusEffectsAdded: exports_external.array(exports_external.string().trim().min(1).max(80)).max(8).optional(),
+  statusEffectsRemoved: exports_external.array(exports_external.string().trim().min(1).max(80)).max(8).optional(),
   itemsAdded: exports_external.array(exports_external.string().trim().min(1).max(160)).max(12).optional(),
   itemsRemoved: exports_external.array(exports_external.string().trim().min(1).max(160)).max(12).optional(),
   flagsSet: exports_external.record(exports_external.string().trim().min(1).max(120), exports_external.boolean()).optional(),
@@ -29813,7 +30012,7 @@ function evaluateContextualSkillCheckDetailed(check2, vitals) {
     mod -= 1;
     sources.push({ label: "High Stress", delta: -1 });
   }
-  if (vitals.stamina <= 15 && (check2.stat === "STR" || check2.stat === "DEX" || check2.stat === "CON")) {
+  if (vitals.maxStamina > 0 && vitals.stamina / vitals.maxStamina <= 0.25 && (check2.stat === "STR" || check2.stat === "DEX" || check2.stat === "CON")) {
     mod -= 1;
     sources.push({ label: "Low Stamina", delta: -1 });
   }
@@ -30660,7 +30859,7 @@ class CastStage {
     const signature = JSON.stringify([composition.scope, composition.portraits, composition.otherCast, composition.offScene, this.collapsed]);
     if (signature === this.signature)
       return composition.background;
-    const structureSignature = JSON.stringify([composition.scope, composition.portraits.map((p) => [p.name, p.asset?.paragraphIndex ?? null, p.asset?.imageId ?? null, p.asset?.imageUrl ?? null, p.asset?.stageAsset?.attire ?? null, p.asset?.stageAsset?.displayImageUrl ?? null]), composition.otherCast.map((p) => p.name), composition.offScene.map((p) => [p.name, p.asset?.imageId, p.asset?.imageUrl]), this.collapsed]);
+    const structureSignature = JSON.stringify([composition.scope, composition.portraits.map((p) => [p.name, p.attireMismatch, p.asset?.paragraphIndex ?? null, p.asset?.imageId ?? null, p.asset?.imageUrl ?? null, p.asset?.stageAsset?.attire ?? null, p.asset?.stageAsset?.displayImageUrl ?? null]), composition.otherCast.map((p) => [p.name, p.attireMismatch, Boolean(p.asset)]), composition.offScene.map((p) => [p.name, p.asset?.imageId, p.asset?.imageUrl]), this.collapsed]);
     this.signature = signature;
     if (structureSignature === this.structureSignature && !this.collapsed) {
       this.syncActiveSpeaker(composition.portraits);
@@ -32268,6 +32467,58 @@ function escapeHtml2(value) {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
+// src/frontend/stage/keepsake-card.ts
+function renderKeepsakeCardSvg(input2) {
+  const title = escapeHtml2((input2.title ?? "Lumiglyphics Scene").slice(0, 80));
+  const subtitle = escapeHtml2((input2.subtitle ?? "").slice(0, 96));
+  const speaker = escapeHtml2((input2.speaker ?? "").slice(0, 48));
+  const quote = escapeHtml2((input2.quote ?? subtitle ?? "").slice(0, 180));
+  const accent = escapeHtml2(input2.accent || "#85d9fa");
+  const panel = escapeHtml2(input2.panel || "#111622");
+  const ink = escapeHtml2(input2.text || "#f4f6fb");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="${panel}"/>
+      <stop offset="100%" stop-color="#070a12"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="${accent}" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="${accent}" stop-opacity="0.18"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="540" rx="22" fill="url(#bg)"/>
+  ${input2.imageUrl ? `<image href="${escapeHtml2(input2.imageUrl)}" x="24" y="24" width="912" height="350" preserveAspectRatio="xMidYMid slice" opacity="0.88"/>` : ""}
+  <rect x="24" y="24" width="912" height="492" rx="16" fill="none" stroke="url(#rim)" stroke-width="2"/>
+  <rect x="24" y="340" width="912" height="176" rx="14" fill="${panel}" fill-opacity="0.9"/>
+  <text x="48" y="378" font-family="Georgia, serif" font-size="13" letter-spacing="2.2" fill="${accent}">${title.toUpperCase()}</text>
+  ${speaker ? `<text x="48" y="408" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="${ink}">${speaker}</text>` : ""}
+  <text x="48" y="${speaker ? 444 : 422}" font-family="Georgia, serif" font-size="18" fill="${ink}" fill-opacity="0.92">${quote}</text>
+  <text x="48" y="492" font-family="system-ui, sans-serif" font-size="12" fill="${ink}" fill-opacity="0.58">${subtitle || "LUMIGLYPHICS KEEPSAKE"}</text>
+</svg>`;
+}
+async function downloadSceneKeepsake(input2) {
+  if (typeof document === "undefined")
+    return false;
+  const svg = renderKeepsakeCardSvg(input2);
+  const svgBlob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+  const url2 = URL.createObjectURL(svgBlob);
+  try {
+    const a = document.createElement("a");
+    const slug = (input2.title ?? "scene-keepsake").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "scene-keepsake";
+    a.href = url2;
+    a.download = `${slug}-keepsake.svg`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    return true;
+  } catch {
+    return false;
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url2), 1000);
+  }
+}
+
 // src/frontend/stage/fullscreen-lightbox.ts
 var LIGHTBOX_CSS = `
 .vn-lightbox-backdrop {
@@ -32531,6 +32782,7 @@ class FullscreenLightbox {
           <button type="button" class="vn-lightbox-btn" data-action="face-ref" hidden title="Set as face reference">Face Ref</button>
           <button type="button" class="vn-lightbox-btn" data-action="outfit-ref" hidden title="Set as outfit reference">Outfit Ref</button>
           <button type="button" class="vn-lightbox-btn" data-action="delete" hidden title="Delete image">Delete</button>
+          <button type="button" class="vn-lightbox-btn" data-action="keepsake" title="Save keepsake card">Keepsake</button>
           <button type="button" class="vn-lightbox-btn" data-action="zoom-toggle" title="Toggle zoom">100%</button>
           <button type="button" class="vn-lightbox-btn" data-action="info-toggle" aria-expanded="false" title="Prompt details">Info</button>
           <button type="button" class="vn-lightbox-btn vn-lightbox-close" data-action="close" aria-label="Close" title="Close (Esc)">✕</button>
@@ -32582,6 +32834,22 @@ class FullscreenLightbox {
     const outfitBtn = this.backdrop.querySelector('[data-action="outfit-ref"]');
     const deleteBtn = this.backdrop.querySelector('[data-action="delete"]');
     const zoomBtn = this.backdrop.querySelector('[data-action="zoom-toggle"]');
+    const keepsakeBtn = this.backdrop.querySelector('[data-action="keepsake"]');
+    keepsakeBtn?.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const item = this.galleryItems[this.galleryIndex] ?? this.currentOptions;
+      if (!item)
+        return;
+      downloadSceneKeepsake({
+        title: item.title,
+        subtitle: item.subtitle,
+        imageUrl: item.src,
+        accent: this.backdrop.style.getPropertyValue("--vn-shell-accent").trim() || undefined,
+        panel: this.backdrop.style.getPropertyValue("--vn-shell-panel").trim() || undefined,
+        text: this.backdrop.style.getPropertyValue("--vn-shell-text").trim() || undefined
+      });
+    });
     faceBtn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -32689,6 +32957,39 @@ class FullscreenLightbox {
         }
       }
     }, { passive: true });
+    let mousePanning = false;
+    let mouseStartX = 0;
+    let mouseStartY = 0;
+    viewport.addEventListener("mousedown", (e) => {
+      if (e.button !== 0 || this.zoomLevel <= 1)
+        return;
+      mousePanning = true;
+      mouseStartX = e.clientX;
+      mouseStartY = e.clientY;
+      this.panStartX = this.panX;
+      this.panStartY = this.panY;
+      e.preventDefault();
+    });
+    window.addEventListener("mousemove", (e) => {
+      if (!mousePanning)
+        return;
+      const dx = e.clientX - mouseStartX;
+      const dy = e.clientY - mouseStartY;
+      if (Math.hypot(dx, dy) > 4)
+        suppressNextClick = true;
+      this.panX = this.panStartX + dx;
+      this.panY = this.panStartY + dy;
+      this.applyTransform();
+    });
+    window.addEventListener("mouseup", () => {
+      mousePanning = false;
+    });
+    viewport.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.35 : -0.35;
+      const nextZoom = Math.min(4, Math.max(1, Math.round((this.zoomLevel + delta) * 100) / 100));
+      this.setZoom(nextZoom);
+    }, { passive: false });
   }
   applyTransform() {
     if (this.zoomLevel > 1) {
@@ -32705,6 +33006,22 @@ class FullscreenLightbox {
     }
     const viewport = this.backdrop.querySelector("[data-viewport]");
     const zoomBtn = this.backdrop.querySelector('[data-action="zoom-toggle"]');
+    const keepsakeBtn = this.backdrop.querySelector('[data-action="keepsake"]');
+    keepsakeBtn?.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const item = this.galleryItems[this.galleryIndex] ?? this.currentOptions;
+      if (!item)
+        return;
+      downloadSceneKeepsake({
+        title: item.title,
+        subtitle: item.subtitle,
+        imageUrl: item.src,
+        accent: this.backdrop.style.getPropertyValue("--vn-shell-accent").trim() || undefined,
+        panel: this.backdrop.style.getPropertyValue("--vn-shell-panel").trim() || undefined,
+        text: this.backdrop.style.getPropertyValue("--vn-shell-text").trim() || undefined
+      });
+    });
     this.applyTransform();
     if (level > 1) {
       viewport.classList.add("zoomed");
@@ -33345,187 +33662,6 @@ class InteractionTray {
   }
 }
 
-// src/frontend/stage/world-clock-panel.ts
-var kindLabels = {
-  objective: "Objective",
-  deadline: "Deadline",
-  relationship: "Relationship",
-  faction: "Faction objective"
-};
-function labelled(label, control) {
-  const element = document.createElement("label");
-  control.setAttribute("aria-label", label);
-  element.append(label, control);
-  return element;
-}
-function button(label, type = "button") {
-  const element = document.createElement("button");
-  element.type = type;
-  element.className = "chip";
-  element.textContent = label;
-  return element;
-}
-function addOption(select, label, value) {
-  const option = document.createElement("option");
-  option.textContent = label;
-  option.value = value;
-  select.append(option);
-}
-
-class WorldClockPanel {
-  send;
-  element = document.createElement("details");
-  status = document.createElement("p");
-  list = document.createElement("div");
-  form = document.createElement("form");
-  pending = false;
-  closed = false;
-  signature;
-  constructor(send) {
-    this.send = send;
-    this.element.className = "world-threads-card";
-    this.element.dataset.worldClocks = "";
-    const title = document.createElement("summary");
-    title.textContent = "Living World clocks";
-    const hint = document.createElement("p");
-    hint.textContent = "Track a goal one passage at a time. Record the story beat behind each step.";
-    this.status.setAttribute("role", "status");
-    this.status.dataset.worldClockStatus = "";
-    const name = document.createElement("input");
-    name.type = "text";
-    name.maxLength = 100;
-    name.required = true;
-    name.placeholder = "Catch the last ferry";
-    const kind = document.createElement("select");
-    for (const key of ["objective", "deadline", "relationship", "faction"])
-      addOption(kind, kindLabels[key], key);
-    const steps = document.createElement("input");
-    steps.type = "number";
-    steps.min = "2";
-    steps.max = "12";
-    steps.value = "4";
-    steps.required = true;
-    this.form.append(labelled("Clock name", name), labelled("Type", kind), labelled("Steps", steps), button("Create clock", "submit"));
-    this.form.onsubmit = (event) => {
-      event.preventDefault();
-      this.submit({ kind: "create", clock: { title: name.value, steps: steps.valueAsNumber, kind: kind.value } }, () => this.form.reset());
-    };
-    this.element.append(title, hint, this.status, this.list, this.form);
-    this.setLedger(undefined);
-  }
-  setLedger(ledger) {
-    const signature = JSON.stringify(ledger ?? null);
-    if (this.signature === signature)
-      return;
-    this.signature = signature;
-    const expanded = new Set([...this.list.querySelectorAll("details[open]")].map((row) => row.dataset.clockId));
-    this.list.replaceChildren();
-    if (!ledger?.clocks.length) {
-      const empty = document.createElement("p");
-      empty.className = "world-scene-empty";
-      empty.textContent = "No clocks in this chat yet.";
-      this.list.append(empty);
-    } else {
-      for (const clock of ledger.clocks) {
-        const row = this.renderClock(ledger, clock);
-        row.open = expanded.has(clock.id);
-        this.list.append(row);
-      }
-    }
-    this.form.hidden = (ledger?.clocks.length ?? 0) >= 24;
-    this.updateControls();
-  }
-  close() {
-    this.closed = true;
-  }
-  renderClock(ledger, clock) {
-    const current = visibleClockProgress(ledger, clock.id);
-    const complete = current === clock.steps;
-    const row = document.createElement("details");
-    row.dataset.clockId = clock.id;
-    const heading = document.createElement("summary");
-    heading.textContent = `${clock.title} · ${current}/${clock.steps}${complete ? " · Complete" : clock.paused ? " · Paused" : ""}`;
-    const progress = document.createElement("progress");
-    progress.max = clock.steps;
-    progress.value = current;
-    progress.setAttribute("aria-label", `${clock.title} progress`);
-    const kind = document.createElement("p");
-    kind.textContent = kindLabels[clock.kind];
-    const pause = button(clock.paused ? "Resume clock" : "Pause clock");
-    pause.onclick = () => this.submit({ kind: "pause", clockId: clock.id, paused: !clock.paused });
-    row.append(heading, kind, progress, pause);
-    const evidence = ledger.events.filter((event) => event.clockId === clock.id).slice(-5).reverse();
-    if (evidence.length) {
-      const list = document.createElement("ul");
-      list.setAttribute("aria-label", "Recent progress evidence");
-      for (const event of evidence) {
-        const item = document.createElement("li");
-        const change = event.kind === "advance" ? "+1 step" : `Set to ${event.value}`;
-        item.textContent = `${change} · Passage ${event.position.paragraphIndex + 1} · ${event.note}`;
-        list.append(item);
-      }
-      row.append(list);
-    }
-    const edit = document.createElement("form");
-    const action = document.createElement("select");
-    if (!clock.paused && !complete)
-      addOption(action, "Record one step", "advance");
-    addOption(action, "Correct progress", "correct");
-    const value = document.createElement("input");
-    value.type = "number";
-    value.min = "0";
-    value.max = String(clock.steps);
-    value.value = String(current);
-    value.required = true;
-    const valueLabel = labelled("New progress", value);
-    const updateFields = () => {
-      valueLabel.hidden = action.value !== "correct";
-      value.disabled = valueLabel.hidden || this.pending;
-    };
-    action.onchange = updateFields;
-    const note = document.createElement("textarea");
-    note.rows = 2;
-    note.maxLength = 280;
-    note.required = true;
-    edit.append(labelled("Progress action", action), valueLabel, labelled("What happened in this passage?", note), button("Save progress", "submit"));
-    edit.onsubmit = (event) => {
-      event.preventDefault();
-      this.submit(action.value === "advance" ? { kind: "advance", clockId: clock.id, note: note.value } : { kind: "correct", clockId: clock.id, value: value.valueAsNumber, note: note.value }, () => {
-        note.value = "";
-      });
-    };
-    row.append(edit);
-    updateFields();
-    return row;
-  }
-  updateControls() {
-    for (const control of this.element.querySelectorAll("button,input,textarea,select")) {
-      control.disabled = this.pending || Boolean(control.closest("label[hidden]"));
-    }
-  }
-  submit(command, saved) {
-    if (this.pending || this.closed)
-      return;
-    const parsed = WorldClockCommandSchema.safeParse(command);
-    if (!parsed.success) {
-      this.status.textContent = "Enter a clock name, or complete the progress fields before saving.";
-      return;
-    }
-    this.pending = true;
-    this.status.textContent = "Saving clock…";
-    this.updateControls();
-    this.send(parsed.data, (error61) => {
-      if (this.closed)
-        return;
-      this.pending = false;
-      this.status.textContent = error61 || "Clock saved.";
-      if (!error61)
-        saved?.();
-      this.updateControls();
-    });
-  }
-}
-
 // src/frontend/stage/dossier-css.ts
 var DOSSIER_CSS = `
 [data-dossier-art-open] {
@@ -33614,12 +33750,6 @@ var DOSSIER_CSS = `
 .world-lens.world-lens-preview{display:flex;flex-direction:column;align-items:stretch;gap:8px;cursor:default}
 .world-lens-preview-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .world-threads-card{display:flex;flex-direction:column;gap:8px;margin-top:10px;padding:10px 12px;border-radius:10px;background:rgba(15,23,42,.55);border:1px solid rgba(148,163,184,.22)}
-[data-world-clocks]{display:block;min-width:0;overflow-wrap:anywhere}
-[data-world-clocks] summary{min-height:44px;align-content:center;cursor:pointer;font-weight:650}
-[data-world-clocks] p{margin-block:6px}
-[data-world-clocks] [data-world-clock-status]:empty{display:none}
-[data-world-clocks] [data-clock-id]{border-block-start:1px solid var(--vn-shell-border,#456);padding-block:4px}
-[data-world-clocks] form{display:grid;gap:8px;margin-block:12px}
 [data-world-clocks] label{display:grid;gap:4px;min-width:0}
 [data-world-clocks] [hidden]{display:none}
 [data-world-clocks] input,[data-world-clocks] select,[data-world-clocks] textarea,[data-world-clocks] button{min-height:44px;min-width:0;max-width:100%;font:inherit}
@@ -33843,7 +33973,6 @@ class DossierCard {
   storyDna = { locations: {}, items: {}, revision: 0 };
   storyDnaRequester = null;
   storyDnaError = null;
-  worldClockPanel = null;
   locationArtLibrary = { version: 1, locations: [] };
   locationArtRequester = null;
   sceneHubContext = null;
@@ -33947,7 +34076,6 @@ class DossierCard {
   }
   setStoryDna(storyDna) {
     this.storyDna = storyDna;
-    this.worldClockPanel?.setLedger(storyDna.worldClocks);
     this.storyDnaError = null;
     if (this.awaitingDnaSync && this.activeDossierContext && this.isOpen()) {
       this.awaitingDnaSync = false;
@@ -34032,6 +34160,7 @@ class DossierCard {
     this.scope = "all";
     this.selectedEntityId = null;
     this.trayReturn = null;
+    this.locationArtLibrary = { version: 1, locations: [] };
   }
   clearBack() {
     this.trayReturn = null;
@@ -34748,20 +34877,20 @@ class DossierCard {
       option.value = value;
       option.textContent = label;
       category.append(option);
-      const button2 = document.createElement("button");
-      button2.type = "button";
-      button2.className = "chip";
-      button2.textContent = label;
-      button2.dataset.referenceCategory = value;
-      button2.setAttribute("aria-pressed", value === this.category ? "true" : "false");
-      button2.onclick = () => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "chip";
+      button.textContent = label;
+      button.dataset.referenceCategory = value;
+      button.setAttribute("aria-pressed", value === this.category ? "true" : "false");
+      button.onclick = () => {
         category.value = value;
         for (const child of tabs.querySelectorAll("[data-reference-category]")) {
           child.setAttribute("aria-pressed", child.dataset.referenceCategory === value ? "true" : "false");
         }
         render2();
       };
-      tabs.append(button2);
+      tabs.append(button);
     }
     const folioBtn = document.createElement("button");
     folioBtn.type = "button";
@@ -34946,13 +35075,13 @@ class DossierCard {
     const hiddenDrawerHost = document.createElement("div");
     panel.append(hiddenDrawerHost);
     const render2 = () => {
-      for (const button2 of tabs.querySelectorAll("button[data-reference-category]")) {
-        const isActive = button2.dataset.referenceCategory === category.value;
-        button2.setAttribute("aria-pressed", String(isActive));
+      for (const button of tabs.querySelectorAll("button[data-reference-category]")) {
+        const isActive = button.dataset.referenceCategory === category.value;
+        button.setAttribute("aria-pressed", String(isActive));
         if (isActive)
-          button2.classList.add("active");
+          button.classList.add("active");
         else
-          button2.classList.remove("active");
+          button.classList.remove("active");
       }
       this.query = search.value;
       this.category = category.value;
@@ -35508,11 +35637,6 @@ class DossierCard {
         worldSheet.append(threadsCard);
       }
       if (this.hubView === "atlas") {
-        if (this.storyDnaRequester) {
-          this.worldClockPanel ??= new WorldClockPanel((command, finish) => this.storyDnaRequester?.({ action: "world_clock", command }, undefined, finish));
-          this.worldClockPanel.setLedger(this.storyDna.worldClocks);
-          worldSheet.append(this.worldClockPanel.element);
-        }
         const perspCard = document.createElement("details");
         perspCard.open = this.perspectivesOpen;
         perspCard.ontoggle = () => {
@@ -35751,13 +35875,13 @@ class DossierCard {
       lensSlot.replaceChildren(lensCard);
       if (isDocumentMode) {
         for (const { doc: doc2, customNote, inCurrentTurn } of filteredDocs) {
-          const button2 = document.createElement("button");
-          button2.type = "button";
-          button2.dataset.referenceCurrent = String(inCurrentTurn);
-          button2.dataset.referenceKindItem = "document";
-          button2.dataset.documentRowId = doc2.id;
+          const button = document.createElement("button");
+          button.type = "button";
+          button.dataset.referenceCurrent = String(inCurrentTurn);
+          button.dataset.referenceKindItem = "document";
+          button.dataset.documentRowId = doc2.id;
           const displayTitle = formatDocumentDisplayTitle(doc2.name, doc2.kind);
-          button2.setAttribute("aria-label", displayTitle);
+          button.setAttribute("aria-label", displayTitle);
           const thumb = document.createElement("span");
           thumb.dataset.referenceThumb = "object";
           const docImgUrl = this.documentOptionsResolver?.(doc2.id)?.asset?.imageUrl;
@@ -35778,22 +35902,22 @@ class DossierCard {
           const detail = document.createElement("small");
           detail.textContent = `${doc2.kind.toUpperCase()} · ${doc2.sections.length ? `${doc2.sections.length} passage${doc2.sections.length === 1 ? "" : "s"}` : doc2.observations?.length ? "Visual details observed" : "Spotted"}${customNote ? " · ✎ Note" : ""}`;
           body2.append(nameSpan, detail);
-          button2.append(thumb, body2);
-          button2.onclick = () => {
+          button.append(thumb, body2);
+          button.onclick = () => {
             this.selectedEntityId = doc2.id;
             this.openDocument(doc2, () => this.openTray(entries, trigger, open2, note, visualResolver), trigger);
           };
-          list.append(button2);
+          list.append(button);
         }
       } else {
         for (const { entity, pinned, label, current: isCurrent } of filtered) {
           const vis = visualResolver?.(entity);
-          const button2 = document.createElement("button");
-          button2.type = "button";
-          button2.dataset.referenceCurrent = String(isCurrent);
-          button2.dataset.referenceKindItem = entity.kind;
-          button2.setAttribute("aria-label", entity.name);
-          button2.setAttribute("aria-description", `${pinned ? "Pinned. " : ""}${label}`);
+          const button = document.createElement("button");
+          button.type = "button";
+          button.dataset.referenceCurrent = String(isCurrent);
+          button.dataset.referenceKindItem = entity.kind;
+          button.setAttribute("aria-label", entity.name);
+          button.setAttribute("aria-description", `${pinned ? "Pinned. " : ""}${label}`);
           const thumb = document.createElement("span");
           thumb.dataset.referenceThumb = entity.kind;
           const itemRefUrl = entity.kind === "object" ? findMatchingItem(this.storyDna.items, entity.name)?.referenceImageUrl : undefined;
@@ -35821,9 +35945,9 @@ class DossierCard {
             snippet.textContent = vis.summarySnippet.length > 90 ? `${vis.summarySnippet.slice(0, 90).trimEnd()}…` : vis.summarySnippet;
             body2.append(snippet);
           }
-          button2.append(thumb, body2);
-          button2.onclick = () => open2(entity.id, trigger);
-          list.append(button2);
+          button.append(thumb, body2);
+          button.onclick = () => open2(entity.id, trigger);
+          list.append(button);
         }
       }
       const suppressedList = (this.sceneHubContext?.hiddenOverrides ?? []).filter((o) => o.kind !== "npc");
@@ -36440,8 +36564,6 @@ Suggested: ` + format(change.after);
     return wrap;
   }
   close() {
-    this.worldClockPanel?.close();
-    this.worldClockPanel = null;
     this.activeDossierContext = null;
     this.activeDocumentRecord = null;
     this.trayRender = null;
@@ -37211,8 +37333,9 @@ class StageDossiers {
       this.showTrackSelectionPill(phrase, rect);
     };
     const onDocClick = (e) => {
-      const target = e.target;
-      if (this.trackPill && (!target || typeof this.trackPill.contains !== "function" || !this.trackPill.contains(target)))
+      const path = typeof e.composedPath === "function" ? e.composedPath() : [];
+      const inside = path.length > 0 ? path.includes(this.trackPill) : Boolean(e.target && typeof this.trackPill?.contains === "function" && this.trackPill.contains(e.target));
+      if (this.trackPill && !inside)
         this.dismissTrackPill();
     };
     this.text.addEventListener?.("pointerup", onPointerOrKeyUp);
@@ -37236,6 +37359,7 @@ class StageDossiers {
     bar.dataset.vnTrackSelection = "";
     bar.setAttribute("role", "toolbar");
     bar.setAttribute("aria-label", `Track "${clean}" in World Lens`);
+    bar.addEventListener("pointerdown", (e) => e.stopPropagation());
     bar.addEventListener("click", (e) => e.stopPropagation());
     const lbl = document.createElement("span");
     lbl.textContent = `＋ Track “${clean.length > 24 ? `${clean.slice(0, 22)}…` : clean}”:`;
@@ -37994,7 +38118,6 @@ var SPLIT_TEXT_EFFECTS = new Set([
   "wave",
   "bounce",
   "rainbow",
-  "pulse",
   "glitch",
   "shout",
   "fade",
@@ -38399,7 +38522,8 @@ var TYPEWRITER_AUDIO_MODES = [
   "mechanical",
   "harp",
   "terminal",
-  "soft_chime"
+  "soft_chime",
+  "adaptive"
 ];
 var DEFAULT_READER_PREFERENCES = {
   adjustableSheetEnabled: false,
@@ -38456,13 +38580,6 @@ function normalizeReaderPreferences(value) {
     adaptiveTint: input2.adaptiveTint !== undefined ? input2.adaptiveTint === true : DEFAULT_READER_PREFERENCES.adaptiveTint ?? true,
     ...savedLooks.length ? { rehearsalPresets: savedLooks } : {},
     ...Object.keys(stageCrops).length ? { stageCrops } : {}
-  };
-}
-function sceneLook(preferences) {
-  return {
-    camera: preferences.virtualCameraEnabled === false ? "off" : preferences.cameraMotionIntensity ?? "full",
-    lighting: preferences.atmosphericLighting !== false,
-    captionOpacity: preferences.backgroundOpacity
   };
 }
 var MOBILE_SHEET_DETENTS = { compact: 48, reading: 142, expandedRatio: 0.65 };
@@ -38570,33 +38687,38 @@ class DialogueSheet {
     const onMove = (clientY) => {
       if (!this.drag)
         return;
+      if (Math.abs(clientY - this.drag.y) > 3)
+        this.drag.moved = true;
       const height = Math.min(this.usableHeight(), Math.max(this.minHeightFloor(), this.drag.height + (this.drag.y - clientY) * this.coordinateScale()));
       this.applyOccupiedMetrics(height);
+      this.handle.setAttribute("aria-valuenow", String(Math.round(height)));
     };
     const onUp = (_clientY) => {
       if (!this.drag)
         return;
+      const moved = Boolean(this.drag.moved);
       const measured = dialogue.getBoundingClientRect().height || Number.parseFloat(dialogue.style.height) || this.drag.height;
       const height = measured * this.coordinateScale();
       this.cancelDrag();
-      this.changeHeight(height);
+      if (moved)
+        this.changeHeight(height);
     };
     const startPointerDrag = (target, event) => {
       if (event.button !== 0)
         return;
       event.preventDefault();
-      this.drag = { id: event.pointerId, y: event.clientY, height: dialogue.getBoundingClientRect().height * this.coordinateScale() };
+      this.drag = { id: event.pointerId, y: event.clientY, height: dialogue.getBoundingClientRect().height * this.coordinateScale(), kind: "pointer", moved: false };
       if (typeof target.setPointerCapture === "function")
         target.setPointerCapture(event.pointerId);
       this.pause();
     };
     this.handle.addEventListener("pointerdown", (event) => startPointerDrag(this.handle, event), { signal });
     this.handle.addEventListener("pointermove", (event) => {
-      if (this.drag && this.drag.id === event.pointerId)
+      if (this.drag && this.drag.kind !== "touch" && this.drag.id === event.pointerId)
         onMove(event.clientY);
     }, { signal });
     this.handle.addEventListener("pointerup", (event) => {
-      if (this.drag && this.drag.id === event.pointerId)
+      if (this.drag && this.drag.kind !== "touch" && this.drag.id === event.pointerId)
         onUp(event.clientY);
     }, { signal });
     this.handle.addEventListener("pointercancel", () => {
@@ -38610,11 +38732,11 @@ class DialogueSheet {
       startPointerDrag(header, event);
     }, { signal });
     header.addEventListener("pointermove", (event) => {
-      if (this.drag && this.drag.id === event.pointerId)
+      if (this.drag && this.drag.kind !== "touch" && this.drag.id === event.pointerId)
         onMove(event.clientY);
     }, { signal });
     header.addEventListener("pointerup", (event) => {
-      if (this.drag && this.drag.id === event.pointerId)
+      if (this.drag && this.drag.kind !== "touch" && this.drag.id === event.pointerId)
         onUp(event.clientY);
     }, { signal });
     header.addEventListener("pointercancel", () => {
@@ -38622,19 +38744,19 @@ class DialogueSheet {
       this.resize();
     }, { signal });
     window.addEventListener("pointermove", (event) => {
-      if (this.drag && this.drag.id === event.pointerId) {
+      if (this.drag && this.drag.kind !== "touch" && this.drag.id === event.pointerId) {
         event.preventDefault();
         onMove(event.clientY);
       }
     }, { signal, passive: false });
     window.addEventListener("pointerup", (event) => {
-      if (this.drag && this.drag.id === event.pointerId)
+      if (this.drag && this.drag.kind !== "touch" && this.drag.id === event.pointerId)
         onUp(event.clientY);
     }, { signal });
     const startTouchDrag = (event) => {
       if (event.touches[0]) {
         event.preventDefault();
-        this.drag = { id: event.touches[0].identifier, y: event.touches[0].clientY, height: dialogue.getBoundingClientRect().height * this.coordinateScale() };
+        this.drag = { id: event.touches[0].identifier, y: event.touches[0].clientY, height: dialogue.getBoundingClientRect().height * this.coordinateScale(), kind: "touch", moved: false };
         this.pause();
       }
     };
@@ -38645,13 +38767,13 @@ class DialogueSheet {
       startTouchDrag(event);
     }, { signal, passive: false });
     window.addEventListener("touchmove", (event) => {
-      if (this.drag && event.touches[0]) {
+      if (this.drag && this.drag.kind === "touch" && event.touches[0]) {
         event.preventDefault();
         onMove(event.touches[0].clientY);
       }
     }, { signal, passive: false });
     window.addEventListener("touchend", (event) => {
-      if (this.drag && event.changedTouches[0]) {
+      if (this.drag && this.drag.kind === "touch" && event.changedTouches[0]) {
         onUp(event.changedTouches[0].clientY);
       }
     }, { signal });
@@ -38834,6 +38956,7 @@ class TypewriterAudioSynthesizer {
   ctx = null;
   clickNoiseBuffer = null;
   mode = "blip";
+  speakerName = "";
   volume = 0.35;
   lastPlayTime = 0;
   minIntervalMs = 30;
@@ -38844,6 +38967,9 @@ class TypewriterAudioSynthesizer {
   setMode(mode) {
     this.mode = mode;
   }
+  setSpeaker(speaker) {
+    this.speakerName = (speaker ?? "").trim().toLowerCase();
+  }
   setVolume(volume) {
     this.volume = Math.max(0, Math.min(1, volume));
   }
@@ -38852,6 +38978,10 @@ class TypewriterAudioSynthesizer {
   }
   jitter(base, spread = 0.05) {
     return base * (1 + (Math.random() * 2 - 1) * spread);
+  }
+  setSharedContext(ctx) {
+    if (ctx)
+      this.ctx = ctx;
   }
   initContext() {
     if (this.ctx)
@@ -38917,12 +39047,38 @@ class TypewriterAudioSynthesizer {
         case "soft_chime":
           this.playSoftChime(ctx);
           break;
+        case "adaptive":
+          this.playAdaptiveVoiceprint(ctx);
+          break;
         case "blip":
         default:
           this.playBlip(ctx);
           break;
       }
     } catch {}
+  }
+  playAdaptiveVoiceprint(ctx) {
+    let hash2 = 2166136261;
+    const key = this.speakerName || "narrator";
+    for (let i = 0;i < key.length; i++) {
+      hash2 ^= key.charCodeAt(i);
+      hash2 = Math.imul(hash2, 16777619);
+    }
+    const norm = (hash2 >>> 0) / 4294967295;
+    const baseFreq = 360 + norm * 540;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const t = ctx.currentTime;
+    osc.type = (hash2 & 1) === 0 ? "sine" : "triangle";
+    osc.frequency.setValueAtTime(this.jitter(baseFreq, 0.03), t);
+    osc.frequency.exponentialRampToValueAtTime(this.jitter(baseFreq * 0.86, 0.03), t + 0.032);
+    const masterVol = this.volume * 0.14;
+    gain.gain.setValueAtTime(masterVol, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.034);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.036);
   }
   playBlip(ctx) {
     const osc = ctx.createOscillator();
@@ -40592,6 +40748,9 @@ var VN_EFFECTS_CSS = `
     animation: none !important;
   }
 
+  [data-vn-ambient] .vn-pt {
+    top: var(--y, 50%) !important;
+  }
   [data-vn-ambient] *,
   [data-vn-ambient] *::before,
   [data-vn-ambient] *::after,
@@ -40712,6 +40871,8 @@ var VN_EFFECTS_CSS = `
 }
 .vn-pt.vn-shooting-star {
   position: absolute;
+  top: var(--y, 18%);
+  left: var(--x, 12%);
   width: var(--sz);
   height: 24px;
   background-image: ${SHAPE_SHOOTING_STAR};
@@ -40845,6 +41006,7 @@ var VN_EFFECTS_CSS = `
 }
 .vn-pt.vn-snowstorm-shard {
   position: absolute;
+  top: var(--y, 0%);
   width: var(--sz);
   height: 2.5px;
   background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, #ffffff 50%, rgba(200, 230, 255, 0.8) 100%);
@@ -41333,13 +41495,12 @@ var VN_EFFECTS_CSS = `
   left: 50%;
   top: 48%;
   width: var(--sz, 20px);
-  height: calc(var(--sz, 20px) * 0.65);
-  border-radius: 75% 25% 75% 25%;
-  background: linear-gradient(135deg, #ffe4ec 0%, #f9a8d4 65%, #f472b6 100%);
+  height: calc(var(--sz, 20px) * 1.15);
+  background: ${SHAPE_PETAL_A} center / contain no-repeat;
   animation: vn-petal-burst-fly 820ms cubic-bezier(0.16, 1, 0.3, 1) var(--dl, 0ms) both;
 }
-.vn-petal-burst--b { background: linear-gradient(135deg, #fff1f5 0%, #fbcfe8 70%, #f9a8d4 100%); }
-.vn-petal-burst--c { background: linear-gradient(135deg, #fde68a 0%, #fda4af 70%, #fb7185 100%); }
+.vn-petal-burst--b { background-image: ${SHAPE_PETAL_B}; }
+.vn-petal-burst--c { background-image: ${SHAPE_PETAL_C}; }
 
 @keyframes vn-iris-vignette-pulse {
   0% { opacity: 0; transform: scale(1.18); }
@@ -41372,6 +41533,24 @@ var VN_EFFECTS_CSS = `
   border: 2px solid rgba(255, 255, 255, 0.65);
   box-shadow: 0 0 24px rgba(186, 230, 253, 0.45);
   animation: vn-iris-ring-pulse 720ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+[data-vn-root]:not([data-vn-effect-intensity="off"]) [data-vn-scene-image] {
+  transform: translate3d(var(--vn-px, 0px), var(--vn-py, 0px), 0) scale(1.02);
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-vn-scene-image] {
+    transform: none !important;
+    transition: none !important;
+  }
+}
+[data-vn-ambient][data-vn-indoor="true"].vn-ambient-rain::after,
+[data-vn-ambient][data-vn-indoor="true"].vn-ambient-heavy_rain::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 20% 20%, rgba(200, 230, 255, 0.08), transparent 45%), radial-gradient(circle at 80% 75%, rgba(186, 230, 253, 0.07), transparent 42%);
 }
 
 `;
@@ -42133,7 +42312,7 @@ var RPG_HUD_CSS = `
 }
 [data-vn-rpg-bar] {
   position: absolute;
-  top: calc(var(--reader-header, 56px) + env(safe-area-inset-top, 0px) + 8px);
+  top: calc(var(--reader-header, 56px) + env(safe-area-inset-top, 0px) + 14px);
   left: max(12px, env(safe-area-inset-left, 0px));
   max-width: calc(100% - 24px);
   min-height: 44px;
@@ -42153,6 +42332,9 @@ var RPG_HUD_CSS = `
   cursor: pointer;
   backdrop-filter: blur(12px);
   transition: transform 140ms ease, border-color 140ms ease;
+}
+:is([data-vn-root][data-vn-clean-view="true"], [data-vn-root][data-vn-hud-hidden="true"], [data-vn-root][data-vn-text-hidden="true"]) :is([data-vn-rpg-bar], [data-vn-rpg-theatre]) {
+  display: none !important;
 }
 @media (max-width: 760px) {
   [data-vn-rpg-bar] {
@@ -42379,13 +42561,25 @@ class RpgStageController {
     theatre.setAttribute("role", "status");
     theatre.setAttribute("aria-live", "polite");
     theatre.title = "Click to dismiss";
-    theatre.addEventListener("click", () => this.dismissTheatre());
+    for (const evt of ["pointerdown", "touchend", "wheel", "keydown"]) {
+      theatre.addEventListener(evt, (event) => event.stopPropagation(), { passive: evt === "wheel" || evt === "touchend" });
+    }
+    theatre.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (!(event.target instanceof Element && event.target.closest("[data-rpg-push-effort]"))) {
+        this.dismissTheatre();
+      }
+    });
     stageEl.appendChild(theatre);
     this.theatreEl = theatre;
     const drawer = document.createElement("div");
     drawer.dataset.vnRpgDrawer = "";
     drawer.hidden = true;
+    for (const evt of ["pointerdown", "touchend", "wheel", "keydown"]) {
+      drawer.addEventListener(evt, (event) => event.stopPropagation(), { passive: evt === "wheel" || evt === "touchend" });
+    }
     drawer.addEventListener("click", (event) => {
+      event.stopPropagation();
       if (event.target === drawer)
         this.toggleDrawer(false);
     });
@@ -42428,8 +42622,12 @@ class RpgStageController {
       return;
     }
     if (mode !== "full" || !this.rpgState) {
-      if (this.barEl)
+      if (mode === "full" && this.barEl) {
+        this.barEl.innerHTML = `<span>⚔️ RPG Active</span><span style="opacity:0.78;">Tracking starts next turn</span>`;
+        this.barEl.hidden = false;
+      } else if (this.barEl) {
         this.barEl.hidden = true;
+      }
       this.toggleDrawer(false);
       return;
     }
@@ -42448,13 +42646,13 @@ class RpgStageController {
     this.barEl.title = "Adventure Time Lite is active — click for Lite rules & recent checks.";
     this.barEl.hidden = false;
   }
-  decorateChoiceButton(button2, choice) {
+  decorateChoiceButton(button, choice) {
     if (choice.disabled && choice.lockedReason) {
       const lockPill = document.createElement("span");
       lockPill.dataset.vnChoiceLock = "";
       lockPill.textContent = `\uD83D\uDD12 ${choice.lockedReason}`;
-      button2.appendChild(lockPill);
-      button2.title = choice.lockedReason;
+      button.appendChild(lockPill);
+      button.title = choice.lockedReason;
     }
     if (this.rpgMode === "off" || choice.disabled || !choice.check)
       return;
@@ -42466,14 +42664,13 @@ class RpgStageController {
     const odds = check2.rollMode === "advantage" ? 1 - Math.pow(1 - singleProb, 2) : check2.rollMode === "disadvantage" ? Math.pow(singleProb, 2) : singleProb;
     const pct = Math.round(odds * 100);
     const breakdownText = sources.length > 0 ? sources.map((src) => `${src.label}: ${src.delta >= 0 ? `+${src.delta}` : src.delta}${src.advantage ? " (ADV)" : ""}`).join(", ") : "";
-    if (breakdownText && !button2.title) {
-      button2.title = breakdownText;
+    if (breakdownText && !button.title) {
+      button.title = breakdownText;
     }
     const badge = document.createElement("span");
     badge.dataset.vnChoiceCheck = "";
-    badge.style.cssText = "display:inline-flex;align-items:center;gap:6px;margin-left:8px;font-size:0.78em;transform:perspective(220px) rotateX(4deg);";
-    const risk = pct < 40 ? "High risk" : pct < 70 ? "Moderate risk" : "Low risk";
-    badge.setAttribute("aria-label", risk + " · estimated " + pct + "%");
+    badge.setAttribute("aria-hidden", "true");
+    badge.style.cssText = "display:inline-flex;align-items:center;gap:6px;margin-left:8px;font-size:0.78em;";
     badge.textContent = `\uD83C\uDFB2 ${check2.stat} DC ${check2.dc}${modStr}${rollTag} · ${pct}%`;
     const meter = document.createElement("span");
     meter.style.cssText = "display:inline-block;width:36px;height:4px;border-radius:999px;background:rgba(255,255,255,0.16);overflow:hidden;vertical-align:middle;";
@@ -42482,57 +42679,36 @@ class RpgStageController {
     fill.style.cssText = `display:block;height:100%;width:${pct}%;background:${meterColor};`;
     meter.appendChild(fill);
     badge.appendChild(meter);
-    if (breakdownText) {
-      const info = document.createElement("span");
-      info.setAttribute("role", "button");
-      info.tabIndex = 0;
-      info.dataset.vnCheckInfo = "";
-      info.setAttribute("aria-expanded", "false");
-      info.setAttribute("aria-label", `Inspect ${check2.stat} modifiers`);
-      info.textContent = "ⓘ";
-      const choiceKey = choice.id || choice.label;
-      const toggleInfo = (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        const scope = button2.closest("ol, ul, [data-vn-choices]") ?? button2.parentElement;
-        if (!scope)
-          return;
-        const existing = scope.querySelector(".vn-rpg-check-breakdown");
-        const isSameChoice = existing?.dataset.vnCheckFor === choiceKey;
-        if (existing)
-          existing.remove();
-        scope.querySelectorAll("[data-vn-check-info]").forEach((el) => {
+    button.appendChild(badge);
+    const parent = button.parentElement;
+    if (parent) {
+      const infoBtn = document.createElement("button");
+      infoBtn.type = "button";
+      infoBtn.dataset.vnCheckInfo = "";
+      infoBtn.setAttribute("aria-expanded", "false");
+      infoBtn.setAttribute("aria-label", `Breakdown for ${choice.label}`);
+      infoBtn.textContent = "ⓘ";
+      infoBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const wasOpen = infoBtn.getAttribute("aria-expanded") === "true";
+        for (const el of Array.from(parent.querySelectorAll("[data-vn-check-info]"))) {
           el.setAttribute("aria-expanded", "false");
-        });
-        if (isSameChoice)
-          return;
-        const card = document.createElement("div");
-        card.className = "vn-rpg-check-breakdown";
-        card.dataset.vnCheckFor = choiceKey;
-        card.textContent = `Modifiers (${check2.stat} DC ${check2.dc}): ${breakdownText}`;
-        if (typeof button2.insertAdjacentElement === "function") {
-          button2.insertAdjacentElement("afterend", card);
-        } else {
-          button2.parentElement?.insertBefore(card, button2.nextSibling);
         }
-        info.setAttribute("aria-expanded", "true");
-      };
-      info.addEventListener("click", toggleInfo);
-      info.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" || event.key === " ")
-          toggleInfo(event);
+        parent.querySelector(".vn-rpg-check-breakdown")?.remove();
+        if (wasOpen)
+          return;
+        infoBtn.setAttribute("aria-expanded", "true");
+        const box = document.createElement("div");
+        box.className = "vn-rpg-check-breakdown";
+        box.dataset.vnCheckFor = choice.id;
+        box.textContent = breakdownText || `${check2.stat} DC ${check2.dc}${modStr}`;
+        infoBtn.after(box);
       });
-      badge.appendChild(info);
+      button.after(infoBtn);
     }
-    button2.appendChild(badge);
   }
   resolveChoiceSubmission(choice) {
-    let payload = choice.value;
-    if (this.rpgMode !== "off" && choice.setsFlags && Object.keys(choice.setsFlags).length > 0) {
-      const flagPairs = Object.entries(choice.setsFlags).map(([key, val]) => `${key}=${val ? "true" : "false"}`).join(", ");
-      payload = `${payload}
-[FLAGS: ${flagPairs}]`;
-    }
+    const payload = choice.value;
     if (this.rpgMode === "off" || !choice.check)
       return payload;
     const { check: check2, sources } = evaluateContextualSkillCheckDetailed(choice.check, this.rpgState?.vitals);
@@ -42568,12 +42744,34 @@ class RpgStageController {
       this.onRollEffect?.(tier === "critical_success" ? "zoom_punch" : "shake_hard");
     }
     this.theatreEl.dataset.rollPhase = "rolling";
+    const canPushEffort = this.rpgMode === "full" && (tier === "failure" || tier === "partial") && Boolean(this.rpgState && this.rpgState.vitals.stamina >= 20);
+    const pushBtnHtml = canPushEffort ? `<button type="button" data-rpg-push-effort style="margin-top:8px;min-height:36px;padding:4px 12px;border-radius:999px;border:1px solid rgba(252,211,77,0.55);background:rgba(252,211,77,0.16);color:inherit;font:inherit;font-size:0.74rem;font-weight:700;cursor:pointer;">Push Effort (-20 STA / +15 Stress → Reroll w/ Adv)</button>` : "";
     this.theatreEl.innerHTML = `
       <div style="font-size:0.72rem;letter-spacing:0.08em;opacity:0.85;display:inline-flex;align-items:center;justify-content:center;">${d20Svg}${escapeHtml2(check2.stat)} SKILL CHECK (DC ${check2.dc})</div>
       <div style="font-size:1rem;font-weight:700;">${escapeHtml2(TIER_LABELS[tier])}</div>
       <div class="vn-rpg-roll-total" style="font-size:0.78rem;opacity:0.88;">${escapeHtml2(rollDetail)} ${modStr} = <b>${total}</b> vs DC ${check2.dc}</div>
       <div class="vn-rpg-breakdown">${escapeHtml2(breakdown)}</div>
+      ${pushBtnHtml}
     `;
+    const pushBtn = this.theatreEl.querySelector("[data-rpg-push-effort]");
+    if (pushBtn && this.rpgState) {
+      pushBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (!this.rpgState || this.rpgState.vitals.stamina < 20)
+          return;
+        this.rpgState = {
+          ...this.rpgState,
+          vitals: {
+            ...this.rpgState.vitals,
+            stamina: Math.max(0, this.rpgState.vitals.stamina - 20),
+            stress: Math.min(100, this.rpgState.vitals.stress + 15)
+          }
+        };
+        this.renderBar();
+        const reroll = resolveSkillCheck({ ...check2, rollMode: "advantage" });
+        this.showRollTheatre(reroll, [...sources, { label: "Pushed Effort", delta: 0, advantage: true }]);
+      });
+    }
     this.theatreEl.hidden = false;
     this.settleTimer = setTimeout(() => {
       if (this.theatreEl)
@@ -42613,6 +42811,7 @@ class RpgStageController {
   toggleDrawer(open2) {
     if (!this.drawerEl)
       return;
+    const wasOpen = !this.drawerEl.hidden;
     this.drawerEl.hidden = !open2;
     if (typeof window !== "undefined") {
       window.removeEventListener("keydown", this.handleDrawerKeyDown, true);
@@ -42623,8 +42822,8 @@ class RpgStageController {
         window.addEventListener("keydown", this.handleDrawerKeyDown, true);
       }
       this.drawerEl.querySelector("[data-rpg-close]")?.focus?.();
-    } else {
-      this.barEl?.focus?.();
+    } else if (wasOpen && this.barEl && !this.barEl.hidden) {
+      this.barEl.focus?.();
     }
   }
   renderDrawer() {
@@ -42674,8 +42873,10 @@ class RpgStageController {
       } else {
         bodyHtml = state.quests.map((q) => {
           const urgency = computeQuestUrgency(q);
+          const remaining = typeof q.deadlineTurns === "number" ? Math.max(0, q.deadlineTurns - q.turnsElapsed) : null;
+          const countdown = remaining !== null && q.status === "active" ? ` · ${remaining} turn${remaining === 1 ? "" : "s"} left` : "";
           const badge = urgency !== "none" ? ` · <span style="text-transform:uppercase;font-weight:700;">${escapeHtml2(urgency.replace("_", " "))}</span>` : "";
-          return `<div class="vn-rpg-card"><b>${escapeHtml2(q.title)}</b> <small>[${escapeHtml2(q.status.toUpperCase())}${badge}]</small><div style="margin-top:4px;opacity:0.9;">${escapeHtml2(q.objective)}</div></div>`;
+          return `<div class="vn-rpg-card"><b>${escapeHtml2(q.title)}</b> <small>[${escapeHtml2(q.status.toUpperCase())}${escapeHtml2(countdown)}${badge}]</small><div style="margin-top:4px;opacity:0.9;">${escapeHtml2(q.objective)}</div></div>`;
         }).join("");
       }
     } else {
@@ -42686,14 +42887,15 @@ class RpgStageController {
       } else {
         const positions = new Map;
         const cx = 260;
-        const cy = 110;
-        const rx = Math.min(200, Math.max(70, nodes.length * 28));
-        const ry = 72;
+        const cy = 120;
+        const rx = Math.min(220, Math.max(85, nodes.length * 30));
+        const ry = Math.min(96, Math.max(70, nodes.length * 8));
         nodes.forEach((node2, idx) => {
           const angle = nodes.length === 1 ? 0 : idx / nodes.length * Math.PI * 2 - Math.PI / 2;
+          const radialOffset = nodes.length > 8 && idx % 2 === 1 ? 0.72 : 1;
           positions.set(node2.id, {
-            x: nodes.length === 1 ? cx : Math.round(cx + Math.cos(angle) * rx),
-            y: nodes.length === 1 ? cy : Math.round(cy + Math.sin(angle) * ry)
+            x: nodes.length === 1 ? cx : Math.round(cx + Math.cos(angle) * rx * radialOffset),
+            y: nodes.length === 1 ? cy : Math.round(cy + Math.sin(angle) * ry * radialOffset)
           });
         });
         const svgEdges = edges.map((edge) => {
@@ -42720,13 +42922,13 @@ class RpgStageController {
       <div class="vn-rpg-sheet" role="dialog" aria-label="RPG Campaign Sheet">
         <div class="vn-rpg-sheet-head">
           <div class="vn-rpg-tabs" role="tablist">
-            <button type="button" class="vn-rpg-tab" data-rpg-tab="vitals" aria-selected="${this.activeTab === "vitals"}">⚔️ Vitals &amp; Party</button>
-            <button type="button" class="vn-rpg-tab" data-rpg-tab="quests" aria-selected="${this.activeTab === "quests"}">\uD83D\uDCDC Quests (${state.quests.length})</button>
-            <button type="button" class="vn-rpg-tab" data-rpg-tab="atlas" aria-selected="${this.activeTab === "atlas"}">\uD83D\uDDFA️ Node Atlas (${state.atlas.nodes.length})</button>
+            <button type="button" role="tab" class="vn-rpg-tab" data-rpg-tab="vitals" aria-selected="${this.activeTab === "vitals"}">⚔️ Vitals &amp; Party</button>
+            <button type="button" role="tab" class="vn-rpg-tab" data-rpg-tab="quests" aria-selected="${this.activeTab === "quests"}">\uD83D\uDCDC Quests (${state.quests.length})</button>
+            <button type="button" role="tab" class="vn-rpg-tab" data-rpg-tab="atlas" aria-selected="${this.activeTab === "atlas"}">\uD83D\uDDFA️ Node Atlas (${state.atlas.nodes.length})</button>
           </div>
           <button type="button" class="vn-rpg-tab" data-rpg-close aria-label="Close RPG Sheet">✕</button>
         </div>
-        <div class="vn-rpg-sheet-body">${bodyHtml}</div>
+        <div class="vn-rpg-sheet-body" role="tabpanel">${bodyHtml}</div>
       </div>
     `;
     this.drawerEl.querySelectorAll("[data-rpg-tab]").forEach((btn) => {
@@ -43214,7 +43416,8 @@ var VN_TEXT_EFFECTS_CSS = `
 [data-vn-preset="paper-novel"],
 [data-vn-preset="sumi-scroll"],
 [data-vn-preset="botanical-herbarium"],
-[data-vn-preset="literature-club"] {
+[data-vn-preset="literature-club"],
+[data-vn-preset="yamaku-classic"] {
   --vn-text-fx-rainbow-mix: 90%;
   --vn-text-fx-rainbow-1: #c21f3c;
   --vn-text-fx-rainbow-2: #b04a00;
@@ -45624,90 +45827,8 @@ ${VN_TEXT_EFFECTS_CSS}
 }
 `;
 var VN_BASE_CSS = LEGACY_BASE_CSS + READER_STAGE_CSS + APERTURE_STAGE_CSS;
-// src/frontend/theme/atelier.ts
-var ATELIER_PALETTES = {
-  "vaporwave-plaza": { accent: "#ff5fd2", text: "#fdf2ff", muted: "#cba9e8", solid: "#15092b", glow: "#22f0ff", font: '"Segoe UI", "Trebuchet MS", system-ui, sans-serif', radius: ".4rem", texture: "repeating-linear-gradient(0deg, rgba(34, 240, 255, 0.04) 0 1px, transparent 1px 6px), linear-gradient(135deg, #ff5fd21c, transparent 48%, #22f0ff18)" },
-  "astral-glass": { accent: "#b7eaff", text: "#f2f5ff", muted: "#c3cde0", solid: "#101728", glow: "#bd9aff", font: 'ui-rounded, "Segoe UI", system-ui, sans-serif', radius: "1rem", texture: "radial-gradient(ellipse at 0% 0%, #b7eaff22, transparent 45%), radial-gradient(ellipse at 100% 100%, #bd9aff1c, transparent 50%)" },
-  "neon-rain": { accent: "#78f7dc", text: "#e6fff9", muted: "#b0d5d0", solid: "#0b191e", glow: "#fa83c4", font: '"Cascadia Code", ui-monospace, monospace', radius: ".35rem", texture: "repeating-linear-gradient(0deg, transparent 0 5px, #78f7dc05 5px 6px), linear-gradient(120deg, #78f7dc12, transparent 45%, #fa83c410)" },
-  "obsidian-reliquary": { accent: "#d1b6f5", text: "#f5effc", muted: "#cbbfd7", solid: "#1a1422", glow: "#dbe2ed", font: 'Georgia, "Times New Roman", serif', radius: ".65rem", texture: "radial-gradient(ellipse at 50% 0%, #d1b6f51c, transparent 65%), repeating-linear-gradient(135deg, transparent 0 20px, #dbe2ed04 20px 21px)" },
-  "sumi-scroll": { accent: "#b52b27", text: "#1c1917", muted: "#575049", solid: "#f3ece0", glow: "#8c221f", font: 'Georgia, "Yu Mincho", "Times New Roman", serif', radius: ".2rem", texture: "repeating-linear-gradient(90deg, rgba(28, 25, 23, 0.025) 0 1px, transparent 1px 14px), linear-gradient(180deg, #b52b2710, transparent 26%)" },
-  "cobalt-blueprint": { accent: "#38bdf8", text: "#edf6ff", muted: "#93c5e8", solid: "#081c38", glow: "#7dd3fc", font: 'ui-monospace, "Cascadia Code", monospace', radius: "0px", texture: "linear-gradient(rgba(56, 189, 248, 0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(56, 189, 248, 0.06) 1px, transparent 1px)" },
-  "botanical-herbarium": { accent: "#245c43", text: "#182820", muted: "#4d6457", solid: "#f1f4ea", glow: "#5a8f72", font: 'Georgia, "Palatino Linotype", serif', radius: "18px 4px 18px 4px", texture: "radial-gradient(ellipse at 88% 8%, #245c4316, transparent 52%), radial-gradient(ellipse at 12% 92%, #a3864412, transparent 48%)" },
-  "velvet-opera": { accent: "#e5a982", text: "#fdf4ee", muted: "#d4a99d", solid: "#1c0810", glow: "#f4c8a8", font: 'Georgia, "Iowan Old Style", serif', radius: "22px 22px 6px 6px", texture: "radial-gradient(ellipse at 50% 100%, #e5a9821c, transparent 58%), repeating-linear-gradient(90deg, #e5a98207 0 2px, transparent 2px 18px)" }
-};
-function plate(id4, p) {
-  const root = `[data-vn-root][data-vn-preset="${id4}"]`;
-  return `${root} {
-    --vn-accent: ${p.accent}; --vn-text: ${p.text}; --vn-muted-text: ${p.muted};
-    --vn-dialogue-bg: ${p.texture}, ${p.solid}; --vn-dialogue-border: ${p.accent}80;
-    --vn-dialogue-width: min(76rem, calc(100 * var(--vn-vw, 1vw) - 2rem));
-    --vn-font-family: ${p.font}; --vn-dialogue-font-size: clamp(1rem, 1.1vw + .7rem, 1.35rem);
-    --vn-transition-duration: 300ms; --vn-accent-contrast: ${p.solid};
-    --vn-chrome-bg: ${p.solid}; --vn-chrome-text: ${p.text}; --vn-chrome-border: ${p.accent}65;
-    --vn-chrome-hover: ${p.accent}20; --vn-panel-bg: ${p.solid}f5;
-    --vn-panel-solid: ${p.solid}; --vn-panel-border: ${p.accent}70;
-    --vn-focus-ring: ${p.accent}; --vn-button-radius: ${p.radius};
-  }
-  ${root} [data-vn-ornament-group][data-vn-preset="${id4}"] { display: block; }
-  ${root} [data-vn-dialogue] {
-    border-radius: ${p.radius}; border: 1px solid var(--vn-dialogue-border);
-    font-family: var(--vn-font-family);
-    background: var(--vn-dialogue-bg); outline: 1px solid ${p.glow}38; outline-offset: -5px;
-    box-shadow: 0 .8rem 2rem #0005, inset 0 1px 0 ${p.accent}30;
-  }
-  ${root} [data-vn-dialogue]::before {
-    content: ""; position: absolute; top: 0; left: 8%; right: 8%; height: 1px;
-    background: linear-gradient(90deg, transparent, ${p.accent}, ${p.glow}, transparent);
-    box-shadow: 0 0 8px ${p.glow}60; pointer-events: none;
-  }
-  ${root} [data-vn-dialogue]::after {
-    content: ""; position: absolute; inset: 8px; border: 1px solid ${p.glow}65;
-    clip-path: polygon(0 0, 18px 0, 18px 1px, 1px 1px, 1px 18px, 0 18px, 0 0, 100% 0, 100% 18px, calc(100% - 1px) 18px, calc(100% - 1px) 1px, calc(100% - 18px) 1px, calc(100% - 18px) 0, 100% 0, 100% 100%, calc(100% - 18px) 100%, calc(100% - 18px) calc(100% - 1px), calc(100% - 1px) calc(100% - 1px), calc(100% - 1px) calc(100% - 18px), 100% calc(100% - 18px), 100% 100%, 0 100%, 0 calc(100% - 18px), 1px calc(100% - 18px), 1px calc(100% - 1px), 18px calc(100% - 1px), 18px 100%, 0 100%);
-    pointer-events: none;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    ${root}[data-vn-effect-intensity="full"] [data-vn-dialogue]::before { animation: vn-${id4}-edge 8s ease-in-out infinite; }
-  }
-  @keyframes vn-${id4}-edge { 0%,100% { opacity: .45; } 50% { opacity: .95; } }
-  ${root} [data-vn-control]:hover:not(:disabled),
-  ${root} [data-vn-control][data-vn-active="true"] { color: ${p.accent}; background: ${p.accent}18; box-shadow: inset 0 -1px 0 ${p.accent}70; }
-  ${root} [data-vn-choice]:hover:not(:disabled), ${root} [data-vn-choice]:focus-visible {
-    border-color: ${p.accent}; background: ${p.accent}18; outline-color: ${p.accent};
-  }
-  ${root} [data-vn-backlog], ${root} [data-vn-input] { background: ${p.solid}; color: ${p.text}; }
-  ${root} [data-vn-speaker], ${root} [data-vn-progress] { color: ${p.accent}; }
-  ${root} [data-vn-continue] { border-color: ${p.accent}90; background: ${p.accent}15; color: ${p.text}; }
-  ${root} [data-vn-continue]:hover { background: ${p.accent}28; }
-  ${root} [data-vn-dialogue-text] { scrollbar-color: ${p.accent}80 transparent; }
-  `;
-}
-var ATELIER_CSS = Object.fromEntries(Object.entries(ATELIER_PALETTES).map(([id4, p]) => [id4, plate(id4, p)]));
-function ornament(id4, shapes) {
-  return `<g data-vn-ornament-group="" data-vn-preset="${id4}" aria-hidden="true" focusable="false" vector-effect="non-scaling-stroke" fill="none" stroke="currentColor" opacity="0.42">${shapes}</g>`;
-}
-var ATELIER_ORNAMENTS = {
-  "vaporwave-plaza": ornament("vaporwave-plaza", '<circle cx="800" cy="148" r="56" stroke-width="1.6" opacity="0.65"/><path d="M744 162H856 M750 174H850 M760 186H840 M774 196H826" stroke-width="2" opacity="0.7"/><path d="M40 165V40H165 M1435 40H1560V165 M40 860H180 M1420 860H1560" stroke-width="1.8"/><path d="M40 780L150 860 M1560 780L1450 860" stroke-width="1" opacity="0.5"/>'),
-  "astral-glass": ornament("astral-glass", '<path d="M45 155V55H145 M1455 55H1555V155" stroke-width="1.5"/><g stroke-width="1"><circle cx="105" cy="105" r="32"/><path d="M73 105H137 M105 73V137 M80 80L130 130 M80 130L130 80"/><path d="M1460 80L1490 110L1520 80L1490 50Z M1450 135L1525 160"/></g><circle cx="1460" cy="138" r="3" fill="currentColor"/>'),
-  "neon-rain": ornament("neon-rain", '<path d="M45 155V55H135 M1465 55H1555V155 M45 740V825H100 M1500 825H1555V740" stroke-width="2"/><path d="M65 75H105 M65 85H90 M1495 75H1535 M1510 85H1535" stroke-width="1"/><g opacity=".5"><path d="M75 220L65 260 M100 280L90 320 M1510 200L1500 240 M1535 310L1525 350"/></g>'),
-  "obsidian-reliquary": ornament("obsidian-reliquary", '<path d="M45 165V75L75 45H165 M1435 45H1525L1555 75V165" stroke-width="1.8"/><path d="M57 150V80L80 57H150 M1450 57H1520L1543 80V150"/><path d="M85 100L100 85L115 100L100 115Z M1485 100L1500 85L1515 100L1500 115Z"/><path d="M650 45H755L780 60L800 40L820 60L845 45H950" stroke-width="1"/>'),
-  "sumi-scroll": ornament("sumi-scroll", '<path d="M44 48H1556 M44 58H1556" stroke-width="1.2" opacity="0.55"/><rect x="44" y="42" width="16" height="22" fill="currentColor" stroke="none" opacity="0.72"/><rect x="1540" y="42" width="16" height="22" fill="currentColor" stroke="none" opacity="0.72"/><rect x="1504" y="102" width="32" height="32" stroke-width="1.6" opacity="0.65"/><path d="M1512 110H1528 M1520 110V126 M1512 126H1528" stroke-width="1.2" opacity="0.65"/>'),
-  "cobalt-blueprint": ornament("cobalt-blueprint", '<path d="M36 140V36H140 M1460 36H1564V140 M36 760V864H140 M1460 864H1564V760" stroke-width="1.5"/><path d="M80 36V52 M120 36V46 M1480 36V46 M1520 36V52" stroke-width="1"/><circle cx="72" cy="72" r="14" stroke-width="1" opacity="0.6"/><path d="M54 72H90 M72 54V90" stroke-width="1" opacity="0.6"/><circle cx="1528" cy="72" r="14" stroke-width="1" opacity="0.6"/><path d="M1510 72H1546 M1528 54V90" stroke-width="1" opacity="0.6"/>'),
-  "botanical-herbarium": ornament("botanical-herbarium", '<path d="M48 160C48 80 80 48 160 48 M1552 160C1552 80 1520 48 1440 48" stroke-width="1.5"/><path d="M72 132C78 96 96 78 132 72 M1528 132C1522 96 1504 78 1468 72" stroke-width="1.1" opacity="0.7"/><path d="M96 96C112 76 132 72 140 88C124 104 106 108 96 96Z M1504 96C1488 76 1468 72 1460 88C1476 104 1494 108 1504 96Z" stroke-width="1.1" opacity="0.65"/>'),
-  "velvet-opera": ornament("velvet-opera", '<path d="M40 160Q40 48 152 48H680Q800 48 800 84Q800 48 920 48H1448Q1560 48 1560 160" stroke-width="1.5" opacity="0.68"/><path d="M56 150Q56 64 142 64H670 M930 64H1458Q1544 64 1544 150" stroke-width="1" opacity="0.45"/><path d="M800 28L810 46L800 64L790 46Z" fill="currentColor" stroke="none" opacity="0.72"/>')
-};
-var ATELIER_SHELL_CSS = Object.entries(ATELIER_PALETTES).map(([id4, p]) => `[data-vn-shell][data-vn-preset="${id4}"] {
-  --vn-shell-bg: ${p.solid}; --vn-shell-bg-hover: color-mix(in srgb, ${p.accent} 15%, ${p.solid});
-  --vn-shell-panel: ${p.solid}; --vn-shell-field: color-mix(in srgb, ${p.solid} 85%, black);
-  --vn-shell-button: color-mix(in srgb, ${p.accent} 10%, ${p.solid}); --vn-shell-text: ${p.text};
-  --vn-shell-muted: ${p.muted}; --vn-shell-border: ${p.accent}80; --vn-shell-accent: ${p.accent};
-  --vn-shell-radius: ${p.radius}; --vn-shell-family: ${p.font};
-  --vn-shell-shadow: 0 .3rem 1rem #0005, inset 0 1px 0 ${p.accent}20;
-}`).join(`
-`);
-
 // src/frontend/theme/outer-css.ts
 var LEGACY_OUTER_CSS = `
-${ATELIER_SHELL_CSS}
 :host {
   /* Lumiverse scales its UI with body > * { zoom: var(--lumiverse-ui-scale) }.
      Plain viewport units are measured before that zoom, so a 90% UI scale would
@@ -45958,6 +46079,87 @@ ${ATELIER_SHELL_CSS}
 }
 `;
 var VN_OUTER_CSS = LEGACY_OUTER_CSS + READER_SHELL_CSS + APERTURE_OUTER_CSS;
+// src/frontend/theme/atelier.ts
+var ATELIER_PALETTES = {
+  "vaporwave-plaza": { accent: "#ff5fd2", text: "#fdf2ff", muted: "#cba9e8", solid: "#15092b", glow: "#22f0ff", font: '"Segoe UI", "Trebuchet MS", system-ui, sans-serif', radius: ".4rem", texture: "repeating-linear-gradient(0deg, rgba(34, 240, 255, 0.04) 0 1px, transparent 1px 6px), linear-gradient(135deg, #ff5fd21c, transparent 48%, #22f0ff18)" },
+  "astral-glass": { accent: "#b7eaff", text: "#f2f5ff", muted: "#c3cde0", solid: "#101728", glow: "#bd9aff", font: 'ui-rounded, "Segoe UI", system-ui, sans-serif', radius: "1rem", texture: "radial-gradient(ellipse at 0% 0%, #b7eaff22, transparent 45%), radial-gradient(ellipse at 100% 100%, #bd9aff1c, transparent 50%)" },
+  "neon-rain": { accent: "#78f7dc", text: "#e6fff9", muted: "#b0d5d0", solid: "#0b191e", glow: "#fa83c4", font: '"Cascadia Code", ui-monospace, monospace', radius: ".35rem", texture: "repeating-linear-gradient(0deg, transparent 0 5px, #78f7dc05 5px 6px), linear-gradient(120deg, #78f7dc12, transparent 45%, #fa83c410)" },
+  "obsidian-reliquary": { accent: "#d1b6f5", text: "#f5effc", muted: "#cbbfd7", solid: "#1a1422", glow: "#dbe2ed", font: 'Georgia, "Times New Roman", serif', radius: ".65rem", texture: "radial-gradient(ellipse at 50% 0%, #d1b6f51c, transparent 65%), repeating-linear-gradient(135deg, transparent 0 20px, #dbe2ed04 20px 21px)" },
+  "sumi-scroll": { accent: "#b52b27", text: "#1c1917", muted: "#575049", solid: "#f3ece0", glow: "#8c221f", font: 'Georgia, "Yu Mincho", "Times New Roman", serif', radius: ".2rem", texture: "repeating-linear-gradient(90deg, rgba(28, 25, 23, 0.025) 0 1px, transparent 1px 14px), linear-gradient(180deg, #b52b2710, transparent 26%)" },
+  "cobalt-blueprint": { accent: "#38bdf8", text: "#edf6ff", muted: "#93c5e8", solid: "#081c38", glow: "#7dd3fc", font: 'ui-monospace, "Cascadia Code", monospace', radius: "0px", texture: "linear-gradient(rgba(56, 189, 248, 0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(56, 189, 248, 0.06) 1px, transparent 1px)" },
+  "botanical-herbarium": { accent: "#245c43", text: "#182820", muted: "#4d6457", solid: "#f1f4ea", glow: "#5a8f72", font: 'Georgia, "Palatino Linotype", serif', radius: "18px 4px 18px 4px", texture: "radial-gradient(ellipse at 88% 8%, #245c4316, transparent 52%), radial-gradient(ellipse at 12% 92%, #a3864412, transparent 48%)" },
+  "velvet-opera": { accent: "#e5a982", text: "#fdf4ee", muted: "#d4a99d", solid: "#1c0810", glow: "#f4c8a8", font: 'Georgia, "Iowan Old Style", serif', radius: "22px 22px 6px 6px", texture: "radial-gradient(ellipse at 50% 100%, #e5a9821c, transparent 58%), repeating-linear-gradient(90deg, #e5a98207 0 2px, transparent 2px 18px)" }
+};
+function plate(id4, p) {
+  const root = `[data-vn-root][data-vn-preset="${id4}"]`;
+  return `${root} {
+    --vn-accent: ${p.accent}; --vn-text: ${p.text}; --vn-muted-text: ${p.muted};
+    --vn-dialogue-bg: ${p.texture}, ${p.solid}; --vn-dialogue-border: ${p.accent}80;
+    --vn-dialogue-width: min(76rem, calc(100 * var(--vn-vw, 1vw) - 2rem));
+    --vn-font-family: ${p.font}; --vn-dialogue-font-size: clamp(1rem, 1.1vw + .7rem, 1.35rem);
+    --vn-transition-duration: 300ms; --vn-accent-contrast: ${p.solid};
+    --vn-chrome-bg: ${p.solid}; --vn-chrome-text: ${p.text}; --vn-chrome-border: ${p.accent}65;
+    --vn-chrome-hover: ${p.accent}20; --vn-panel-bg: ${p.solid}f5;
+    --vn-panel-solid: ${p.solid}; --vn-panel-border: ${p.accent}70;
+    --vn-focus-ring: ${p.accent}; --vn-button-radius: ${p.radius};
+  }
+  ${root} [data-vn-ornament-group][data-vn-preset="${id4}"] { display: block; }
+  ${root} [data-vn-dialogue] {
+    border-radius: ${p.radius}; border: 1px solid var(--vn-dialogue-border);
+    font-family: var(--vn-font-family);
+    background: var(--vn-dialogue-bg); outline: 1px solid ${p.glow}38; outline-offset: -5px;
+    box-shadow: 0 .8rem 2rem #0005, inset 0 1px 0 ${p.accent}30;
+  }
+  ${root} [data-vn-dialogue]::before {
+    content: ""; position: absolute; top: 0; left: 8%; right: 8%; height: 1px;
+    background: linear-gradient(90deg, transparent, ${p.accent}, ${p.glow}, transparent);
+    box-shadow: 0 0 8px ${p.glow}60; pointer-events: none;
+  }
+  ${root} [data-vn-dialogue]::after {
+    content: ""; position: absolute; inset: 8px; border: 1px solid ${p.glow}65;
+    clip-path: polygon(0 0, 18px 0, 18px 1px, 1px 1px, 1px 18px, 0 18px, 0 0, 100% 0, 100% 18px, calc(100% - 1px) 18px, calc(100% - 1px) 1px, calc(100% - 18px) 1px, calc(100% - 18px) 0, 100% 0, 100% 100%, calc(100% - 18px) 100%, calc(100% - 18px) calc(100% - 1px), calc(100% - 1px) calc(100% - 1px), calc(100% - 1px) calc(100% - 18px), 100% calc(100% - 18px), 100% 100%, 0 100%, 0 calc(100% - 18px), 1px calc(100% - 18px), 1px calc(100% - 1px), 18px calc(100% - 1px), 18px 100%, 0 100%);
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    ${root}[data-vn-effect-intensity="full"] [data-vn-dialogue]::before { animation: vn-${id4}-edge 8s ease-in-out infinite; }
+  }
+  @keyframes vn-${id4}-edge { 0%,100% { opacity: .45; } 50% { opacity: .95; } }
+  ${root} [data-vn-control]:hover:not(:disabled),
+  ${root} [data-vn-control][data-vn-active="true"] { color: ${p.accent}; background: ${p.accent}18; box-shadow: inset 0 -1px 0 ${p.accent}70; }
+  ${root} [data-vn-choice]:hover:not(:disabled), ${root} [data-vn-choice]:focus-visible {
+    border-color: ${p.accent}; background: ${p.accent}18; outline-color: ${p.accent};
+  }
+  ${root} [data-vn-backlog], ${root} [data-vn-input] { background: ${p.solid}; color: ${p.text}; }
+  ${root} [data-vn-speaker], ${root} [data-vn-progress] { color: ${p.accent}; }
+  ${root} [data-vn-continue] { border-color: ${p.accent}90; background: ${p.accent}15; color: ${p.text}; }
+  ${root} [data-vn-continue]:hover { background: ${p.accent}28; }
+  ${root} [data-vn-dialogue-text] { scrollbar-color: ${p.accent}80 transparent; }
+  `;
+}
+var ATELIER_CSS = Object.fromEntries(Object.entries(ATELIER_PALETTES).map(([id4, p]) => [id4, plate(id4, p)]));
+function ornament(id4, shapes) {
+  return `<g data-vn-ornament-group="" data-vn-preset="${id4}" aria-hidden="true" focusable="false" vector-effect="non-scaling-stroke" fill="none" stroke="currentColor" opacity="0.42">${shapes}</g>`;
+}
+var ATELIER_ORNAMENTS = {
+  "vaporwave-plaza": ornament("vaporwave-plaza", '<circle cx="800" cy="148" r="56" stroke-width="1.6" opacity="0.65"/><path d="M744 162H856 M750 174H850 M760 186H840 M774 196H826" stroke-width="2" opacity="0.7"/><path d="M40 165V40H165 M1435 40H1560V165 M40 860H180 M1420 860H1560" stroke-width="1.8"/><path d="M40 780L150 860 M1560 780L1450 860" stroke-width="1" opacity="0.5"/>'),
+  "astral-glass": ornament("astral-glass", '<path d="M45 155V55H145 M1455 55H1555V155" stroke-width="1.5"/><g stroke-width="1"><circle cx="105" cy="105" r="32"/><path d="M73 105H137 M105 73V137 M80 80L130 130 M80 130L130 80"/><path d="M1460 80L1490 110L1520 80L1490 50Z M1450 135L1525 160"/></g><circle cx="1460" cy="138" r="3" fill="currentColor"/>'),
+  "neon-rain": ornament("neon-rain", '<path d="M45 155V55H135 M1465 55H1555V155 M45 740V825H100 M1500 825H1555V740" stroke-width="2"/><path d="M65 75H105 M65 85H90 M1495 75H1535 M1510 85H1535" stroke-width="1"/><g opacity=".5"><path d="M75 220L65 260 M100 280L90 320 M1510 200L1500 240 M1535 310L1525 350"/></g>'),
+  "obsidian-reliquary": ornament("obsidian-reliquary", '<path d="M45 165V75L75 45H165 M1435 45H1525L1555 75V165" stroke-width="1.8"/><path d="M57 150V80L80 57H150 M1450 57H1520L1543 80V150"/><path d="M85 100L100 85L115 100L100 115Z M1485 100L1500 85L1515 100L1500 115Z"/><path d="M650 45H755L780 60L800 40L820 60L845 45H950" stroke-width="1"/>'),
+  "sumi-scroll": ornament("sumi-scroll", '<path d="M44 48H1556 M44 58H1556" stroke-width="1.2" opacity="0.55"/><rect x="44" y="42" width="16" height="22" fill="currentColor" stroke="none" opacity="0.72"/><rect x="1540" y="42" width="16" height="22" fill="currentColor" stroke="none" opacity="0.72"/><rect x="1504" y="102" width="32" height="32" stroke-width="1.6" opacity="0.65"/><path d="M1512 110H1528 M1520 110V126 M1512 126H1528" stroke-width="1.2" opacity="0.65"/>'),
+  "cobalt-blueprint": ornament("cobalt-blueprint", '<path d="M36 140V36H140 M1460 36H1564V140 M36 760V864H140 M1460 864H1564V760" stroke-width="1.5"/><path d="M80 36V52 M120 36V46 M1480 36V46 M1520 36V52" stroke-width="1"/><circle cx="72" cy="72" r="14" stroke-width="1" opacity="0.6"/><path d="M54 72H90 M72 54V90" stroke-width="1" opacity="0.6"/><circle cx="1528" cy="72" r="14" stroke-width="1" opacity="0.6"/><path d="M1510 72H1546 M1528 54V90" stroke-width="1" opacity="0.6"/>'),
+  "botanical-herbarium": ornament("botanical-herbarium", '<path d="M48 160C48 80 80 48 160 48 M1552 160C1552 80 1520 48 1440 48" stroke-width="1.5"/><path d="M72 132C78 96 96 78 132 72 M1528 132C1522 96 1504 78 1468 72" stroke-width="1.1" opacity="0.7"/><path d="M96 96C112 76 132 72 140 88C124 104 106 108 96 96Z M1504 96C1488 76 1468 72 1460 88C1476 104 1494 108 1504 96Z" stroke-width="1.1" opacity="0.65"/>'),
+  "velvet-opera": ornament("velvet-opera", '<path d="M40 160Q40 48 152 48H680Q800 48 800 84Q800 48 920 48H1448Q1560 48 1560 160" stroke-width="1.5" opacity="0.68"/><path d="M56 150Q56 64 142 64H670 M930 64H1458Q1544 64 1544 150" stroke-width="1" opacity="0.45"/><path d="M800 28L810 46L800 64L790 46Z" fill="currentColor" stroke="none" opacity="0.72"/>')
+};
+var ATELIER_SHELL_CSS = Object.entries(ATELIER_PALETTES).map(([id4, p]) => `[data-vn-shell][data-vn-preset="${id4}"] {
+  --vn-shell-bg: ${p.solid}; --vn-shell-bg-hover: color-mix(in srgb, ${p.accent} 15%, ${p.solid});
+  --vn-shell-panel: ${p.solid}; --vn-shell-field: color-mix(in srgb, ${p.solid} 85%, black);
+  --vn-shell-button: color-mix(in srgb, ${p.accent} 10%, ${p.solid}); --vn-shell-text: ${p.text};
+  --vn-shell-muted: ${p.muted}; --vn-shell-border: ${p.accent}80; --vn-shell-accent: ${p.accent};
+  --vn-shell-radius: ${p.radius}; --vn-shell-family: ${p.font};
+  --vn-shell-shadow: 0 .3rem 1rem #0005, inset 0 1px 0 ${p.accent}20;
+}`).join(`
+`);
+
 // src/frontend/theme/ornaments.ts
 var VN_ORNAMENT_GROUPS = {
   "boxed-console": `<g data-vn-ornament-group="" data-vn-preset="boxed-console" aria-hidden="true" focusable="false" vector-effect="non-scaling-stroke" fill="none" stroke="currentColor">
@@ -46259,6 +46461,7 @@ var DEFAULT_CONFIG = {
   plannerReasoning: "off",
   sidecarConnectionId: null,
   sidecarCollection: DEFAULT_SIDECAR_COLLECTION,
+  sidecarExecutionMode: "unified",
   sidecarModel: "",
   sidecarUseForAutofill: true,
   systemOneMode: "off",
@@ -47096,7 +47299,7 @@ var YAMAKU_CLASSIC_CSS = `
   --vn-dialogue-bg: linear-gradient(to top, rgba(20, 17, 15, 0.88) 0%, rgba(25, 22, 19, 0.7) 50%, rgba(28, 24, 20, 0.45) 100%);
   --vn-dialogue-border: rgba(175, 160, 145, 0.7);
   --vn-dialogue-width: min(78rem, calc(100 * var(--vn-vw, 1vw) - 1.8rem));
-  --vn-font-family: "Segoe Print", "Comic Sans MS", "Trebuchet MS", cursive;
+  --vn-font-family: "Segoe Print", "Bradley Hand", "Trebuchet MS", cursive;
   --vn-dialogue-font-size: clamp(1.18rem, 1.25 * var(--vn-vw, 1vw) + 0.75rem, 1.58rem);
   --vn-transition-duration: 280ms;
   --vn-nameplate-lift: 1.4rem;
@@ -47154,7 +47357,7 @@ var YAMAKU_CLASSIC_CSS = `
   background: transparent;
   box-shadow: none;
   color: #ff7095;
-  font-family: "Segoe Print", "Comic Sans MS", cursive;
+  font-family: "Segoe Print", "Bradley Hand", cursive;
   font-size: 1.45rem;
   font-weight: 700;
   line-height: 1.2;
@@ -47167,7 +47370,7 @@ var YAMAKU_CLASSIC_CSS = `
   position: relative;
   z-index: 1;
   color: #ffffff;
-  font-family: "Comic Sans MS", "Segoe Print", "Trebuchet MS", cursive;
+  font-family: "Segoe Print", "Bradley Hand", "Trebuchet MS", cursive;
   font-weight: 600;
   line-height: 1.45;
   letter-spacing: 0.005em;
@@ -47268,7 +47471,7 @@ var YAMAKU_CLASSIC_CSS = `
   background-color: rgba(36, 32, 28, 0.92);
   background-image: linear-gradient(to top, rgba(0, 0, 0, 0.2), rgba(255, 255, 255, 0.04));
   color: #ffffff;
-  font-family: "Comic Sans MS", "Segoe Print", "Trebuchet MS", cursive;
+  font-family: "Segoe Print", "Bradley Hand", "Trebuchet MS", cursive;
   font-weight: 600;
   text-align: center;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -47326,7 +47529,7 @@ var LITERATURE_CLUB_CSS = `
   --vn-dialogue-bg: linear-gradient(to bottom, rgba(255, 150, 197, 0.94) 0%, rgba(250, 146, 193, 0.86) 45%, rgba(229, 140, 184, 0.64) 100%);
   --vn-dialogue-border: #ffd9ea;
   --vn-dialogue-width: min(74rem, calc(100 * var(--vn-vw, 1vw) - 2.5rem));
-  --vn-font-family: "Comic Sans MS", "Comfortaa", "Nunito", "Trebuchet MS", ui-rounded, sans-serif;
+  --vn-font-family: "Comfortaa", "Nunito", "Trebuchet MS", ui-rounded, sans-serif;
   --vn-dialogue-font-size: clamp(1.12rem, 1.2 * var(--vn-vw, 1vw) + 0.8rem, 1.46rem);
   --vn-transition-duration: 260ms;
   --vn-nameplate-lift: 1.3rem;
@@ -47370,7 +47573,7 @@ var LITERATURE_CLUB_CSS = `
   border-radius: 0.7rem;
   background: linear-gradient(180deg, #ffdcea 0%, #ffb9d5 55%, #ffa9cb 100%);
   color: #ffffff;
-  font-family: "Comic Sans MS", "Comfortaa", ui-rounded, sans-serif;
+  font-family: "Comfortaa", "Nunito", ui-rounded, sans-serif;
   font-weight: 800;
   font-size: 1.3rem;
   letter-spacing: 0.02em;
@@ -47380,7 +47583,7 @@ var LITERATURE_CLUB_CSS = `
 }
 [data-vn-root][data-vn-preset="literature-club"] [data-vn-dialogue-text] {
   color: #ffffff;
-  font-family: "Comic Sans MS", "Comfortaa", "Trebuchet MS", ui-rounded, sans-serif;
+  font-family: "Comfortaa", "Nunito", "Trebuchet MS", ui-rounded, sans-serif;
   font-weight: 700;
   line-height: 1.45;
   text-shadow: 0 1.5px 2px rgba(97, 58, 78, 0.95), 1.5px 0 2px rgba(97, 58, 78, 0.95), 0 -1.5px 2px rgba(97, 58, 78, 0.95), -1.5px 0 2px rgba(97, 58, 78, 0.95);
@@ -48341,7 +48544,7 @@ class VnStage {
         if (e.key === "Enter" && !e.shiftKey) {
           e.preventDefault();
           const text = (inlineInput.value || this.state.draft).trim();
-          if (!text)
+          if (!text || selectVnStageView(this.state).isBusy || this.state.isUserTurn)
             return;
           inlineInput.value = "";
           if (inlineSend)
@@ -48358,7 +48561,7 @@ class VnStage {
         e.preventDefault();
         e.stopPropagation();
         const text = (inlineInput.value || this.state.draft).trim();
-        if (!text)
+        if (!text || selectVnStageView(this.state).isBusy || this.state.isUserTurn)
           return;
         inlineInput.value = "";
         if (inlineSend)
@@ -48580,14 +48783,16 @@ class VnStage {
     const doc2 = this.root.ownerDocument;
     const onOutside = () => this.dismissScenePostcard();
     const onEsc = (e) => {
-      if (e.key === "Escape")
+      if (e.key === "Escape") {
+        e.stopPropagation();
         this.dismissScenePostcard();
+      }
     };
     doc2?.addEventListener?.("click", onOutside);
-    doc2?.addEventListener?.("keydown", onEsc);
+    doc2?.addEventListener?.("keydown", onEsc, { capture: true });
     this.scenePostcardCleanup = () => {
       doc2?.removeEventListener?.("click", onOutside);
-      doc2?.removeEventListener?.("keydown", onEsc);
+      doc2?.removeEventListener?.("keydown", onEsc, { capture: true });
     };
   }
   dismissTransientOverlays() {
@@ -48696,10 +48901,11 @@ class VnStage {
     const quickRow = document.createElement("div");
     quickRow.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center;";
     const draftIntoComposer = (snippet) => {
+      const merged = mergeInteractionDraft(this.state.draft, snippet, "insert") ?? snippet;
+      this.dispatch({ type: "set-draft", draft: merged });
       const input2 = this.themeRoot.querySelector("[data-vn-inline-message]");
       if (input2) {
-        input2.value = snippet;
-        input2.dispatchEvent(new Event("input", { bubbles: true }));
+        input2.value = merged;
         input2.focus?.();
       }
       this.closeSpeakerPeek();
@@ -48729,6 +48935,13 @@ class VnStage {
       });
       card.append(openBtn);
     }
+    if (this.speaker.parentElement) {
+      this.speaker.parentElement.style.position ||= "relative";
+    }
+    card.style.position = "absolute";
+    card.style.bottom = "100%";
+    card.style.left = "0";
+    card.style.zIndex = "30";
     this.speaker.parentElement?.append(card);
     this.speakerPeekEl = card;
   }
@@ -48775,7 +48988,7 @@ class VnStage {
     const badge = existing ?? document.createElement("div");
     badge.dataset.vnChoiceEcho = "";
     badge.style.cssText = "font-size:12px;opacity:.88;margin:4px 0 6px;color:var(--vn-shell-accent,#85d9fa);";
-    badge.textContent = `Echoed here · Choice: ${match.choiceLabel}`;
+    badge.textContent = `✦ An echo of «${match.choiceLabel}» lingers here.`;
     if (!existing) {
       this.dialogueText.parentElement?.insertBefore(badge, this.dialogueText);
     }
@@ -48957,8 +49170,9 @@ class VnStage {
       eyebrowEl.textContent = eyebrow;
     if (titleEl)
       titleEl.textContent = title;
+    const trimmedSub = subtitle.length > 96 ? `${subtitle.slice(0, 96).replace(/\s+\S*$/, "")}…` : subtitle;
     if (subEl)
-      subEl.textContent = subtitle;
+      subEl.textContent = trimmedSub;
     this.chapterCard.hidden = false;
     this.chapterCard.dataset.vnActive = "true";
     if (this.chapterCardTimer !== null)
@@ -49106,15 +49320,6 @@ class VnStage {
       this.updateControlButtons();
     }
   }
-  setApertureMode(mode) {
-    if (this.destroyed)
-      return;
-    this.host.dataset.apertureMode = mode;
-    this.root.dataset.apertureMode = mode;
-    const shell = this.outerRoot.querySelector("[data-vn-shell]");
-    if (shell)
-      shell.dataset.apertureMode = mode;
-  }
   openEntity(id4, trigger) {
     if (this.destroyed)
       return;
@@ -49258,12 +49463,13 @@ class VnStage {
     this.applyThemePreset(preset);
   }
   applyThemePreset(preset) {
-    this.presetStyle.textContent = THEME_PRESET_CSS[preset] ?? "";
+    this.presetStyle.textContent = (THEME_PRESET_CSS[preset] ?? "") + `
+` + APERTURE_STAGE_PRESET_PALETTES;
     this.root.dataset.vnPreset = preset;
     this.panelMount.dataset.vnPreset = preset;
     delete this.root.dataset.apertureMode;
     delete this.panelMount.dataset.apertureMode;
-    for (const child of this.panelMount.querySelectorAll?.("[data-vn-settings], [data-image-library], [data-image-studio], [data-vn-panel-layer], [data-vn-speech-dock], [data-vn-workspace], [data-vn-dossier], [data-vn-reference-sheet], [data-vn-dossier-card], [data-character-folio], .vn-speech-settings") ?? []) {
+    for (const child of this.panelMount.querySelectorAll?.("[data-vn-settings], [data-image-library], [data-image-studio], [data-vn-panel-layer], [data-vn-speech-dock], [data-vn-workspace], [data-vn-dossier], [data-vn-reference-sheet], [data-vn-dossier-card], [data-character-folio], [data-vn-quick-tuner], [data-vn-quick-director], [data-vn-batch-review], .vn-speech-settings") ?? []) {
       child.dataset.vnPreset = preset;
       delete child.dataset.apertureMode;
       for (const nested of child.shadowRoot?.querySelectorAll(".vn-speech-settings") ?? []) {
@@ -49795,6 +50001,7 @@ class VnStage {
         break;
       case "heartbeat":
         this.triggerHeartbeat();
+        this.callbacks.onFoley?.("heartbeat", 0.45);
         break;
       case "fade_from_black":
         this.triggerFlashPreset("fade_from_black", 800);
@@ -49805,6 +50012,7 @@ class VnStage {
       case "lightning":
         this.triggerFlashPreset("lightning", 550);
         this.triggerFxBurst("lightning", 550);
+        this.callbacks.onFoley?.("thunder_crack", 0.42);
         break;
       case "speed_lines":
         this.triggerFxBurst("speed_lines", 650);
@@ -49827,6 +50035,7 @@ class VnStage {
         break;
       case "slash_arc":
         this.triggerFxBurst("slash_arc", 520);
+        this.callbacks.onFoley?.("sword_draw", 0.38);
         break;
       case "shockwave":
         this.triggerFxBurst("shockwave", 680);
@@ -49839,6 +50048,7 @@ class VnStage {
         break;
       case "petal_burst":
         this.triggerFxBurst("petal_burst", 860);
+        this.callbacks.onFoley?.("magic_cast", 0.3);
         break;
       case "iris_focus":
         this.triggerFxBurst("iris_focus", 740);
@@ -50198,34 +50408,34 @@ class VnStage {
       this.pageBackdrop.alt = "";
       this.pageBackdrop.setAttribute("aria-hidden", "true");
       this.scene.prepend(this.pageBackdrop);
-      const button2 = document.createElement("button");
-      button2.type = "button";
-      button2.dataset.vnPageView = "";
-      button2.textContent = "⛶";
-      button2.setAttribute("aria-label", "View whole page");
-      button2.title = "View whole page";
-      button2.setAttribute("aria-pressed", "false");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.vnPageView = "";
+      button.textContent = "⛶";
+      button.setAttribute("aria-label", "View whole page");
+      button.title = "View whole page";
+      button.setAttribute("aria-pressed", "false");
       const toggle = () => {
         this.toggleAutoPlay(false);
         this.toggleSkip(false);
         const focused = this.root.dataset.vnPageFocus !== "true";
         this.root.dataset.vnPageFocus = String(focused);
-        button2.setAttribute("aria-pressed", String(focused));
-        button2.setAttribute("aria-label", focused ? "Return to reading" : "View whole page");
-        button2.title = focused ? "Return to reading" : "View whole page";
+        button.setAttribute("aria-pressed", String(focused));
+        button.setAttribute("aria-label", focused ? "Return to reading" : "View whole page");
+        button.title = focused ? "Return to reading" : "View whole page";
       };
-      button2.addEventListener("click", (event) => {
+      button.addEventListener("click", (event) => {
         event.stopPropagation();
         toggle();
       });
-      button2.addEventListener("keydown", (event) => {
+      button.addEventListener("keydown", (event) => {
         if (event.key === "Escape" && this.root.dataset.vnPageFocus === "true") {
           event.stopPropagation();
           toggle();
         }
       });
-      this.pageViewButton = button2;
-      this.root.append(button2);
+      this.pageViewButton = button;
+      this.root.append(button);
     }
     if (this.pageBackdrop) {
       this.pageBackdrop.hidden = !page;
@@ -50514,21 +50724,31 @@ class VnStage {
         }
       }
     }, { passive: true });
+    this.scene.addEventListener("dblclick", (event) => {
+      if (this.workspace.isOpen() || this.isBacklogOpen || this.dossiers.isOpen() || isInteractiveTarget(event.target))
+        return;
+      event.preventDefault();
+      this.toggleHud();
+    });
+    this.scene.addEventListener("pointermove", (event) => {
+      if (this.effectIntensity === "off" || this.workspace.isOpen())
+        return;
+      const rect = this.scene.getBoundingClientRect();
+      if (!rect.width || !rect.height)
+        return;
+      const nx = ((event.clientX - rect.left) / rect.width - 0.5) * 12;
+      const ny = ((event.clientY - rect.top) / rect.height - 0.5) * 8;
+      this.scene.style.setProperty("--vn-px", `${nx.toFixed(1)}px`);
+      this.scene.style.setProperty("--vn-py", `${ny.toFixed(1)}px`);
+    }, { passive: true });
+    this.scene.addEventListener("pointerleave", () => {
+      this.scene.style.setProperty("--vn-px", "0px");
+      this.scene.style.setProperty("--vn-py", "0px");
+    }, { passive: true });
     this.root.addEventListener("pointerdown", (event) => {
       sheetGesture = event.target instanceof Element && event.target.closest("[data-vn-dialogue]") ? { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false } : null;
       cancelLongPress();
       longPressHandled = false;
-      if (event.button === 0 && !this.workspace.isOpen() && !this.isBacklogOpen && !this.dossiers.isOpen() && !isInteractiveTarget(event.target)) {
-        longPressStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
-        this.longPressTimer = globalThis.setTimeout(() => {
-          this.longPressTimer = null;
-          longPressStart = null;
-          longPressHandled = true;
-          if (sheetGesture)
-            sheetGesture.moved = true;
-          this.toggleHud();
-        }, 460);
-      }
     }, { passive: true });
     this.root.addEventListener("pointermove", (event) => {
       if (sheetGesture?.id === event.pointerId && Math.hypot(event.clientX - sheetGesture.x, event.clientY - sheetGesture.y) > 8)
@@ -50627,6 +50847,30 @@ class VnStage {
           event.preventDefault();
         return;
       }
+      if (event.key === "b" || event.key === "B") {
+        event.preventDefault();
+        const cur = this.narrative.dataset.bookmarked === "true";
+        const next = !cur;
+        this.narrative.dataset.bookmarked = String(next);
+        try {
+          const idx = this.state.currentParagraphIndex;
+          const key = `lumiglyphics.bookmark.${this.currentRenderedParagraphId || "default"}.${idx}`;
+          if (next)
+            globalThis.localStorage?.setItem(key, "1");
+          else
+            globalThis.localStorage?.removeItem(key);
+        } catch {}
+        return;
+      }
+      if (this.state.mode === "cyoa" && (event.key === "1" || event.key === "2" || event.key === "3" || event.key === "4")) {
+        const idx = Number(event.key) - 1;
+        const buttons = Array.from(this.choiceList.querySelectorAll("[data-vn-choice]:not(:disabled)"));
+        if (buttons[idx]) {
+          event.preventDefault();
+          buttons[idx].click();
+          return;
+        }
+      }
       if (event.key === "ArrowLeft") {
         event.preventDefault();
         this.previous();
@@ -50653,18 +50897,18 @@ class VnStage {
       this.advance();
     });
     this.choiceList.addEventListener("click", (event) => {
-      const button2 = event.target instanceof Element ? event.target.closest("[data-vn-choice]") : null;
-      if (!button2 || button2.disabled)
+      const button = event.target instanceof Element ? event.target.closest("[data-vn-choice]") : null;
+      if (!button || button.disabled)
         return;
-      const choice = this.state.choices.find((item) => item.id === button2.dataset.vnChoiceId);
+      const choice = this.state.choices.find((item) => item.id === button.dataset.vnChoiceId);
       if (choice)
         this.submitChoice(choice);
     });
     this.gameChoiceList.addEventListener("click", (event) => {
-      const button2 = event.target instanceof Element ? event.target.closest("[data-vn-game-choice]") : null;
-      if (!button2 || button2.disabled)
+      const button = event.target instanceof Element ? event.target.closest("[data-vn-game-choice]") : null;
+      if (!button || button.disabled)
         return;
-      const choice = this.gameChoices.find((item) => gameMoveKey(item) === button2.dataset.vnGameChoiceKey);
+      const choice = this.gameChoices.find((item) => gameMoveKey(item) === button.dataset.vnGameChoiceKey);
       if (choice)
         this.submitGameChoice(choice);
     });
@@ -50686,12 +50930,16 @@ class VnStage {
     if (this.destroyed)
       return;
     if (action.type === "set-draft") {
+      const prevCustomOpen = this.state.customReplyOpen;
       this.state = reduceVnStage(this.state, action);
       if (this.input.value !== this.state.draft)
         this.input.value = this.state.draft;
       const view = selectVnStageView(this.state);
       this.submitButton.disabled = view.isBusy || this.state.draft.trim().length === 0;
       this.syncSteeringChips(view.isBusy);
+      if (prevCustomOpen !== this.state.customReplyOpen) {
+        this.renderInteraction(view.showChoices, view.showStandardInput, view.isBusy);
+      }
       return;
     }
     const previousPhase = this.state.phase;
@@ -51010,7 +51258,7 @@ class VnStage {
       if (this.state.paragraphs === paragraphs && this.state.phase === "submitting") {
         this.pendingChoiceId = null;
         this.dispatch({ type: "submit-failed", error: errorMessage(error61) });
-        [...this.choiceList.querySelectorAll("[data-vn-choice]")].find((button2) => button2.dataset.vnChoiceId === choice.id)?.focus({ preventScroll: true });
+        [...this.choiceList.querySelectorAll("[data-vn-choice]")].find((button) => button.dataset.vnChoiceId === choice.id)?.focus({ preventScroll: true });
       }
     } finally {
       if (this.state.paragraphs === paragraphs && this.pendingChoiceId === choice.id)
@@ -51428,6 +51676,7 @@ class VnStage {
       this.dialogueLive.textContent = "";
     this.dialogueText.innerHTML = formatted;
     applyTextEffects(this.dialogueText);
+    this.typewriterAudio.setSpeaker(this.speaker.textContent);
     if (this.isAutoPlay && this.isTypewriterAudioMuted?.() || !this.typewriter.prepare(this.dialogueText)) {
       this.isTyping = false;
       this.updateContinueButton();
@@ -51858,15 +52107,15 @@ class VnStage {
         const row = document.createElement("span");
         row.setAttribute("data-vn-badge-actions", "");
         for (const item of actions) {
-          const button2 = document.createElement("button");
-          button2.type = "button";
-          button2.setAttribute("data-vn-badge-action", "");
-          button2.textContent = item.label;
-          button2.addEventListener("click", (e) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.setAttribute("data-vn-badge-action", "");
+          button.textContent = item.label;
+          button.addEventListener("click", (e) => {
             e.stopPropagation();
             item.action();
           });
-          row.appendChild(button2);
+          row.appendChild(button);
           if (item.note) {
             const note = document.createElement("span");
             note.setAttribute("data-vn-badge-note", "");
@@ -51932,14 +52181,14 @@ class VnStage {
         section.append(heading);
       }
       for (const choice of choices) {
-        const button2 = document.createElement("button");
-        button2.type = "button";
-        button2.setAttribute("data-vn-game-choice", "");
-        button2.dataset.vnGameChoiceId = choice.id;
-        button2.dataset.vnGameChoiceKey = gameMoveKey(choice);
-        button2.disabled = isBusy;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.setAttribute("data-vn-game-choice", "");
+        button.dataset.vnGameChoiceId = choice.id;
+        button.dataset.vnGameChoiceKey = gameMoveKey(choice);
+        button.disabled = isBusy;
         if (choice.detail)
-          button2.title = choice.detail;
+          button.title = choice.detail;
         const label = document.createElement("span");
         label.textContent = choice.label;
         if (choice.provider) {
@@ -51948,16 +52197,16 @@ class VnStage {
           provider.textContent = choice.provider;
           label.append(provider);
         }
-        button2.append(label);
+        button.append(label);
         if (choice.odds !== null) {
           const odds = document.createElement("span");
           odds.setAttribute("data-vn-game-odds", choice.odds >= 0.7 ? "good" : choice.odds >= 0.4 ? "fair" : "poor");
           odds.textContent = `${Math.round(choice.odds * 100)}%`;
-          button2.append(odds);
+          button.append(odds);
         }
         const row = document.createElement("div");
         row.dataset.vnGameMoveRow = "";
-        row.append(button2);
+        row.append(button);
         let detailPanel = null;
         if (choice.detail) {
           const info = document.createElement("button");
@@ -52012,7 +52261,7 @@ class VnStage {
     showChoices = showChoices || savingChoice;
     if (!selectVnStageView(this.state).acceptsInput)
       this.closeMoveDraft();
-    const showGame = (showChoices || showStandardInput) && (this.gameChoices.length > 0 || this.gameBusyTimedOut);
+    const showGame = (showChoices || showStandardInput) && this.gameChoices.length > 0 || this.gameBusyTimedOut;
     this.interaction.hidden = !showChoices && !showStandardInput;
     this.choiceList.hidden = !showChoices;
     this.gameChoiceList.hidden = !showGame;
@@ -52026,22 +52275,22 @@ class VnStage {
     if (showChoices) {
       this.choiceList.replaceChildren(...availableChoices(this.state).map((choice) => {
         const item = document.createElement("li");
-        const button2 = document.createElement("button");
-        button2.type = "button";
-        button2.setAttribute("data-vn-choice", "");
-        button2.dataset.vnChoiceId = choice.id;
-        button2.textContent = choice.label;
-        this.rpgHud.decorateChoiceButton(button2, choice);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.setAttribute("data-vn-choice", "");
+        button.dataset.vnChoiceId = choice.id;
+        button.textContent = choice.label;
+        this.rpgHud.decorateChoiceButton(button, choice);
         if (choice.disabled && !choice.lockedReason) {
           const reason = document.createElement("span");
           reason.dataset.vnChoiceLock = "";
           reason.textContent = "Requirements are unmet";
-          button2.append(reason);
+          button.append(reason);
         }
-        button2.disabled = Boolean(choice.disabled) || isBusy;
+        button.disabled = Boolean(choice.disabled) || isBusy;
         if (choice.disabled)
-          button2.setAttribute("aria-disabled", "true");
-        item.append(button2);
+          button.setAttribute("aria-disabled", "true");
+        item.append(button);
         return item;
       }));
     } else if (this.choiceList.childElementCount > 0) {
@@ -52055,9 +52304,9 @@ class VnStage {
     this.submitButton.disabled = isBusy || this.state.draft.trim().length === 0;
   }
   syncSteeringChips(isBusy = selectVnStageView(this.state).isBusy) {
-    for (const { chip, button: button2 } of this.steeringButtons) {
-      button2.disabled = isBusy;
-      button2.setAttribute("aria-pressed", String(hasSteeringNote(this.state.draft, chip.note)));
+    for (const { chip, button } of this.steeringButtons) {
+      button.disabled = isBusy;
+      button.setAttribute("aria-pressed", String(hasSteeringNote(this.state.draft, chip.note)));
     }
   }
 }
@@ -52197,7 +52446,9 @@ class AmbientSynth {
   ctx = null;
   masterGain = null;
   enclosureFilter = null;
+  indoorBus = null;
   duckGain = null;
+  noiseCache = new Map;
   bedNodes = [];
   bedTimers = [];
   activePreset = null;
@@ -52566,7 +52817,9 @@ class AmbientSynth {
     }
     this.masterGain = null;
     this.enclosureFilter = null;
+    this.indoorBus = null;
     this.duckGain = null;
+    this.noiseCache.clear();
   }
   ensureContext() {
     if (this.disposed)
@@ -52588,15 +52841,19 @@ class AmbientSynth {
       const filter = ctx.createBiquadFilter();
       filter.type = "lowpass";
       filter.frequency.value = this.indoor ? 650 : 18000;
+      const indoorBus = ctx.createGain();
+      indoorBus.gain.value = 1;
       const duck = ctx.createGain();
       duck.gain.value = this.duckFactor;
       const master = ctx.createGain();
       master.gain.value = 0;
       filter.connect(duck);
+      indoorBus.connect(duck);
       duck.connect(master);
       master.connect(ctx.destination);
       this.ctx = ctx;
       this.enclosureFilter = filter;
+      this.indoorBus = indoorBus;
       this.duckGain = duck;
       this.masterGain = master;
       return ctx;
@@ -52641,7 +52898,17 @@ class AmbientSynth {
     }
     this.bedNodes = [];
   }
+  getContext() {
+    return this.ensureContext();
+  }
+  canPlayInterval() {
+    return !this.disposed && Boolean(this.ctx && this.ctx.state === "running") && this.enabled && !this.userTrackActive;
+  }
   createNoiseBuffer(ctx, seconds, color) {
+    const cacheKey = `${ctx.sampleRate}:${color}:${seconds}`;
+    const cached2 = this.noiseCache.get(cacheKey);
+    if (cached2)
+      return cached2;
     const length = Math.max(1, Math.floor(ctx.sampleRate * seconds));
     const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -52658,6 +52925,7 @@ class AmbientSynth {
         data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.1848) * 0.14));
       }
     }
+    this.noiseCache.set(cacheKey, buffer);
     return buffer;
   }
   rebuildBed() {
@@ -52668,7 +52936,8 @@ class AmbientSynth {
     if (!ctx || !this.enclosureFilter)
       return;
     const preset = this.activePreset;
-    const out = this.enclosureFilter;
+    const isIndoorBed = preset === "candlelight_warmth" || preset === "embers" || preset === "room_tone" || preset === "tavern" || preset === "library" || preset === "cathedral" || preset === "spaceship" || preset === "coffee_shop" || preset === "clocktower" || preset === "vinyl_crackle" || preset === "neon_haze";
+    const out = isIndoorBed && this.indoorBus ? this.indoorBus : this.enclosureFilter;
     if (preset === "rain" || preset === "heavy_rain" || preset === "storm") {
       const noise2 = ctx.createBufferSource();
       noise2.buffer = this.createNoiseBuffer(ctx, 3, "pink");
@@ -52686,8 +52955,9 @@ class AmbientSynth {
       this.bedNodes.push(noise2, bp, gain2);
       if (preset === "storm") {
         const thunderTimer = setInterval(() => {
-          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive)
+          if (!this.canPlayInterval() || !this.ctx || !this.enclosureFilter)
             return;
+          const filter = this.enclosureFilter;
           const now = this.ctx.currentTime;
           const sub = this.ctx.createOscillator();
           const g = this.ctx.createGain();
@@ -52721,7 +52991,7 @@ class AmbientSynth {
       noise2.start();
       this.bedNodes.push(noise2, lp2, gain2);
       const crackleTimer = setInterval(() => {
-        if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive)
+        if (!this.canPlayInterval() || !this.ctx)
           return;
         if (Math.random() > 0.55)
           return;
@@ -52786,9 +53056,8 @@ class AmbientSynth {
         fifth.type = "sine";
         fifth.frequency.value = preset === "cathedral" ? baseFreq * 1.5 : baseFreq * 2;
         fg.gain.value = 0.09;
-        fifth.connect(lp2);
-        lp2.connect(fg);
-        fg.connect(out);
+        fifth.connect(fg);
+        fg.connect(lp2);
         fifth.start();
         this.bedNodes.push(fifth, fg);
       }
@@ -52811,7 +53080,7 @@ class AmbientSynth {
       if (preset === "library") {
         let tickToggle = false;
         const clockTimer = setInterval(() => {
-          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive)
+          if (!this.canPlayInterval() || !this.ctx)
             return;
           const now = this.ctx.currentTime;
           const osc = this.ctx.createOscillator();
@@ -52829,7 +53098,7 @@ class AmbientSynth {
         this.bedTimers.push(clockTimer);
       } else if (preset === "train") {
         const railTimer = setInterval(() => {
-          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive)
+          if (!this.canPlayInterval() || !this.ctx)
             return;
           const now = this.ctx.currentTime;
           for (const offset of [0, 0.16]) {
@@ -52850,7 +53119,7 @@ class AmbientSynth {
       } else if (preset === "wind_chimes") {
         const scale = [1046.5, 1174.66, 1318.51, 1567.98, 1760];
         const chimeTimer = setInterval(() => {
-          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive)
+          if (!this.canPlayInterval() || !this.ctx)
             return;
           if (Math.random() > 0.6)
             return;
@@ -52871,7 +53140,7 @@ class AmbientSynth {
         this.bedTimers.push(chimeTimer);
       } else if (preset === "crickets") {
         const cricketTimer = setInterval(() => {
-          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive)
+          if (!this.canPlayInterval() || !this.ctx)
             return;
           if (Math.random() > 0.65)
             return;
@@ -52911,7 +53180,7 @@ class AmbientSynth {
       if (preset === "clocktower") {
         let heavyTick = false;
         const tmr = setInterval(() => {
-          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive)
+          if (!this.canPlayInterval() || !this.ctx)
             return;
           const now = this.ctx.currentTime;
           const osc = this.ctx.createOscillator();
@@ -52929,7 +53198,7 @@ class AmbientSynth {
         this.bedTimers.push(tmr);
       } else if (preset === "dungeon_drips") {
         const tmr = setInterval(() => {
-          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive)
+          if (!this.canPlayInterval() || !this.ctx)
             return;
           if (Math.random() > 0.55)
             return;
@@ -52951,7 +53220,7 @@ class AmbientSynth {
         this.bedTimers.push(tmr);
       } else if (preset === "vinyl_crackle") {
         const tmr = setInterval(() => {
-          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive)
+          if (!this.canPlayInterval() || !this.ctx)
             return;
           if (Math.random() > 0.6)
             return;
@@ -52970,7 +53239,7 @@ class AmbientSynth {
         this.bedTimers.push(tmr);
       } else if (preset === "harbor") {
         const tmr = setInterval(() => {
-          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive)
+          if (!this.canPlayInterval() || !this.ctx)
             return;
           if (Math.random() > 0.45)
             return;
@@ -53311,6 +53580,7 @@ class AudioEngine {
       sfx.removeEventListener("error", cleanup);
     }
     this.activeSfx.clear();
+    this.ambientSynth.setUserTrackActive(false);
     this.ambientSynth.stop();
   }
   destroy() {
@@ -54465,8 +54735,8 @@ class PresentationRulesPanel {
     this.el("[data-refresh]").onclick = () => this.request({ action: "list" });
     this.el("[data-new]").onclick = () => this.begin();
     this.el("[data-test-scene]").onclick = () => this.runSceneSimulation();
-    this.root.querySelectorAll("[data-pack]").forEach((button2) => {
-      button2.onclick = () => this.applyStarterPack(button2.dataset.pack);
+    this.root.querySelectorAll("[data-pack]").forEach((button) => {
+      button.onclick = () => this.applyStarterPack(button.dataset.pack);
     });
     const form = this.el("form");
     const onFormChange = () => {
@@ -54659,8 +54929,8 @@ class PresentationRulesPanel {
   busy(value) {
     this.el("fieldset").disabled = value;
     this.el("[data-scope]").disabled = value;
-    for (const button2 of this.root.querySelectorAll("[data-list] button,[data-new],[data-refresh],[data-pack],[data-test-scene]")) {
-      button2.disabled = value;
+    for (const button of this.root.querySelectorAll("[data-list] button,[data-new],[data-refresh],[data-pack],[data-test-scene]")) {
+      button.disabled = value;
     }
   }
   receive(chat, requestId, raw) {
@@ -54766,12 +55036,12 @@ Refresh to verify saved state. Your draft is kept.`);
           row.append(confirmBtn);
         }]
       ]) {
-        const button2 = document.createElement("button");
-        button2.type = "button";
-        button2.textContent = label;
-        button2.disabled = Boolean(this.pending);
-        button2.onclick = action;
-        row.append(button2);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = label;
+        button.disabled = Boolean(this.pending);
+        button.onclick = action;
+        row.append(button);
       }
       card.append(title, description, row);
       list.append(card);
@@ -55333,12 +55603,12 @@ class CastArtPanel {
     fields2.dataset.castFieldSuggestions = "";
     fields2.innerHTML = "<summary>Choose individual fields</summary><p>These actions change only your unsaved draft. Save changes separately. Existing outfits and your default outfit are kept.</p><div data-cast-actions></div>";
     for (const [field, label] of [["appearance", "Use appearance only"], ["aliases", "Add suggested aliases"], ["outfits", "Add suggested outfits"]]) {
-      const button2 = document.createElement("button");
-      button2.type = "button";
-      button2.textContent = label;
-      button2.dataset.castSuggestionField = field;
-      button2.onclick = () => this.applyScanField(field);
-      fields2.querySelector("[data-cast-actions]").append(button2);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.dataset.castSuggestionField = field;
+      button.onclick = () => this.applyScanField(field);
+      fields2.querySelector("[data-cast-actions]").append(button);
     }
     this.el("[data-cast-scan-results]").append(fields2);
     const style = document.createElement("style");
@@ -55360,8 +55630,8 @@ class CastArtPanel {
     this.el("[data-cast-setup-new]").onclick = () => this.guardNavigation(() => this.withLibrary(() => this.startNew()));
     this.el("[data-cast-art-refresh]").onclick = () => this.request({ action: "list" });
     this.el("[data-cast-back]").onclick = () => this.navigate(this.page === "overview" || !this.session ? "roster" : "overview");
-    for (const button2 of this.host.querySelectorAll("[data-cast-go]"))
-      button2.onclick = () => this.navigate(button2.dataset.castGo);
+    for (const button of this.host.querySelectorAll("[data-cast-go]"))
+      button.onclick = () => this.navigate(button.dataset.castGo);
     this.el("[data-cast-full-appearance]").onclick = () => {
       const guidance2 = this.el("[data-cast-guidance]");
       guidance2.toggleAttribute("data-expanded");
@@ -55740,18 +56010,18 @@ class CastArtPanel {
     const list = this.el("[data-cast-outfit-list]");
     list.replaceChildren();
     for (const outfit of this.session?.setup.outfits ?? []) {
-      const button2 = document.createElement("button");
-      button2.type = "button";
-      button2.dataset.castOutfitRow = "";
-      button2.textContent = `${outfit.name || "Unnamed outfit"}${outfit.id === this.session?.setup.defaultOutfitId ? " · Default" : ""} ›`;
-      button2.setAttribute("aria-label", `Edit ${outfit.name || "unnamed outfit"}`);
-      button2.onclick = () => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.castOutfitRow = "";
+      button.textContent = `${outfit.name || "Unnamed outfit"}${outfit.id === this.session?.setup.defaultOutfitId ? " · Default" : ""} ›`;
+      button.setAttribute("aria-label", `Edit ${outfit.name || "unnamed outfit"}`);
+      button.onclick = () => {
         this.readDraft();
         if (this.session)
           this.session.outfit = outfit.id;
         this.renderOutfitFields();
       };
-      list.append(button2);
+      list.append(button);
     }
     if (!list.childElementCount)
       list.textContent = "No named outfits yet. Base appearance stays separate from clothing.";
@@ -56036,9 +56306,9 @@ class CastArtPanel {
     const grid = this.el("[data-cast-art-gallery-grid]");
     grid.replaceChildren();
     for (const item of page.images) {
-      const button2 = document.createElement("button");
-      button2.type = "button";
-      button2.setAttribute("aria-label", `Use ${item.name || "gallery image"}`);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute("aria-label", `Use ${item.name || "gallery image"}`);
       const image = document.createElement("img");
       image.src = item.url;
       image.alt = "";
@@ -56046,8 +56316,8 @@ class CastArtPanel {
       image.onerror = () => image.hidden = true;
       const name2 = document.createElement("span");
       name2.textContent = item.name || "Gallery image";
-      button2.append(image, name2);
-      button2.onclick = () => {
+      button.append(image, name2);
+      button.onclick = () => {
         if (target.chatId !== this.chat() || target.characterId !== this.session?.key || target.snapshot !== this.snapshot() || (target.variantId ? target.variantId !== this.variantId : (target.outfitId ?? "") !== (this.session?.portrait ?? ""))) {
           this.status("Story, character or draft changed. Choose gallery artwork again.");
           return;
@@ -56055,7 +56325,7 @@ class CastArtPanel {
         this.request(target.variantId ? { action: "supply", characterId: target.characterId, variantId: target.variantId, imageId: item.id } : { action: "setup_supply", characterId: target.characterId, ...target.outfitId ? { outfitId: target.outfitId } : {}, imageId: item.id });
         this.closeGallery();
       };
-      grid.append(button2);
+      grid.append(button);
     }
     this.el("[data-cast-art-gallery-panel]").hidden = false;
     this.el("[data-cast-art-gallery-prev]").disabled = page.offset === 0;
@@ -56169,9 +56439,9 @@ ${candidate.setup.outfits.map((o) => `${o.name}: ${o.description}`).join(`
       this.el(selector).disabled = !candidate;
     const name2 = this.session?.name.trim(), record2 = this.record();
     const same = !!candidate && (!name2 || characterAppearanceKey(name2) === characterAppearanceKey(candidate.name) || !!(record2 && this.candidateMatches(record2, candidate)));
-    for (const button2 of this.host.querySelectorAll("[data-cast-suggestion-field]")) {
-      const field = button2.dataset.castSuggestionField;
-      button2.disabled = !same || !candidate || (field === "appearance" ? !candidate.setup.appearance.trim() : field === "aliases" ? !candidate.setup.aliases.length : !candidate.setup.outfits.length);
+    for (const button of this.host.querySelectorAll("[data-cast-suggestion-field]")) {
+      const field = button.dataset.castSuggestionField;
+      button.disabled = !same || !candidate || (field === "appearance" ? !candidate.setup.appearance.trim() : field === "aliases" ? !candidate.setup.aliases.length : !candidate.setup.outfits.length);
     }
   }
   openScannedCharacter() {
@@ -56386,16 +56656,16 @@ class LocationArtPanel {
     const search = this.el("[data-place-search]").value.trim().toLocaleLowerCase(), list = this.el("[data-place-list]");
     list.replaceChildren();
     for (const record2 of this.library.locations.filter((r) => r.name.toLocaleLowerCase().includes(search))) {
-      const button2 = document.createElement("button");
-      button2.type = "button";
-      button2.dataset.placeRow = "";
-      button2.setAttribute("aria-label", `Open ${record2.name}`);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.placeRow = "";
+      button.setAttribute("aria-label", `Open ${record2.name}`);
       const name2 = document.createElement("strong");
       name2.textContent = record2.name;
       const summary = document.createElement("small");
       summary.textContent = `${record2.variants.length} saved variants${record2.preferredVariantId ? " · Preference saved" : ""} ›`;
-      button2.append(name2, summary);
-      button2.onclick = () => {
+      button.append(name2, summary);
+      button.onclick = () => {
         this.selected = record2.entityId;
         this.detail = true;
         this.cancelConfirm();
@@ -56403,7 +56673,7 @@ class LocationArtPanel {
         this.renderVariants();
         this.renderList();
       };
-      list.append(button2);
+      list.append(button);
     }
     list.hidden = this.detail;
     this.el("[data-place-search]").closest("label").hidden = this.detail;
@@ -58352,7 +58622,7 @@ class VisualNovelSettingsPanel {
               <svg class="settings-orbit" viewBox="0 0 180 124" aria-hidden="true"><circle cx="111" cy="76" r="67"/><circle cx="111" cy="76" r="47"/><circle cx="111" cy="76" r="26"/><path d="M30 75L177 75M110 0V121"/><circle class="settings-orbit-point" cx="159" cy="51" r="3"/></svg>
               <h1 class="page-title">Make it yours.</h1>
               <p class="page-sub">Personalize the reading experience while keeping the scene in focus.</p>
-              <div class="settings-intro-foot"><span data-aperture-theme-status>LIGHT MODE / ACTIVE</span><span>THE WORLD IS YOURS TO FRAME ✦</span></div>
+              <div class="settings-intro-foot"><span>THEMES ACTIVE</span><span>THE WORLD IS YOURS TO FRAME ✦</span></div>
             </div>
             <label data-check><input type="checkbox" name="enabled"><span>Enable Lumiglyphics<small>All chats</small></span></label>
             <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;margin:12px 0 16px;background:var(--set-field,rgba(255,255,255,0.05));border:1px solid var(--set-border,rgba(255,255,255,0.12));border-radius:10px;">
@@ -58666,7 +58936,7 @@ class VisualNovelSettingsPanel {
               </section>
             </section>
           `)}
-          ${pane("characters", `<p>Use Character Folio for character DNA and wardrobe, and World Lens for places, items, and documents. Use this page for saved portrait assignments, variant preferences, and location artwork management.</p><div data-character-tabs><button type="button" data-entity-tab="cast" aria-pressed="true">Characters</button><button type="button" data-entity-tab="places" aria-pressed="false">Places</button></div><div data-cast-mount ${find("Saved cast & location artwork", "characters places cast appearance outfits portrait gallery scan context voice")}></div><div data-places-mount hidden></div>`)}
+          ${pane("characters", `<p><strong>Character Folio</strong> is the primary home for characters, DNA, wardrobe, and relationships; <strong>World Lens</strong> is the primary home for places, items, and documents.</p><div data-actions style="margin-bottom:10px;"><button type="button" data-open-folio>Open Character Folio</button><button type="button" data-open-world-lens>Open World Lens</button></div><div data-character-tabs><button type="button" data-entity-tab="cast" aria-pressed="true">Characters</button><button type="button" data-entity-tab="places" aria-pressed="false">Places</button></div><div data-cast-mount ${find("Saved cast & location artwork", "characters places cast appearance outfits portrait gallery scan context voice")}></div><div data-places-mount hidden></div>`)}
           ${pane("sound", `
             <section data-workspace-page="audio"><div data-page-links>${this.pageLink("speech")}${this.pageLink("music")}</div></section>
             ${group("Typewriter sound effects", `
@@ -58733,6 +59003,14 @@ class VisualNovelSettingsPanel {
               <label data-field>
                 <span>Sidecar model override (optional)</span>
                 <input name="sidecarModel" type="text" placeholder="Leave blank to use connection default">
+              </label>
+              <label data-field ${find("Sidecar execution mode", "sidecar multi pass unified curator specialist")}>
+                <span>Sidecar execution mode</span>
+                <select name="sidecarExecutionMode">
+                  <option value="unified">Unified curator (1 call per turn)</option>
+                  <option value="multi-pass">Multi-pass specialists (3 focused calls)</option>
+                </select>
+                <small>Multi-pass splits Lore/Documents, Mind Ledger/Threads/Wardrobe, and Speech/Text Effects into dedicated specialist prompts.</small>
               </label>
               <details data-sidecar-collection>
                 <summary>Background collection profile</summary>
@@ -59054,14 +59332,14 @@ class VisualNovelSettingsPanel {
     const previewDetails = this.root.querySelector("[data-appearance-preview]");
     if (previewDetails)
       previewDetails.ontoggle = () => this.restartSample();
-    for (const button2 of this.root.querySelectorAll("[data-entity-tab]"))
-      button2.onclick = () => {
+    for (const button of this.root.querySelectorAll("[data-entity-tab]"))
+      button.onclick = () => {
         const apply = () => {
-          const places = button2.dataset.entityTab === "places";
+          const places = button.dataset.entityTab === "places";
           this.root.querySelector("[data-cast-mount]").hidden = places;
           this.root.querySelector("[data-places-mount]").hidden = !places;
           for (const tab of this.root.querySelectorAll("[data-entity-tab]"))
-            tab.setAttribute("aria-pressed", String(tab === button2));
+            tab.setAttribute("aria-pressed", String(tab === button));
           if (places)
             this.locationArtPanel.ensureLoaded();
           else
@@ -59186,25 +59464,25 @@ class VisualNovelSettingsPanel {
         results.replaceChildren(empty);
       } else {
         results.replaceChildren(...matches.map((match) => {
-          const button2 = document.createElement("button");
-          button2.type = "button";
-          button2.dataset.searchResult = match.id;
-          button2.dataset.section = match.section;
+          const button = document.createElement("button");
+          button.type = "button";
+          button.dataset.searchResult = match.id;
+          button.dataset.section = match.section;
           const label = document.createElement("span");
           label.textContent = match.label;
           const where = document.createElement("span");
           where.textContent = SETTINGS_SECTIONS.find((section) => section.id === match.section)?.label ?? "Audio";
-          button2.append(label, where);
+          button.append(label, where);
           const target = this.searchTargets.get(match.id);
           const pane2 = target?.closest("[data-pane]");
           const hiddenAncestor = target?.parentElement?.closest("[hidden]");
           if (hiddenAncestor && hiddenAncestor !== pane2) {
             const note = document.createElement("small");
             note.textContent = "Not shown with your current choices";
-            button2.append(note);
+            button.append(note);
           }
-          button2.addEventListener("click", () => jump(match.id));
-          return button2;
+          button.addEventListener("click", () => jump(match.id));
+          return button;
         }));
       }
       results.hidden = false;
@@ -59298,20 +59576,20 @@ class VisualNovelSettingsPanel {
       return item;
     }));
   }
-  async copyText(text, button2) {
+  async copyText(text, button) {
     const fallback = this.root.querySelector("[data-copy-fallback]");
-    const original = button2.dataset.label ?? button2.textContent ?? "";
-    button2.dataset.label = original;
+    const original = button.dataset.label ?? button.textContent ?? "";
+    button.dataset.label = original;
     try {
       if (!navigator.clipboard?.writeText)
         throw new Error("Clipboard unavailable");
       await navigator.clipboard.writeText(text);
       fallback.hidden = true;
-      button2.textContent = "Copied";
+      button.textContent = "Copied";
       if (this.copyTimer)
         clearTimeout(this.copyTimer);
       this.copyTimer = setTimeout(() => {
-        button2.textContent = original;
+        button.textContent = original;
       }, 1500);
     } catch {
       const area = fallback.querySelector("textarea");
@@ -59465,11 +59743,11 @@ class VisualNovelSettingsPanel {
         this.applyAdvanced();
       }
     });
-    for (const button2 of this.root.querySelectorAll("[data-open-preview]")) {
-      button2.addEventListener("click", () => this.options.onOpenPreview());
+    for (const button of this.root.querySelectorAll("[data-open-preview]")) {
+      button.addEventListener("click", () => this.options.onOpenPreview());
     }
-    for (const button2 of this.root.querySelectorAll("[data-refresh-connections]")) {
-      button2.addEventListener("click", () => {
+    for (const button of this.root.querySelectorAll("[data-refresh-connections]")) {
+      button.addEventListener("click", () => {
         for (const kind of ["planner", "image"]) {
           this.setConnectionCatalog(kind, { status: "loading", options: this.connectionStates[kind].options });
         }
@@ -59482,8 +59760,8 @@ class VisualNovelSettingsPanel {
       this.root.querySelector("[data-setup]")?.scrollIntoView({ block: "start" });
     });
     this.root.querySelector("[data-sample-replay]")?.addEventListener("click", () => this.restartSample());
-    for (const button2 of this.root.querySelectorAll("[data-scan-audio]")) {
-      button2.addEventListener("click", async () => {
+    for (const button of this.root.querySelectorAll("[data-scan-audio]")) {
+      button.addEventListener("click", async () => {
         const dir = this.control("audioDirectory").value.trim();
         this.setAudioStatus("Checking the music folder…");
         try {
@@ -59495,10 +59773,10 @@ class VisualNovelSettingsPanel {
         }
       });
     }
-    for (const button2 of this.root.querySelectorAll("[data-import-audio]")) {
+    for (const button of this.root.querySelectorAll("[data-import-audio]")) {
       if (!this.options.onImportAudio)
-        button2.disabled = true;
-      button2.addEventListener("click", () => {
+        button.disabled = true;
+      button.addEventListener("click", () => {
         if (!this.options.onImportAudio)
           return;
         const picker = document.createElement("input");
@@ -59512,6 +59790,16 @@ class VisualNovelSettingsPanel {
           this.options.onImportAudio?.(files);
         });
         picker.click();
+      });
+    }
+    for (const btn of this.root.querySelectorAll("[data-open-folio]")) {
+      btn.addEventListener("click", () => {
+        this.host.dispatchEvent(new CustomEvent("lumiglyphics:open-folio", { bubbles: true, composed: true }));
+      });
+    }
+    for (const btn of this.root.querySelectorAll("[data-open-world-lens]")) {
+      btn.addEventListener("click", () => {
+        this.host.dispatchEvent(new CustomEvent("lumiglyphics:open-world-lens", { bubbles: true, composed: true }));
       });
     }
     for (const cleanupLoreBtn of this.root.querySelectorAll("[data-cleanup-lore], [data-cleanup-lore-home]")) {
@@ -60021,6 +60309,8 @@ class VisualNovelSettingsPanel {
         return { sidecarConnectionId: target.value.trim() || null };
       case "sidecarModel":
         return { sidecarModel: target.value.trim() };
+      case "sidecarExecutionMode":
+        return { sidecarExecutionMode: target.value === "multi-pass" ? "multi-pass" : "unified" };
       case "sidecarUseForAutofill":
         return { sidecarUseForAutofill: checked };
       case "imageConnectionId":
@@ -60613,6 +60903,7 @@ More invalid rows follow.` : ""}` : result.rules.length ? `${result.rules.length
   syncEveryday(config2) {
     const collection = config2.sidecarCollection;
     this.control("sidecarCollection").value = collection.profile;
+    this.control("sidecarExecutionMode").value = config2.sidecarExecutionMode ?? "unified";
     this.root.querySelector("[data-sidecar-channels]").hidden = collection.profile !== "custom";
     for (const input2 of this.root.querySelectorAll('input[name="sidecar-channel"]')) {
       input2.checked = collection.selected.some((output2) => input2.value === output2);
@@ -61345,7 +61636,7 @@ class SceneScrubber {
   ensureStructure() {
     if (this.element.querySelector("[data-scene-history-details]"))
       return;
-    this.element.innerHTML = `<details data-scene-history-details style="margin-bottom:12px;border:1px solid rgba(134,219,178,.18);border-radius:10px;padding:8px 12px;background:rgba(0,0,0,.15)">
+    this.element.innerHTML = `<details data-scene-history-details open style="margin-bottom:12px;border:1px solid rgba(134,219,178,.18);border-radius:10px;padding:8px 12px;background:rgba(0,0,0,.15)">
     <summary style="font-weight:700;font-size:13px;cursor:pointer;color:var(--vn-shell-accent,#86dbb2);display:flex;align-items:center;justify-content:space-between;min-height:44px">
       <span>Scene Navigation &amp; Markers</span>
       <small data-scene-summary-tag style="opacity:0.75;font-weight:500;font-size:11px"></small>
@@ -61399,13 +61690,13 @@ class SceneScrubber {
     const events = model?.events ?? [];
     this.page = Math.min(this.page, Math.max(0, Math.ceil(events.length / 25) - 1));
     for (const event of events.slice(this.page * 25, (this.page + 1) * 25)) {
-      const button2 = document.createElement("button");
-      button2.type = "button";
-      button2.dataset.sceneEvent = event.kind;
-      button2.textContent = `${event.paragraphIndex + 1} · ${event.label}`;
-      button2.style.cssText = "display:block;text-align:left;min-height:44px;min-width:44px;width:100%;margin:4px 0;padding:8px 12px;font-size:12px;border-radius:6px;white-space:normal;overflow-wrap:anywhere";
-      button2.onclick = () => read(event.key, event.paragraphIndex);
-      eventsContainer.append(button2);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.sceneEvent = event.kind;
+      button.textContent = `${event.paragraphIndex + 1} · ${event.label}`;
+      button.style.cssText = "display:block;text-align:left;min-height:44px;min-width:44px;width:100%;margin:4px 0;padding:8px 12px;font-size:12px;border-radius:6px;white-space:normal;overflow-wrap:anywhere";
+      button.onclick = () => read(event.key, event.paragraphIndex);
+      eventsContainer.append(button);
     }
     if (!events.length) {
       const empty = document.createElement("p");
@@ -61450,443 +61741,6 @@ class SceneScrubber {
 function turnHistoryKey(turn) {
   const parsed = TurnKeySchema.safeParse({ chatId: turn.chatId, assistantMessageId: turn.messageId, swipeId: turn.swipeId, sourceFingerprint: turn.sourceFingerprint, revision: turn.revision });
   return parsed.success ? parsed.data : null;
-}
-
-// src/shared/relationship-observations.ts
-function relationshipObservations(turn, index, enabled) {
-  if (!enabled)
-    return [];
-  const key = turnHistoryKey(turn);
-  if (!key || !Number.isInteger(index) || index < 0 || index >= turn.paragraphs.length)
-    return [];
-  const observations = [], seen = new Set;
-  const add = (item) => {
-    const token = JSON.stringify([item.key, item.paragraphIndex, item.subject, item.statement]);
-    if (!seen.has(token) && observations.length < 64) {
-      seen.add(token);
-      observations.push(item);
-    }
-  };
-  const projection = parseReaderPresentation(turn.presentation, key, turn.paragraphs.length), snapshot = projection ? selectPresentationSnapshot(projection, projection.version === 2 ? Math.min(index, projection.availableThrough) : index) : undefined;
-  for (const entity of snapshot?.entities ?? []) {
-    if (entity.kind !== "npc")
-      continue;
-    for (const fact of entity.facts) {
-      if (fact.field !== "relationships" || fact.visibility !== "observed" || fact.source.provider !== "story" || !fact.revealedAt || fact.revealedAt.paragraphIndex > index)
-        continue;
-      const paragraph = turn.paragraphs[fact.revealedAt.paragraphIndex];
-      if (!paragraph || paragraph.length > 12000)
-        continue;
-      const visible = stripTextEffectTags(paragraph);
-      const sentence = (visible.match(/[^.!?。！？\n]+[.!?。！？]?/gu) ?? []).map((text) => text.trim()).find((text) => text.length <= 1200 && text.includes(entity.name) && text.includes(fact.value));
-      if (!sentence)
-        continue;
-      add({ key: { ...key }, paragraphIndex: fact.revealedAt.paragraphIndex, subject: entity.name, statement: sentence, provenance: "story" });
-    }
-  }
-  const history = referenceHistoryFor(turn.referenceHistory, key);
-  for (const entry of history?.entries ?? []) {
-    const reference = entry.reference;
-    if (reference.kind !== "npc" || reference.field !== "relationships" || !reference.evidence.includes(reference.name) || !reference.evidence.includes(reference.value))
-      continue;
-    add({ key: { ...entry.sourceKey }, paragraphIndex: reference.paragraphIndex, subject: reference.name, statement: reference.evidence, provenance: "earlier-story", replyNumber: entry.replyNumber });
-  }
-  return observations;
-}
-
-// src/frontend/stage/relationship-tracker.ts
-class RelationshipTracker {
-  seek;
-  element = document.createElement("div");
-  observations = [];
-  presence = [];
-  page = 0;
-  presencePage = 0;
-  token = "";
-  constructor(seek) {
-    this.seek = seek;
-    this.element.dataset.relationshipTracker = "";
-    this.element.hidden = true;
-    this.element.setAttribute("aria-label", "Relationship and presence history");
-  }
-  disable() {
-    this.observations = [];
-    this.presence = [];
-    this.token = "";
-    this.page = 0;
-    this.presencePage = 0;
-    this.element.replaceChildren();
-    this.element.hidden = true;
-  }
-  setContext(turn, index, enabled, events) {
-    if (!enabled || !turn) {
-      this.disable();
-      return;
-    }
-    const key = turnHistoryKey(turn), token = JSON.stringify([key, index]);
-    if (this.token !== token) {
-      this.page = 0;
-      this.presencePage = 0;
-    }
-    this.token = token;
-    this.observations = relationshipObservations(turn, index, true);
-    this.presence = events.filter((event) => event.paragraphIndex <= index);
-    this.element.hidden = false;
-    this.render();
-  }
-  render() {
-    this.element.innerHTML = `<details data-relationship-details style="margin-bottom:12px;border:1px solid rgba(134,219,178,.18);border-radius:10px;padding:8px 12px;background:rgba(0,0,0,.15)">
-    <summary style="font-weight:700;font-size:13px;cursor:pointer;color:var(--vn-shell-accent,#86dbb2);display:flex;align-items:center;justify-content:space-between">
-      <span>Observed Relationships &amp; Notes</span>
-      <small style="opacity:0.75;font-weight:500;font-size:11px">${this.observations.length} observed</small>
-    </summary>
-    <div style="margin-top:10px">
-      <p style="font-size:11px;opacity:0.75;margin:2px 0 8px">Exact observed story quotes from visible passages.</p>
-      <div data-relationship-statements></div>
-      <nav data-rel-pages aria-label="Relationship statement pages"></nav>
-      <details data-presence-history style="margin-top:8px;border-top:1px solid rgba(255,255,255,0.08);padding-top:6px">
-        <summary style="font-size:12px;cursor:pointer;opacity:0.85">Presence &amp; location log (${this.presence.length})</summary>
-        <div data-presence-events style="margin-top:6px"></div>
-        <nav data-presence-pages aria-label="Presence history pages"></nav>
-      </details>
-    </div>
-  </details>`;
-    const quotes = this.element.querySelector("[data-relationship-statements]");
-    for (const observation of this.observations.slice(this.page * 10, (this.page + 1) * 10)) {
-      const row = document.createElement("article");
-      row.dataset.relationshipScope = observation.provenance;
-      row.style.cssText = "padding:8px 10px;margin:6px 0;background:rgba(0,0,0,0.2);border-radius:8px;border-left:3px solid var(--vn-shell-accent,#86dbb2)";
-      const title = document.createElement("strong");
-      title.textContent = observation.subject;
-      title.style.cssText = "font-size:12px;color:var(--vn-shell-accent,#86dbb2)";
-      const quote = document.createElement("blockquote");
-      quote.textContent = observation.statement;
-      quote.style.cssText = "margin:4px 0;font-size:13px;font-style:italic;white-space:pre-wrap;overflow-wrap:anywhere";
-      const source = document.createElement("small");
-      source.style.cssText = "display:block;opacity:0.7;font-size:11px";
-      source.textContent = `${observation.provenance === "story" ? "Current turn" : `Earlier reply ${observation.replyNumber}`} · ${historySourceLabel(observation.key)} · Passage ${observation.paragraphIndex + 1}`;
-      row.append(title, quote, source);
-      if (observation.provenance === "story") {
-        const read = document.createElement("button");
-        read.type = "button";
-        read.textContent = "Read passage";
-        read.style.cssText = "margin-top:4px;min-height:44px;min-width:44px;padding:6px 12px;font-size:11px;border-radius:6px";
-        read.onclick = () => this.seek(observation.key, observation.paragraphIndex);
-        row.append(read);
-      }
-      quotes.append(row);
-    }
-    if (!this.observations.length) {
-      const empty = document.createElement("p");
-      empty.dataset.relationshipUnknown = "";
-      empty.style.cssText = "font-size:12px;opacity:0.7;margin:4px 0";
-      empty.textContent = "No explicit relationship statements observed at this passage.";
-      quotes.append(empty);
-    }
-    const list = this.element.querySelector("[data-presence-events]");
-    for (const event of this.presence.slice(this.presencePage * 20, (this.presencePage + 1) * 20)) {
-      const p = document.createElement("p");
-      p.style.cssText = "font-size:11px;margin:3px 0;opacity:0.8";
-      p.textContent = `Passage ${event.paragraphIndex + 1} · ${event.label}`;
-      list.append(p);
-    }
-    if (!this.presence.length) {
-      list.textContent = "No presence events recorded.";
-    }
-    const pages = (selector, total, size, index, change) => {
-      const host = this.element.querySelector(selector);
-      if (total <= size) {
-        host.hidden = true;
-        return;
-      }
-      host.hidden = false;
-      const prev = document.createElement("button"), next = document.createElement("button"), label = document.createElement("small");
-      prev.type = next.type = "button";
-      prev.textContent = "Previous";
-      next.textContent = "Next";
-      prev.style.cssText = next.style.cssText = "min-height:44px;min-width:44px;padding:6px 12px;font-size:11px;border-radius:6px";
-      prev.disabled = index === 0;
-      next.disabled = (index + 1) * size >= total;
-      label.textContent = `Page ${index + 1} of ${Math.max(1, Math.ceil(total / size))}`;
-      label.style.fontSize = "11px";
-      const move = (page, forward) => {
-        change(page);
-        const buttons = this.element.querySelectorAll(`${selector} button`), preferred = buttons[forward ? 1 : 0];
-        (preferred?.disabled ? buttons[forward ? 0 : 1] : preferred)?.focus();
-      };
-      prev.onclick = () => move(index - 1, false);
-      next.onclick = () => move(index + 1, true);
-      host.append(prev, label, next);
-      host.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px";
-    };
-    pages("[data-rel-pages]", this.observations.length, 10, this.page, (page) => {
-      this.page = page;
-      this.render();
-    });
-    pages("[data-presence-pages]", this.presence.length, 20, this.presencePage, (page) => {
-      this.presencePage = page;
-      this.render();
-      this.element.querySelector("[data-presence-history]").open = true;
-    });
-  }
-  destroy() {
-    this.disable();
-    this.element.remove();
-  }
-}
-
-// src/shared/branch-chronicle.ts
-var id6 = exports_external.string().min(1).max(256);
-var ChronicleBookmarkSchema = exports_external.object({
-  id: id6,
-  position: ReadingPositionSchema,
-  replyNumber: exports_external.number().int().positive(),
-  swipeTimestamp: exports_external.number().int().nonnegative().optional()
-}).strict();
-var ChronicleDocumentSchema = exports_external.object({
-  version: exports_external.literal(1),
-  bookmarks: exports_external.array(ChronicleBookmarkSchema).max(100)
-}).strict();
-var scope = { type: exports_external.literal("vn_branch_chronicle"), chatId: id6, requestId: id6 };
-var BranchChronicleRequestSchema = exports_external.discriminatedUnion("action", [
-  exports_external.object({ ...scope, action: exports_external.literal("list") }).strict(),
-  exports_external.object({ ...scope, action: exports_external.literal("bookmark"), position: ReadingPositionSchema }).strict(),
-  exports_external.object({ ...scope, action: exports_external.literal("remove"), bookmarkId: id6 }).strict(),
-  exports_external.object({ ...scope, action: exports_external.literal("compare"), firstId: id6, secondId: id6 }).strict()
-]);
-var ChronicleSideSchema = exports_external.discriminatedUnion("status", [
-  exports_external.object({ status: exports_external.literal("missing") }).strict(),
-  exports_external.object({ status: exports_external.literal("changed") }).strict(),
-  exports_external.object({
-    status: exports_external.literal("ready"),
-    passage: exports_external.string().max(4000),
-    facts: exports_external.array(exports_external.string().max(1000)).max(256),
-    completeFacts: exports_external.boolean(),
-    choices: exports_external.array(exports_external.object({ label: exports_external.string().max(512), locked: exports_external.boolean() }).strict()).max(32),
-    pictures: exports_external.array(exports_external.object({
-      passage: exports_external.number().int().positive(),
-      provider: exports_external.string().max(256),
-      imageId: id6
-    }).strict()).max(128),
-    morePictures: exports_external.boolean()
-  }).strict()
-]);
-var BranchChronicleResultSchema = exports_external.object({
-  bookmarks: ChronicleDocumentSchema.shape.bookmarks,
-  comparison: exports_external.tuple([ChronicleSideSchema, ChronicleSideSchema]).optional()
-}).strict();
-
-// src/frontend/image-library/branch-chronicle.ts
-function bookmarkLabel(bookmark) {
-  const { key, paragraphIndex } = bookmark.position;
-  return `Reply ${bookmark.replyNumber} · Version ${Number(key.swipeId ?? 0) + 1} · Passage ${paragraphIndex + 1}`;
-}
-
-class BranchChronicle {
-  send;
-  currentPosition;
-  seek;
-  element = document.createElement("details");
-  chatId = null;
-  bookmarks = [];
-  pending = null;
-  first;
-  second;
-  save;
-  compare;
-  remove;
-  refresh;
-  status;
-  results;
-  constructor(send, currentPosition, seek) {
-    this.send = send;
-    this.currentPosition = currentPosition;
-    this.seek = seek;
-    this.element.dataset.branchChronicle = "";
-    this.element.hidden = true;
-    this.element.innerHTML = `<summary>Branch Chronicle</summary>
-      <p class="note">Bookmark the current passage to compare two saved replies.</p>
-      <button type="button" data-chronicle-save>Bookmark current passage</button>
-      <div data-chronicle-pair>
-        <label>First bookmark<select data-chronicle-first></select></label>
-        <label>Second bookmark<select data-chronicle-second></select></label>
-      </div>
-      <div data-chronicle-actions>
-        <button type="button" data-chronicle-compare>Compare bookmarks</button>
-        <button type="button" data-chronicle-remove>Remove first bookmark</button>
-        <button type="button" data-chronicle-refresh hidden>Retry loading bookmarks</button>
-      </div>
-      <p role="status"></p>
-      <div data-chronicle-pair data-chronicle-results></div>`;
-    this.first = this.element.querySelector("[data-chronicle-first]");
-    this.second = this.element.querySelector("[data-chronicle-second]");
-    this.save = this.element.querySelector("[data-chronicle-save]");
-    this.compare = this.element.querySelector("[data-chronicle-compare]");
-    this.remove = this.element.querySelector("[data-chronicle-remove]");
-    this.refresh = this.element.querySelector("[data-chronicle-refresh]");
-    this.status = this.element.querySelector("[role=status]");
-    this.results = this.element.querySelector("[data-chronicle-results]");
-    this.element.ontoggle = () => {
-      if (this.element.open && this.chatId)
-        this.request({ action: "list" }, "Loading bookmarks…");
-      else
-        this.cancel();
-    };
-    this.save.onclick = () => {
-      const position = this.currentPosition();
-      if (position)
-        this.request({ action: "bookmark", position }, "Saving bookmark…");
-    };
-    this.compare.onclick = () => this.request({
-      action: "compare",
-      firstId: this.first.value,
-      secondId: this.second.value
-    }, "Comparing passages…");
-    this.remove.onclick = () => this.request({ action: "remove", bookmarkId: this.first.value }, "Removing bookmark…");
-    this.refresh.onclick = () => this.request({ action: "list" }, "Loading bookmarks…");
-    this.first.onchange = this.second.onchange = () => {
-      this.results.replaceChildren();
-      this.status.textContent = "";
-      this.syncControls();
-    };
-  }
-  setScope(chatId) {
-    if (this.chatId === chatId) {
-      this.syncControls();
-      return;
-    }
-    this.cancel();
-    this.chatId = chatId;
-    this.bookmarks = [];
-    this.element.open = false;
-    this.element.hidden = chatId === null;
-    this.results.replaceChildren();
-    this.status.textContent = "";
-    this.updateOptions();
-  }
-  cancel() {
-    if (this.pending)
-      clearTimeout(this.pending.timer);
-    this.pending = null;
-  }
-  request(action, status) {
-    const chatId = this.chatId;
-    if (!chatId || !this.element.open || this.pending)
-      return;
-    const id7 = createUiId();
-    this.status.textContent = status;
-    this.results.replaceChildren();
-    this.refresh.hidden = true;
-    this.pending = { id: id7, timer: setTimeout(() => this.error(chatId, id7, "The request timed out. Try again."), 15000) };
-    this.syncControls();
-    try {
-      this.send({ ...action, type: "vn_branch_chronicle", chatId, requestId: id7 });
-    } catch {
-      this.error(chatId, id7, "The request could not be sent.");
-    }
-  }
-  owns(chatId, requestId) {
-    return this.element.open && this.chatId === chatId && Boolean(this.pending && this.pending.id === requestId);
-  }
-  error(chatId, requestId, message) {
-    if (!this.owns(chatId, requestId))
-      return;
-    this.cancel();
-    this.status.textContent = message;
-    this.refresh.hidden = false;
-    this.syncControls();
-  }
-  receive(chatId, requestId, input2) {
-    if (!this.owns(chatId, requestId))
-      return;
-    const parsed = BranchChronicleResultSchema.safeParse(input2);
-    if (!parsed.success || parsed.data.bookmarks.some((bookmark) => bookmark.position.key.chatId !== chatId)) {
-      this.error(chatId, requestId, "The bookmark response could not be read.");
-      return;
-    }
-    this.cancel();
-    this.bookmarks = parsed.data.bookmarks;
-    this.updateOptions();
-    const comparison = parsed.data.comparison;
-    if (comparison)
-      this.renderComparison(comparison);
-    else
-      this.status.textContent = this.bookmarks.length ? `${this.bookmarks.length} saved in this chat.` : "No bookmarks in this chat yet.";
-  }
-  updateOptions() {
-    for (const [index, select] of [this.first, this.second].entries()) {
-      const previous = select.value;
-      select.replaceChildren(...this.bookmarks.map((bookmark) => new Option(bookmarkLabel(bookmark), bookmark.id)));
-      select.selectedIndex = Math.min(index, this.bookmarks.length - 1);
-      if (this.bookmarks.some((bookmark) => bookmark.id === previous))
-        select.value = previous;
-    }
-    if (this.bookmarks.length > 1 && this.first.value === this.second.value) {
-      this.second.selectedIndex = this.first.selectedIndex === 0 ? 1 : 0;
-    }
-    this.syncControls();
-  }
-  syncControls() {
-    const current = this.currentPosition();
-    this.save.disabled = Boolean(this.pending || !current || this.bookmarks.some((bookmark) => samePresentationTurn(bookmark.position.key, current.key) && bookmark.position.paragraphIndex === current.paragraphIndex));
-    this.first.disabled = this.second.disabled = this.remove.disabled = Boolean(this.pending || !this.bookmarks.length);
-    this.compare.disabled = Boolean(this.pending || !this.first.value || !this.second.value || this.first.value === this.second.value);
-  }
-  renderComparison([first, second]) {
-    this.status.textContent = first.status === "ready" && second.status === "ready" ? "Comparing through each bookmarked passage." : "A bookmarked source is unavailable.";
-    for (const [index, side, other] of [[0, first, second], [1, second, first]]) {
-      const bookmark = this.bookmarks.find((item) => item.id === (index === 0 ? this.first.value : this.second.value));
-      if (!bookmark)
-        continue;
-      const card = document.createElement("article");
-      const heading = document.createElement("h4");
-      heading.textContent = bookmarkLabel(bookmark);
-      card.append(heading);
-      const paragraph = (text) => {
-        const element = document.createElement("p");
-        element.textContent = text;
-        card.append(element);
-        return element;
-      };
-      if (side.status !== "ready") {
-        paragraph(side.status === "missing" ? "The saved reply or swipe was removed." : "The saved reply or its passage layout changed.");
-      } else {
-        paragraph(stripUnknownPresetTags(side.passage)).dataset.chronicleProse = "";
-        const facts = other.status === "ready" && other.completeFacts ? side.facts.filter((fact) => !other.facts.includes(fact)) : side.facts;
-        if (facts.length) {
-          const list = document.createElement("ul");
-          for (const fact of facts) {
-            const item = document.createElement("li");
-            item.textContent = fact;
-            list.append(item);
-          }
-          card.append(list);
-        } else if (side.completeFacts && other.status === "ready" && other.completeFacts) {
-          paragraph("No additional visible scene facts.");
-        }
-        if (!side.completeFacts)
-          paragraph("Some scene facts are unavailable.");
-        for (const choice of side.choices)
-          paragraph(`Choice: ${choice.label}${choice.locked ? " (locked)" : ""}`);
-        for (const picture of side.pictures)
-          paragraph(`Saved picture · Passage ${picture.passage} · ${picture.provider}`);
-        if (side.morePictures)
-          paragraph("Additional saved pictures are available in History.");
-        const current = this.currentPosition();
-        if (current && samePresentationTurn(bookmark.position.key, current.key)) {
-          const jump = document.createElement("button");
-          jump.type = "button";
-          jump.textContent = "Open in reader";
-          jump.onclick = () => {
-            if (!this.seek(bookmark.position))
-              this.status.textContent = "This passage is no longer available in the current reader.";
-          };
-          card.append(jump);
-        }
-      }
-      this.results.append(card);
-    }
-  }
 }
 
 // src/shared/character-dna-workflow.ts
@@ -61996,20 +61850,20 @@ function inspectorState(input2) {
 }
 
 // src/shared/image-retries.ts
-var id7 = exports_external.string().trim().min(1).max(256);
-var QueueImageRetriesSchema = exports_external.object({ type: exports_external.literal("vn_queue_image_retries"), version: exports_external.literal(1), chatId: id7, messageId: id7, sourceFingerprint: id7, swipeId: exports_external.number().int().nonnegative(), revision: exports_external.number().int().nonnegative(), requestId: id7, action: exports_external.enum(["enqueue", "clear"]), jobIds: exports_external.array(id7).min(1).max(24).optional(), priorityJobIds: exports_external.array(id7).min(1).max(24).optional() }).strict().refine((r) => r.action === "clear" || Boolean(r.jobIds?.length), "Choose at least one picture.");
+var id6 = exports_external.string().trim().min(1).max(256);
+var QueueImageRetriesSchema = exports_external.object({ type: exports_external.literal("vn_queue_image_retries"), version: exports_external.literal(1), chatId: id6, messageId: id6, sourceFingerprint: id6, swipeId: exports_external.number().int().nonnegative(), revision: exports_external.number().int().nonnegative(), requestId: id6, action: exports_external.enum(["enqueue", "clear"]), jobIds: exports_external.array(id6).min(1).max(24).optional(), priorityJobIds: exports_external.array(id6).min(1).max(24).optional() }).strict().refine((r) => r.action === "clear" || Boolean(r.jobIds?.length), "Choose at least one picture.");
 
 // src/shared/image-library.ts
-var id8 = exports_external.string().min(1).max(256);
+var id7 = exports_external.string().min(1).max(256);
 var SavedLibraryImageSchema = exports_external.object({
   key: TurnKeySchema,
-  imageId: id8,
-  jobId: id8,
-  versionId: id8.optional(),
+  imageId: id7,
+  jobId: id7,
+  versionId: id7.optional(),
   paragraphIndex: exports_external.number().int().nonnegative(),
   createdAt: exports_external.string().max(64),
   excerpt: exports_external.string().max(600),
-  rawFingerprint: id8.optional(),
+  rawFingerprint: id7.optional(),
   template: exports_external.string().max(256).optional(),
   location: exports_external.string().max(200).optional(),
   role: exports_external.enum(["scene", "background", "portrait"]).default("scene"),
@@ -62024,9 +61878,9 @@ var SavedLibraryImageSchema = exports_external.object({
 var ImageLibraryArchiveSchema = exports_external.object({ version: exports_external.literal(1), entries: exports_external.array(SavedLibraryImageSchema).max(128), full: exports_external.boolean().default(false), incomplete: exports_external.boolean().optional() }).strict();
 var ImageLibraryRequestSchema = exports_external.object({
   type: exports_external.literal("vn_image_library"),
-  chatId: id8,
-  requestId: id8,
-  anchor: exports_external.object({ messageId: id8, swipeId: exports_external.number().int().nonnegative(), sourceFingerprint: id8, paragraphIndex: exports_external.number().int().nonnegative() }).strict(),
+  chatId: id7,
+  requestId: id7,
+  anchor: exports_external.object({ messageId: id7, swipeId: exports_external.number().int().nonnegative(), sourceFingerprint: id7, paragraphIndex: exports_external.number().int().nonnegative() }).strict(),
   mode: exports_external.enum(["story", "images"]).default("images"),
   range: exports_external.enum(["read", "all"]),
   versions: exports_external.enum(["active", "all"]),
@@ -62047,6 +61901,47 @@ var LibraryImageViewSchema = SavedLibraryImageSchema.extend({
 }).strict();
 var LibraryReplySchema = exports_external.object({ key: TurnKeySchema, messageNumber: exports_external.number().int().positive(), speaker: exports_external.string().max(256), versionLabel: exports_external.enum(["current", "alternate"]).default("current"), paragraphs: exports_external.array(exports_external.object({ index: exports_external.number().int().nonnegative(), text: exports_external.string().max(12000), speaker: exports_external.string().max(256) }).strict()).max(256), truncated: exports_external.boolean() }).strict();
 var ImageLibraryPageSchema = exports_external.object({ entries: exports_external.array(LibraryImageViewSchema).max(120), replies: exports_external.array(LibraryReplySchema).max(120).default([]), nextCursor: exports_external.string().nullable(), notice: exports_external.string().max(1000) }).strict();
+
+// src/shared/branch-chronicle.ts
+var id8 = exports_external.string().min(1).max(256);
+var ChronicleBookmarkSchema = exports_external.object({
+  id: id8,
+  position: ReadingPositionSchema,
+  replyNumber: exports_external.number().int().positive(),
+  swipeTimestamp: exports_external.number().int().nonnegative().optional()
+}).strict();
+var ChronicleDocumentSchema = exports_external.object({
+  version: exports_external.literal(1),
+  bookmarks: exports_external.array(ChronicleBookmarkSchema).max(100)
+}).strict();
+var scope = { type: exports_external.literal("vn_branch_chronicle"), chatId: id8, requestId: id8 };
+var BranchChronicleRequestSchema = exports_external.discriminatedUnion("action", [
+  exports_external.object({ ...scope, action: exports_external.literal("list") }).strict(),
+  exports_external.object({ ...scope, action: exports_external.literal("bookmark"), position: ReadingPositionSchema }).strict(),
+  exports_external.object({ ...scope, action: exports_external.literal("remove"), bookmarkId: id8 }).strict(),
+  exports_external.object({ ...scope, action: exports_external.literal("compare"), firstId: id8, secondId: id8 }).strict()
+]);
+var ChronicleSideSchema = exports_external.discriminatedUnion("status", [
+  exports_external.object({ status: exports_external.literal("missing") }).strict(),
+  exports_external.object({ status: exports_external.literal("changed") }).strict(),
+  exports_external.object({
+    status: exports_external.literal("ready"),
+    passage: exports_external.string().max(4000),
+    facts: exports_external.array(exports_external.string().max(1000)).max(256),
+    completeFacts: exports_external.boolean(),
+    choices: exports_external.array(exports_external.object({ label: exports_external.string().max(512), locked: exports_external.boolean() }).strict()).max(32),
+    pictures: exports_external.array(exports_external.object({
+      passage: exports_external.number().int().positive(),
+      provider: exports_external.string().max(256),
+      imageId: id8
+    }).strict()).max(128),
+    morePictures: exports_external.boolean()
+  }).strict()
+]);
+var BranchChronicleResultSchema = exports_external.object({
+  bookmarks: ChronicleDocumentSchema.shape.bookmarks,
+  comparison: exports_external.tuple([ChronicleSideSchema, ChronicleSideSchema]).optional()
+}).strict();
 
 // src/shared/subject-correction.ts
 var SubjectCorrectionSchema = exports_external.discriminatedUnion("kind", [
@@ -62154,22 +62049,7 @@ var PRESET_SHORT_LABELS = {
   "botanical-herbarium": "Herbarium",
   "velvet-opera": "Velvet Opera"
 };
-var PRESET_SWATCH_COLORS = {
-  lumiverse: "#dcebad",
-  "vaporwave-plaza": "#ff5fd2",
-  "boxed-console": "#7dffa1",
-  "paper-novel": "#8a2f23",
-  "midnight-noir": "#d9a441",
-  "yamaku-classic": "#ff7095",
-  "literature-club": "#c73262",
-  "astral-glass": "#8ab4f8",
-  "neon-rain": "#f472b6",
-  "obsidian-reliquary": "#c9a8f8",
-  "sumi-scroll": "#b52b27",
-  "cobalt-blueprint": "#38bdf8",
-  "botanical-herbarium": "#245c43",
-  "velvet-opera": "#e5a982"
-};
+var PRESET_SWATCH_COLORS = Object.fromEntries(THEME_PRESET_IDS.map((id9) => [id9, THEME_PALETTE_SPECS[id9].accent]));
 var TUNER_CSS = `
 ${VN_SHELL_PRESET_TOKENS_CSS}
 :host {
@@ -62293,7 +62173,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   height: 10px;
   border-radius: 50%;
   flex: none;
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.35));
 }
 button:focus-visible,
 input:focus-visible {
@@ -62363,6 +62243,10 @@ class QuickTunerDrawer {
   textScaleVal;
   ambientInput;
   ambientVal;
+  bgmInput;
+  bgmVal;
+  typewriterInput;
+  typewriterVal;
   ttsInput;
   ttsVal;
   rimCheckbox;
@@ -62489,7 +62373,7 @@ class QuickTunerDrawer {
       this.config = { ...this.config, readerPreferences: nextPrefs };
       this.options.onPatch({ readerPreferences: nextPrefs });
     });
-    const ts = makeRange("Text Scale", 0.85, 1.35, 0.05, "textScale");
+    const ts = makeRange("Text Scale", 0.8, 1.6, 0.05, "textScale");
     this.textScaleInput = ts.input;
     this.textScaleVal = ts.val;
     this.textScaleInput.addEventListener("input", () => {
@@ -62499,6 +62383,17 @@ class QuickTunerDrawer {
       this.textScaleVal.textContent = `${Math.round(v * 100)}%`;
       this.config = { ...this.config, textScale: v };
       this.options.onPatch({ textScale: v });
+    });
+    const bgm = makeRange("BGM Volume", 0, 1, 0.05, "bgmVolume");
+    this.bgmInput = bgm.input;
+    this.bgmVal = bgm.val;
+    this.bgmInput.addEventListener("input", () => {
+      if (!this.config)
+        return;
+      const v = Number(this.bgmInput.value);
+      this.bgmVal.textContent = `${Math.round(v * 100)}%`;
+      this.config = { ...this.config, bgmVolume: v };
+      this.options.onPatch({ bgmVolume: v });
     });
     const amb = makeRange("Ambience Volume", 0, 1, 0.05, "ambientVolume");
     this.ambientInput = amb.input;
@@ -62510,6 +62405,18 @@ class QuickTunerDrawer {
       this.ambientVal.textContent = `${Math.round(v * 100)}%`;
       this.config = { ...this.config, ambientVolume: v };
       this.options.onPatch({ ambientVolume: v });
+    });
+    const tw = makeRange("Typewriter Volume", 0, 1, 0.05, "typewriterVolume");
+    this.typewriterInput = tw.input;
+    this.typewriterVal = tw.val;
+    this.typewriterInput.addEventListener("input", () => {
+      if (!this.config)
+        return;
+      const v = Number(this.typewriterInput.value);
+      this.typewriterVal.textContent = `${Math.round(v * 100)}%`;
+      const nextPrefs = normalizeReaderPreferences({ ...this.config.readerPreferences, typewriterVolume: v });
+      this.config = { ...this.config, readerPreferences: nextPrefs };
+      this.options.onPatch({ readerPreferences: nextPrefs });
     });
     const tts = makeRange("TTS Volume", 0, 1, 0.05, "ttsVolume");
     this.ttsInput = tts.input;
@@ -62555,7 +62462,7 @@ class QuickTunerDrawer {
       this.options.onCinemaLetterbox?.(letterboxCheckbox.checked);
     });
     letterboxLabel.append(letterboxText, letterboxCheckbox);
-    sheet.append(head, tabs, presetsWrap, op.wrap, ts.wrap, amb.wrap, tts.wrap, rimLabel, letterboxLabel);
+    sheet.append(head, tabs, presetsWrap, op.wrap, ts.wrap, bgm.wrap, amb.wrap, tw.wrap, tts.wrap, rimLabel, letterboxLabel);
     backdrop.appendChild(sheet);
     this.shadow.append(style, backdrop);
     options.mount.appendChild(this.host);
@@ -62608,8 +62515,14 @@ class QuickTunerDrawer {
     this.opacityVal.textContent = `${Math.round(opacity * 100)}%`;
     this.textScaleInput.value = String(cfg.textScale);
     this.textScaleVal.textContent = `${Math.round(cfg.textScale * 100)}%`;
+    const bgmVol = cfg.bgmVolume ?? 0.5;
+    this.bgmInput.value = String(bgmVol);
+    this.bgmVal.textContent = `${Math.round(bgmVol * 100)}%`;
     this.ambientInput.value = String(cfg.ambientVolume);
     this.ambientVal.textContent = `${Math.round(cfg.ambientVolume * 100)}%`;
+    const twVol = cfg.readerPreferences.typewriterVolume ?? 0.35;
+    this.typewriterInput.value = String(twVol);
+    this.typewriterVal.textContent = `${Math.round(twVol * 100)}%`;
     const ttsVol = cfg.speech?.volume ?? 1;
     this.ttsInput.value = String(ttsVol);
     this.ttsVal.textContent = `${Math.round(ttsVol * 100)}%`;
@@ -62617,280 +62530,9 @@ class QuickTunerDrawer {
   }
 }
 
-// src/frontend/stage/scene-rehearsal.ts
-var REHEARSAL_CSS = `
-[data-scene-rehearsal]{padding:0 10px 8px;border-radius:10px;border:1px solid var(--vn-shell-border,#456);min-width:0;overflow-wrap:anywhere}
-[data-scene-rehearsal]>summary{min-height:44px;align-content:center;font-weight:650;cursor:pointer;color:var(--vn-shell-accent,#85d9fa)}
-[data-rehearsal-preview]{position:relative;isolation:isolate;display:grid;min-height:200px;align-content:end;border-radius:8px;overflow:hidden;background:linear-gradient(165deg,#202b3b,#0c121c);margin-inline:auto;width:100%}
-[data-rehearsal-preview][data-layout=phone]{max-width:230px;aspect-ratio:9/16;min-height:320px}
-[data-rehearsal-preview][data-layout=wide]{width:100%;aspect-ratio:16/9;min-height:180px}
-[data-rehearsal-art],[data-rehearsal-light]{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
-[data-rehearsal-art]{object-fit:var(--rehearsal-fit,cover);object-position:var(--rehearsal-pos,50% 45%);transform-origin:50% 45%}
-[data-rehearsal-light]{z-index:-1;background:linear-gradient(155deg,var(--rehearsal-tint,transparent),transparent 75%)}
-[data-rehearsal-art][data-camera=full]{animation:rehearsal-drift 14s ease-in-out infinite alternate;--rehearsal-scale:1.10}
-[data-rehearsal-art][data-camera=gentle]{animation:rehearsal-drift 22s ease-in-out infinite alternate;--rehearsal-scale:1.04}
-@keyframes rehearsal-drift{from{transform:scale(1)}to{transform:scale(var(--rehearsal-scale))}}
-@media(prefers-reduced-motion:reduce){[data-rehearsal-art][data-camera]{animation:none}}
-[data-rehearsal-cast]{display:flex;gap:4px;justify-content:center}
-[data-rehearsal-cast] img{min-width:0;max-width:34%;height:clamp(48px,15vh,145px);object-fit:contain;opacity:.82}
-[data-rehearsal-cast] img[data-active]{opacity:1;filter:drop-shadow(0 0 10px var(--vn-shell-accent,#85d9fa))}
-[data-rehearsal-caption]{margin:12px;padding:10px 12px;border-radius:10px;border:1px solid rgba(207,227,244,.38);color:white;background:rgb(14 23 37 / var(--rehearsal-opacity));text-shadow:0 1px 4px #000}
-[data-rehearsal-caption] p{margin:4px 0 0;font:1em/1.55 Georgia,serif;max-height:8em;overflow:auto;white-space:pre-wrap}
-[data-rehearsal-fields]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
-[data-rehearsal-fields] label{min-width:0;display:grid;gap:4px}
-[data-scene-rehearsal] input,[data-scene-rehearsal] select{min-width:0;width:100%;box-sizing:border-box;min-height:44px;font:inherit}
-[data-scene-rehearsal] input[type=checkbox]{width:22px}
-[data-scene-rehearsal] [role=status]:empty{display:none}
-`;
-
-class SceneRehearsal {
-  send;
-  element = document.createElement("details");
-  preferences = null;
-  pending = false;
-  epoch = 0;
-  constructor(send) {
-    this.send = send;
-    this.element.dataset.sceneRehearsal = "";
-    this.element.hidden = true;
-  }
-  reset() {
-    this.epoch++;
-    this.pending = false;
-    this.preferences = null;
-    this.element.open = false;
-    this.element.hidden = true;
-    this.element.ontoggle = null;
-    this.element.replaceChildren();
-  }
-  setScene(scene, preferences) {
-    this.reset();
-    this.preferences = preferences;
-    const summary = document.createElement("summary");
-    summary.textContent = "Scene rehearsal";
-    this.element.append(summary);
-    this.element.hidden = false;
-    this.element.ontoggle = () => {
-      if (!this.element.open)
-        return;
-      this.build(scene, preferences);
-    };
-  }
-  build(scene, preferences) {
-    const view = document.createElement("div");
-    view.dataset.rehearsalPreview = "";
-    view.dataset.layout = "phone";
-    view.style.setProperty("--rehearsal-fit", scene.fit);
-    const savedCrop = scene.imageId ? preferences.stageCrops?.[scene.imageId] : undefined;
-    let cropX = savedCrop?.x ?? 50;
-    let cropY = savedCrop?.y ?? 45;
-    view.style.setProperty("--rehearsal-pos", `${cropX}% ${cropY}%`);
-    const art = document.createElement("img");
-    art.dataset.rehearsalArt = "";
-    art.alt = "";
-    art.hidden = !scene.art;
-    const empty = document.createElement("p");
-    empty.className = "dir-empty";
-    empty.textContent = "No saved artwork is visible at this passage.";
-    empty.hidden = Boolean(scene.art);
-    art.onerror = () => {
-      art.hidden = true;
-      empty.hidden = false;
-    };
-    if (scene.art)
-      art.src = scene.art;
-    const light = document.createElement("div");
-    light.dataset.rehearsalLight = "";
-    const cast = document.createElement("div");
-    cast.dataset.rehearsalCast = "";
-    for (const portrait of scene.portraits) {
-      const image = document.createElement("img");
-      image.src = portrait.url;
-      image.alt = portrait.name;
-      image.toggleAttribute("data-active", portrait.active);
-      image.onerror = () => {
-        image.hidden = true;
-      };
-      cast.append(image);
-    }
-    const caption = document.createElement("div");
-    caption.dataset.rehearsalCaption = "";
-    const speaker = document.createElement("strong");
-    speaker.textContent = scene.speaker;
-    const text = document.createElement("p");
-    text.textContent = scene.text;
-    text.tabIndex = 0;
-    caption.append(speaker, text);
-    view.append(art, light, cast, caption);
-    const layout = document.createElement("select");
-    layout.dataset.rehearsalLayout = "";
-    layout.add(new Option("Phone (9:16)", "phone"));
-    layout.add(new Option("Wide (16:9)", "wide"));
-    const displayFit = document.createElement("select");
-    displayFit.add(new Option("Cover (fill frame)", "cover"));
-    displayFit.add(new Option("Contain (show full edges)", "contain"));
-    displayFit.value = scene.fit;
-    const focalX = document.createElement("input");
-    focalX.type = "range";
-    focalX.min = "0";
-    focalX.max = "100";
-    focalX.step = "1";
-    focalX.value = String(Math.round(cropX));
-    const focalY = document.createElement("input");
-    focalY.type = "range";
-    focalY.min = "0";
-    focalY.max = "100";
-    focalY.step = "1";
-    focalY.value = String(Math.round(cropY));
-    const camera = document.createElement("select");
-    for (const [value, label] of [["off", "Still"], ["gentle", "Gentle drift"], ["full", "Cinematic"]]) {
-      camera.add(new Option(label, value));
-    }
-    const lighting = document.createElement("input");
-    lighting.type = "checkbox";
-    const opacity = document.createElement("input");
-    opacity.type = "range";
-    opacity.min = "0";
-    opacity.max = "1";
-    opacity.step = "0.01";
-    const name2 = document.createElement("input");
-    name2.placeholder = "Evening read";
-    name2.maxLength = 48;
-    const presets2 = document.createElement("select");
-    const status = document.createElement("p");
-    status.setAttribute("role", "status");
-    const fields2 = document.createElement("div");
-    fields2.dataset.rehearsalFields = "";
-    const addField = (label, control) => {
-      const item = document.createElement("label");
-      control.setAttribute("aria-label", label);
-      item.append(label, control);
-      fields2.append(item);
-    };
-    addField("Preview layout", layout);
-    addField("Display fit", displayFit);
-    addField("Focal X (%)", focalX);
-    addField("Focal Y (%)", focalY);
-    addField("Camera move", camera);
-    addField("Atmospheric lighting", lighting);
-    addField("Caption opacity", opacity);
-    addField("Saved presentation", presets2);
-    addField("Preset name", name2);
-    const look = () => ({
-      camera: camera.value,
-      lighting: lighting.checked,
-      captionOpacity: opacity.valueAsNumber
-    });
-    const repaint = () => {
-      const settings = look();
-      const movement = scene.effectCap === "off" ? "off" : scene.effectCap === "gentle" && settings.camera === "full" ? "gentle" : settings.camera;
-      view.dataset.layout = layout.value === "wide" ? "wide" : "phone";
-      view.style.setProperty("--rehearsal-fit", displayFit.value === "contain" ? "contain" : "cover");
-      cropX = Math.max(0, Math.min(100, Number(focalX.value)));
-      cropY = Math.max(0, Math.min(100, Number(focalY.value)));
-      view.style.setProperty("--rehearsal-pos", `${cropX}% ${cropY}%`);
-      art.dataset.camera = this.element.open ? movement : "off";
-      view.style.setProperty("--rehearsal-tint", settings.lighting && scene.effectCap !== "off" ? scene.tint : "transparent");
-      caption.style.setProperty("--rehearsal-opacity", String(settings.captionOpacity));
-    };
-    view.onclick = (event) => {
-      if (event.target.closest("[data-rehearsal-caption]"))
-        return;
-      const rect = view.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0)
-        return;
-      const nextX = Math.round(Math.max(0, Math.min(100, (event.clientX - rect.left) / rect.width * 100)));
-      const nextY = Math.round(Math.max(0, Math.min(100, (event.clientY - rect.top) / rect.height * 100)));
-      focalX.value = String(nextX);
-      focalY.value = String(nextY);
-      repaint();
-    };
-    const setLook = (settings) => {
-      camera.value = settings.camera;
-      lighting.checked = settings.lighting;
-      opacity.value = String(settings.captionOpacity);
-      repaint();
-    };
-    const controls = document.createElement("div");
-    controls.className = "dir-row";
-    const addButton = (label, action) => {
-      const button2 = document.createElement("button");
-      button2.type = "button";
-      button2.className = "dir-pill";
-      button2.textContent = label;
-      button2.onclick = action;
-      controls.append(button2);
-      return button2;
-    };
-    const updateOptions = (focusName = presets2.value) => {
-      const choices = this.preferences?.rehearsalPresets ?? [];
-      presets2.replaceChildren(new Option("Select a preset", ""), ...choices.map((preset) => new Option(preset.name, preset.name)));
-      if (choices.some((preset) => preset.name === focusName))
-        presets2.value = focusName;
-    };
-    const syncControls = () => {
-      save.disabled = this.pending || !name2.value.trim();
-      apply.disabled = remove.disabled = this.pending || !presets2.value;
-    };
-    const send = (command, success2) => {
-      if (this.pending)
-        return;
-      const epoch = this.epoch;
-      this.pending = true;
-      status.textContent = "Saving presentation…";
-      syncControls();
-      this.send(command, (current, error61) => {
-        if (epoch !== this.epoch)
-          return;
-        this.pending = false;
-        if (current) {
-          this.preferences = current;
-          updateOptions(command.action === "save" ? command.preset.name : presets2.value);
-        }
-        status.textContent = error61 || success2;
-        syncControls();
-      });
-    };
-    const saveCrop = addButton("Save stage crop", () => {
-      if (!scene.imageId)
-        return;
-      send({ action: "set_stage_crop", imageId: scene.imageId, focalPoint: { x: cropX, y: cropY } }, "Stage crop saved (display only; zero image calls).");
-    });
-    const resetCrop = addButton("Reset crop", () => {
-      focalX.value = "50";
-      focalY.value = "45";
-      repaint();
-      if (scene.imageId) {
-        send({ action: "set_stage_crop", imageId: scene.imageId, focalPoint: null }, "Stage crop reset.");
-      }
-    });
-    saveCrop.disabled = !scene.imageId;
-    resetCrop.disabled = !scene.imageId;
-    const save = addButton("Save preset", () => send({ action: "save", preset: { name: name2.value.trim(), ...look() } }, "Preset saved."));
-    const apply = addButton("Apply selected preset", () => send({ action: "apply", name: presets2.value }, "Preset applied to the reader."));
-    const remove = addButton("Remove selected preset", () => send({ action: "remove", name: presets2.value }, "Preset removed."));
-    presets2.onchange = () => {
-      const picked = this.preferences?.rehearsalPresets?.find((preset) => preset.name === presets2.value);
-      if (picked) {
-        setLook(picked);
-        name2.value = picked.name;
-      }
-      syncControls();
-    };
-    name2.oninput = syncControls;
-    layout.onchange = displayFit.onchange = camera.onchange = lighting.onchange = opacity.oninput = focalX.oninput = focalY.oninput = repaint;
-    this.element.ontoggle = repaint;
-    this.element.append(empty, view, fields2, controls, status);
-    updateOptions();
-    setLook(sceneLook(preferences));
-    syncControls();
-  }
-}
-
 // src/frontend/stage/quick-director.ts
 var DIRECTOR_CSS = `
 ${VN_SHELL_PRESET_TOKENS_CSS}
-${REHEARSAL_CSS}
 :host {
   position: absolute;
   inset: 0;
@@ -63045,4133 +62687,6 @@ ${REHEARSAL_CSS}
 }
 `;
 
-// src/backend/runtime/prompt-budget.ts
-var SceneComplexitySchema = exports_external.enum([
-  "simple",
-  "standard",
-  "complex",
-  "dense"
-]);
-function classifySceneComplexity(options) {
-  const { brief, shotSpec, cue } = options;
-  if (brief.subjectMode === "none") {
-    if (shotSpec?.intent === "detail" || shotSpec?.camera.shotSize === "macro") {
-      return "simple";
-    }
-    const envLength = (brief.scene?.length ?? 0) + (brief.lighting?.length ?? 0);
-    return envLength > 300 ? "standard" : "simple";
-  }
-  if (brief.subjectMode === "ensemble") {
-    const memberLines = brief.subjects.split(`
-`).filter((line) => line.includes(":"));
-    const count = memberLines.length;
-    if (count >= 4)
-      return "dense";
-    if (count >= 2)
-      return "complex";
-    return "standard";
-  }
-  const hasAction = Boolean(brief.action && brief.action.length > 50);
-  const actionVal = cue?.action;
-  const hasProps = Boolean(typeof actionVal === "object" && actionVal !== null && "object" in actionVal && actionVal.object);
-  const isActionIntent = shotSpec?.intent === "action" || shotSpec?.intent === "confrontation";
-  const isDenseIntent = shotSpec?.intent === "manga-page" || shotSpec?.intent === "ensemble";
-  if (isDenseIntent)
-    return "dense";
-  if (isActionIntent && (hasAction || hasProps)) {
-    return "complex";
-  }
-  if (hasAction && hasProps) {
-    return "complex";
-  }
-  if (hasAction || brief.scene && brief.scene.length > 150) {
-    return "standard";
-  }
-  if (shotSpec?.intent === "portrait" || shotSpec?.intent === "reaction") {
-    return "simple";
-  }
-  return "standard";
-}
-function resolveUsefulPromptBudget(profile, complexity, promptExpansionEnabled, userBudgetOverride, detailLevel) {
-  const hardLimit = profile.hardMaxCharacters;
-  let softRange = [...profile.softBudgets[complexity]];
-  if (detailLevel === "detailed") {
-    softRange = [Math.round(softRange[0] * 1.2), Math.round(softRange[1] * 1.35)];
-  } else if (detailLevel === "compact") {
-    softRange = [Math.round(softRange[0] * 0.75), Math.round(softRange[1] * 0.8)];
-  }
-  if (profile.dialect === "qwen-image-3" && promptExpansionEnabled) {
-    softRange = [...softRange];
-  }
-  const headroom = Math.min(100, Math.floor(hardLimit * 0.05));
-  const safeHardCeiling = Math.max(100, hardLimit - headroom);
-  let targetMax = Math.min(softRange[1], safeHardCeiling);
-  let targetMin = Math.min(softRange[0], targetMax);
-  let userOverrideApplied = false;
-  if (typeof userBudgetOverride === "number" && userBudgetOverride > 0) {
-    userOverrideApplied = true;
-    targetMax = Math.min(userBudgetOverride, safeHardCeiling);
-    targetMin = Math.min(targetMin, targetMax);
-    softRange = [targetMin, targetMax];
-  }
-  let wordCountGuard;
-  if (profile.dialect === "seedream-5") {
-    wordCountGuard = 600;
-  }
-  return {
-    complexity,
-    softRange: [targetMin, targetMax],
-    hardLimit,
-    maxTarget: targetMax,
-    wordCountGuard,
-    userOverrideApplied
-  };
-}
-
-// src/shared/image-prompt-profile-v2.ts
-var PromptDialectIdSchema = exports_external.enum([
-  "flux3-klein",
-  "flux3",
-  "gpt-image-2.5",
-  "grok-imagine-2",
-  "qwen-image-3",
-  "nano-banana-2.1",
-  "seedream-5",
-  "recraft-v4",
-  "krea-2-turbo",
-  "minimax-h3",
-  "muse",
-  "z-image-turbo",
-  "anima",
-  "novelai",
-  "generic-prose",
-  "generic-tags",
-  "ideogram-v4"
-]);
-var NegativePolicySchema = exports_external.enum([
-  "native",
-  "positive-only",
-  "unknown"
-]);
-var SoftBudgetsSchema = exports_external.object({
-  simple: exports_external.tuple([exports_external.number().int().min(1), exports_external.number().int().min(1)]),
-  standard: exports_external.tuple([exports_external.number().int().min(1), exports_external.number().int().min(1)]),
-  complex: exports_external.tuple([exports_external.number().int().min(1), exports_external.number().int().min(1)]),
-  dense: exports_external.tuple([exports_external.number().int().min(1), exports_external.number().int().min(1)])
-}).strict();
-var ProfileFeaturesSchema = exports_external.object({
-  references: exports_external.boolean().optional(),
-  layoutBoxes: exports_external.boolean().optional(),
-  exactText: exports_external.boolean().optional(),
-  thinking: exports_external.boolean().optional()
-}).strict();
-var ImagePromptProfileV2Schema = exports_external.object({
-  version: exports_external.literal(2),
-  exactModel: exports_external.string().min(1).max(256),
-  family: exports_external.string().min(1).max(64),
-  dialect: PromptDialectIdSchema,
-  serializerRevision: exports_external.string().min(1).max(64),
-  hardMaxCharacters: exports_external.number().int().min(256).max(65000),
-  capabilitySource: exports_external.enum(["live", "catalogue", "fallback"]),
-  negativePolicy: NegativePolicySchema,
-  softBudgets: SoftBudgetsSchema,
-  promptExpansion: exports_external.object({
-    supported: exports_external.boolean(),
-    enabled: exports_external.boolean().optional()
-  }).strict().optional(),
-  features: ProfileFeaturesSchema,
-  ideogramMode: exports_external.enum(["json", "structured-prose"]).optional(),
-  outputCapabilities: ModelOutputCapabilitiesSchema.optional(),
-  guidance: exports_external.string().max(2400).optional()
-}).strict();
-var V2_SERIALIZER_REVISION = "2026.10-rev1";
-var DIALECT_BUDGETS = {
-  "flux3-klein": {
-    simple: [1100, 2600],
-    standard: [1400, 3200],
-    complex: [1800, 3600],
-    dense: [2100, 4200]
-  },
-  flux3: {
-    simple: [1000, 2400],
-    standard: [1300, 3000],
-    complex: [1700, 3500],
-    dense: [2000, 4000]
-  },
-  "gpt-image-2.5": {
-    simple: [950, 2300],
-    standard: [1300, 3000],
-    complex: [1650, 3500],
-    dense: [2000, 4200]
-  },
-  "grok-imagine-2": {
-    simple: [650, 1800],
-    standard: [950, 2400],
-    complex: [1200, 2900],
-    dense: [1500, 3400]
-  },
-  "qwen-image-3": {
-    simple: [350, 750],
-    standard: [480, 760],
-    complex: [580, 760],
-    dense: [640, 760]
-  },
-  "nano-banana-2.1": {
-    simple: [950, 2200],
-    standard: [1350, 2800],
-    complex: [1700, 3400],
-    dense: [2100, 4000]
-  },
-  "seedream-5": {
-    simple: [850, 2200],
-    standard: [1200, 3000],
-    complex: [1600, 4000],
-    dense: [2000, 4800]
-  },
-  "recraft-v4": {
-    simple: [900, 2600],
-    standard: [1500, 4800],
-    complex: [2400, 7000],
-    dense: [3400, 9500]
-  },
-  "krea-2-turbo": {
-    simple: [700, 1800],
-    standard: [1100, 2800],
-    complex: [1500, 3800],
-    dense: [2000, 4800]
-  },
-  "minimax-h3": {
-    simple: [800, 2000],
-    standard: [1200, 3200],
-    complex: [1700, 4400],
-    dense: [2200, 5600]
-  },
-  muse: {
-    simple: [900, 2600],
-    standard: [1500, 4500],
-    complex: [2400, 7000],
-    dense: [3400, 9500]
-  },
-  "z-image-turbo": {
-    simple: [400, 850],
-    standard: [550, 1000],
-    complex: [700, 1120],
-    dense: [850, 1180]
-  },
-  anima: {
-    simple: [350, 1000],
-    standard: [550, 1350],
-    complex: [750, 1700],
-    dense: [950, 2100]
-  },
-  novelai: {
-    simple: [350, 1000],
-    standard: [550, 1350],
-    complex: [750, 1750],
-    dense: [950, 2100]
-  },
-  "generic-prose": {
-    simple: [850, 2200],
-    standard: [1250, 2800],
-    complex: [1550, 3200],
-    dense: [1850, 3600]
-  },
-  "generic-tags": {
-    simple: [350, 950],
-    standard: [500, 1300],
-    complex: [700, 1650],
-    dense: [850, 2000]
-  },
-  "ideogram-v4": {
-    simple: [800, 2500],
-    standard: [1500, 4500],
-    complex: [2500, 7000],
-    dense: [3500, 9500]
-  }
-};
-var QWEN3_NO_EXPANSION_BUDGETS = {
-  simple: [600, 1200],
-  standard: [750, 1500],
-  complex: [900, 1750],
-  dense: [1050, 2000]
-};
-function resolveRouteDialect(provider, modelId, parameters, settings) {
-  const normModel = modelId.trim().toLowerCase();
-  const normProvider = provider.trim().toLowerCase();
-  const ideogramMode = settings?.ideogramPromptMode ?? "auto";
-  const flux3KleinMode = settings?.flux3KleinPromptMode ?? "auto";
-  if (flux3KleinMode === "pup-caption") {
-    return {
-      dialect: "flux3-klein",
-      family: "flux",
-      negativePolicy: "positive-only",
-      features: { references: true, layoutBoxes: true, exactText: true }
-    };
-  }
-  if (ideogramMode === "json" || ideogramMode === "structured-prose") {
-    return {
-      dialect: "ideogram-v4",
-      family: "ideogram",
-      negativePolicy: "positive-only",
-      features: { references: true, exactText: true, layoutBoxes: true }
-    };
-  }
-  if (ideogramMode === "off" && normModel.includes("ideogram")) {
-    return {
-      dialect: "generic-prose",
-      family: "ideogram",
-      negativePolicy: "positive-only",
-      features: { references: true }
-    };
-  }
-  if (flux3KleinMode === "off" && (normModel === "blackforestlabs/flux-3/klein/text-to-image" || normModel === "blackforestlabs/flux-3/klein/edit-image" || normModel === "blackforestlabs/flux-3/klein/base/text-to-image" || normModel === "blackforestlabs/flux-3/klein/base/edit-image" || /(?:^|[\/._-])flux[-_.]?3.*klein/.test(normModel))) {
-    return {
-      dialect: "generic-prose",
-      family: "flux",
-      negativePolicy: "positive-only",
-      features: { references: true }
-    };
-  }
-  if (normModel.includes("ideogram")) {
-    return {
-      dialect: "ideogram-v4",
-      family: "ideogram",
-      negativePolicy: "positive-only",
-      features: { references: true, exactText: true, layoutBoxes: true }
-    };
-  }
-  if (normProvider === "novelai") {
-    return {
-      dialect: "novelai",
-      family: "novelai",
-      negativePolicy: "native",
-      features: { references: false }
-    };
-  }
-  if (normModel === "blackforestlabs/flux-3/klein/text-to-image" || normModel === "blackforestlabs/flux-3/klein/edit-image" || normModel === "blackforestlabs/flux-3/klein/base/text-to-image" || normModel === "blackforestlabs/flux-3/klein/base/edit-image" || /(?:^|[\/._-])flux[-_.]?3.*klein/.test(normModel)) {
-    return {
-      dialect: "flux3-klein",
-      family: "flux",
-      negativePolicy: "positive-only",
-      features: { references: true, layoutBoxes: true, exactText: true }
-    };
-  }
-  if (normModel === "black-forest-labs/flux-3/text-to-image" || normModel === "blackforestlabs/flux-3/pro/text-to-image" || normModel === "blackforestlabs/flux-3/dev/text-to-image" || /(?:^|[\/._-])flux[-_.]?3/.test(normModel)) {
-    return {
-      dialect: "flux3",
-      family: "flux",
-      negativePolicy: "positive-only",
-      features: { references: true }
-    };
-  }
-  if (normModel.includes("flux-2") || normModel.includes("flux")) {
-    return {
-      dialect: "generic-prose",
-      family: "flux",
-      negativePolicy: normModel.startsWith("flux-2-") ? "positive-only" : "positive-only",
-      features: { references: true }
-    };
-  }
-  if (normModel === "openai/gpt-image-2.5/flare/text-to-image" || normModel === "openai/gpt-image-2.5/flare/edit" || normModel === "openai/gpt-image-2.5/sunburst/text-to-image" || normModel === "openai/gpt-image-2.5/sunburst/edit" || normModel.includes("gpt-image-2.5")) {
-    return {
-      dialect: "gpt-image-2.5",
-      family: "gpt-image",
-      negativePolicy: "positive-only",
-      features: { exactText: true, references: true }
-    };
-  }
-  if (!normModel.includes("animagine") && (normModel === "xai/grok-imagine-image/v2.0/text-to-image" || normModel === "xai/grok-imagine-image/v2.0/edit" || normModel === "grok-imagine-image/v2.0" || /(?:^|[\/._-])grok.*imagine/.test(normModel))) {
-    return {
-      dialect: "grok-imagine-2",
-      family: "grok",
-      negativePolicy: "positive-only",
-      features: { references: true, exactText: true }
-    };
-  }
-  if (normModel === "qwen-image-3" || normModel === "qwen-image-3-pro" || /(?:^|\/)qwen-image-3(?:-pro)?(?:\/|$)/.test(normModel)) {
-    const expansionEnabled = parameters?.prompt_expansion !== false;
-    return {
-      dialect: "qwen-image-3",
-      family: "qwen",
-      negativePolicy: "native",
-      features: { references: true, exactText: true },
-      promptExpansion: {
-        supported: true,
-        enabled: expansionEnabled
-      }
-    };
-  }
-  if (/qwen/.test(normModel)) {
-    return {
-      dialect: "generic-prose",
-      family: "qwen",
-      negativePolicy: "positive-only",
-      features: { references: true }
-    };
-  }
-  if (normModel === "nano-banana-2.1" || normModel === "gemini-nano-banana-2.1" || normModel === "google/nano-banana-2.1" || normModel.includes("nano-banana-2.1") || /^(?:google\/)?(?:gemini-)?nano-banana-2\.1(?:\/.*)?$/.test(normModel)) {
-    return {
-      dialect: "nano-banana-2.1",
-      family: "nano-banana",
-      negativePolicy: "positive-only",
-      features: { references: true, thinking: true, exactText: true }
-    };
-  }
-  if (/see[\s_-]?dream/.test(normModel)) {
-    return {
-      dialect: "seedream-5",
-      family: "seedream",
-      negativePolicy: "positive-only",
-      features: { references: true, exactText: true }
-    };
-  }
-  if (/recraft/.test(normModel)) {
-    if (/v3/i.test(normModel)) {
-      return {
-        dialect: "generic-prose",
-        family: "recraft",
-        negativePolicy: "positive-only",
-        features: { references: true, exactText: true }
-      };
-    }
-    return {
-      dialect: "recraft-v4",
-      family: "recraft",
-      negativePolicy: "positive-only",
-      features: { references: true, exactText: true }
-    };
-  }
-  if (/(?:^|[\/._-])krea(?:[\/._-]|$)/.test(normModel)) {
-    return {
-      dialect: "krea-2-turbo",
-      family: "krea",
-      negativePolicy: "positive-only",
-      features: { references: true }
-    };
-  }
-  if (/minimax/.test(normModel)) {
-    return {
-      dialect: "minimax-h3",
-      family: "minimax",
-      negativePolicy: "positive-only",
-      features: { references: true, exactText: true }
-    };
-  }
-  if (/(?:^|[\/._-])muse(?:[\/._-]|$)/.test(normModel)) {
-    return {
-      dialect: "muse",
-      family: "muse",
-      negativePolicy: "positive-only",
-      features: { references: true, exactText: true, thinking: true }
-    };
-  }
-  if (/z[\s_-]?image/.test(normModel)) {
-    return {
-      dialect: "z-image-turbo",
-      family: "z-image",
-      negativePolicy: "positive-only",
-      features: { references: normModel.includes("image-to-image") }
-    };
-  }
-  if (normModel === "anima/text-to-image" || normModel === "anima/text-to-image-lora" || /^anima(?:\/|$)/.test(normModel)) {
-    return {
-      dialect: "anima",
-      family: "anima",
-      negativePolicy: "positive-only",
-      features: { references: false }
-    };
-  }
-  if (/(?:danbooru|pony|illustrious|animagine|aniflatmix|artiwaifu|wai-illustrious|hentai|anime|tags)/.test(normModel)) {
-    return {
-      dialect: "generic-tags",
-      family: normModel.includes("pony") ? "pony" : normModel.includes("illustrious") ? "illustrious" : "anime-generic",
-      negativePolicy: "unknown",
-      features: {}
-    };
-  }
-  return {
-    dialect: "generic-prose",
-    family: "generic",
-    negativePolicy: "unknown",
-    features: {}
-  };
-}
-function resolveImagePromptProfileV2(provider, model, settings = {}, liveLimits, liveOutputs, parameters) {
-  const p = provider?.trim().toLowerCase() ?? "";
-  const rawModel = model?.trim() ?? "unknown";
-  const id9 = rawModel;
-  const resolution = resolveRouteDialect(p, id9, parameters, settings);
-  const dialect = resolution.dialect;
-  const family2 = resolution.family;
-  const liveLimit = p === "nanogpt" ? liveLimits?.get(id9) : undefined;
-  const catalogueLimit = p === "nanogpt" && Object.hasOwn(NANOGPT_PROMPT_CAPABILITIES, id9) ? NANOGPT_PROMPT_CAPABILITIES[id9] : undefined;
-  const providerLimit = liveLimit ?? catalogueLimit;
-  let capabilitySource = "fallback";
-  if (liveLimit !== undefined) {
-    capabilitySource = "live";
-  } else if (catalogueLimit !== undefined) {
-    capabilitySource = "catalogue";
-  }
-  const dialectFallbackCeiling = {
-    "flux3-klein": 1e4,
-    flux3: 6000,
-    "gpt-image-2.5": 32000,
-    "grok-imagine-2": 8000,
-    "qwen-image-3": 800,
-    "nano-banana-2.1": 50000,
-    "seedream-5": /lite/i.test(rawModel) ? 3000 : 5000,
-    "recraft-v4": 1e4,
-    "krea-2-turbo": 5000,
-    "minimax-h3": 6000,
-    muse: 1e4,
-    "z-image-turbo": 1200,
-    anima: 3000,
-    novelai: 3000,
-    "generic-prose": 3000,
-    "generic-tags": 3000,
-    "ideogram-v4": 1e4
-  };
-  const defaultCeiling = providerLimit ?? dialectFallbackCeiling[dialect] ?? 3000;
-  let hardMaxCharacters = defaultCeiling;
-  if (settings.imagePromptBudgetOverride && typeof settings.imagePromptBudget === "number" && Number.isFinite(settings.imagePromptBudget)) {
-    const manualBudget = Math.min(65000, Math.max(256, Math.trunc(settings.imagePromptBudget)));
-    hardMaxCharacters = providerLimit !== undefined ? Math.min(manualBudget, providerLimit) : manualBudget;
-  }
-  const liveOutput = p === "nanogpt" ? liveOutputs?.get(id9) : undefined;
-  const catalogueOutput = p === "nanogpt" && Object.hasOwn(NANOGPT_OUTPUT_CAPABILITIES, id9) ? NANOGPT_OUTPUT_CAPABILITIES[id9] : undefined;
-  const outputCapabilities = liveOutput ?? catalogueOutput;
-  let softBudgets = DIALECT_BUDGETS[dialect];
-  if (dialect === "qwen-image-3" && resolution.promptExpansion?.enabled === false) {
-    softBudgets = QWEN3_NO_EXPANSION_BUDGETS;
-  }
-  return ImagePromptProfileV2Schema.parse({
-    version: 2,
-    exactModel: rawModel,
-    family: family2,
-    dialect,
-    serializerRevision: V2_SERIALIZER_REVISION,
-    hardMaxCharacters,
-    capabilitySource,
-    negativePolicy: resolution.negativePolicy,
-    softBudgets,
-    ...resolution.promptExpansion ? { promptExpansion: resolution.promptExpansion } : {},
-    features: resolution.features,
-    ...dialect === "ideogram-v4" ? { ideogramMode: settings.ideogramPromptMode === "structured-prose" ? "structured-prose" : "json" } : {},
-    ...outputCapabilities ? { outputCapabilities } : {},
-    guidance: `Dialect: ${dialect}. Model-aware Prompt Engine v2.`
-  });
-}
-
-// src/shared/prompt-document.ts
-var PromptPrioritySchema = exports_external.union([
-  exports_external.literal(0),
-  exports_external.literal(1),
-  exports_external.literal(2),
-  exports_external.literal(3)
-]);
-var PromptSectionSchema = exports_external.object({
-  id: exports_external.string().min(1).max(100),
-  priority: PromptPrioritySchema,
-  required: exports_external.boolean(),
-  compressible: exports_external.boolean(),
-  text: exports_external.string().max(65000)
-}).strict();
-var PromptDocumentSchema = exports_external.object({
-  dialect: PromptDialectIdSchema,
-  sections: exports_external.array(PromptSectionSchema).max(64),
-  negativeSections: exports_external.array(PromptSectionSchema).max(32),
-  parameterHints: exports_external.record(exports_external.string(), exports_external.unknown()).optional(),
-  warnings: exports_external.array(exports_external.string().max(1000)).max(64)
-}).strict();
-function createPromptDocument(dialect, sections = [], negativeSections = [], parameterHints, warnings = []) {
-  return PromptDocumentSchema.parse({
-    dialect,
-    sections,
-    negativeSections,
-    ...parameterHints ? { parameterHints } : {},
-    warnings
-  });
-}
-function assemblePromptSections(sections, separator = `
-
-`) {
-  return sections.map((s) => s.text.trim()).filter((text) => text.length > 0).join(separator);
-}
-
-// src/shared/character.ts
-var POSE_EXPRESSION_CATALOGUE = [
-  {
-    id: "idle",
-    suffix: "standing, relaxed posture, neutral expression"
-  },
-  {
-    id: "speak",
-    suffix: "talking, mouth slightly open, looking at viewer"
-  },
-  {
-    id: "smile",
-    suffix: "gentle smile, eyes relaxed"
-  },
-  {
-    id: "laugh",
-    suffix: "laughing, eyes closed, cheerful"
-  },
-  {
-    id: "think",
-    suffix: "hand on chin, looking off to the side, thoughtful"
-  },
-  {
-    id: "sad",
-    suffix: "sad expression, downcast eyes"
-  },
-  {
-    id: "angry",
-    suffix: "furrowed brow, angry expression"
-  },
-  {
-    id: "surprise",
-    suffix: "wide eyes, surprised expression"
-  },
-  {
-    id: "wave",
-    suffix: "one hand raised in a small wave, smiling"
-  },
-  {
-    id: "shy",
-    suffix: "blushing, glancing away, shy"
-  },
-  {
-    id: "listen",
-    suffix: "attentive listening expression, softly focused eyes"
-  },
-  {
-    id: "contempl",
-    suffix: "subtle contemplative gaze, slight tilt of the head"
-  },
-  {
-    id: "default",
-    suffix: "looking at viewer"
-  },
-  {
-    id: "standing",
-    suffix: "looking at viewer, arms at sides"
-  },
-  {
-    id: "acting_coy",
-    suffix: "looking at viewer, [[turning head, facing to the side]], {{blush}}, {{happy}}, shy, open mouth, raised eyebrows, half-closed eyes, {{hands on own cheeks, hands on own face, hands up}}"
-  },
-  {
-    id: "acting_cute",
-    suffix: "looking at viewer, fingers to cheeks, pointing at self, {{{happy}}}, tareme, puckered lips, puffy cheeks"
-  },
-  {
-    id: "admiring",
-    suffix: "looking at viewer, happy, smile, open mouth, head tilt, {{{{{{{{own hands together, own hands clasped}}}}}}}}, {{{hand on own face, hand on own cheek}}}"
-  },
-  {
-    id: "angry_smiling",
-    suffix: "{{{{closed eyes, ^ ^, >:)}}}}, {{angry}}, {{{{{{{shaded face}}}}}}}, furrowed brow, raised eyebrows, anger vein"
-  },
-  {
-    id: "annoyed",
-    suffix: "looking at viewer, {{half-closed eyes, {{annoyed}}, frown, {{parted lips}}}}, v-shaped eyebrows"
-  },
-  {
-    id: "aroused",
-    suffix: "looking at viewer, {{{{aroused}}}}, heavy breathing, {{{{blush}}}}, half-closed eyes, parted lips, {{furrowed brow}}"
-  },
-  {
-    id: "blushing_shyly",
-    suffix: "looking at viewer, embarrassed, full-face blush, half-closed eyes, {{raised eyebrows}}, {{{{{covering mouth, hand over own mouth, own hands together}}, clenched hands}}}"
-  },
-  {
-    id: "bored",
-    suffix: "looking at viewer, bored, hand on own cheek, {{annoyed}}, frown, {{{{disappointed, raised eyebrows, one eye closed}}}}, open mouth, jitome"
-  },
-  {
-    id: "bridling",
-    suffix: "looking at viewer, {{angry}}, shaded face, {{{{half-closed eyes}}}}, parted lips, clenched teeth, {{frown, sulking, v-shaped eyebrows, veins, arms at sides}}"
-  },
-  {
-    id: "childlike_whining",
-    suffix: "{{{{{{{{closed eyes}}}}}, {{{> <}}}}}}, :<, clenched hands, flying sweatdrops, blush, furrowed brow, [[own hands together]]"
-  },
-  {
-    id: "chuunibyou",
-    suffix: "looking at viewer, {{{{chuunibyou}}}}, {{{double \\m/, crossed wrists, hands up}}}, v-shaped eyebrows, :d, open mouth"
-  },
-  {
-    id: "confused",
-    suffix: "looking at viewer, confused, !?, {{parted lips, :o, furrowed brow, frown, {{raised eyebrows}}, hand on own chest}}, sweat"
-  },
-  {
-    id: "contemptuous",
-    suffix: "looking at viewer, {{{{disgust, expressionless, frown, {{shaded face}}, half-closed eyes, parted lips}}}}, {{arms at sides}}"
-  },
-  {
-    id: "coughing",
-    suffix: "{{{{{{{{closed eyes}}}}}}}}, frown, coughing, sick, {{{{{hand to own mouth}}}}}, open mouth, {{furrowed brow, raised eyebrows}}, {{wavy mouth}}"
-  },
-  {
-    id: "cozy",
-    suffix: "{{{{{{closed eyes}}}}}}, {{{{{{{= =}}}}}}}, happy, {{open mouth, :d}} {{{blush stickers}}}, flower symbol"
-  },
-  {
-    id: "crazy_smiling",
-    suffix: "looking at viewer, {{{{{{shaded face}}}}, crazy smile, constricted pupils, happy, crazy eyes, {{ringed eyes}}}}, open mouth, {{leaning forward}}"
-  },
-  {
-    id: "crying_with_eyes_closed",
-    suffix: "looking down, {{{{{{{{closed eyes}}}}, sad}}}}, frown, crying, tears, {{{{rubbing eyes, wiping tears, open mouth, wavy mouth}}}}, clenched hand"
-  },
-  {
-    id: "crying_with_eyes_open",
-    suffix: "looking at viewer, {{crying, crying with eyes open, tears}}, wavy mouth, {{parted lips, hand on own chest, {{raised eyebrows}}}}"
-  },
-  {
-    id: "curious",
-    suffix: "looking at viewer, curious, ?, :o, {{finger to mouth}}"
-  },
-  {
-    id: "depressed",
-    suffix: "{{looking down}}, half-closed eyes, depressed, frown, {{{{parted lips}}}}, {{shaded face}}, triangle mouth, wavy mouth, raised eyebrows, sad, {{hand to own arm, arm under breasts}}, arm at side, {{{{spoken squiggle}}}}"
-  },
-  {
-    id: "determined",
-    suffix: "looking at viewer, v-shaped eyebrows, smile, {{open mouth}}, clenched hand, arm at side"
-  },
-  {
-    id: "disappointed",
-    suffix: "looking at viewer, disappointed, {{raised eyebrows}}, sigh, {{half-closed eyes}}, annoyed, parted lips, wavy mouth, {{{hand on own arm, holding own arm, hand in own hair}}}, {{squiggle}}"
-  },
-  {
-    id: "disgusted",
-    suffix: "looking at viewer, {{{{{{{shaded face}}}, disgust}}}}, frown, {{{{half-closed eye, uneven eyes}}}}, {{{{{{{hand over own mouth, covering mouth}}}}}}}, {{furrowed brow, raised eyebrows}}, sweat"
-  },
-  {
-    id: "dozing_off",
-    suffix: "{{{{{{{{closed eyes}}}}}}}}, parted lips, drooling, mouth drool"
-  },
-  {
-    id: "embarrassed",
-    suffix: "looking at viewer, {{{embarrassed, @_@, raised eyebrows}}}, furrowed brow, blush, half-closed eyes, wavy mouth, open mouth, {{{{hand to own mouth}}}}"
-  },
-  {
-    id: "enraged",
-    suffix: "looking at viewer, shaded face, {{{{{tsurime}}, furious, constricted pupils, veins, narrowed eyes}}}, {{v-shaped eyebrows, {{furrowed brow}}}}, parted lips, wavy mouth, {{{{scowl}}}}, teeth"
-  },
-  {
-    id: "eureka",
-    suffix: "looking at viewer, {{{{spoken light bulb, sparkle}}}}, open mouth, happy, index finger raised, hand up"
-  },
-  {
-    id: "evil_smiling",
-    suffix: "looking at viewer, {{head down, {{shaded face}}, evil smile, half-closed eyes}}, parted lips, hand on own chin, clenched hand, head tilt"
-  },
-  {
-    id: "excited",
-    suffix: "looking at viewer, {{{{+_+, sparkling eyes}}}}, happy, smile, {{open mouth, :D}}, {{{{{{clenched hands, own hands together}}}}}}, [[hands on own chest]], excited, wide-eyed"
-  },
-  {
-    id: "exhausted",
-    suffix: "looking at viewer, {{exhausted}}, {{{{{bags under eyes}}}}}, [[shded face]], parted lips, wavy mouth, mouth drool, {{{{{sanpaku}}, half-closed eyes}}}, frown, raised eyebrows, messy hair"
-  },
-  {
-    id: "fidgeting_shyly",
-    suffix: "looking down, half-closed eyes, blush, embarrassed, closed mouth, {{{{{index fingers together, fidgeting}}}}}"
-  },
-  {
-    id: "flustered",
-    suffix: "looking at viewer, surprised, {{flustered, embarrassed, shy, blush, raised eyebrows, chestnut mouth}}, {{{{hand in own hair, playing with own hair, twirling hair}}}}, sweat, [[[from side]]]"
-  },
-  {
-    id: "forced_smiling",
-    suffix: "looking at viewer, half-closed eyes, {{closed mouth}}, {{frown, {{furrowed brow}}}}, raised eyebrows, {{{{{{{{smile, :>}}}}}}}}, sweat, nervous, nervous smile"
-  },
-  {
-    id: "full_face_blush",
-    suffix: "looking down, {{full-face blush}}, parted lips, wavy mouth, embarrassed, sweat, @_@, flying sweatdrops, {{{{{{hands on own face, covering face, head steam, steam}}}}}}"
-  },
-  {
-    id: "giggling",
-    suffix: "{{{happy, smile}}}, {{{closed eyes, {{^ ^, hand over own mouth, covering mouth}}}}}, {{+++}}"
-  },
-  {
-    id: "grudging",
-    suffix: "{{{looking to the side}}}, averting eyes, shaded face, sigh, raised eyebrows, jitome, frown, parted lips, {{false smile}}"
-  },
-  {
-    id: "guilty",
-    suffix: "{{looking down}}, half-closed eyes, {{{{{{sad}}, v arms}}}}"
-  },
-  {
-    id: "happy_smiling",
-    suffix: "looking at viewer, {{happy, open mouth, smile, closed eyes}}, {{{hand on own stomach}}}, happy aura"
-  },
-  {
-    id: "happy_tears",
-    suffix: "{{{{{closed eyes}}}}}, happy tears, tears, {{{{rubbing eyes, wiping tears, open mouth, happy, smile}}}}"
-  },
-  {
-    id: "head_bump",
-    suffix: "closed eyes, teardrop, open mouth, wavy mouth, furrowed brow, raised eyebrows, hands on own head, {{{{head bump}}}}, crossed bandaids, injury, head steam"
-  },
-  {
-    id: "indifferent",
-    suffix: "looking at viewer, expressionless, :/, {{{jitome}}}, arms at sides"
-  },
-  {
-    id: "jealous",
-    suffix: "looking at viewer, {{jealous}}, shaded face, anger vein, {{angry}}, expressionless, :<, crossed arms, {{{half-closed eyes}}}, from side, uneven eyes"
-  },
-  {
-    id: "joyful",
-    suffix: "{{{happy}}, closed eyes, smile}, open mouth, {{own hands together, {{palms together, praying}}}}, {{{{{{^ ^}}}}}}"
-  },
-  {
-    id: "laughing",
-    suffix: "{{happy, smile, laughing, closed eyes}}, open mouth, hand over own mouth, {{+++}}"
-  },
-  {
-    id: "looking_away_shyly",
-    suffix: "{{averting eyes}}, looking to the side, embarrassed, blush, closed mouth, shy, {{{finger to cheek, half-closed eyes}}}, averting eyes, raised eyebrows, arm at side"
-  },
-  {
-    id: "lovestruck",
-    suffix: "looking at viewer, blush, happy, smile, tareme, {{{{{{heart-shaped pupils}}}}}}, seductive smile, hand on own chest, {{spoken heart}}, open mouth, loving aura"
-  },
-  {
-    id: "lustful",
-    suffix: "looking at viewer, {{{{shaded face}}, half-closed eyes, glowing eyes}}, {{{{heart-shaped pupils}}}}, naughty face, closed mouth, licking lips, :p, seductive smile, finger to mouth, heavy breathing, arm at side, blush"
-  },
-  {
-    id: "melancholic",
-    suffix: "looking down, head rest, hand on own chin, {{{:<, sad}}}, narrowed eyes"
-  },
-  {
-    id: "middle_finger",
-    suffix: "looking at viewer, {{{{{middle finger}}}}}, furrowed brow, clenched teeth, parted lips, frown, angry, anger vein"
-  },
-  {
-    id: "nervous",
-    suffix: "looking at viewer, half-closed eyes, nervous, sweat, :<, raised eyebrows"
-  },
-  {
-    id: "nervous_pouting",
-    suffix: "looking at viewer, nervous, {{{clenched hands}}}, open mouth, wavy mouth, [[[[v-shaped eyebrows]]]], {{{{@ @}}}}, {{{{sweat}}}}, [[own hands together]]"
-  },
-  {
-    id: "overwhelmed",
-    suffix: "[[looking up]], {{{{@_@}}}}, :o, furrowed brow, {{half-closed eyes, raised eyebrows, drooling, aroused}}"
-  },
-  {
-    id: "play_dumb",
-    suffix: "{{{{looking to the side}}}}, {{wide-eyed}}, {{{{{puckered lips}}}}}, nervous, {{{{sweat}}}}"
-  },
-  {
-    id: "playful_winking",
-    suffix: "looking at viewer, one eye closed, open mouth, happy, smile, raised eyebrows, {{{{{{v over eye, peace sign, > o}}}}}}"
-  },
-  {
-    id: "pleading",
-    suffix: "{{{{palms together, own hands together, praying, {{closed eyes}}}}}}, furrowed brow, {{{{raised eyebrows}}}}, wavy mouth, head down, flying sweatdrops"
-  },
-  {
-    id: "pouting",
-    suffix: "looking at viewer, {{pout, crossed arms}}"
-  },
-  {
-    id: "proud",
-    suffix: "{{{{{{closed eyes}}}}}}, {{smug}}, v-shaped eyebrows, closed mouth, {{{{{hands on own hips}}}}}"
-  },
-  {
-    id: "relieved",
-    suffix: "{{{{{{closed eyes}}}}}}, {{{{{{u u}}}}}}, hands on own chest, own hands together, open mouth"
-  },
-  {
-    id: "scared",
-    suffix: "looking at viewer, {{{{turn pale, scared}}}}, shaded face, {{wavy mouth, open mouth}}, {{{own hands together, hands on own face}}}"
-  },
-  {
-    id: "scared_screaming",
-    suffix: "looking at viewer, {{{{{scared, turn pale, wide-eyed, constricted pupils, tears, teardrop, open mouth, rectangular mouth, jaw drop}}}}}, shaded face, wavy mouth, hands on own face"
-  },
-  {
-    id: "seductive_smiling",
-    suffix: "looking at viewer, seductive smile, {{blush, naughty face}}, {{{finger to mouth, half-closed eyes}}}"
-  },
-  {
-    id: "serious",
-    suffix: "looking at viewer, {{{serious}}}, closed mouth, v-shaped eyebrows, furrowed brow, expressionless"
-  },
-  {
-    id: "shocked",
-    suffix: "looking at viewer, furrowed brow, {{surprised, wide-eyed, confused, {{constricted pupils, hands up}}, open mouth, rectangular mouth, wavy mouth, shaded face, constricted pupils, ^^^, !?}}"
-  },
-  {
-    id: "sleepy",
-    suffix: "looking at viewer, {{{sleepy, rubbing eyes, :o, one eye closed, half-closed eyes}}}, arm at side"
-  },
-  {
-    id: "smiling",
-    suffix: "looking at viewer, smile, closed mouth, tareme"
-  },
-  {
-    id: "smirk",
-    suffix: "looking at viewer, {{smirk}}, furrowed brow, closed mouth, {{jitome}}"
-  },
-  {
-    id: "smug",
-    suffix: "looking at viewer, {{smug}}, smirk, :3, closed mouth, {{{crossed arms}}}, [[from side]]"
-  },
-  {
-    id: "sniggering",
-    suffix: "looking at viewer, smirk, {{{smile, {{wavy mouth}}}}}, half-closed eyes, tareme, closed mouth, hand over own mouth, covering mouth, raised eyebrows"
-  },
-  {
-    id: "spacey",
-    suffix: "looking at viewer, expressionless, {{{{o_o, white eyes, no pupils, blank eyes}}}}, :o, jitome, {{arms at sides}}"
-  },
-  {
-    id: "stretching",
-    suffix: "closed eyes, {{{{stretching, arms up}}, arm behind head}}, furrowed brow"
-  },
-  {
-    id: "stupefied",
-    suffix: "looking at viewer, {{open mouth, rectangular mouth, {{{mouth drool, jaw drop}}}, {{no pupils, white eyes, wide-eyed}}, {{furrowed brow}}}}, frown, confused, !?"
-  },
-  {
-    id: "surprised",
-    suffix: "looking at viewer, surprised, open mouth, {{wide-eyed, hand to own mouth, hand on own face, ^^^}}"
-  },
-  {
-    id: "suspicious",
-    suffix: "{{looking at viewer}}, {{{{jitome}}}}, :<, closed mouth, raised eyebrow, uneven eyes, frown, v-shaped eyebrows, furrowed brow, {{{stroking own chin}}}, hand on own chin"
-  },
-  {
-    id: "taunting",
-    suffix: "looking at viewer, doyagao, {{akanbe, eyelid pull, {{:p}}, tongue out}}, raised eyebrows"
-  },
-  {
-    id: "teary_pouting",
-    suffix: "looking at viewer, , tearing up, pout, :i, furrowed brow, raised eyebrows, {{{clenched hands, own hands together}}}"
-  },
-  {
-    id: "thinking",
-    suffix: "{{{looking up}}}, frown, {{{{hand on own chin}}, stroking own chin, thinking, furrowed brow}}, ..."
-  },
-  {
-    id: "tormented",
-    suffix: "{{black eyes, wavy eyes, {{squiggle eyes}}}}, constricted pupils, looking down, furrowed brow, {{{{shaded face, scared, trembling}}}}, {{hands on own face}}, parted lips, despair, {{tears, streaming tears, sweat}}, gloom (expression)"
-  },
-  {
-    id: "worried",
-    suffix: "looking at viewer, worried, confused, sweat, parted lips, wavy mouth, furrowed brow, {{{raised eyebrows, own hands together, {{{clenched hands}}}}}}"
-  }
-];
-var FALLBACK_POSE = POSE_EXPRESSION_CATALOGUE[0];
-var ANIME_EMOTICON_TAG_RE = /^(?:\^+(?:\s*\^+)*|!+\?+|\?+!+|!+|\?+|>+\s*<+|>+:\(|>+:\)|:<|;\)|:\)|:\(|~+|\*+|@_@|o_o|x_x)$/i;
-var ANIME_TROPES_FOR_PROSE_RE = /^(?:rectangular mouth|wavy mouth|dot mouth|triangle mouth|cat mouth|chestnut mouth|split mouth|sideways mouth|shaded face|anger vein|veins|flying sweatdrops|sweatdrop|sweat|tareme|jitome|tsurime|sanpaku|eyeball|constricted pupils|sparkling eyes|star-shaped pupils|heart-shaped pupils|symbol-shaped pupils|blank eyes|empty eyes|white pupils|horizontal pupils|slit pupils|ringed eyes|full-face blush|nosebleed|chibi)$/i;
-function sanitizePoseExpression(rawSuffix, options = {}) {
-  if (!rawSuffix || !rawSuffix.trim())
-    return "";
-  const {
-    keepWeightBrackets = false,
-    stripAnimeTropes = true,
-    hasActiveSceneAction = false
-  } = options;
-  const unwrapped = keepWeightBrackets ? rawSuffix : rawSuffix.replace(/[\{\}\[\]]+/g, "");
-  const seen = new Set;
-  const cleaned = [];
-  for (const part of unwrapped.split(",")) {
-    const token = part.replace(/[\{\}\[\]]+/g, "").trim();
-    if (!token)
-      continue;
-    if (ANIME_EMOTICON_TAG_RE.test(token))
-      continue;
-    if (stripAnimeTropes && ANIME_TROPES_FOR_PROSE_RE.test(token))
-      continue;
-    if (hasActiveSceneAction && /^looking at viewer$/i.test(token))
-      continue;
-    const norm = token.toLowerCase().replace(/\s+/g, " ");
-    if (seen.has(norm))
-      continue;
-    seen.add(norm);
-    cleaned.push(keepWeightBrackets ? part.trim() : token);
-  }
-  return cleaned.join(", ");
-}
-
-// src/backend/runtime/prompt-serializers/helpers.ts
-function cleanActionAndDirection(rawAction, rawDirection) {
-  let act = (rawAction ?? "").trim();
-  const dir = (rawDirection ?? "").trim();
-  if (/\{\{|\[\[|\^\^|!\?|rectangular mouth|wavy mouth/i.test(act)) {
-    const segments2 = act.split(/\s*;\s*/).filter(Boolean);
-    const cleanedSegments = [];
-    const seenSegs = new Set;
-    for (const seg of segments2) {
-      const cleanedSeg = /\{\{|\[\[|\^\^|!\?|rectangular mouth|wavy mouth/i.test(seg) ? sanitizePoseExpression(seg, {
-        keepWeightBrackets: false,
-        stripAnimeTropes: true,
-        hasActiveSceneAction: segments2.length > 1 && segments2[0].length > 40
-      }) : seg.trim();
-      if (!cleanedSeg)
-        continue;
-      const norm = cleanedSeg.toLowerCase();
-      if (seenSegs.has(norm))
-        continue;
-      seenSegs.add(norm);
-      cleanedSegments.push(cleanedSeg);
-    }
-    act = cleanedSegments.join("; ");
-  }
-  const cleanDir = /\{\{|\[\[|\^\^|!\?|rectangular mouth|wavy mouth/i.test(dir) ? sanitizePoseExpression(dir, {
-    keepWeightBrackets: false,
-    stripAnimeTropes: true,
-    hasActiveSceneAction: act.length > 40
-  }) : dir;
-  if (!act && !cleanDir)
-    return;
-  if (!cleanDir)
-    return act;
-  if (!act)
-    return cleanDir;
-  const actLower = act.toLowerCase();
-  const dirLower = cleanDir.toLowerCase();
-  if (actLower === dirLower || actLower.endsWith(`; ${dirLower}`) || actLower.endsWith(`, ${dirLower}`)) {
-    return act;
-  }
-  return `${act}, ${cleanDir}`;
-}
-function sanitizeQuoteAndUnitNotation(text) {
-  if (!text)
-    return "";
-  return text.replace(/\b(\d+)'\s*(\d+)(?:"|''|’’)?\b/g, "$1 ft $2 in").replace(/\b(\d+)'\b/g, "$1 ft").replace(/\b(\d+)"\b/g, "$1 inches").replace(/"/g, "'").replace(/,\s*\./g, ".").replace(/;\s*\./g, ".").replace(/,\s*,/g, ",").replace(/;\s*;/g, ";").trim();
-}
-var NON_VISUAL_AUDIO_CLAUSE_RE = /\b(?:radiators?\s+tick(?:ing)?|distant\s+sirens?\s+wail(?:ing)?|floorboards?\s+creak(?:ing)?|wind\s+howl(?:ing|s)|rain\s+patter(?:ing|s)|humming\s+quietly|echoing\s+footsteps)\b[^,.;]*/gi;
-function formatSceneProse(sceneText) {
-  if (!sceneText)
-    return "";
-  return sanitizeQuoteAndUnitNotation(sceneText).replace(NON_VISUAL_AUDIO_CLAUSE_RE, "").split(/\s*;\s*/).map((part) => part.trim().replace(/^[,\s]+|[.\s]+$/g, "")).filter(Boolean).join(", ").replace(/,\s*\./g, ".").replace(/\s+/g, " ").trim();
-}
-function parseSubjectsFromBrief(brief, cue) {
-  if (brief.subjectMode === "none")
-    return [];
-  const isNarrativeUndressed = /\b(?:naked|nude|undressed|bare skin|unclothed|topless|stripping|in the bath|in the shower)\b/i.test(`${brief.action} ${brief.scene}`);
-  if (brief.subjectMode === "ensemble") {
-    const lines = brief.subjects.split(`
-`).filter((line) => line.includes(":"));
-    if (lines.length > 0) {
-      return lines.map((line) => {
-        const colon = line.indexOf(":");
-        const name3 = line.slice(0, colon).trim();
-        const rawRest = line.slice(colon + 1).trim();
-        const sanitizedRest = sanitizeQuoteAndUnitNotation(rawRest);
-        const wearingMatch = sanitizedRest.match(/;\s*(?:wearing|dressed in)\s+(.*)$/i);
-        let appearance = sanitizedRest;
-        let attire2 = undefined;
-        if (wearingMatch) {
-          appearance = sanitizedRest.slice(0, wearingMatch.index).trim();
-          attire2 = wearingMatch[1].trim();
-        } else {
-          const hasClothing = /\b(?:wearing|dressed in|outfit|coat|jacket|shirt|pants|trousers|dress|robe|suit|hoodie|sweater|uniform|vest|skirt)\b/i.test(sanitizedRest);
-          if (!hasClothing && !isNarrativeUndressed) {
-            attire2 = "scene-appropriate casual clothing";
-          }
-        }
-        return {
-          name: name3,
-          appearance,
-          attire: attire2
-        };
-      });
-    }
-    if (brief.subjects.trim()) {
-      const names = brief.subjects.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
-      if (names.length > 0) {
-        return names.map((name3) => ({
-          name: name3,
-          appearance: "distinct physical features",
-          attire: isNarrativeUndressed ? undefined : "scene-appropriate casual clothing"
-        }));
-      }
-    }
-  }
-  const name2 = brief.subjectPreparation?.name || cue?.character || "Subject";
-  const rawAppearance = brief.subjectPreparation?.identity || cue?.resolvedIdentity || brief.subjects;
-  const sanitizedAppearance = sanitizeQuoteAndUnitNotation(rawAppearance);
-  let attire = brief.subjectPreparation?.attire ? sanitizeQuoteAndUnitNotation(brief.subjectPreparation.attire) : undefined;
-  if (!attire) {
-    const hasClothing = /\b(?:wearing|dressed in|outfit|coat|jacket|shirt|pants|trousers|dress|robe|suit|hoodie|sweater|uniform|vest|skirt)\b/i.test(sanitizedAppearance);
-    if (!hasClothing && !isNarrativeUndressed) {
-      attire = "everyday clothing suitable for the scene";
-    }
-  }
-  const action = cleanActionAndDirection(brief.action, brief.subjectPreparation?.direction);
-  return [{
-    name: name2,
-    appearance: sanitizedAppearance,
-    attire,
-    action: action ? sanitizeQuoteAndUnitNotation(action) : undefined
-  }];
-}
-function formatCameraFraming(shotSpec, styleDNA) {
-  const parts = [];
-  const customStyleText = [styleDNA?.prefix, styleDNA?.suffix].filter(Boolean).join(" ").toLowerCase();
-  const hasCustomLens = Boolean(customStyleText && /\b(?:\d+mm|wide-angle|wide angle|smartphone lens|telephoto|fisheye)\b/i.test(customStyleText));
-  const hasCustomDof = Boolean(customStyleText && /\b(?:depth of field|deep focus|shallow focus|background remains in focus|without cinematic lens blur|no bokeh)\b/i.test(customStyleText));
-  const hasCustomAngle = Boolean(customStyleText && /\b(?:eye-level|eye level|tilted horizon|off-center framing|low-angle|high-angle|overhead)\b/i.test(customStyleText));
-  const sizeMap = {
-    "extreme-close-up": "extreme close-up shot",
-    "close-up": "close-up shot",
-    "medium-close-up": "medium close-up framing",
-    medium: "medium shot",
-    "medium-wide": "medium-wide shot",
-    "full-body": "full-body shot",
-    wide: "wide shot",
-    establishing: "wide establishing shot",
-    macro: "macro detail close-up"
-  };
-  parts.push(sizeMap[shotSpec.camera.shotSize] || `${shotSpec.camera.shotSize} shot`);
-  if (!hasCustomAngle) {
-    const angleMap = {
-      "eye-level": "eye-level angle",
-      "low-angle": "low-angle viewpoint",
-      "high-angle": "high-angle viewpoint",
-      overhead: "overhead bird's-eye view",
-      "ground-level": "ground-level low perspective",
-      "three-quarter": "three-quarter view",
-      profile: "side profile view",
-      "over-the-shoulder": "over-the-shoulder perspective",
-      "dutch-angle": "tilted Dutch-angle frame for dramatic tension",
-      "worms-eye": "dramatic worm's-eye view looking upward",
-      "birds-eye": "high bird's-eye aerial viewpoint",
-      "first-person-pov": "immersive first-person POV perspective",
-      "back-view": "rear back-view silhouette perspective looking into the scene"
-    };
-    parts.push(angleMap[shotSpec.camera.angle] || shotSpec.camera.angle);
-  }
-  if (!hasCustomLens && shotSpec.camera.lens && shotSpec.camera.lens !== "unspecified") {
-    const lensMap = {
-      ultrawide: "ultrawide lens feel",
-      wide: "wide-angle lens",
-      normal: "natural 50mm lens perspective",
-      portrait: "portrait focal length",
-      telephoto: "telephoto lens compression",
-      macro: "macro lens magnification",
-      anamorphic: "widescreen anamorphic cinema lens",
-      "35mm-street": "natural 35mm documentary street lens"
-    };
-    parts.push(lensMap[shotSpec.camera.lens] || `${shotSpec.camera.lens} lens`);
-  }
-  if (!hasCustomDof && shotSpec.camera.depthOfField) {
-    const dofMap = {
-      shallow: "shallow depth of field with gentle background blur",
-      moderate: "moderate depth of field",
-      deep: "deep focus across all layers",
-      selective: "selective crisp focus on the main subject"
-    };
-    parts.push(dofMap[shotSpec.camera.depthOfField] || `${shotSpec.camera.depthOfField} depth of field`);
-  }
-  if (shotSpec.crop) {
-    parts.push(shotSpec.crop);
-  }
-  return parts.join(", ");
-}
-function formatSpatialPlacements(shotSpec) {
-  const placements = shotSpec.composition.subjectPlacements;
-  if (!placements || placements.length <= 1) {
-    return "";
-  }
-  const hasRichBlocking = Boolean(shotSpec.composition.stagingNote) || placements.some((p) => Boolean(p.blocking));
-  if (!hasRichBlocking) {
-    const descriptions2 = placements.map((p) => {
-      const posParts = [];
-      if (p.depth)
-        posParts.push(`in the ${p.depth}`);
-      if (p.horizontal)
-        posParts.push(`on the ${p.horizontal.replace("-", " ")}`);
-      return `${p.subject} positioned ${posParts.join(", ")}`;
-    });
-    return descriptions2.join("; ");
-  }
-  const descriptions = placements.map((p) => {
-    const depthText = p.depth ? `in the ${p.depth}` : "in the scene";
-    const horizText = p.horizontal ? ` (${p.horizontal.replace("-", " ")})` : "";
-    const blockingText = p.blocking ? `: ${p.blocking.replace(/\.+$/, "")}` : "";
-    return `${p.subject} ${depthText}${horizText}${blockingText}`;
-  });
-  const staging = shotSpec.composition.stagingNote ? `. ${shotSpec.composition.stagingNote.replace(/\.+$/, "")}` : "";
-  return `${descriptions.join("; ")}${staging}`;
-}
-function formatDialogueSafeArea(shotSpec, subjectMode) {
-  if (!shotSpec.safeArea)
-    return null;
-  const edge = shotSpec.safeArea.edge;
-  if (edge === "bottom") {
-    return subjectMode === "none" ? "Keep primary architectural focal points in the upper three-quarters of the composition, with calm foreground surfaces across the lower quarter." : "Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter.";
-  }
-  const pct = Math.round(shotSpec.safeArea.fraction * 100);
-  return `Keep primary focal elements clear of the ${edge} ${pct}% of the frame, leaving calm uncluttered space there.`;
-}
-function formatStyleDNAProse(styleDNA) {
-  const parts = [];
-  const cleanMedium = styleDNA.medium?.replace(/[,;:\s]+$/, "").trim();
-  const cleanPrefix = styleDNA.prefix?.replace(/[,;:\s]+$/, "").trim();
-  if (cleanMedium && cleanMedium !== cleanPrefix) {
-    parts.push(cleanMedium);
-  }
-  if (styleDNA.rendering && styleDNA.rendering.length > 0)
-    parts.push(...styleDNA.rendering);
-  if (styleDNA.linework && styleDNA.linework.length > 0)
-    parts.push(...styleDNA.linework);
-  if (styleDNA.shading && styleDNA.shading.length > 0)
-    parts.push(...styleDNA.shading);
-  if (styleDNA.realism && styleDNA.realism.length > 0)
-    parts.push(...styleDNA.realism);
-  if (styleDNA.surface && styleDNA.surface.length > 0)
-    parts.push(...styleDNA.surface);
-  if (styleDNA.atmosphere && styleDNA.atmosphere.length > 0)
-    parts.push(...styleDNA.atmosphere);
-  if (styleDNA.lightingOverlay?.type)
-    parts.push(styleDNA.lightingOverlay.type);
-  if (styleDNA.palette && styleDNA.palette.length > 0)
-    parts.push(`palette of ${styleDNA.palette.join(", ")}`);
-  if (styleDNA.texture && styleDNA.texture.length > 0)
-    parts.push(...styleDNA.texture);
-  return parts.join(", ");
-}
-function formatReferenceDirectives(referencePlan) {
-  if (!referencePlan || !referencePlan.references || referencePlan.references.length === 0) {
-    return [];
-  }
-  const hasWireIndices = referencePlan.references.some((ref) => typeof ref.wireIndex === "number");
-  const activeRefs = hasWireIndices ? referencePlan.references.filter((ref) => typeof ref.wireIndex === "number") : referencePlan.references;
-  return activeRefs.map((ref, idx) => {
-    const num = typeof ref.wireIndex === "number" ? ref.wireIndex : idx + 1;
-    if (ref.role === "identity" && ref.subject) {
-      return `Use reference image ${num} specifically for ${ref.subject}'s facial identity and hair; follow the scene prompt for current pose, outfit, and setting.`;
-    }
-    if (ref.role === "clothing" && ref.subject) {
-      return `Use reference image ${num} for ${ref.subject}'s clothing details.`;
-    }
-    if (ref.role === "style") {
-      return `Use reference image ${num} for overall artistic rendering style.`;
-    }
-    return `Use reference image ${num} as a visual reference.`;
-  });
-}
-
-// src/backend/runtime/prompt-serializers/flux3-klein.ts
-function resolveKleinPlacement(placement, idx) {
-  const depth = placement?.depth ?? (idx === 0 ? "foreground" : idx === 1 ? "midground" : "background");
-  const horiz = placement?.horizontal ?? (idx === 0 ? "left" : idx === 1 ? "right" : "center");
-  const xCenterMap = {
-    "far-left": 0.18,
-    left: 0.29,
-    center: 0.5,
-    right: 0.71,
-    "far-right": 0.82
-  };
-  const depthBand = {
-    foreground: [0.16, 0.9, 0.34],
-    midground: [0.22, 0.78, 0.26],
-    background: [0.14, 0.58, 0.18]
-  };
-  const [yMin, yMax, width] = depthBand[depth];
-  const centerX = xCenterMap[horiz] ?? 0.5;
-  const xMin = Number(Math.max(0.04, Math.min(0.96 - width, centerX - width / 2)).toFixed(2));
-  const xMax = Number(Math.min(0.96, xMin + width).toFixed(2));
-  const horizPhrase = horiz === "center" ? "in the center" : `on the ${horiz.replace("-", " ")}`;
-  const baseAnchor = `In the ${depth} ${horizPhrase}`;
-  const anchor2 = placement?.blocking ? `${baseAnchor} (${placement.blocking.replace(/\.+$/, "")})` : baseAnchor;
-  return {
-    anchor: anchor2,
-    box: { x_min: xMin, y_min: yMin, x_max: xMax, y_max: yMax }
-  };
-}
-function isPhotographicMedium(styleDNA, brief) {
-  const text = `${styleDNA?.medium || ""} ${styleDNA?.prefix || ""} ${brief?.scene || ""}`.toLowerCase();
-  if (/\b(?:photo|photograph|candid|35mm|film|dslr|smartphone|camera roll|snapshot|raw photo)\b/.test(text)) {
-    return true;
-  }
-  if (/\b(?:illustration|anime|manga|cel[- ]shaded|drawing|digital art|painting|watercolor|gouache|comic)\b/.test(text)) {
-    return false;
-  }
-  return false;
-}
-function extractQuotedText(text) {
-  const match = text.match(/['"]([^'"]{1,50})['"]/);
-  return match && match[1] ? match[1].trim() : null;
-}
-function resolveKleinMediumPrefix(isPhoto, styleDNA, brief, shotSize) {
-  if (isPhoto) {
-    const text = `${styleDNA?.prefix || ""} ${brief?.scene || ""}`.toLowerCase();
-    if (shotSize === "close-up" || shotSize === "macro" || shotSize === "extreme-close-up") {
-      return "Close-up photograph";
-    }
-    if (/\b(?:smartphone|candid|phone|snapshot|casual|camera roll)\b/.test(text)) {
-      return "Candid handheld smartphone photograph";
-    }
-    if (/\b(?:studio|portrait session|backdrop)\b/.test(text)) {
-      return "Studio photograph";
-    }
-    if (/\b(?:outside|outdoor|nature|street|garden|forest|park|beach|sky|harbor|alley|road)\b/.test(text)) {
-      return "Full-color outdoor photograph";
-    }
-    if (/\b(?:room|loft|library|indoor|interior|kitchen|bedroom|parlor|cafe|laundromat|hall)\b/.test(text)) {
-      return "Full-color indoor photograph";
-    }
-    return "Full-color photograph";
-  }
-  const medium = styleDNA?.medium?.trim();
-  const prefix = styleDNA?.prefix?.trim();
-  if (prefix) {
-    return sanitizeQuoteAndUnitNotation(prefix);
-  }
-  if (medium) {
-    if (/\bwatercolor\b/i.test(medium))
-      return `${medium} on rough cold-press watercolor paper`;
-    if (/\bgouache\b/i.test(medium))
-      return `${medium} on textured cardstock with crisp ink linework`;
-    if (/\boil\b/i.test(medium))
-      return `${medium} on coarse linen canvas`;
-    return `${medium} on fine archival paper`;
-  }
-  return "Editorial visual novel digital illustration with clean cel-shaded linework";
-}
-function serializeFlux3Klein(input2) {
-  const { brief, shotSpec, styleDNA, profile, referencePlan, cue } = input2;
-  const warnings = [];
-  const sections = [];
-  const parameterHints = {};
-  const subjects = parseSubjectsFromBrief(brief, cue);
-  const isPhoto = isPhotographicMedium(styleDNA, brief);
-  const cleanScene = formatSceneProse(brief.scene);
-  const shotSize = shotSpec?.camera?.shotSize || "medium";
-  const mediumPrefix = resolveKleinMediumPrefix(isPhoto, styleDNA, brief, shotSize);
-  const sceneAtmosphere = brief.lighting ? sanitizeQuoteAndUnitNotation(brief.lighting).replace(/\.+$/, "") : "natural ambient lighting";
-  const isShallow = shotSpec?.camera?.depthOfField === "shallow" || /\b(?:shallow|bokeh|f\/1\.4|portrait lens)\b/i.test(`${styleDNA?.prefix || ""} ${brief.composition || ""}`);
-  const opticsText = isShallow ? "shallow depth of field, shot at f/1.4, background rendered as soft circular bokeh shapes and color silhouettes" : "deep edge-to-edge focus across all depth planes from foreground to background";
-  const hasSubjects = brief.subjectMode !== "none" && subjects.length > 0;
-  const realismGrounding = isPhoto ? hasSubjects ? "Subtle fabric creases, natural skin texture, and fine surface reflections." : "Subtle architectural textures, weathered materials, and fine surface reflections." : "Rich volumetric shading and authentic textural contrast.";
-  const openingClause = `${mediumPrefix}, set in ${cleanScene || "the scene"}. Illuminated by ${sceneAtmosphere}. ${opticsText}. ${realismGrounding}`.replace(/\s+/g, " ").replace(/,\s*\./g, ".").trim();
-  sections.push({
-    id: "medium-optics-opening",
-    priority: 1,
-    required: true,
-    compressible: true,
-    text: openingClause
-  });
-  const layoutBoxes = [];
-  if (brief.subjectMode === "none" || subjects.length === 0) {
-    const focus = cue?.visualFocus || (brief.action ? sanitizeQuoteAndUnitNotation(brief.action) : "an open architectural setting");
-    sections.push({
-      id: "subject-action",
-      priority: 0,
-      required: true,
-      compressible: false,
-      text: `An empty scene with no people present, centering on ${focus}.`
-    });
-  } else if (subjects.length === 1) {
-    const s = subjects[0];
-    const label = `subject_${s.name.toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
-    const attireStr = s.attire ? `, wearing ${s.attire}` : "";
-    const actionStr = s.action || (brief.action ? sanitizeQuoteAndUnitNotation(brief.action) : "standing poised in the scene");
-    const placement0 = shotSpec.composition.subjectPlacements?.[0];
-    const resolved0 = placement0 ? resolveKleinPlacement(placement0, 0) : undefined;
-    const rawBox = resolved0?.box ?? { x_min: 0.25, y_min: 0.15, x_max: 0.75, y_max: 0.9 };
-    const singleBox = {
-      ...rawBox,
-      y_max: shotSpec.safeArea ? Math.min(rawBox.y_max, 0.78) : rawBox.y_max
-    };
-    layoutBoxes.push({
-      label,
-      description: `${s.name}: ${s.appearance}${attireStr}`,
-      box: singleBox
-    });
-    const subjectAnchor = resolved0?.anchor ?? "In the center foreground";
-    const stagingSuffix = shotSpec.composition.stagingNote ? ` ${sanitizeQuoteAndUnitNotation(shotSpec.composition.stagingNote.trim().replace(/\.+$/, ""))}.` : "";
-    const subjectClause = `${subjectAnchor}, <${label}> ${s.name} (${s.appearance}${attireStr}) is ${actionStr.replace(/\.+$/, "")}.${stagingSuffix}`.replace(/\s+/g, " ").replace(/,\s*\./g, ".").trim();
-    sections.push({
-      id: "subject-action",
-      priority: 0,
-      required: true,
-      compressible: false,
-      text: subjectClause
-    });
-  } else {
-    const placements = shotSpec.composition.subjectPlacements || [];
-    const hasDirectedPlacements = placements.length >= 2;
-    const isOts = shotSpec.camera.angle === "over-the-shoulder";
-    const primarySubjects = subjects.slice(0, 3);
-    const charWidth = Number((0.85 / Math.min(primarySubjects.length, 3)).toFixed(2));
-    const ensembleClauses = [];
-    primarySubjects.forEach((s, i) => {
-      const slug = s.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || `subject_${i + 1}`;
-      const label = `character_${slug}`;
-      const attireStr = s.attire ? `, wearing ${s.attire}` : "";
-      const otsRole = isOts && i === 0 ? "; in out-of-focus foreground frame edge, dorsal over-the-shoulder silhouette" : isOts && i === 1 ? "; tack-sharp midground focal subject facing camera" : "";
-      if (hasDirectedPlacements) {
-        const matchedPlacement = placements.find((p) => p.subject.trim().toLowerCase() === s.name.trim().toLowerCase()) ?? placements[i];
-        const resolved = resolveKleinPlacement(matchedPlacement, i);
-        const clampedBox = shotSpec.safeArea ? { ...resolved.box, y_max: Math.min(resolved.box.y_max, 0.78) } : resolved.box;
-        layoutBoxes.push({
-          label,
-          description: `${s.name}: ${s.appearance}${attireStr}`,
-          box: clampedBox
-        });
-        ensembleClauses.push(`${resolved.anchor}, <${label}> ${s.name} (${s.appearance}${attireStr}${otsRole})`);
-      } else {
-        const xMin = Number((0.08 + i * charWidth).toFixed(2));
-        const xMax = Number(Math.min(0.95, xMin + charWidth - 0.04).toFixed(2));
-        const anchor2 = i === 0 ? "Frame-left in the foreground" : i === 1 ? "Frame-right in the foreground" : "In the center midground";
-        layoutBoxes.push({
-          label,
-          description: `${s.name}: ${s.appearance}${attireStr}`,
-          box: { x_min: xMin, y_min: 0.18, x_max: xMax, y_max: shotSpec.safeArea ? 0.78 : 0.9 }
-        });
-        ensembleClauses.push(`${anchor2}, <${label}> ${s.name} (${s.appearance}${attireStr}${otsRole})`);
-      }
-    });
-    if (subjects.length > 3) {
-      const backgroundNames = subjects.slice(3).map((s) => `${s.name}${s.attire ? ` in ${s.attire}` : ""}`).join(", ");
-      ensembleClauses.push(`Background group further back in the scene: ${backgroundNames}`);
-    }
-    const actionText = brief.action ? ` ${sanitizeQuoteAndUnitNotation(brief.action.trim().replace(/\.+$/, ""))}.` : ".";
-    const stagingText = shotSpec.composition.stagingNote ? ` ${shotSpec.composition.stagingNote.trim().replace(/\.+$/, "")}.` : "";
-    const ensembleText = `${ensembleClauses.join("; ")}${actionText}${stagingText}`.replace(/\s+/g, " ").replace(/,\s*\./g, ".");
-    sections.push({
-      id: "ensemble-subjects",
-      priority: 0,
-      required: true,
-      compressible: false,
-      text: ensembleText
-    });
-  }
-  const quoted = extractQuotedText(`${brief.action} ${cue?.visualFocus || ""}`);
-  if (quoted) {
-    const typographyLabel = "scene_typography";
-    layoutBoxes.push({
-      label: typographyLabel,
-      description: `Typography reading "${quoted}"`,
-      box: { x_min: 0.2, y_min: 0.08, x_max: 0.8, y_max: 0.25 }
-    });
-    sections.push({
-      id: "typography-lock",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Above, <${typographyLabel}> displays clean legible lettering that reads exactly "${quoted}", the only text in the scene.`
-    });
-  }
-  const cameraText = formatCameraFraming(shotSpec, styleDNA);
-  if (cameraText) {
-    sections.push({
-      id: "camera-framing",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Shot composition: ${cameraText}.`
-    });
-  }
-  const rawStyleText = formatStyleDNAProse(styleDNA);
-  if (rawStyleText) {
-    const styleText = isPhoto ? rawStyleText.replace(/\bphotorealistic\b/gi, "lifelike natural") : rawStyleText;
-    sections.push({
-      id: "visual-style",
-      priority: styleDNA.preserve ? 1 : 2,
-      required: false,
-      compressible: !styleDNA.preserve,
-      text: `Visual treatment: ${styleText}.`
-    });
-  }
-  if (cleanScene) {
-    const backgroundDesc = `In the background, ${cleanScene} forms silhouettes and environmental shapes against ambient atmospheric light gradients.`.replace(/\s+/g, " ").replace(/,\s*\./g, ".");
-    sections.push({
-      id: "background-sixth",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: backgroundDesc
-    });
-  }
-  const constraints = [];
-  const safeAreaText = formatDialogueSafeArea(shotSpec);
-  if (safeAreaText) {
-    constraints.push(safeAreaText);
-  }
-  const refDirectives = formatReferenceDirectives(referencePlan);
-  if (refDirectives.length > 0) {
-    constraints.push(...refDirectives);
-  }
-  if (constraints.length > 0) {
-    sections.push({
-      id: "constraints",
-      priority: 2,
-      required: false,
-      compressible: true,
-      text: constraints.join(" ")
-    });
-  }
-  if (layoutBoxes.length > 0) {
-    parameterHints["layout_boxes"] = layoutBoxes;
-  }
-  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
-  if (prompt.length < 250 && input2.complexity !== "simple") {
-    warnings.push("FLUX.3 Klein prompt is short for the scene complexity; Klein produces best results with 140–250 word File-Level captions.");
-  }
-  const document2 = createPromptDocument(profile.dialect, sections, [], Object.keys(parameterHints).length > 0 ? parameterHints : undefined, warnings);
-  return {
-    document: document2,
-    prompt,
-    negativePrompt: undefined,
-    parameterHints: Object.keys(parameterHints).length > 0 ? parameterHints : undefined,
-    warnings
-  };
-}
-
-// src/backend/runtime/prompt-serializers/flux3.ts
-function serializeFlux3(input2) {
-  const { brief, shotSpec, styleDNA, profile, referencePlan, cue } = input2;
-  const warnings = [];
-  const sections = [];
-  const negativeSections = [];
-  const subjects = parseSubjectsFromBrief(brief, cue);
-  let subjectText = "";
-  if (brief.subjectMode === "none") {
-    const focus = cue?.visualFocus || brief.action || "scenic view";
-    subjectText = `A detailed view featuring ${focus}.`;
-  } else if (brief.subjectMode === "ensemble") {
-    subjectText = `An ensemble scene with ${subjects.length} characters: ${subjects.map((s) => s.name).join(", ")}. ${brief.action || ""}`.trim();
-  } else {
-    const main = subjects[0];
-    if (main) {
-      subjectText = `${main.name}, ${main.action || brief.action || "in scene"}.`.trim();
-    }
-  }
-  sections.push({
-    id: "subject-action",
-    priority: 0,
-    required: true,
-    compressible: false,
-    text: subjectText
-  });
-  if (subjects.length > 0) {
-    const appearanceText = subjects.map((s) => {
-      const parts = [s.appearance];
-      if (s.attire)
-        parts.push(`attired in ${s.attire}`);
-      return `${s.name} has ${parts.join(", ")}`;
-    }).join(". ") + ".";
-    sections.push({
-      id: "appearance-wardrobe",
-      priority: 0,
-      required: true,
-      compressible: false,
-      text: appearanceText
-    });
-  }
-  const spatialText = formatSpatialPlacements(shotSpec);
-  if (spatialText) {
-    sections.push({
-      id: "spatial-relationships",
-      priority: 0,
-      required: true,
-      compressible: false,
-      text: `${spatialText}.`
-    });
-  }
-  if (brief.scene) {
-    sections.push({
-      id: "environment-setting",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Set in ${brief.scene.trim()}.`
-    });
-  }
-  const cameraText = formatCameraFraming(shotSpec);
-  if (cameraText) {
-    sections.push({
-      id: "camera-framing",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Shot composition: ${cameraText}.`
-    });
-  }
-  if (brief.lighting) {
-    sections.push({
-      id: "scene-lighting",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Lighting is ${brief.lighting.trim()}.`
-    });
-  }
-  const styleText = formatStyleDNAProse(styleDNA);
-  if (styleText) {
-    sections.push({
-      id: "visual-style",
-      priority: 2,
-      required: false,
-      compressible: true,
-      text: `Art style: ${styleText}.`
-    });
-  }
-  const safeAreaText = formatDialogueSafeArea(shotSpec);
-  const refDirectives = formatReferenceDirectives(referencePlan);
-  const extras = [...safeAreaText ? [safeAreaText] : [], ...refDirectives];
-  if (extras.length > 0) {
-    sections.push({
-      id: "constraints",
-      priority: 2,
-      required: false,
-      compressible: true,
-      text: extras.join(" ")
-    });
-  }
-  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
-  const document2 = createPromptDocument(profile.dialect, sections, negativeSections, undefined, warnings);
-  return {
-    document: document2,
-    prompt,
-    negativePrompt: undefined,
-    warnings
-  };
-}
-
-// src/backend/runtime/prompt-serializers/gpt-image-25.ts
-function serializeGptImage25(input2) {
-  const { brief, shotSpec, styleDNA, profile, referencePlan, complexity, cue } = input2;
-  const warnings = [];
-  const sections = [];
-  const negativeSections = [];
-  const subjects = parseSubjectsFromBrief(brief, cue);
-  const useSections = complexity === "complex" || complexity === "dense";
-  if (!useSections) {
-    let subjectProse = "";
-    if (brief.subjectMode === "none") {
-      subjectProse = `A high quality visual of ${cue?.visualFocus || brief.action || "the scene"}.`;
-    } else {
-      const main = subjects[0];
-      if (main) {
-        const parts = [main.appearance];
-        if (main.attire)
-          parts.push(`dressed in ${main.attire}`);
-        const act = (main.action || brief.action || "shown in the scene").trim();
-        const firstName = main.name.split(" ")[0] || main.name;
-        const nameRegex = new RegExp(`^(?:${main.name}|${firstName})\\s+`, "i");
-        const cleanAct = nameRegex.test(act) ? act.replace(nameRegex, "") : act;
-        if (/^(?:is|stands|standing|sits|sitting|walking|running|looking|holding|clutching|reaching|wearing|facing|turned)\b/i.test(cleanAct)) {
-          subjectProse = `${main.name} (${parts.join(", ")}) ${cleanAct}.`.replace(/\.\.+$/, ".");
-        } else {
-          subjectProse = `${main.name} (${parts.join(", ")}) is ${cleanAct}.`.replace(/\.\.+$/, ".");
-        }
-      }
-    }
-    sections.push({
-      id: "subject-action",
-      priority: 0,
-      required: true,
-      compressible: false,
-      text: subjectProse
-    });
-    const cameraText2 = formatCameraFraming(shotSpec);
-    const envText = brief.scene ? `in ${brief.scene.trim()}` : "";
-    const lightingText = brief.lighting ? `lit by ${brief.lighting.trim()}` : "";
-    if (cameraText2 || envText || lightingText) {
-      const sceneSentence = [
-        cameraText2 ? `Captured with a ${cameraText2}` : "",
-        envText,
-        lightingText
-      ].filter(Boolean).join(" ") + ".";
-      sections.push({
-        id: "camera-environment",
-        priority: 1,
-        required: false,
-        compressible: true,
-        text: sceneSentence
-      });
-    }
-    const styleText2 = formatStyleDNAProse(styleDNA);
-    if (styleText2) {
-      sections.push({
-        id: "visual-treatment",
-        priority: 2,
-        required: false,
-        compressible: true,
-        text: `Illustrated in ${styleText2}.`
-      });
-    }
-    const safeArea2 = formatDialogueSafeArea(shotSpec);
-    const refs2 = formatReferenceDirectives(referencePlan);
-    const constraints = [...safeArea2 ? [safeArea2] : [], ...refs2];
-    if (constraints.length > 0) {
-      sections.push({
-        id: "constraints",
-        priority: 2,
-        required: false,
-        compressible: true,
-        text: constraints.join(" ")
-      });
-    }
-    const prompt2 = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
-    const document3 = createPromptDocument(profile.dialect, sections, negativeSections, undefined, warnings);
-    return { document: document3, prompt: prompt2, negativePrompt: undefined, warnings };
-  }
-  const orientation = shotSpec.output.actualRatio || shotSpec.output.requestedRatio || "scene";
-  sections.push({
-    id: "sec-image",
-    priority: 1,
-    required: false,
-    compressible: true,
-    text: `IMAGE
-A complete ${orientation} visual scene illustrating ${brief.action || "the story moment"}.`
-  });
-  let subjectsText = `SUBJECTS
-`;
-  if (brief.subjectMode === "none") {
-    subjectsText += "No human characters present; focus is entirely on the environment and featured objects.";
-  } else {
-    subjectsText += subjects.map((s) => {
-      const parts = [s.appearance];
-      if (s.attire)
-        parts.push(`attire: ${s.attire}`);
-      return `• ${s.name}: ${parts.join(", ")}`;
-    }).join(`
-`);
-  }
-  sections.push({
-    id: "sec-subjects",
-    priority: 0,
-    required: true,
-    compressible: false,
-    text: subjectsText
-  });
-  const actionText = brief.action ? brief.action.trim() : "Present in the scene.";
-  sections.push({
-    id: "sec-moment",
-    priority: 0,
-    required: true,
-    compressible: false,
-    text: `MOMENT
-${actionText}`
-  });
-  const cameraText = formatCameraFraming(shotSpec);
-  const spatialText = formatSpatialPlacements(shotSpec);
-  const compLines = [
-    `Framing: ${cameraText}.`,
-    spatialText ? `Placements: ${spatialText}.` : ""
-  ].filter(Boolean);
-  sections.push({
-    id: "sec-composition",
-    priority: 1,
-    required: false,
-    compressible: true,
-    text: `COMPOSITION
-${compLines.join(`
-`)}`
-  });
-  if (brief.lighting || brief.scene) {
-    sections.push({
-      id: "sec-lighting",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `LIGHTING & ENVIRONMENT
-Setting: ${brief.scene || "unspecified"}
-Lighting: ${brief.lighting || "natural scene illumination"}`
-    });
-  }
-  const styleText = formatStyleDNAProse(styleDNA);
-  if (styleText) {
-    sections.push({
-      id: "sec-visual-treatment",
-      priority: 2,
-      required: false,
-      compressible: true,
-      text: `VISUAL TREATMENT
-${styleText}`
-    });
-  }
-  const constraintsList = [];
-  const safeArea = formatDialogueSafeArea(shotSpec);
-  if (safeArea)
-    constraintsList.push(`• Dialogue overlay: ${safeArea}`);
-  const refs = formatReferenceDirectives(referencePlan);
-  refs.forEach((r) => constraintsList.push(`• Reference: ${r}`));
-  constraintsList.push("• Maintain crisp anatomy, cohesive spatial coherence, and clean focus without extraneous clutter.");
-  sections.push({
-    id: "sec-constraints",
-    priority: 2,
-    required: false,
-    compressible: true,
-    text: `CONSTRAINTS
-${constraintsList.join(`
-`)}`
-  });
-  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(`
-
-`);
-  const document2 = createPromptDocument(profile.dialect, sections, negativeSections, undefined, warnings);
-  return {
-    document: document2,
-    prompt,
-    negativePrompt: undefined,
-    warnings
-  };
-}
-
-// src/backend/runtime/prompt-serializers/grok-imagine-2.ts
-function serializeGrokImagine2(input2) {
-  const { brief, shotSpec, styleDNA, profile, referencePlan, cue } = input2;
-  const warnings = [];
-  const sections = [];
-  const negativeSections = [];
-  const subjects = parseSubjectsFromBrief(brief, cue);
-  let countDescription = "";
-  if (brief.subjectMode === "none") {
-    countDescription = "A focused scene with no people.";
-  } else if (brief.subjectMode === "ensemble") {
-    const memberList = subjects.map((s) => {
-      const parts = [s.appearance];
-      if (s.attire)
-        parts.push(`wearing ${s.attire}`);
-      return `${s.name} (${parts.join(", ")})`;
-    }).join(" and ");
-    countDescription = `${subjects.length} visible characters: ${memberList}.`;
-  } else {
-    const main = subjects[0];
-    const cat = cue?.subjectCategory || "character";
-    const label = cat === "female" ? "One visible woman" : cat === "male" ? "One visible man" : "One visible person";
-    countDescription = `${label}, named ${main?.name || "the subject"}, with ${main?.appearance || "distinct features"}${main?.attire ? `, wearing ${main.attire}` : ""}.`;
-  }
-  sections.push({
-    id: "subject",
-    priority: 0,
-    required: true,
-    compressible: false,
-    text: countDescription
-  });
-  const actionText = brief.action ? brief.action.trim() : "";
-  if (actionText) {
-    sections.push({
-      id: "focal-action",
-      priority: 0,
-      required: true,
-      compressible: false,
-      text: `Action: ${actionText}.`
-    });
-  }
-  if (brief.scene) {
-    sections.push({
-      id: "environment-materials",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Surroundings and physical textures: ${brief.scene.trim()}.`
-    });
-  }
-  const artParts = [];
-  if (styleDNA.medium)
-    artParts.push(styleDNA.medium);
-  if (styleDNA.rendering?.length)
-    artParts.push(...styleDNA.rendering);
-  if (styleDNA.shading?.length)
-    artParts.push(...styleDNA.shading);
-  if (artParts.length > 0) {
-    sections.push({
-      id: "art-direction",
-      priority: 2,
-      required: false,
-      compressible: true,
-      text: `Art direction: ${artParts.join(", ")}.`
-    });
-  }
-  if (brief.lighting) {
-    sections.push({
-      id: "light",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Lighting: ${brief.lighting.trim()}.`
-    });
-  }
-  if (styleDNA.palette && styleDNA.palette.length > 0) {
-    sections.push({
-      id: "color",
-      priority: 2,
-      required: false,
-      compressible: true,
-      text: `Color palette: ${styleDNA.palette.join(", ")}.`
-    });
-  }
-  const spatialText = brief.subjectMode === "ensemble" ? formatSpatialPlacements(shotSpec) : "";
-  const cameraText = formatCameraFraming(shotSpec);
-  const safeAreaText = formatDialogueSafeArea(shotSpec);
-  const compParts = [
-    spatialText ? `${spatialText}.` : "",
-    cameraText ? `Camera framing: ${cameraText}.` : "",
-    safeAreaText ? safeAreaText : ""
-  ].filter(Boolean);
-  if (compParts.length > 0) {
-    sections.push({
-      id: "composition-camera",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: compParts.join(" ")
-    });
-  }
-  const refs = formatReferenceDirectives(referencePlan);
-  if (refs.length > 0) {
-    sections.push({
-      id: "references",
-      priority: 2,
-      required: false,
-      compressible: true,
-      text: refs.join(" ")
-    });
-  }
-  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
-  const document2 = createPromptDocument(profile.dialect, sections, negativeSections, undefined, warnings);
-  return {
-    document: document2,
-    prompt,
-    negativePrompt: undefined,
-    warnings
-  };
-}
-
-// src/backend/runtime/prompt-serializers/qwen-image-3.ts
-function serializeQwenImage3(input2) {
-  const { brief, shotSpec, styleDNA, profile, referencePlan, cue } = input2;
-  const warnings = [];
-  const sections = [];
-  const negativeSections = [];
-  const expansionOn = profile.promptExpansion?.enabled ?? true;
-  const isQwen21 = profile.exactModel.includes("2.1") || profile.family.includes("2.1");
-  const subjects = parseSubjectsFromBrief(brief, cue);
-  if (expansionOn) {
-    let subjectText = "";
-    if (brief.subjectMode === "none") {
-      subjectText = `${cue?.visualFocus || brief.action || "scenic view"}, no people`;
-    } else if (brief.subjectMode === "ensemble") {
-      subjectText = `${subjects.length} characters (${subjects.map((s) => `${s.name}: ${s.appearance}`).join(", ")}), ${brief.action || ""}`.trim();
-    } else {
-      const main = subjects[0];
-      const attire = main?.attire ? `, wearing ${main.attire}` : "";
-      subjectText = `${main?.name || "character"} (${main?.appearance || ""}${attire}), ${main?.action || brief.action || "in scene"}`.trim();
-    }
-    sections.push({
-      id: "subject-action-compact",
-      priority: 0,
-      required: true,
-      compressible: false,
-      text: subjectText
-    });
-    const spatialText = brief.subjectMode === "ensemble" ? formatSpatialPlacements(shotSpec) : "";
-    if (spatialText) {
-      sections.push({
-        id: "spatial",
-        priority: 1,
-        required: false,
-        compressible: true,
-        text: spatialText
-      });
-    }
-    const cameraText = formatCameraFraming(shotSpec);
-    if (cameraText) {
-      sections.push({
-        id: "camera",
-        priority: 1,
-        required: false,
-        compressible: true,
-        text: cameraText
-      });
-    }
-    if (brief.scene) {
-      sections.push({
-        id: "setting",
-        priority: 1,
-        required: false,
-        compressible: true,
-        text: brief.scene.trim()
-      });
-    }
-    if (brief.lighting) {
-      sections.push({
-        id: "lighting",
-        priority: 1,
-        required: false,
-        compressible: true,
-        text: `lighting: ${brief.lighting.trim()}`
-      });
-    }
-    const compactStyleParts = [
-      styleDNA.medium,
-      styleDNA.linework?.[0],
-      styleDNA.shading?.[0],
-      styleDNA.palette?.[0]
-    ].map((s) => s?.trim()).filter(Boolean);
-    const styleText = (compactStyleParts.length > 0 ? compactStyleParts.join(", ") : formatStyleDNAProse(styleDNA)).trim();
-    if (styleText) {
-      sections.push({
-        id: "style",
-        priority: 2,
-        required: false,
-        compressible: true,
-        text: styleText
-      });
-    }
-    const safeArea = formatDialogueSafeArea(shotSpec);
-    if (safeArea) {
-      sections.push({
-        id: "safe-area",
-        priority: 2,
-        required: false,
-        compressible: true,
-        text: safeArea
-      });
-    }
-    const refs = formatReferenceDirectives(referencePlan);
-    if (refs.length > 0) {
-      sections.push({
-        id: "references",
-        priority: 1,
-        required: false,
-        compressible: false,
-        text: refs.join(" ")
-      });
-    }
-  } else {
-    let subjectText = "";
-    if (brief.subjectMode === "none") {
-      subjectText = `A detailed composition featuring ${cue?.visualFocus || brief.action || "the scene"} without people.`;
-    } else if (brief.subjectMode === "ensemble") {
-      subjectText = `An ensemble of ${subjects.length} characters: ${subjects.map((s) => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""})`).join("; ")}. Current action: ${brief.action || "standing in scene"}.`;
-    } else {
-      const main = subjects[0];
-      const parts = [main?.appearance];
-      if (main?.attire)
-        parts.push(`attired in ${main.attire}`);
-      subjectText = `${main?.name || "The subject"} is featured with ${parts.join(", ")}. Action: ${main?.action || brief.action || "present in the scene"}.`;
-    }
-    sections.push({
-      id: "subject-action-full",
-      priority: 0,
-      required: true,
-      compressible: false,
-      text: subjectText
-    });
-    const spatialText = formatSpatialPlacements(shotSpec);
-    if (spatialText) {
-      sections.push({
-        id: "spatial",
-        priority: 0,
-        required: true,
-        compressible: false,
-        text: `${spatialText}.`
-      });
-    }
-    const cameraText = formatCameraFraming(shotSpec);
-    if (cameraText) {
-      sections.push({
-        id: "camera",
-        priority: 1,
-        required: false,
-        compressible: true,
-        text: `Framing and camera: ${cameraText}.`
-      });
-    }
-    if (brief.scene) {
-      sections.push({
-        id: "environment",
-        priority: 1,
-        required: false,
-        compressible: true,
-        text: `Environment: ${brief.scene.trim()}.`
-      });
-    }
-    if (brief.lighting) {
-      sections.push({
-        id: "lighting",
-        priority: 1,
-        required: false,
-        compressible: true,
-        text: `Lighting: ${brief.lighting.trim()}.`
-      });
-    }
-    const styleText = formatStyleDNAProse(styleDNA);
-    if (styleText) {
-      sections.push({
-        id: "style",
-        priority: 2,
-        required: false,
-        compressible: true,
-        text: `Visual style: ${styleText}.`
-      });
-    }
-    const safeArea = formatDialogueSafeArea(shotSpec);
-    const refs = formatReferenceDirectives(referencePlan);
-    if (safeArea) {
-      sections.push({
-        id: "safe-area",
-        priority: 2,
-        required: false,
-        compressible: true,
-        text: safeArea
-      });
-    }
-    if (refs.length > 0) {
-      sections.push({
-        id: "references",
-        priority: 1,
-        required: false,
-        compressible: false,
-        text: refs.join(" ")
-      });
-    }
-  }
-  let negativePrompt = undefined;
-  if (!isQwen21 && profile.negativePolicy === "native") {
-    negativeSections.push({
-      id: "native-negative",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: "blurry, low quality, distorted anatomy, extra limbs, malformed hands, oversaturated, bad proportions"
-    });
-    negativePrompt = negativeSections.map((s) => s.text.trim()).join(", ");
-  }
-  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(expansionOn ? ", " : " ");
-  const document2 = createPromptDocument(profile.dialect, sections, negativeSections, undefined, warnings);
-  return {
-    document: document2,
-    prompt,
-    negativePrompt,
-    warnings
-  };
-}
-
-// src/backend/runtime/prompt-serializers/nano-banana-21.ts
-function serializeNanoBanana21(input2) {
-  const { brief, shotSpec, styleDNA, profile, referencePlan, complexity, cue } = input2;
-  const warnings = [];
-  const sections = [];
-  const negativeSections = [];
-  const subjects = parseSubjectsFromBrief(brief, cue);
-  const useStructuredLayout = complexity === "complex" || complexity === "dense";
-  if (!useStructuredLayout) {
-    let subjectAction = "";
-    if (brief.subjectMode === "none") {
-      subjectAction = `A detailed view featuring ${cue?.visualFocus || brief.action || "the scene"}, free of any bystanders or extra people.`;
-    } else {
-      const main = subjects[0];
-      const attire = main?.attire ? `wearing ${main.attire}` : "";
-      subjectAction = `${main?.name || "The subject"}, distinguished by ${main?.appearance || "unique characteristics"} and ${attire || "regular clothes"}, is ${main?.action || brief.action || "standing in the scene"}.`;
-    }
-    sections.push({
-      id: "subject-action",
-      priority: 0,
-      required: true,
-      compressible: false,
-      text: subjectAction
-    });
-    const cameraText2 = formatCameraFraming(shotSpec);
-    if (cameraText2) {
-      sections.push({
-        id: "camera",
-        priority: 1,
-        required: false,
-        compressible: true,
-        text: `Camera perspective: ${cameraText2}.`
-      });
-    }
-    if (brief.scene) {
-      sections.push({
-        id: "setting",
-        priority: 1,
-        required: false,
-        compressible: true,
-        text: `Environment and background: ${brief.scene.trim()}.`
-      });
-    }
-    if (brief.lighting) {
-      sections.push({
-        id: "lighting",
-        priority: 1,
-        required: false,
-        compressible: true,
-        text: `Lighting atmosphere: ${brief.lighting.trim()}.`
-      });
-    }
-    const styleText2 = formatStyleDNAProse(styleDNA);
-    if (styleText2) {
-      sections.push({
-        id: "style",
-        priority: 2,
-        required: false,
-        compressible: true,
-        text: `Render style: ${styleText2}.`
-      });
-    }
-    const safeArea2 = formatDialogueSafeArea(shotSpec);
-    const refs2 = formatReferenceDirectives(referencePlan);
-    const constraints = [...safeArea2 ? [safeArea2] : [], ...refs2];
-    if (constraints.length > 0) {
-      sections.push({
-        id: "constraints",
-        priority: 2,
-        required: false,
-        compressible: true,
-        text: constraints.join(" ")
-      });
-    }
-    const prompt2 = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
-    const document3 = createPromptDocument(profile.dialect, sections, negativeSections, undefined, warnings);
-    return { document: document3, prompt: prompt2, negativePrompt: undefined, warnings };
-  }
-  const ratio2 = shotSpec.output.actualRatio || shotSpec.output.requestedRatio || "scene";
-  sections.push({
-    id: "header",
-    priority: 1,
-    required: false,
-    compressible: true,
-    text: `Create one coherent ${ratio2} scene.`
-  });
-  const placements = shotSpec.composition.subjectPlacements || [];
-  const fg = placements.filter((p) => p.depth === "foreground").map((p) => p.subject).join(", ");
-  const mg = placements.filter((p) => p.depth === "midground").map((p) => p.subject).join(", ");
-  const bg = placements.filter((p) => p.depth === "background").map((p) => p.subject).join(", ");
-  sections.push({
-    id: "foreground",
-    priority: 1,
-    required: false,
-    compressible: true,
-    text: `Foreground:
-${fg ? `${fg} in the foreground with focal clarity.` : "Clean foreground leading into the scene."}`
-  });
-  sections.push({
-    id: "midground",
-    priority: 1,
-    required: false,
-    compressible: true,
-    text: `Midground:
-${mg ? `${mg} in the midground.` : "Main focal area."}`
-  });
-  sections.push({
-    id: "background",
-    priority: 1,
-    required: false,
-    compressible: true,
-    text: `Background:
-${bg ? `${bg} positioned in the background.` : ""} ${brief.scene || "atmospheric background depth"}`.trim()
-  });
-  if (brief.action) {
-    sections.push({
-      id: "action-moment",
-      priority: 0,
-      required: true,
-      compressible: false,
-      text: `Action:
-${brief.action.trim()}`
-    });
-  }
-  let charactersText = `Characters:
-`;
-  if (brief.subjectMode === "none") {
-    charactersText += "Empty scene with no human figures or characters.";
-  } else {
-    charactersText += subjects.map((s) => {
-      const parts = [s.appearance];
-      if (s.attire)
-        parts.push(`attired in ${s.attire}`);
-      return `• ${s.name}: ${parts.join(", ")}`;
-    }).join(`
-`);
-  }
-  sections.push({
-    id: "characters",
-    priority: 0,
-    required: true,
-    compressible: false,
-    text: charactersText
-  });
-  const cameraText = formatCameraFraming(shotSpec);
-  sections.push({
-    id: "camera",
-    priority: 1,
-    required: false,
-    compressible: true,
-    text: `Camera:
-${cameraText}.`
-  });
-  if (brief.lighting) {
-    sections.push({
-      id: "lighting",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Lighting:
-${brief.lighting.trim()}.`
-    });
-  }
-  const styleText = formatStyleDNAProse(styleDNA);
-  if (styleText) {
-    sections.push({
-      id: "style",
-      priority: 2,
-      required: false,
-      compressible: true,
-      text: `Visual medium & style:
-${styleText}.`
-    });
-  }
-  const safeArea = formatDialogueSafeArea(shotSpec);
-  const refs = formatReferenceDirectives(referencePlan);
-  const preserveLines = [
-    safeArea ? safeArea : "",
-    ...refs,
-    "Semantic negative: an uncluttered scene free of stray artifacts, deformed limbs, or extra unlisted characters."
-  ].filter(Boolean);
-  sections.push({
-    id: "preserve",
-    priority: 2,
-    required: false,
-    compressible: true,
-    text: `Preserve:
-${preserveLines.join(`
-`)}`
-  });
-  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(`
-
-`);
-  const document2 = createPromptDocument(profile.dialect, sections, negativeSections, undefined, warnings);
-  return {
-    document: document2,
-    prompt,
-    negativePrompt: undefined,
-    warnings
-  };
-}
-
-// src/backend/runtime/prompt-serializers/seedream-5.ts
-function serializeSeedream5(input2) {
-  const { brief, shotSpec, styleDNA, profile, referencePlan, cue } = input2;
-  const warnings = [];
-  const sections = [];
-  const negativeSections = [];
-  const subjects = parseSubjectsFromBrief(brief, cue);
-  let subjectActionText = "";
-  if (brief.subjectMode === "none") {
-    subjectActionText = `A clear view of ${cue?.visualFocus || brief.action || "the scene"}, without people.`;
-  } else if (brief.subjectMode === "ensemble") {
-    const list = subjects.map((s) => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""})`).join("; ");
-    subjectActionText = `An ensemble featuring ${list}. Current action: ${brief.action || "standing in the scene"}.`;
-  } else {
-    const main = subjects[0];
-    const attire = main?.attire ? `, wearing ${main.attire}` : "";
-    subjectActionText = `${main?.name || "The subject"}, having ${main?.appearance || "distinct features"}${attire}, is ${main?.action || brief.action || "shown in the scene"}.`;
-  }
-  sections.push({
-    id: "subject-action",
-    priority: 0,
-    required: true,
-    compressible: false,
-    text: subjectActionText
-  });
-  const spatialText = formatSpatialPlacements(shotSpec);
-  if (spatialText) {
-    sections.push({
-      id: "spatial-layout",
-      priority: 0,
-      required: true,
-      compressible: false,
-      text: `Spatial layout: ${spatialText}.`
-    });
-  }
-  if (brief.scene) {
-    sections.push({
-      id: "environment",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Setting: ${brief.scene.trim()}.`
-    });
-  }
-  const cameraText = formatCameraFraming(shotSpec);
-  if (cameraText) {
-    sections.push({
-      id: "camera",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Framing: ${cameraText}.`
-    });
-  }
-  if (brief.lighting) {
-    sections.push({
-      id: "lighting",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Lighting: ${brief.lighting.trim()}.`
-    });
-  }
-  const styleText = formatStyleDNAProse(styleDNA);
-  if (styleText) {
-    sections.push({
-      id: "visual-treatment",
-      priority: 2,
-      required: false,
-      compressible: true,
-      text: `Style: ${styleText}.`
-    });
-  }
-  const safeArea = formatDialogueSafeArea(shotSpec);
-  const refs = formatReferenceDirectives(referencePlan);
-  const extras = [...safeArea ? [safeArea] : [], ...refs];
-  if (extras.length > 0) {
-    sections.push({
-      id: "constraints",
-      priority: 2,
-      required: false,
-      compressible: true,
-      text: extras.join(" ")
-    });
-  }
-  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
-  const wordCount = prompt.split(/\s+/).filter(Boolean).length;
-  if (wordCount > 600) {
-    warnings.push(`Seedream 5 Pro prompt word count (${wordCount}) exceeds the recommended 600-word limit; attention may be scattered.`);
-  }
-  const document2 = createPromptDocument(profile.dialect, sections, negativeSections, undefined, warnings);
-  return {
-    document: document2,
-    prompt,
-    negativePrompt: undefined,
-    warnings
-  };
-}
-
-// src/backend/runtime/prompt-serializers/recraft-v4.ts
-function serializeRecraftV4(input2) {
-  const { brief, shotSpec, styleDNA, profile, referencePlan, cue } = input2;
-  const warnings = [];
-  const sections = [];
-  const subjects = parseSubjectsFromBrief(brief, cue);
-  const styleText = formatStyleDNAProse(styleDNA);
-  if (styleText) {
-    sections.push({
-      id: "format-style",
-      priority: 0,
-      required: false,
-      compressible: true,
-      text: `Medium & style: ${styleText}.`
-    });
-  }
-  const spatialText = formatSpatialPlacements(shotSpec);
-  const cameraText = formatCameraFraming(shotSpec, styleDNA);
-  const safeArea = formatDialogueSafeArea(shotSpec, brief.subjectMode);
-  const framingParts = [
-    cameraText ? `Composition: ${cameraText}.` : "",
-    safeArea ?? "",
-    spatialText ? `Spatial placement: ${spatialText}.` : ""
-  ].filter(Boolean);
-  if (framingParts.length > 0) {
-    sections.push({
-      id: "hierarchy-layout",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: framingParts.join(" ")
-    });
-  }
-  let subjectText = "";
-  if (brief.subjectMode === "none") {
-    subjectText = `Primary focus: ${cue?.visualFocus || brief.action || "the scene"}, an empty, unoccupied setting.`;
-  } else if (brief.subjectMode === "ensemble") {
-    const countLabel = subjects.length === 2 ? "two" : String(subjects.length);
-    const list = subjects.map((s) => `— ${s.name}: ${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""}`).join(" ");
-    subjectText = `Include exactly ${countLabel} characters: ${list}. Action: ${brief.action || "together in the scene"}.`;
-  } else {
-    const main = subjects[0];
-    const attire = main?.attire ? `, wearing ${main.attire}` : "";
-    subjectText = `Primary subject: ${main?.name || "Character"} (${main?.appearance || "distinct visual features"}${attire}), ${main?.action || brief.action || "present in the scene"}.`;
-  }
-  sections.push({
-    id: "subject-hierarchy",
-    priority: 0,
-    required: true,
-    compressible: false,
-    text: subjectText
-  });
-  if (brief.scene) {
-    const cleanScene = formatSceneProse(brief.scene);
-    if (cleanScene) {
-      sections.push({
-        id: "environment",
-        priority: 1,
-        required: false,
-        compressible: true,
-        text: `Environment: ${cleanScene}.`
-      });
-    }
-  }
-  if (brief.lighting) {
-    sections.push({
-      id: "lighting-materials",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Lighting & palette: ${brief.lighting.trim().replace(/\.+$/, "")}.`
-    });
-  }
-  const refs = formatReferenceDirectives(referencePlan);
-  if (refs.length > 0) {
-    sections.push({
-      id: "constraints",
-      priority: 2,
-      required: false,
-      compressible: true,
-      text: refs.join(" ")
-    });
-  }
-  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ").replace(/\.\.+/g, ".");
-  const document2 = createPromptDocument(profile.dialect, sections, [], undefined, warnings);
-  return { document: document2, prompt, negativePrompt: undefined, warnings };
-}
-
-// src/backend/runtime/prompt-serializers/krea-2-turbo.ts
-function serializeKrea2Turbo(input2) {
-  const { brief, shotSpec, styleDNA, profile, referencePlan, cue } = input2;
-  const warnings = [];
-  const sections = [];
-  const subjects = parseSubjectsFromBrief(brief, cue);
-  const styleText = formatStyleDNAProse(styleDNA);
-  if (styleText) {
-    sections.push({
-      id: "medium-first",
-      priority: 0,
-      required: false,
-      compressible: true,
-      text: `${styleText}.`
-    });
-  }
-  let subjectText = "";
-  if (brief.subjectMode === "none") {
-    subjectText = `A scene showing ${cue?.visualFocus || brief.action || "the setting"} with no people.`;
-  } else if (brief.subjectMode === "ensemble") {
-    const list = subjects.map((s) => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""})`).join("; ");
-    subjectText = `${list}, ${brief.action || "interacting in the scene"}.`;
-  } else {
-    const main = subjects[0];
-    const attire = main?.attire ? `, wearing ${main.attire}` : "";
-    subjectText = `${main?.name || "The subject"}, ${main?.appearance || "distinct features"}${attire}, ${main?.action || brief.action || "in the scene"}.`;
-  }
-  sections.push({
-    id: "subject-action",
-    priority: 0,
-    required: true,
-    compressible: false,
-    text: subjectText
-  });
-  if (brief.scene) {
-    sections.push({
-      id: "setting",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Setting: ${brief.scene.trim()}.`
-    });
-  }
-  const cameraText = formatCameraFraming(shotSpec, styleDNA);
-  const spatialText = formatSpatialPlacements(shotSpec);
-  const framing = [cameraText ? `Composition: ${cameraText}.` : "", spatialText ? `Placement: ${spatialText}.` : ""].filter(Boolean).join(" ");
-  if (framing) {
-    sections.push({
-      id: "composition",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: framing
-    });
-  }
-  if (brief.lighting) {
-    sections.push({
-      id: "lighting",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Lighting: ${brief.lighting.trim()}.`
-    });
-  }
-  const safeArea = formatDialogueSafeArea(shotSpec);
-  const refs = formatReferenceDirectives(referencePlan);
-  const extras = [...safeArea ? [safeArea] : [], ...refs];
-  if (extras.length > 0) {
-    sections.push({
-      id: "references-constraints",
-      priority: 2,
-      required: false,
-      compressible: true,
-      text: extras.join(" ")
-    });
-  }
-  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
-  const document2 = createPromptDocument(profile.dialect, sections, [], undefined, warnings);
-  return { document: document2, prompt, negativePrompt: undefined, warnings };
-}
-
-// src/backend/runtime/prompt-serializers/minimax-h3.ts
-function serializeMinimaxH3(input2) {
-  const { brief, shotSpec, styleDNA, profile, referencePlan, cue } = input2;
-  const warnings = [];
-  const sections = [];
-  const subjects = parseSubjectsFromBrief(brief, cue);
-  const styleText = formatStyleDNAProse(styleDNA);
-  const globalScene = [brief.scene?.trim(), styleText].filter(Boolean).join(". ");
-  if (globalScene) {
-    sections.push({
-      id: "global-scene",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Scene blueprint: ${globalScene}.`
-    });
-  }
-  const spatialText = formatSpatialPlacements(shotSpec);
-  if (spatialText) {
-    sections.push({
-      id: "spatial-layout",
-      priority: 0,
-      required: false,
-      compressible: true,
-      text: `Spatial positions: ${spatialText}.`
-    });
-  }
-  let subjectText = "";
-  if (brief.subjectMode === "none") {
-    subjectText = `Focal element: ${cue?.visualFocus || brief.action || "environment details"}, no characters in frame.`;
-  } else if (brief.subjectMode === "ensemble") {
-    const list = subjects.map((s) => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""})`).join("; ");
-    subjectText = `Subjects: ${list}. Action: ${brief.action || "standing together"}.`;
-  } else {
-    const main = subjects[0];
-    const attire = main?.attire ? `, wearing ${main.attire}` : "";
-    subjectText = `Subject: ${main?.name || "Character"} (${main?.appearance || "distinct features"}${attire}), ${main?.action || brief.action || "in the scene"}.`;
-  }
-  sections.push({
-    id: "subject-elements",
-    priority: 0,
-    required: true,
-    compressible: false,
-    text: subjectText
-  });
-  const cameraText = formatCameraFraming(shotSpec, styleDNA);
-  const tech = [cameraText ? `Camera: ${cameraText}.` : "", brief.lighting ? `Lighting: ${brief.lighting.trim()}.` : ""].filter(Boolean).join(" ");
-  if (tech) {
-    sections.push({
-      id: "camera-lighting",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: tech
-    });
-  }
-  const safeArea = formatDialogueSafeArea(shotSpec);
-  const refs = formatReferenceDirectives(referencePlan);
-  const extras = [...safeArea ? [safeArea] : [], ...refs];
-  if (extras.length > 0) {
-    sections.push({
-      id: "constraints",
-      priority: 2,
-      required: false,
-      compressible: true,
-      text: extras.join(" ")
-    });
-  }
-  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
-  const document2 = createPromptDocument(profile.dialect, sections, [], undefined, warnings);
-  return { document: document2, prompt, negativePrompt: undefined, warnings };
-}
-
-// src/backend/runtime/prompt-serializers/muse.ts
-function serializeMuse(input2) {
-  const { brief, shotSpec, styleDNA, profile, referencePlan, cue } = input2;
-  const warnings = [];
-  const sections = [];
-  const subjects = parseSubjectsFromBrief(brief, cue);
-  const styleText = formatStyleDNAProse(styleDNA);
-  const cameraText = formatCameraFraming(shotSpec, styleDNA);
-  const briefHead = [styleText ? `Medium: ${styleText}.` : "", cameraText ? `Framing: ${cameraText}.` : ""].filter(Boolean).join(" ");
-  if (briefHead) {
-    sections.push({
-      id: "brief-header",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: briefHead
-    });
-  }
-  let subjectText = "";
-  if (brief.subjectMode === "none") {
-    subjectText = `Show ${cue?.visualFocus || brief.action || "the setting"} clearly, with no people in the frame.`;
-  } else if (brief.subjectMode === "ensemble") {
-    const list = subjects.map((s) => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""})`).join("; ");
-    subjectText = `Feature ${list} together: ${brief.action || "conversing in the scene"}.`;
-  } else {
-    const main = subjects[0];
-    const attire = main?.attire ? `, wearing ${main.attire}` : "";
-    subjectText = `Feature ${main?.name || "the character"}, ${main?.appearance || "distinct features"}${attire}, ${main?.action || brief.action || "in the scene"}.`;
-  }
-  sections.push({
-    id: "subject-action",
-    priority: 0,
-    required: true,
-    compressible: false,
-    text: subjectText
-  });
-  const spatialText = formatSpatialPlacements(shotSpec);
-  const environment = [brief.scene ? `Environment: ${brief.scene.trim()}.` : "", spatialText ? `Layout: ${spatialText}.` : ""].filter(Boolean).join(" ");
-  if (environment) {
-    sections.push({
-      id: "environment-layout",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: environment
-    });
-  }
-  if (brief.lighting) {
-    sections.push({
-      id: "lighting",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Lighting & mood: ${brief.lighting.trim()}.`
-    });
-  }
-  const safeArea = formatDialogueSafeArea(shotSpec);
-  const refs = formatReferenceDirectives(referencePlan);
-  const extras = [...safeArea ? [safeArea] : [], ...refs];
-  if (extras.length > 0) {
-    sections.push({
-      id: "constraints",
-      priority: 2,
-      required: false,
-      compressible: true,
-      text: extras.join(" ")
-    });
-  }
-  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
-  const document2 = createPromptDocument(profile.dialect, sections, [], undefined, warnings);
-  return { document: document2, prompt, negativePrompt: undefined, warnings };
-}
-
-// src/backend/runtime/prompt-serializers/z-image-turbo.ts
-function serializeZImageTurbo(input2) {
-  const { brief, shotSpec, styleDNA, profile, referencePlan, cue } = input2;
-  const warnings = [];
-  const sections = [];
-  const subjects = parseSubjectsFromBrief(brief, cue);
-  const cameraText = formatCameraFraming(shotSpec, styleDNA);
-  if (cameraText) {
-    sections.push({
-      id: "shot-framing",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `${cameraText}.`
-    });
-  }
-  let subjectText = "";
-  if (brief.subjectMode === "none") {
-    subjectText = `A detailed view of ${cue?.visualFocus || brief.action || "the scene"}, an empty, unoccupied architectural setting.`;
-  } else if (brief.subjectMode === "ensemble") {
-    const list = subjects.map((s) => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ""})`).join("; ");
-    subjectText = `${list}, ${brief.action || "together in the scene"}.`;
-  } else {
-    const main = subjects[0];
-    const attire = main?.attire ? `, wearing ${main.attire}` : "";
-    subjectText = `${main?.name || "Subject"} (${main?.appearance || "distinct features"}${attire}), ${main?.action || brief.action || "in the scene"}.`;
-  }
-  sections.push({
-    id: "subject-appearance",
-    priority: 0,
-    required: true,
-    compressible: false,
-    text: subjectText
-  });
-  const spatialText = formatSpatialPlacements(shotSpec);
-  const envParts = [brief.scene?.trim(), spatialText].filter(Boolean).join(". ");
-  if (envParts) {
-    sections.push({
-      id: "environment",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `${envParts}.`
-    });
-  }
-  if (brief.lighting) {
-    sections.push({
-      id: "lighting",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Lighting: ${brief.lighting.trim()}.`
-    });
-  }
-  const styleText = formatStyleDNAProse(styleDNA);
-  if (styleText) {
-    sections.push({
-      id: "medium-style",
-      priority: 2,
-      required: false,
-      compressible: true,
-      text: `Style: ${styleText}.`
-    });
-  }
-  const safeArea = formatDialogueSafeArea(shotSpec);
-  const refs = formatReferenceDirectives(referencePlan);
-  const extras = [...safeArea ? [safeArea] : [], ...refs, "Clean, sharp, unblemished frame."];
-  sections.push({
-    id: "positive-constraints",
-    priority: 2,
-    required: false,
-    compressible: true,
-    text: extras.join(" ")
-  });
-  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
-  const document2 = createPromptDocument(profile.dialect, sections, [], undefined, warnings);
-  return { document: document2, prompt, negativePrompt: undefined, warnings };
-}
-
-// src/backend/runtime/prompt-serializers/anima.ts
-function serializeAnima(input2) {
-  const { brief, shotSpec, styleDNA, profile, cue } = input2;
-  const warnings = [];
-  const sections = [];
-  const negativeSections = [];
-  const subjects = parseSubjectsFromBrief(brief, cue);
-  const styleTags = [];
-  if (styleDNA.medium) {
-    styleTags.push(styleDNA.medium.toLowerCase());
-  } else if (styleDNA.realism && styleDNA.realism.length > 0) {
-    styleTags.push("photographic");
-  } else if (!styleDNA.prefix?.trim() && (!styleDNA.rendering || styleDNA.rendering.length === 0)) {
-    styleTags.push("anime illustration");
-  }
-  if (styleDNA.rendering && styleDNA.rendering.length > 0) {
-    styleTags.push(...styleDNA.rendering.map((s) => s.toLowerCase()));
-  }
-  if (styleDNA.shading && styleDNA.shading.length > 0) {
-    styleTags.push(...styleDNA.shading.map((s) => s.toLowerCase()));
-  }
-  if (styleDNA.linework && styleDNA.linework.length > 0) {
-    styleTags.push(...styleDNA.linework.map((s) => s.toLowerCase()));
-  }
-  if (styleDNA.palette && styleDNA.palette.length > 0) {
-    styleTags.push(...styleDNA.palette.map((s) => s.toLowerCase()));
-  }
-  if (styleDNA.atmosphere && styleDNA.atmosphere.length > 0) {
-    styleTags.push(...styleDNA.atmosphere.map((s) => s.toLowerCase()));
-  }
-  if (styleTags.length > 0) {
-    sections.push({
-      id: "style-tags",
-      priority: 2,
-      required: false,
-      compressible: true,
-      text: [...new Set(styleTags)].join(", ")
-    });
-  }
-  const appearanceTags = [];
-  if (brief.subjectMode === "none") {
-    appearanceTags.push("no humans", "scenery");
-  } else if (brief.subjectMode === "ensemble") {
-    appearanceTags.push(`${subjects.length}characters`, "multiple people");
-    subjects.forEach((s) => {
-      const parts = [s.appearance];
-      if (s.attire)
-        parts.push(s.attire);
-      appearanceTags.push(`[${s.name}: ${parts.join(", ")}]`);
-    });
-  } else {
-    const main = subjects[0];
-    const cat = cue?.subjectCategory;
-    const isFemale = cat === "female" || /\b(woman|girl|female)\b/i.test(brief.subjects);
-    const isMale = cat === "male" || /\b(man|boy|male)\b/i.test(brief.subjects);
-    const countTag = isFemale ? "1girl" : isMale ? "1boy" : "1person";
-    appearanceTags.push(countTag, "solo");
-    if (main?.appearance) {
-      appearanceTags.push(main.appearance.replace(/;\s*|\n+/g, ", "));
-    }
-  }
-  sections.push({
-    id: "subject-tags",
-    priority: 0,
-    required: true,
-    compressible: false,
-    text: appearanceTags.join(", ")
-  });
-  if (brief.subjectMode !== "ensemble") {
-    const main = subjects[0];
-    if (main?.attire) {
-      sections.push({
-        id: "clothing-tags",
-        priority: 0,
-        required: true,
-        compressible: false,
-        text: main.attire.replace(/;\s*|\n+/g, ", ")
-      });
-    }
-  }
-  if (brief.action) {
-    sections.push({
-      id: "action-tags",
-      priority: 0,
-      required: true,
-      compressible: false,
-      text: brief.action.replace(/;\s*|\n+/g, ", ")
-    });
-  }
-  const cameraTags = [];
-  const shotMap = {
-    "extreme-close-up": "extreme close-up",
-    "close-up": "close-up",
-    "medium-close-up": "upper body",
-    medium: "cowboy shot",
-    "medium-wide": "medium shot",
-    "full-body": "full body",
-    wide: "wide shot",
-    establishing: "establishing shot",
-    macro: "macro focus"
-  };
-  cameraTags.push(shotMap[shotSpec.camera.shotSize] || shotSpec.camera.shotSize);
-  const angleMap = {
-    "eye-level": "straight-on",
-    "low-angle": "from below, low angle",
-    "high-angle": "from above, high angle",
-    overhead: "overhead shot",
-    "ground-level": "ground level",
-    "three-quarter": "from side",
-    profile: "profile",
-    "over-the-shoulder": "over the shoulder"
-  };
-  if (shotSpec.camera.angle !== "eye-level") {
-    cameraTags.push(angleMap[shotSpec.camera.angle] || shotSpec.camera.angle);
-  }
-  sections.push({
-    id: "framing-tags",
-    priority: 1,
-    required: false,
-    compressible: true,
-    text: cameraTags.join(", ")
-  });
-  if (brief.scene) {
-    sections.push({
-      id: "scene-tags",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: brief.scene.replace(/;\s*|\n+/g, ", ")
-    });
-  }
-  if (brief.lighting) {
-    sections.push({
-      id: "lighting-tags",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: brief.lighting.replace(/;\s*|\n+/g, ", ")
-    });
-  }
-  const spatialText = formatSpatialPlacements(shotSpec);
-  const safeAreaText = formatDialogueSafeArea(shotSpec);
-  const refDirectives = formatReferenceDirectives(input2.referencePlan);
-  const proseParts = [spatialText, safeAreaText, ...refDirectives].filter(Boolean);
-  if (proseParts.length > 0) {
-    sections.push({
-      id: "spatial-prose",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `[Layout: ${proseParts.join("; ")}]`
-    });
-  }
-  negativeSections.push({
-    id: "negative-tags",
-    priority: 1,
-    required: false,
-    compressible: true,
-    text: "worst quality, low quality, deformed anatomy, bad hands, missing limbs"
-  });
-  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(", ");
-  const negativePrompt = negativeSections.map((s) => s.text.trim()).join(", ");
-  const document2 = createPromptDocument(profile.dialect, sections, negativeSections, undefined, warnings);
-  return {
-    document: document2,
-    prompt,
-    negativePrompt,
-    warnings
-  };
-}
-
-// src/backend/runtime/prompt-serializers/generic-prose.ts
-function serializeGenericProse(input2) {
-  const { brief, shotSpec, styleDNA, profile, cue } = input2;
-  const warnings = ["Model-specific prompting profile unavailable; using conservative generic prompting."];
-  const sections = [];
-  const negativeSections = [];
-  const subjects = parseSubjectsFromBrief(brief, cue);
-  let subjectText = "";
-  if (brief.subjectMode === "none") {
-    subjectText = `A view of ${cue?.visualFocus || brief.action || "the scene"}, no people visible.`;
-  } else if (brief.subjectMode === "ensemble") {
-    subjectText = `A group of ${subjects.length} people: ${subjects.map((s) => `${s.name} (${s.appearance})`).join(", ")}. Action: ${brief.action || "together"}.`;
-  } else {
-    const main = subjects[0];
-    const attire = main?.attire ? `, wearing ${main.attire}` : "";
-    const rawAct = (main?.action || brief.action || "in scene").trim();
-    const firstName = main?.name ? main.name.split(" ")[0] || main.name : "";
-    const nameRegex = firstName ? new RegExp(`^(?:${main?.name}|${firstName})\\s+`, "i") : null;
-    const cleanAct = nameRegex && nameRegex.test(rawAct) ? rawAct.replace(nameRegex, "") : rawAct;
-    const isNarrativeBlock = cleanAct.includes(". ") || cleanAct.length > 120 || /^[A-Z]/.test(cleanAct);
-    if (isNarrativeBlock) {
-      subjectText = `Subject: ${main?.name || "Character"} (${main?.appearance || "distinct traits"}${attire}). Scene action: ${cleanAct}.`.replace(/\.\.+$/, ".");
-    } else {
-      subjectText = `${main?.name || "Character"} with ${main?.appearance || "distinct traits"}${attire}, currently ${cleanAct}.`.replace(/\.\.+$/, ".");
-    }
-  }
-  sections.push({
-    id: "subject-action",
-    priority: 0,
-    required: true,
-    compressible: false,
-    text: subjectText
-  });
-  if (shotSpec.composition.stagingNote || shotSpec.composition.subjectPlacements.some((p) => p.blocking)) {
-    const spatialText = formatSpatialPlacements(shotSpec);
-    if (spatialText) {
-      sections.push({
-        id: "spatial-staging",
-        priority: 0,
-        required: false,
-        compressible: true,
-        text: `Scene staging: ${spatialText}.`
-      });
-    }
-  }
-  const cameraText = formatCameraFraming(shotSpec, styleDNA);
-  if (cameraText) {
-    sections.push({
-      id: "camera",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Framing: ${cameraText}.`
-    });
-  }
-  if (brief.scene) {
-    sections.push({
-      id: "environment",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Setting: ${brief.scene.trim()}.`
-    });
-  }
-  if (brief.lighting) {
-    sections.push({
-      id: "lighting",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: `Lighting: ${brief.lighting.trim()}.`
-    });
-  }
-  const styleText = formatStyleDNAProse(styleDNA);
-  if (styleText) {
-    sections.push({
-      id: "style",
-      priority: 2,
-      required: false,
-      compressible: true,
-      text: `Art style: ${styleText}.`
-    });
-  }
-  const safeArea = formatDialogueSafeArea(shotSpec);
-  const refs = formatReferenceDirectives(input2.referencePlan);
-  const constraints = [...safeArea ? [safeArea] : [], ...refs];
-  if (constraints.length > 0) {
-    sections.push({
-      id: "constraints",
-      priority: 2,
-      required: false,
-      compressible: true,
-      text: constraints.join(" ")
-    });
-  }
-  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(" ");
-  const document2 = createPromptDocument(profile.dialect, sections, negativeSections, undefined, warnings);
-  return {
-    document: document2,
-    prompt,
-    negativePrompt: undefined,
-    warnings
-  };
-}
-
-// src/backend/runtime/prompt-serializers/generic-tags.ts
-function serializeGenericTags(input2) {
-  const { brief, shotSpec, styleDNA, profile, cue } = input2;
-  const warnings = ["Model-specific prompting profile unavailable; using conservative generic prompting."];
-  const sections = [];
-  const negativeSections = [];
-  const subjects = parseSubjectsFromBrief(brief, cue);
-  const tags = [];
-  if (brief.subjectMode === "none") {
-    tags.push("no humans", "scenery");
-  } else if (brief.subjectMode === "ensemble") {
-    tags.push(`${subjects.length}characters`, "multiple people");
-    subjects.forEach((s) => tags.push(s.name, s.appearance));
-  } else {
-    const main = subjects[0];
-    const cat = cue?.subjectCategory;
-    const countTag = cat === "female" ? "1girl" : cat === "male" ? "1boy" : "1person";
-    tags.push(countTag);
-    if (main?.appearance)
-      tags.push(main.appearance.replace(/;\s*|\n+/g, ", "));
-    if (main?.attire)
-      tags.push(main.attire.replace(/;\s*|\n+/g, ", "));
-  }
-  sections.push({
-    id: "subjects",
-    priority: 0,
-    required: true,
-    compressible: false,
-    text: tags.join(", ")
-  });
-  if (brief.action) {
-    sections.push({
-      id: "action",
-      priority: 0,
-      required: true,
-      compressible: false,
-      text: brief.action.replace(/;\s*|\n+/g, ", ")
-    });
-  }
-  sections.push({
-    id: "camera",
-    priority: 1,
-    required: false,
-    compressible: true,
-    text: `${shotSpec.camera.shotSize}, ${shotSpec.camera.angle}`
-  });
-  if (brief.scene) {
-    sections.push({
-      id: "scene",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: brief.scene.replace(/;\s*|\n+/g, ", ")
-    });
-  }
-  if (brief.lighting) {
-    sections.push({
-      id: "lighting",
-      priority: 1,
-      required: false,
-      compressible: true,
-      text: brief.lighting.replace(/;\s*|\n+/g, ", ").toLowerCase()
-    });
-  }
-  const styleTags = [];
-  if (styleDNA.medium)
-    styleTags.push(styleDNA.medium.toLowerCase());
-  else if (styleDNA.realism && styleDNA.realism.length > 0)
-    styleTags.push("photographic");
-  if (styleDNA.rendering && styleDNA.rendering.length > 0) {
-    styleTags.push(...styleDNA.rendering.map((s) => s.toLowerCase()));
-  }
-  if (styleDNA.linework && styleDNA.linework.length > 0) {
-    styleTags.push(...styleDNA.linework.map((s) => s.toLowerCase()));
-  }
-  if (styleDNA.shading && styleDNA.shading.length > 0) {
-    styleTags.push(...styleDNA.shading.map((s) => s.toLowerCase()));
-  }
-  if (styleDNA.palette && styleDNA.palette.length > 0) {
-    styleTags.push(...styleDNA.palette.map((s) => s.toLowerCase()));
-  }
-  if (styleDNA.atmosphere && styleDNA.atmosphere.length > 0) {
-    styleTags.push(...styleDNA.atmosphere.map((s) => s.toLowerCase()));
-  }
-  if (styleTags.length > 0) {
-    sections.push({
-      id: "style",
-      priority: 2,
-      required: false,
-      compressible: true,
-      text: [...new Set(styleTags)].join(", ")
-    });
-  }
-  negativeSections.push({
-    id: "negative",
-    priority: 1,
-    required: false,
-    compressible: true,
-    text: "worst quality, low quality, deformed, extra limbs"
-  });
-  const prompt = sections.map((s) => s.text.trim()).filter(Boolean).join(", ");
-  const negativePrompt = negativeSections.map((s) => s.text.trim()).join(", ");
-  const document2 = createPromptDocument(profile.dialect, sections, negativeSections, undefined, warnings);
-  return {
-    document: document2,
-    prompt,
-    negativePrompt,
-    warnings
-  };
-}
-
-// src/backend/runtime/prompt-serializers/ideogram-v4.ts
-var COLOR_NAME_TO_HEX = {
-  black: "#0A0A0A",
-  white: "#FFFFFF",
-  silver: "#E2E8F0",
-  grey: "#64748B",
-  gray: "#64748B",
-  red: "#DC2626",
-  crimson: "#991B1B",
-  ruby: "#BE123C",
-  blue: "#2563EB",
-  navy: "#1E3A8A",
-  cyan: "#06B6D4",
-  teal: "#0D9488",
-  green: "#16A34A",
-  emerald: "#059669",
-  forest: "#14532D",
-  gold: "#D97706",
-  golden: "#F59E0B",
-  amber: "#D97706",
-  yellow: "#FACC15",
-  orange: "#EA580C",
-  purple: "#9333EA",
-  violet: "#7C3AED",
-  magenta: "#D946EF",
-  pink: "#EC4899",
-  rose: "#F43F5E",
-  brown: "#78350F",
-  bronze: "#92400E",
-  brass: "#CA8A04",
-  copper: "#B45309"
-};
-function extractIdeogramPalette(brief, styleDNA) {
-  if (styleDNA?.palette && Array.isArray(styleDNA.palette)) {
-    const hexes = [];
-    for (const c of styleDNA.palette) {
-      const trimmed = c.trim().toUpperCase();
-      if (/^#[0-9A-F]{6}$/i.test(trimmed)) {
-        if (!hexes.includes(trimmed))
-          hexes.push(trimmed);
-      } else {
-        const lower = c.toLowerCase();
-        for (const [name2, hex3] of Object.entries(COLOR_NAME_TO_HEX)) {
-          if (new RegExp(`\\b${name2}\\b`).test(lower) && !hexes.includes(hex3)) {
-            hexes.push(hex3);
-          }
-        }
-      }
-    }
-    if (hexes.length >= 3) {
-      return hexes.slice(0, 6);
-    }
-  }
-  const text = `${brief.lighting || ""} ${brief.scene || ""}`.toLowerCase();
-  if (/\b(?:night|midnight|moon|dark|shadow|rain|storm)\b/.test(text)) {
-    return ["#0B1021", "#1C2541", "#3A86FF", "#60A5FA", "#E2E8F0"];
-  }
-  if (/\b(?:sunset|dusk|twilight|golden hour|evening)\b/.test(text)) {
-    return ["#1C1917", "#7C2D12", "#D97706", "#F59E0B", "#FEF3C7"];
-  }
-  if (/\b(?:neon|cyber|cyberpunk|scifi|sci-fi)\b/.test(text)) {
-    return ["#0D0221", "#0F084B", "#FF2A85", "#00F0FF", "#F4F4F9"];
-  }
-  if (/\b(?:forest|nature|wood|tree|garden|autumn)\b/.test(text)) {
-    return ["#052E16", "#14532D", "#16A34A", "#CA8A04", "#FEF08A"];
-  }
-  if (/\b(?:indoor|candle|lamp|warm|interior|library|parlor)\b/.test(text)) {
-    return ["#18181B", "#3F3F46", "#B45309", "#F59E0B", "#FEF08A"];
-  }
-  if (/\b(?:dawn|morning|sun|sunny|bright|day)\b/.test(text)) {
-    return ["#0F172A", "#1E3A8A", "#38BDF8", "#FDE047", "#F8FAFC"];
-  }
-  return ["#0F172A", "#334155", "#64748B", "#94A3B8", "#F8FAFC"];
-}
-function isPhotographicMedium2(styleDNA, brief) {
-  const medium = (styleDNA?.medium || "").toLowerCase();
-  const prefix = (styleDNA?.prefix || "").toLowerCase();
-  const combined = `${medium} ${prefix}`;
-  if (/\b(?:photo|photograph|35mm|film|dslr|candid|cinematic realism|raw photo)\b/.test(combined)) {
-    return true;
-  }
-  if (/\b(?:anime|illustration|drawing|manga|digital art|painting|comic|vector)\b/.test(combined)) {
-    return false;
-  }
-  return false;
-}
-function extractVisibleLettering(text) {
-  const cue = /\b(?:sign(?:age|board)?|poster|plaque|label|banner|billboard|lettering|inscription|written text|printed text)\b(?:\s+(?:that\s+)?(?:reads?|says?|reading|bearing|displaying|lettered|labeled|labelled))?\s*:?\s*/giu;
-  const quote = /^(?:"([^"\r\n]{1,40})"|“([^”\r\n]{1,40})”|'((?:[^'\r\n]|(?<=\w)'(?=\w)){1,40})'(?!\w)|‘((?:[^’\r\n]|(?<=\w)’(?=\w)){1,40})’(?!\w))/iu;
-  for (const match of text.matchAll(cue)) {
-    const literal2 = quote.exec(text.slice(match.index + match[0].length));
-    const wording = literal2?.slice(1).find((value) => value !== undefined)?.trim();
-    if (wording)
-      return wording;
-  }
-  return;
-}
-function findPlacementForSubject(subjectName, shotSpec) {
-  const placements = shotSpec?.composition?.subjectPlacements;
-  if (!placements || placements.length <= 1)
-    return;
-  const target2 = subjectName.trim().toLowerCase();
-  return placements.find((p) => p.subject.trim().toLowerCase() === target2) ?? placements.find((p) => target2.includes(p.subject.trim().toLowerCase()) || p.subject.trim().toLowerCase().includes(target2));
-}
-function resolveIdeogramEnsembleBbox(placement, index, total) {
-  const defaultDepths = total === 2 ? ["foreground", "midground"] : ["foreground", "midground", "background"];
-  const defaultHoriz = ["left", "right", "center", "far-right", "far-left"];
-  const depth = placement?.depth ?? defaultDepths[index % defaultDepths.length];
-  const horizontal = placement?.horizontal ?? defaultHoriz[index % defaultHoriz.length];
-  const xCenterMap = {
-    "far-left": 185,
-    left: 285,
-    center: 500,
-    right: 715,
-    "far-right": 815
-  };
-  const yBandMap = {
-    foreground: [160, 880, 320],
-    midground: [230, 790, 250],
-    background: [155, 590, 180]
-  };
-  const centerX = xCenterMap[horizontal] ?? 500;
-  const [yMin, yMax, width] = yBandMap[depth];
-  const halfW = Math.floor(width / 2);
-  const xMin = Math.max(40, Math.min(960 - width, centerX - halfW));
-  const xMax = Math.min(960, xMin + width);
-  return [yMin, xMin, yMax, xMax];
-}
-function serializeIdeogramV4(input2) {
-  const { brief, shotSpec, styleDNA, profile, cue } = input2;
-  const warnings = [];
-  const sections = [];
-  const subjects = parseSubjectsFromBrief(brief, cue);
-  const palette = extractIdeogramPalette(brief, styleDNA);
-  const rolePalette = (first, second) => [palette[first % palette.length], palette[second % palette.length]];
-  const lettering = extractVisibleLettering(cue?.visualFocus ?? "") ?? extractVisibleLettering(brief.action);
-  const isPhoto = isPhotographicMedium2(styleDNA, brief);
-  const isDirectJson = profile.ideogramMode !== "structured-prose";
-  const cameraText = formatCameraFraming(shotSpec, styleDNA) || "medium shot";
-  const prefix = styleDNA?.prefix?.trim() ? `${styleDNA.prefix.trim()}. ` : "";
-  const suffix = styleDNA?.suffix?.trim() || "";
-  const medium = styleDNA?.medium?.trim() || "";
-  const cleanScene = formatSceneProse(brief.scene);
-  if (isDirectJson) {
-    let subjectSummary = "";
-    if (brief.subjectMode === "none") {
-      subjectSummary = `a cinematic view of ${cue?.visualFocus || brief.action || "the scene"}, with no visible people`;
-    } else if (brief.subjectMode === "ensemble" || subjects.length > 1) {
-      const charCountPhrase = subjects.length === 1 ? "1 visible character" : `${subjects.length} visible characters`;
-      const charDetails = subjects.map((s) => {
-        const attireStr = s.attire ? `, wearing ${s.attire}` : "";
-        const hasDna = s.appearance && s.appearance !== s.name && !/^one visible/i.test(s.appearance) && s.appearance !== "appearance not established";
-        const traits = hasDna ? ` (${s.appearance}${attireStr})` : attireStr ? ` (${attireStr.replace(/^,\s*/, "")})` : "";
-        return `${s.name}${traits}`;
-      }).join(" and ");
-      subjectSummary = `an ensemble scene with ${charCountPhrase}: ${charDetails}`;
-    } else {
-      const main = subjects[0];
-      const attire = main?.attire ? ` wearing ${main.attire}` : "";
-      const hasDna = main?.appearance && main.appearance !== main.name && !/^one visible/i.test(main.appearance) && main.appearance !== "appearance not established";
-      const traits = hasDna ? ` (${main.appearance}${attire})` : attire ? ` (${attire.trim()})` : "";
-      subjectSummary = `${main?.name || "a character"}${traits}`;
-    }
-    const actionText = brief.action ? ` ${sanitizeQuoteAndUnitNotation(brief.action.trim().replace(/\.+$/, ""))}.` : "";
-    const stagingDirective = shotSpec?.composition?.stagingNote ? ` ${shotSpec.composition.stagingNote.trim().replace(/\.+$/, "")}.` : "";
-    const highLevel = `${prefix}${isPhoto ? "A candid" : "A detailed"} ${cameraText} ${medium || (isPhoto ? "photograph" : "illustration")} of ${subjectSummary} in ${cleanScene}.${actionText}${stagingDirective}`.replace(/\s+/g, " ").replace(/,\s*\./g, ".").trim();
-    const styleDescription = {};
-    if (isPhoto) {
-      styleDescription.aesthetics = [prefix, "Atmospheric cinematic realism with balanced dynamic range, authentic surface textures, and fine tonal gradation.", suffix].filter(Boolean).join(" ").trim();
-      styleDescription.lighting = brief.lighting ? `${brief.lighting.trim()}, providing natural directional fill and soft ambient falloff.` : "Natural ambient lighting with soft directional fill and atmospheric bounce.";
-      styleDescription.photo = `Shot on a full-frame sensor with a ${shotSpec?.camera?.lens || "35mm"} prime lens, f/1.8 aperture, tack-sharp focal plane, and natural depth of field.`;
-      styleDescription.medium = "photograph";
-      styleDescription.color_palette = palette;
-    } else {
-      styleDescription.aesthetics = [prefix, "Intricate visual novel illustration with expressive character artistry, clean silhouette definition, and rich environmental depth."].filter(Boolean).join(" ").trim();
-      styleDescription.lighting = brief.lighting ? `${brief.lighting.trim()}, creating gentle rim lighting and volumetric atmospheric mood.` : "Cinematic atmospheric lighting with gentle rim accents and balanced contrast.";
-      styleDescription.medium = "digital_illustration";
-      styleDescription.art_style = [medium ? `${medium} style.` : "", "Crisp refined line art combined with layered volumetric shading, clean material textures, and painterly environmental depth.", suffix].filter(Boolean).join(" ").trim();
-      styleDescription.color_palette = palette;
-    }
-    const elements = [];
-    let overflowCastDescriptions = "";
-    if (brief.subjectMode === "ensemble" && subjects.length >= 2) {
-      const featured = subjects.slice(0, 3);
-      const overflow = subjects.slice(3);
-      if (overflow.length > 0) {
-        overflowCastDescriptions = ` Also present in the scene: ${overflow.map((sub, oIdx) => {
-          const placement = findPlacementForSubject(sub.name, shotSpec);
-          const attireStr = sub.attire ? `, wearing ${sub.attire}` : "";
-          const blocking = placement?.blocking ? ` (${placement.blocking})` : ` in the ${placement?.depth ?? "background"}`;
-          return `${sub.name} (${sub.appearance || "distinct physical features"}${attireStr})${blocking || (oIdx >= 0 ? "" : "")}`;
-        }).join("; ")}.`;
-      }
-      featured.forEach((sub, i) => {
-        const placement = findPlacementForSubject(sub.name, shotSpec);
-        const bbox = resolveIdeogramEnsembleBbox(placement, i, subjects.length);
-        const attireStr = sub.attire ? `, wearing ${sub.attire}` : "";
-        const hasDna = sub.appearance && sub.appearance !== sub.name && !/^one visible/i.test(sub.appearance) && sub.appearance !== "appearance not established";
-        const appearanceDesc = hasDna ? sub.appearance : "distinct physical features";
-        const depthLabel = placement?.depth ?? (i === 0 ? "foreground" : i === 1 ? "midground" : "background");
-        const horizLabel = (placement?.horizontal ?? (i === 0 ? "left" : i === 1 ? "right" : "center")).replace("-", " ");
-        const stagingClause = placement?.blocking ? `${placement.blocking.replace(/\.+$/, "")}, situated in the ${depthLabel} (${horizLabel}).` : `Staged naturally in the ${depthLabel} (${horizLabel}) of the scene in active posture, not facing the camera in a row.`;
-        elements.push({
-          type: "obj",
-          bbox,
-          desc: `${sub.name}: ${appearanceDesc}${attireStr}. ${stagingClause}`,
-          color_palette: rolePalette(i, i + 1)
-        });
-      });
-    } else if (subjects.length === 1 && brief.subjectMode !== "none") {
-      const main = subjects[0];
-      const attireStr = main.attire ? `, wearing ${main.attire}` : "";
-      const hasDna = main.appearance && main.appearance !== main.name && !/^one visible/i.test(main.appearance) && main.appearance !== "appearance not established";
-      const appearanceDesc = hasDna ? main.appearance : "distinct physical features";
-      elements.push({
-        type: "obj",
-        bbox: [120, 200, 880, 800],
-        desc: `${main.name}: ${appearanceDesc}${attireStr}, ${main.action || brief.action || "featured in the scene"}.`,
-        color_palette: rolePalette(0, 1)
-      });
-      elements.push({
-        type: "obj",
-        bbox: [480, 320, 800, 680],
-        desc: cue?.visualFocus ? `Featured focal element: ${cue.visualFocus}.` : "Featured interaction prop and immediate environmental details.",
-        color_palette: rolePalette(2, 3)
-      });
-    } else {
-      elements.push({
-        type: "obj",
-        bbox: [180, 150, 820, 850],
-        desc: cue?.visualFocus ? `Central focus: ${cue.visualFocus}.` : "Central focal scenery and primary architectural features.",
-        color_palette: rolePalette(0, 1)
-      });
-    }
-    elements.push({
-      type: "obj",
-      bbox: [760, 40, 960, 960],
-      desc: "Immediate foreground floor plane with detailed material textures, reflections, and spatial perspective.",
-      color_palette: rolePalette(0, 1)
-    });
-    const midgroundBackdrop = cleanScene.slice(0, 500).replace(/[,\s]+$/, "").trim();
-    elements.push({
-      type: "obj",
-      bbox: [180, 40, 740, 960],
-      desc: `Midground environmental backdrop: ${midgroundBackdrop}.${overflowCastDescriptions}`,
-      color_palette: rolePalette(2, 3)
-    });
-    elements.push({
-      type: "obj",
-      bbox: [20, 40, 360, 960],
-      desc: "Upper ceiling structure, sky gradient, and atmospheric volumetric light spill overhead.",
-      color_palette: rolePalette(3, 4)
-    });
-    if (lettering && elements.length < 6) {
-      elements.unshift({
-        type: "text",
-        bbox: [80, 150, 200, 850],
-        text: lettering.slice(0, 35),
-        desc: "Sharp, elegant typography displayed cleanly on an environmental sign or surface.",
-        color_palette: rolePalette(1, 4)
-      });
-    }
-    const payload = {
-      high_level_description: highLevel,
-      style_description: styleDescription,
-      compositional_deconstruction: {
-        background: cleanScene ? `${cleanScene}. Atmospheric depth with detailed environmental surfaces.`.replace(/,\s*\./g, ".") : "An evocative, detailed scene environment with natural architectural depth and rich surfaces.",
-        elements: elements.slice(0, 6)
-      }
-    };
-    const minifiedJson = JSON.stringify(payload);
-    sections.push({
-      id: "ideogram-json",
-      priority: 0,
-      required: true,
-      compressible: false,
-      text: minifiedJson
-    });
-    return {
-      document: createPromptDocument("ideogram-v4", sections, [], undefined, warnings),
-      prompt: minifiedJson,
-      negativePrompt: undefined,
-      warnings
-    };
-  }
-  const shotMediumText = `${prefix ? `${prefix} ` : ""}A ${cameraText} ${medium || (isPhoto ? "photograph" : "digital illustration")} of`;
-  let subjectsText = "";
-  if (brief.subjectMode === "none") {
-    subjectsText = `the environment featuring ${cue?.visualFocus || brief.action || "the scenery"}, with no people present`;
-  } else if (brief.subjectMode === "ensemble" || subjects.length > 1) {
-    const list = subjects.map((s, idx) => {
-      const placement = findPlacementForSubject(s.name, shotSpec);
-      const depth = placement?.depth ?? (idx === 0 ? "foreground" : idx === 1 ? "midground" : "background");
-      const horiz = (placement?.horizontal ?? (idx === 0 ? "left" : idx === 1 ? "right" : "center")).replace("-", " ");
-      const pos = placement?.blocking ? `${placement.blocking.replace(/\.+$/, "")} in the ${depth} (${horiz})` : `staged in the ${depth} (${horiz})`;
-      const attire = s.attire ? `, wearing ${s.attire}` : "";
-      return `${s.name} (${s.appearance}${attire}), ${pos}`;
-    }).join("; ");
-    const staging = shotSpec?.composition?.stagingNote ? ` ${shotSpec.composition.stagingNote.trim().replace(/\.+$/, "")}.` : "";
-    subjectsText = `a natural full-scene ensemble of ${subjects.length} characters: ${list}. Action: ${brief.action || "interacting naturally within the scene"}${staging}`;
-  } else {
-    const main = subjects[0];
-    const attire = main?.attire ? `, wearing ${main.attire}` : "";
-    subjectsText = `${main?.name || "Character"} (${main?.appearance || "distinct traits"}${attire}), ${main?.action || brief.action || "in the scene"}`;
-  }
-  const textClause = lettering ? ` featuring clean typography reading '${lettering}'` : "";
-  const backgroundText = `Behind, ${cleanScene}.`;
-  const lightingSpecs = `${brief.lighting ? `${brief.lighting}, ` : ""}${isPhoto ? "shot on 35mm film, f/1.8 aperture, natural depth of field and tack-sharp focus" : "clean linework, rich volumetric shading, and painterly depth"}${suffix ? `, ${suffix}` : ""}.`;
-  const paletteText = `color palette ${palette.join(", ")}`;
-  const structuredPrompt = `${shotMediumText} ${subjectsText}${textClause}. ${backgroundText} ${lightingSpecs} ${paletteText}`;
-  sections.push({
-    id: "ideogram-structured-prose",
-    priority: 0,
-    required: true,
-    compressible: false,
-    text: structuredPrompt
-  });
-  return {
-    document: createPromptDocument("ideogram-v4", sections, [], undefined, warnings),
-    prompt: structuredPrompt,
-    negativePrompt: undefined,
-    warnings
-  };
-}
-
-// src/backend/runtime/prompt-serializers/index.ts
-var SERIALIZER_MAP = {
-  "flux3-klein": serializeFlux3Klein,
-  flux3: serializeFlux3,
-  "gpt-image-2.5": serializeGptImage25,
-  "grok-imagine-2": serializeGrokImagine2,
-  "qwen-image-3": serializeQwenImage3,
-  "nano-banana-2.1": serializeNanoBanana21,
-  "seedream-5": serializeSeedream5,
-  "recraft-v4": serializeRecraftV4,
-  "krea-2-turbo": serializeKrea2Turbo,
-  "minimax-h3": serializeMinimaxH3,
-  muse: serializeMuse,
-  "z-image-turbo": serializeZImageTurbo,
-  anima: serializeAnima,
-  novelai: serializeAnima,
-  "generic-prose": serializeGenericProse,
-  "generic-tags": serializeGenericTags,
-  "ideogram-v4": serializeIdeogramV4
-};
-function getPromptSerializer(dialect) {
-  return SERIALIZER_MAP[dialect] ?? serializeGenericProse;
-}
-
-// src/backend/runtime/prompt-fit-v2.ts
-var PROTECTED_STYLE_IDS = new Set([
-  "style",
-  "style-tags",
-  "visual-style",
-  "visual-treatment",
-  "art-direction",
-  "sec-visual-treatment"
-]);
-function deduplicateAndBoundText(raw, maxChars) {
-  const trimmed = raw.trim();
-  if (!trimmed)
-    return "";
-  const looksLikeTagList = trimmed.includes(",") && !/[.!?](?:\s|$)/.test(trimmed);
-  if (looksLikeTagList) {
-    const tags = trimmed.split(/,\s*/).map((t) => t.trim()).filter(Boolean);
-    const seen2 = new Set;
-    const kept = [];
-    for (const tag of tags) {
-      const norm = tag.toLowerCase();
-      if (seen2.has(norm))
-        continue;
-      seen2.add(norm);
-      const next = kept.length ? `${kept.join(", ")}, ${tag}` : tag;
-      if (next.length <= maxChars)
-        kept.push(tag);
-    }
-    return kept.join(", ");
-  }
-  const parts = trimmed.split(/(?<=[.!?])\s+|\s*;\s*/).map((p) => p.trim()).filter(Boolean);
-  const uniqueParts = [];
-  const seen = new Set;
-  for (const part of parts) {
-    const cleanPart = part.replace(/\.{2,}$/, ".");
-    const normalized = cleanPart.replace(/^(?:Setting|Environment|Background|Lighting|Style|Visual medium):\s*/i, "").replace(/[.!?,;:\s]+$/g, "").toLowerCase();
-    if (!normalized || seen.has(normalized))
-      continue;
-    seen.add(normalized);
-    uniqueParts.push(cleanPart);
-  }
-  const deduped = (uniqueParts.length > 0 ? uniqueParts.join(" ") : trimmed).replace(/\s+/g, " ").trim();
-  if (deduped.length <= maxChars)
-    return deduped;
-  if (maxChars <= 24)
-    return "";
-  const slice = deduped.slice(0, maxChars);
-  const sentenceBreak = Math.max(slice.lastIndexOf(". "), slice.lastIndexOf("; "), slice.lastIndexOf(", "));
-  if (sentenceBreak > Math.floor(maxChars * 0.45)) {
-    return slice.slice(0, sentenceBreak + 1).replace(/[,;\s]+$/, "").trim();
-  }
-  const wordBreak = slice.lastIndexOf(" ");
-  return (wordBreak > Math.floor(maxChars * 0.4) ? slice.slice(0, wordBreak) : slice).replace(/[,;\s]+$/, "").trim();
-}
-function resolveSeparator(dialect, sections) {
-  if (dialect === "anima" || dialect === "generic-tags" || dialect === "novelai") {
-    return ", ";
-  }
-  if (dialect === "gpt-image-2.5" || dialect === "nano-banana-2.1") {
-    const hasLabeledSections = sections.some((s) => s.text.includes(`
-`));
-    if (hasLabeledSections)
-      return `
-
-`;
-  }
-  return " ";
-}
-function fitPromptDocumentToBudget(document2, maxBudget) {
-  const warnings = [...document2.warnings];
-  const separator = resolveSeparator(document2.dialect, document2.sections);
-  let currentSections = [...document2.sections];
-  let prompt = assemblePromptSections(currentSections, separator);
-  if (prompt.length <= maxBudget) {
-    return {
-      document: document2,
-      prompt,
-      fitted: false,
-      warnings
-    };
-  }
-  const hadP3 = currentSections.some((s) => s.priority === 3);
-  if (hadP3) {
-    currentSections = currentSections.filter((s) => s.priority !== 3);
-    prompt = assemblePromptSections(currentSections, separator);
-    if (prompt.length <= maxBudget) {
-      warnings.push(`Prompt fitted by removing non-essential decorative detail (${prompt.length}/${maxBudget} chars).`);
-      return {
-        document: { ...document2, sections: currentSections, warnings },
-        prompt,
-        fitted: true,
-        warnings
-      };
-    }
-  }
-  const oversizeThreshold = Math.max(180, Math.floor(maxBudget * 0.28));
-  const bloatedIndices = currentSections.map((s, idx) => ({ s, idx })).filter(({ s }) => s.compressible && !s.required && s.priority !== 0 && !PROTECTED_STYLE_IDS.has(s.id) && s.text.length > oversizeThreshold);
-  if (bloatedIndices.length > 0) {
-    const excess = prompt.length - maxBudget;
-    let remainingReduction = excess;
-    const adjusted = currentSections.map((s) => ({ ...s }));
-    bloatedIndices.sort((a, b) => b.s.text.length - a.s.text.length);
-    for (const { idx } of bloatedIndices) {
-      if (remainingReduction <= 0)
-        break;
-      const sec = adjusted[idx];
-      const minKeep = Math.max(90, Math.floor(maxBudget * 0.14));
-      const desired = Math.max(minKeep, sec.text.length - remainingReduction - 8);
-      const compacted = deduplicateAndBoundText(sec.text, desired);
-      if (compacted && compacted.length < sec.text.length) {
-        remainingReduction -= sec.text.length - compacted.length;
-        sec.text = compacted;
-      }
-    }
-    const candidatePrompt = assemblePromptSections(adjusted, separator);
-    if (candidatePrompt.length <= maxBudget) {
-      warnings.push(`Prompt fitted by condensing oversized environment or secondary details while preserving style and lighting (${candidatePrompt.length}/${maxBudget} chars).`);
-      return {
-        document: { ...document2, sections: adjusted, warnings },
-        prompt: candidatePrompt,
-        fitted: true,
-        warnings
-      };
-    }
-    currentSections = adjusted;
-    prompt = candidatePrompt;
-  }
-  const nonStyleP2 = currentSections.filter((s) => !(s.priority === 2 && s.compressible && !PROTECTED_STYLE_IDS.has(s.id)));
-  if (nonStyleP2.length < currentSections.length) {
-    currentSections = nonStyleP2;
-    prompt = assemblePromptSections(currentSections, separator);
-    if (prompt.length <= maxBudget) {
-      warnings.push(`Prompt fitted by compressing secondary visual treatment while preserving primary style (${prompt.length}/${maxBudget} chars).`);
-      return {
-        document: { ...document2, sections: currentSections, warnings },
-        prompt,
-        fitted: true,
-        warnings
-      };
-    }
-  }
-  const longStyleIdx = currentSections.findIndex((s) => s.priority === 2 && s.compressible && PROTECTED_STYLE_IDS.has(s.id) && s.text.length > 140);
-  if (longStyleIdx !== -1 && prompt.length - maxBudget > 0) {
-    const styleSec = currentSections[longStyleIdx];
-    const trimmedStyle = deduplicateAndBoundText(styleSec.text, Math.max(100, styleSec.text.length - (prompt.length - maxBudget) - 8));
-    if (trimmedStyle && trimmedStyle.length < styleSec.text.length) {
-      currentSections = currentSections.map((s, idx) => idx === longStyleIdx ? { ...s, text: trimmedStyle } : s);
-      prompt = assemblePromptSections(currentSections, separator);
-      if (prompt.length <= maxBudget) {
-        warnings.push(`Prompt fitted by condensing style phrasing to stay within budget (${prompt.length}/${maxBudget} chars).`);
-        return {
-          document: { ...document2, sections: currentSections, warnings },
-          prompt,
-          fitted: true,
-          warnings
-        };
-      }
-    }
-  }
-  const withoutUnprotectedP2 = currentSections.filter((s) => s.priority !== 2 || PROTECTED_STYLE_IDS.has(s.id));
-  if (withoutUnprotectedP2.length < currentSections.length) {
-    currentSections = withoutUnprotectedP2;
-    prompt = assemblePromptSections(currentSections, separator);
-    if (prompt.length <= maxBudget) {
-      warnings.push(`Prompt fitted by removing non-essential secondary sections while preserving primary style (${prompt.length}/${maxBudget} chars).`);
-      return {
-        document: { ...document2, sections: currentSections, warnings },
-        prompt,
-        fitted: true,
-        warnings
-      };
-    }
-  }
-  const withoutCompressibleP1 = currentSections.filter((s) => !(s.priority === 1 && s.compressible && !PROTECTED_STYLE_IDS.has(s.id)));
-  if (withoutCompressibleP1.length < currentSections.length) {
-    currentSections = withoutCompressibleP1;
-    prompt = assemblePromptSections(currentSections, separator);
-    if (prompt.length <= maxBudget) {
-      warnings.push(`Prompt fitted by condensing camera and environment details while preserving primary style (${prompt.length}/${maxBudget} chars).`);
-      return {
-        document: { ...document2, sections: currentSections, warnings },
-        prompt,
-        fitted: true,
-        warnings
-      };
-    }
-  }
-  const reservedStyleIdx = currentSections.findIndex((s) => PROTECTED_STYLE_IDS.has(s.id) && s.compressible && s.text.length > 48);
-  if (reservedStyleIdx !== -1 && prompt.length > maxBudget) {
-    const styleSec = currentSections[reservedStyleIdx];
-    const minStyleSlice = Math.max(48, Math.floor(maxBudget * 0.16));
-    const trimmedStyle = deduplicateAndBoundText(styleSec.text, Math.max(minStyleSlice, styleSec.text.length - (prompt.length - maxBudget) - 8));
-    if (trimmedStyle && trimmedStyle.length < styleSec.text.length) {
-      currentSections = currentSections.map((s, idx) => idx === reservedStyleIdx ? { ...s, text: trimmedStyle } : s);
-      prompt = assemblePromptSections(currentSections, separator);
-      if (prompt.length <= maxBudget) {
-        warnings.push(`Prompt fitted with reserved style slice (${prompt.length}/${maxBudget} chars).`);
-        return {
-          document: { ...document2, sections: currentSections, warnings },
-          prompt,
-          fitted: true,
-          warnings
-        };
-      }
-    }
-  }
-  currentSections = currentSections.filter((s) => s.priority !== 2);
-  prompt = assemblePromptSections(currentSections, separator);
-  if (prompt.length <= maxBudget) {
-    warnings.push(`Prompt fitted by removing remaining secondary style sections (${prompt.length}/${maxBudget} chars).`);
-    return {
-      document: { ...document2, sections: currentSections, warnings },
-      prompt,
-      fitted: true,
-      warnings
-    };
-  }
-  currentSections = currentSections.filter((s) => s.priority === 0);
-  prompt = assemblePromptSections(currentSections, separator);
-  if (prompt.length <= maxBudget) {
-    warnings.push(`Prompt fitted to essential core identity, cast, and action only (${prompt.length}/${maxBudget} chars).`);
-    return {
-      document: { ...document2, sections: currentSections, warnings },
-      prompt,
-      fitted: true,
-      warnings
-    };
-  }
-  warnings.push(`Essential character identity and scene anchors (${prompt.length} chars) exceed budget ceiling (${maxBudget} chars). Hold for user review.`);
-  return {
-    document: { ...document2, sections: currentSections, warnings },
-    prompt,
-    fitted: true,
-    warnings
-  };
-}
-
-// src/shared/prompt-lint.ts
-function lintCompiledPrompt(options) {
-  const { prompt, negativePrompt, profile, referencePlan } = options;
-  const brief = options.brief ?? { subjectMode: "none", subjects: "" };
-  const errors3 = [];
-  const warnings = [];
-  const totalLength = prompt.length + (negativePrompt?.length ?? 0);
-  if (totalLength > profile.hardMaxCharacters) {
-    errors3.push(`Hard prompt character limit exceeded: ${totalLength} / ${profile.hardMaxCharacters} characters.`);
-  }
-  if (profile.negativePolicy === "positive-only" && negativePrompt && negativePrompt.trim().length > 0) {
-    warnings.push(`Model "${profile.exactModel}" uses a positive-only policy, but a separate negative prompt was provided.`);
-  }
-  if (brief.subjectMode === "ensemble" && brief.subjects) {
-    const lines = brief.subjects.split(`
-`).filter((line) => line.includes(":"));
-    for (const line of lines) {
-      const name2 = line.slice(0, line.indexOf(":")).trim();
-      if (name2 && !prompt.toLowerCase().includes(name2.toLowerCase())) {
-        warnings.push(`Ensemble character "${name2}" was not found in the compiled prompt.`);
-      }
-    }
-  }
-  if (brief.subjectMode === "ensemble") {
-    const memberCount = brief.subjects.split(`
-`).filter((line) => line.includes(":")).length;
-    if (memberCount > 1 && /\b(solo|1girl|1boy|1person)\b/i.test(prompt)) {
-      warnings.push(`Ensemble scene with ${memberCount} characters contains a solo/single-subject tag.`);
-    }
-  }
-  if (profile.dialect === "grok-imagine-2") {
-    const trimmed = prompt.trim().toLowerCase();
-    const bannedStyleStarters = [
-      "cinematic",
-      "masterpiece",
-      "anime illustration",
-      "oil painting",
-      "photograph",
-      "digital art",
-      "film grain",
-      "atmospheric illustration",
-      "2d anime"
-    ];
-    for (const starter of bannedStyleStarters) {
-      if (trimmed.startsWith(starter)) {
-        warnings.push(`Grok Imagine 2.0 prompt begins with style "${starter}"; xAI guidelines require subject-first ordering.`);
-        break;
-      }
-    }
-  }
-  if (profile.dialect === "flux3-klein" && prompt.length < 250 && brief.subjectMode !== "none") {
-    warnings.push(`FLUX.3 Klein prompt is short (${prompt.length} chars); BFL guidelines recommend full scene captions.`);
-  }
-  if (profile.dialect === "anima" && prompt.length > 1200 && !prompt.includes(",")) {
-    warnings.push(`Anima prompt is long uninterrupted prose (${prompt.length} chars); Anima expects tag-first hybrid syntax.`);
-  }
-  if (profile.dialect === "seedream-5") {
-    const wordCount = prompt.split(/\s+/).filter(Boolean).length;
-    if (wordCount > 600) {
-      warnings.push(`Seedream 5 Pro prompt word count (${wordCount}) exceeds the recommended 600-word limit; attention may be scattered.`);
-    }
-  }
-  const referencesAttached = referencePlan?.references && referencePlan.references.length > 0;
-  if (options.referenceAttachmentKnown !== false && !referencesAttached && /reference image \d+|use the reference/i.test(prompt)) {
-    warnings.push("Prompt refers to reference images, but no reference images are attached to this request.");
-  }
-  const lower = prompt.toLowerCase();
-  if (lower.includes("close-up") && lower.includes("wide establishing shot")) {
-    warnings.push("Prompt contains contradictory camera framing directions (close-up and wide establishing shot).");
-  }
-  if (lower.includes("overhead") && lower.includes("ground-level")) {
-    warnings.push("Prompt contains contradictory camera angle directions (overhead and ground-level).");
-  }
-  if (profile.dialect === "qwen-image-3" && profile.promptExpansion?.enabled && prompt.length > 1000) {
-    warnings.push(`Qwen Image 3 prompt is long (${prompt.length} chars) with prompt expansion enabled; double expansion may occur.`);
-  }
-  return {
-    valid: errors3.length === 0,
-    errors: errors3,
-    warnings
-  };
-}
-// src/backend/runtime/model-prompt-compiler.ts
-function resolveSubjectPromptMode(input2) {
-  if (!input2.profile.features.references)
-    return "full-prose";
-  if (/\/text-to-image$/i.test(input2.modelId ?? ""))
-    return "full-prose";
-  if (input2.profile.dialect === "novelai" || input2.profile.dialect === "anima")
-    return "full-prose";
-  if (typeof input2.denoiseStrength === "number" && input2.denoiseStrength >= 0.5)
-    return "full-prose";
-  const hasWiredIdentity = Boolean(input2.referencePlan?.references.some((ref) => ref.role === "identity" && typeof ref.wireIndex === "number" && ref.wireIndex >= 1 && Boolean(ref.dataUrl)));
-  if (!hasWiredIdentity)
-    return "full-prose";
-  const occlusionText = `${input2.brief.action ?? ""} ${input2.cue?.visualDescription ?? ""}`;
-  if (/\b(?:silhouette|back[- ]?view|turned away|from behind|shadowed face)\b/i.test(occlusionText)) {
-    return "full-prose";
-  }
-  return "delta-only";
-}
-function applyDeltaOnlySubjectBrief(brief, referencePlan) {
-  const wiredIdentityRefs = (referencePlan?.references ?? []).filter((ref) => ref.role === "identity" && typeof ref.wireIndex === "number" && ref.wireIndex >= 1 && Boolean(ref.dataUrl));
-  if (wiredIdentityRefs.length === 0)
-    return brief;
-  const primaryRef = wiredIdentityRefs[0];
-  if (brief.subjectMode === "one" && brief.subjectPreparation) {
-    const attire = brief.subjectPreparation.attire?.trim();
-    const subjectName = brief.subjectPreparation.name || primaryRef.subject || "subject";
-    const deltaIdentity = attire ? `matching Reference Image ${primaryRef.wireIndex}'s facial identity and hair; wearing ${attire}` : `matching Reference Image ${primaryRef.wireIndex}'s facial identity and hair`;
-    return {
-      ...brief,
-      subjects: `${subjectName}, ${deltaIdentity}`,
-      subjectPreparation: {
-        ...brief.subjectPreparation,
-        identity: deltaIdentity
-      }
-    };
-  }
-  if (brief.subjectMode === "ensemble" && brief.subjects) {
-    const lines = brief.subjects.split(`
-`).map((line) => {
-      const colonIdx = line.indexOf(":");
-      if (colonIdx <= 0)
-        return line;
-      const name2 = line.slice(0, colonIdx).trim();
-      const matched = wiredIdentityRefs.find((r) => r.subject && r.subject.trim().toLowerCase() === name2.toLowerCase());
-      if (!matched)
-        return line;
-      const body2 = line.slice(colonIdx + 1);
-      const attireMatch = body2.match(/;\s*(?:wearing|attired in)\s+([^;\n]+)/i);
-      const attireClause = attireMatch?.[1] ? `; wearing ${attireMatch[1].trim()}` : "";
-      const appearance = body2.trim().split(/;\s*(?:wearing|attired in)\s+/i, 1)[0];
-      return `${name2}: ${appearance}, matching Reference Image ${matched.wireIndex}'s facial identity and hair${attireClause}`;
-    });
-    return { ...brief, subjects: lines.join(`
-`) };
-  }
-  return brief;
-}
-var STYLE_SECTION_IDS = new Set([
-  "style",
-  "visual-style",
-  "visual-treatment",
-  "art-direction",
-  "sec-visual-treatment",
-  "style-tags"
-]);
-function extractTemplateDirective(template) {
-  if (!template)
-    return {};
-  const builtin = BUILTIN_IMAGE_TEMPLATES.find((b) => b.id === template.id);
-  let positiveDirective;
-  let negativeDirective;
-  if (!builtin || template.positive !== builtin.positive) {
-    const stripped = template.positive.replace(/\{\{(?:style|scene|subjects|action|composition|lighting|suffix|negative)\}\}/gi, "").replace(/^\s*(?:SUBJECT|CAST|SETTING|ACTION|MOMENT|INTERACTION|LIGHTING|SCENE):\s*$/gim, "").split(`
-`).map((line) => line.trim()).filter((line) => line.length > 0).join(" ").trim();
-    if (stripped.length > 0) {
-      positiveDirective = stripped;
-    }
-  }
-  if (!builtin || template.negative !== builtin.negative) {
-    const strippedNeg = template.negative.replace(/\{\{negative\}\}/gi, "").split(/[,;\n]+/).map((part) => part.trim()).filter((part) => part.length > 0).join(", ").trim();
-    if (strippedNeg.length > 0) {
-      negativeDirective = strippedNeg;
-    }
-  }
-  return {
-    ...positiveDirective !== undefined ? { positiveDirective } : {},
-    ...negativeDirective !== undefined ? { negativeDirective } : {}
-  };
-}
-function formatProseSentence(raw, capitalizeStart = false) {
-  let cleaned = raw.trim().replace(/^[,;:\s]+/, "").replace(/[,;:\s]+$/, "").trim();
-  if (!cleaned)
-    return "";
-  if (capitalizeStart && /^[a-z]/.test(cleaned)) {
-    cleaned = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
-  }
-  if (!/[.!?]$/.test(cleaned)) {
-    cleaned += ".";
-  }
-  return cleaned;
-}
-function compileModelPrompt(input2) {
-  const {
-    brief,
-    shotSpec,
-    styleDNA = {},
-    profile,
-    outputPlan,
-    referencePlan,
-    detailLevel = "auto",
-    promptExpansionEnabled = profile.promptExpansion?.enabled,
-    userBudgetOverride,
-    cue,
-    modelId,
-    denoiseStrength,
-    originalReference,
-    originalCreationName
-  } = input2;
-  const subjectPromptMode = resolveSubjectPromptMode({
-    profile,
-    referencePlan,
-    brief,
-    cue,
-    modelId,
-    denoiseStrength
-  });
-  const effectiveBrief = subjectPromptMode === "delta-only" ? applyDeltaOnlySubjectBrief(brief, referencePlan) : brief;
-  const complexity = classifySceneComplexity({ brief: effectiveBrief, shotSpec, cue });
-  const budgetPlan = resolveUsefulPromptBudget(profile, complexity, promptExpansionEnabled, userBudgetOverride, detailLevel);
-  const serializer = getPromptSerializer(profile.dialect);
-  const serialized = serializer({
-    brief: effectiveBrief,
-    shotSpec,
-    styleDNA,
-    profile,
-    outputPlan,
-    referencePlan,
-    complexity,
-    detailLevel,
-    cue
-  });
-  const isTagDialect = profile.dialect === "anima" || profile.dialect === "generic-tags" || profile.dialect === "novelai";
-  let sections = serialized.document.sections.map((sec) => {
-    if (!STYLE_SECTION_IDS.has(sec.id))
-      return sec;
-    return styleDNA.preserve ? { ...sec, priority: 1, compressible: false } : { ...sec, priority: 1, compressible: true };
-  });
-  const rawPrefix = styleDNA.prefix?.trim() ?? "";
-  const cleanPrefix = profile.dialect === "flux3-klein" ? rawPrefix.replace(/\bphotorealistic\b/gi, "lifelike natural") : rawPrefix;
-  const isIdeogramJson = profile.dialect === "ideogram-v4" && profile.ideogramMode !== "structured-prose";
-  const kleinConsumedPrefix = profile.dialect === "flux3-klein" && sections.some((s) => s.id === "medium-optics-opening" && s.text.toLowerCase().startsWith(cleanPrefix.toLowerCase()));
-  if (cleanPrefix && !isIdeogramJson && !kleinConsumedPrefix) {
-    const prefixText = isTagDialect ? cleanPrefix.replace(/[,;:\s]+$/, "") : formatProseSentence(cleanPrefix, false);
-    if (prefixText) {
-      sections = [
-        {
-          id: "style-prefix",
-          priority: 0,
-          required: true,
-          compressible: false,
-          text: prefixText
-        },
-        ...sections
-      ];
-    }
-  }
-  const activeTemplate = input2.template ?? cue?.imageTemplate;
-  const templateDirective = extractTemplateDirective(activeTemplate);
-  if (templateDirective.positiveDirective && !isIdeogramJson) {
-    const directiveText = isTagDialect ? templateDirective.positiveDirective.replace(/[,;:\s]+$/, "") : formatProseSentence(templateDirective.positiveDirective, true);
-    if (directiveText) {
-      sections = [
-        ...sections.slice(0, cleanPrefix ? 1 : 0),
-        {
-          id: "template-directive",
-          priority: 0,
-          required: true,
-          compressible: false,
-          text: directiveText
-        },
-        ...sections.slice(cleanPrefix ? 1 : 0)
-      ];
-    }
-  }
-  if (originalReference && !isIdeogramJson) {
-    const cleanOrig = originalCreationName?.trim();
-    const origText = isTagDialect ? cleanOrig ? `original, ${cleanOrig}` : "original" : cleanOrig ? `Original creation: ${cleanOrig}.` : "Original character and world design.";
-    sections = [
-      ...sections,
-      {
-        id: "original-reference",
-        priority: 1,
-        required: false,
-        compressible: false,
-        text: origText
-      }
-    ];
-  }
-  const rawSuffix = styleDNA.suffix?.trim() ?? "";
-  const cleanSuffix = profile.dialect === "flux3-klein" ? rawSuffix.replace(/\bphotorealistic\b/gi, "lifelike natural") : rawSuffix;
-  if (cleanSuffix && !isIdeogramJson) {
-    const suffixText = isTagDialect ? cleanSuffix.replace(/^[,;:\s]+/, "").replace(/[,;:\s]+$/, "") : formatProseSentence(cleanSuffix, false);
-    if (suffixText) {
-      const constraintsIdx = sections.findIndex((s) => s.id === "constraints" || s.id === "sec-constraints" || s.id === "references");
-      const suffixSection = {
-        id: "style-suffix",
-        priority: 0,
-        required: true,
-        compressible: false,
-        text: suffixText
-      };
-      if (constraintsIdx >= 0) {
-        sections = [
-          ...sections.slice(0, constraintsIdx),
-          suffixSection,
-          ...sections.slice(constraintsIdx)
-        ];
-      } else {
-        sections = [...sections, suffixSection];
-      }
-    }
-  }
-  const enrichedDocument = {
-    ...serialized.document,
-    sections
-  };
-  let effectiveNegativePrompt = serialized.negativePrompt;
-  if (profile.negativePolicy !== "positive-only") {
-    const customNeg = styleDNA.negative?.trim();
-    if (customNeg) {
-      effectiveNegativePrompt = effectiveNegativePrompt ? `${customNeg}, ${effectiveNegativePrompt}` : customNeg;
-    }
-    if (templateDirective.negativeDirective) {
-      effectiveNegativePrompt = effectiveNegativePrompt ? `${templateDirective.negativeDirective}, ${effectiveNegativePrompt}` : templateDirective.negativeDirective;
-    }
-  }
-  const negativeLen = effectiveNegativePrompt ? effectiveNegativePrompt.length : 0;
-  const positiveTarget = Math.max(100, Math.min(budgetPlan.maxTarget, profile.hardMaxCharacters - negativeLen));
-  const fitted = fitPromptDocumentToBudget(enrichedDocument, positiveTarget);
-  const lint = lintCompiledPrompt({
-    prompt: fitted.prompt,
-    negativePrompt: effectiveNegativePrompt,
-    document: fitted.document,
-    profile,
-    brief,
-    shotSpec,
-    referencePlan,
-    cue
-  });
-  const warnings = [...new Set([
-    ...serialized.warnings,
-    ...fitted.warnings,
-    ...lint.warnings
-  ])];
-  return {
-    document: fitted.document,
-    prompt: fitted.prompt,
-    negativePrompt: effectiveNegativePrompt,
-    parameterHints: serialized.parameterHints,
-    warnings,
-    budgetPlan,
-    lint
-  };
-}
-
 // src/shared/image-usage.ts
 var ImageActivityKindSchema = exports_external.enum(["provider-start", "provider-success", "provider-failure", "cancel-unknown", "held", "skipped", "cache-reuse", "restore"]);
 var ImageActivityEventSchema = exports_external.object({ key: TurnKeySchema, jobId: exports_external.string().min(1).max(256), requestId: exports_external.string().max(256).optional(), attemptId: exports_external.string().max(256).optional(), kind: ImageActivityKindSchema, at: exports_external.string().max(64) }).strict();
@@ -67233,12 +62748,12 @@ class ImageActivityPanel {
       item.title = `${event.at}${event.requestId ? ` · Request ${event.requestId}` : ""}${event.attemptId ? ` · Attempt ${event.attemptId}` : ""}`;
       this.element.querySelector("[data-image-event-list]").append(item);
     }
-    const key = this.turn ? turnHistoryKey(this.turn) : null, request = this.request, button2 = this.element.querySelector("[data-dispatch-held]");
-    button2.hidden = !this.waiting;
-    button2.onclick = () => {
+    const key = this.turn ? turnHistoryKey(this.turn) : null, request = this.request, button = this.element.querySelector("[data-dispatch-held]");
+    button.hidden = !this.waiting;
+    button.onclick = () => {
       const current = this.turn ? turnHistoryKey(this.turn) : null;
       if (request && key && current && this.request?.requestId === request.requestId && this.turn && samePresentationTurn(current, key) && this.waiting) {
-        button2.disabled = true;
+        button.disabled = true;
         this.approve(request);
       }
     };
@@ -67919,6 +63434,523 @@ class PromptHistory {
   }
 }
 
+// src/shared/prompt-lint.ts
+function lintCompiledPrompt(options) {
+  const { prompt, negativePrompt, profile, referencePlan } = options;
+  const brief = options.brief ?? { subjectMode: "none", subjects: "" };
+  const errors3 = [];
+  const warnings = [];
+  const totalLength = prompt.length + (negativePrompt?.length ?? 0);
+  if (totalLength > profile.hardMaxCharacters) {
+    errors3.push(`Hard prompt character limit exceeded: ${totalLength} / ${profile.hardMaxCharacters} characters.`);
+  }
+  if (profile.negativePolicy === "positive-only" && negativePrompt && negativePrompt.trim().length > 0) {
+    warnings.push(`Model "${profile.exactModel}" uses a positive-only policy, but a separate negative prompt was provided.`);
+  }
+  if (brief.subjectMode === "ensemble" && brief.subjects) {
+    const lines = brief.subjects.split(`
+`).filter((line) => line.includes(":"));
+    for (const line of lines) {
+      const name2 = line.slice(0, line.indexOf(":")).trim();
+      if (name2 && !prompt.toLowerCase().includes(name2.toLowerCase())) {
+        warnings.push(`Ensemble character "${name2}" was not found in the compiled prompt.`);
+      }
+    }
+  }
+  if (brief.subjectMode === "ensemble") {
+    const memberCount = brief.subjects.split(`
+`).filter((line) => line.includes(":")).length;
+    if (memberCount > 1 && /\b(solo|1girl|1boy|1person)\b/i.test(prompt)) {
+      warnings.push(`Ensemble scene with ${memberCount} characters contains a solo/single-subject tag.`);
+    }
+  }
+  if (profile.dialect === "grok-imagine-2") {
+    const trimmed = prompt.trim().toLowerCase();
+    const bannedStyleStarters = [
+      "cinematic",
+      "masterpiece",
+      "anime illustration",
+      "oil painting",
+      "photograph",
+      "digital art",
+      "film grain",
+      "atmospheric illustration",
+      "2d anime"
+    ];
+    for (const starter of bannedStyleStarters) {
+      if (trimmed.startsWith(starter)) {
+        warnings.push(`Grok Imagine 2.0 prompt begins with style "${starter}"; xAI guidelines require subject-first ordering.`);
+        break;
+      }
+    }
+  }
+  if (profile.dialect === "flux3-klein" && prompt.length < 250 && brief.subjectMode !== "none") {
+    warnings.push(`FLUX.3 Klein prompt is short (${prompt.length} chars); BFL guidelines recommend full scene captions.`);
+  }
+  if (profile.dialect === "anima" && prompt.length > 1200 && !prompt.includes(",")) {
+    warnings.push(`Anima prompt is long uninterrupted prose (${prompt.length} chars); Anima expects tag-first hybrid syntax.`);
+  }
+  if (profile.dialect === "seedream-5") {
+    const wordCount = prompt.split(/\s+/).filter(Boolean).length;
+    if (wordCount > 600) {
+      warnings.push(`Seedream 5 Pro prompt word count (${wordCount}) exceeds the recommended 600-word limit; attention may be scattered.`);
+    }
+  }
+  const referencesAttached = referencePlan?.references && referencePlan.references.length > 0;
+  if (options.referenceAttachmentKnown !== false && !referencesAttached && /reference image \d+|use the reference/i.test(prompt)) {
+    warnings.push("Prompt refers to reference images, but no reference images are attached to this request.");
+  }
+  const lower = prompt.toLowerCase();
+  if (lower.includes("close-up") && lower.includes("wide establishing shot")) {
+    warnings.push("Prompt contains contradictory camera framing directions (close-up and wide establishing shot).");
+  }
+  if (lower.includes("overhead") && lower.includes("ground-level")) {
+    warnings.push("Prompt contains contradictory camera angle directions (overhead and ground-level).");
+  }
+  if (profile.dialect === "qwen-image-3" && profile.promptExpansion?.enabled && prompt.length > 1000) {
+    warnings.push(`Qwen Image 3 prompt is long (${prompt.length} chars) with prompt expansion enabled; double expansion may occur.`);
+  }
+  return {
+    valid: errors3.length === 0,
+    errors: errors3,
+    warnings
+  };
+}
+
+// src/shared/image-prompt-profile-v2.ts
+var PromptDialectIdSchema = exports_external.enum([
+  "flux3-klein",
+  "flux3",
+  "gpt-image-2.5",
+  "grok-imagine-2",
+  "qwen-image-3",
+  "nano-banana-2.1",
+  "seedream-5",
+  "recraft-v4",
+  "krea-2-turbo",
+  "minimax-h3",
+  "muse",
+  "z-image-turbo",
+  "anima",
+  "novelai",
+  "generic-prose",
+  "generic-tags",
+  "ideogram-v4"
+]);
+var NegativePolicySchema = exports_external.enum([
+  "native",
+  "positive-only",
+  "unknown"
+]);
+var SoftBudgetsSchema = exports_external.object({
+  simple: exports_external.tuple([exports_external.number().int().min(1), exports_external.number().int().min(1)]),
+  standard: exports_external.tuple([exports_external.number().int().min(1), exports_external.number().int().min(1)]),
+  complex: exports_external.tuple([exports_external.number().int().min(1), exports_external.number().int().min(1)]),
+  dense: exports_external.tuple([exports_external.number().int().min(1), exports_external.number().int().min(1)])
+}).strict();
+var ProfileFeaturesSchema = exports_external.object({
+  references: exports_external.boolean().optional(),
+  layoutBoxes: exports_external.boolean().optional(),
+  exactText: exports_external.boolean().optional(),
+  thinking: exports_external.boolean().optional()
+}).strict();
+var ImagePromptProfileV2Schema = exports_external.object({
+  version: exports_external.literal(2),
+  exactModel: exports_external.string().min(1).max(256),
+  family: exports_external.string().min(1).max(64),
+  dialect: PromptDialectIdSchema,
+  serializerRevision: exports_external.string().min(1).max(64),
+  hardMaxCharacters: exports_external.number().int().min(256).max(65000),
+  capabilitySource: exports_external.enum(["live", "catalogue", "fallback"]),
+  negativePolicy: NegativePolicySchema,
+  softBudgets: SoftBudgetsSchema,
+  promptExpansion: exports_external.object({
+    supported: exports_external.boolean(),
+    enabled: exports_external.boolean().optional()
+  }).strict().optional(),
+  features: ProfileFeaturesSchema,
+  ideogramMode: exports_external.enum(["json", "structured-prose"]).optional(),
+  outputCapabilities: ModelOutputCapabilitiesSchema.optional(),
+  guidance: exports_external.string().max(2400).optional()
+}).strict();
+var V2_SERIALIZER_REVISION = "2026.10-rev1";
+var DIALECT_BUDGETS = {
+  "flux3-klein": {
+    simple: [1100, 2600],
+    standard: [1400, 3200],
+    complex: [1800, 3600],
+    dense: [2100, 4200]
+  },
+  flux3: {
+    simple: [1000, 2400],
+    standard: [1300, 3000],
+    complex: [1700, 3500],
+    dense: [2000, 4000]
+  },
+  "gpt-image-2.5": {
+    simple: [950, 2300],
+    standard: [1300, 3000],
+    complex: [1650, 3500],
+    dense: [2000, 4200]
+  },
+  "grok-imagine-2": {
+    simple: [650, 1800],
+    standard: [950, 2400],
+    complex: [1200, 2900],
+    dense: [1500, 3400]
+  },
+  "qwen-image-3": {
+    simple: [350, 750],
+    standard: [480, 760],
+    complex: [580, 760],
+    dense: [640, 760]
+  },
+  "nano-banana-2.1": {
+    simple: [950, 2200],
+    standard: [1350, 2800],
+    complex: [1700, 3400],
+    dense: [2100, 4000]
+  },
+  "seedream-5": {
+    simple: [850, 2200],
+    standard: [1200, 3000],
+    complex: [1600, 4000],
+    dense: [2000, 4800]
+  },
+  "recraft-v4": {
+    simple: [900, 2600],
+    standard: [1500, 4800],
+    complex: [2400, 7000],
+    dense: [3400, 9500]
+  },
+  "krea-2-turbo": {
+    simple: [700, 1800],
+    standard: [1100, 2800],
+    complex: [1500, 3800],
+    dense: [2000, 4800]
+  },
+  "minimax-h3": {
+    simple: [800, 2000],
+    standard: [1200, 3200],
+    complex: [1700, 4400],
+    dense: [2200, 5600]
+  },
+  muse: {
+    simple: [900, 2600],
+    standard: [1500, 4500],
+    complex: [2400, 7000],
+    dense: [3400, 9500]
+  },
+  "z-image-turbo": {
+    simple: [400, 850],
+    standard: [550, 1000],
+    complex: [700, 1120],
+    dense: [850, 1180]
+  },
+  anima: {
+    simple: [350, 1000],
+    standard: [550, 1350],
+    complex: [750, 1700],
+    dense: [950, 2100]
+  },
+  novelai: {
+    simple: [350, 1000],
+    standard: [550, 1350],
+    complex: [750, 1750],
+    dense: [950, 2100]
+  },
+  "generic-prose": {
+    simple: [850, 2200],
+    standard: [1250, 2800],
+    complex: [1550, 3200],
+    dense: [1850, 3600]
+  },
+  "generic-tags": {
+    simple: [350, 950],
+    standard: [500, 1300],
+    complex: [700, 1650],
+    dense: [850, 2000]
+  },
+  "ideogram-v4": {
+    simple: [800, 2500],
+    standard: [1500, 4500],
+    complex: [2500, 7000],
+    dense: [3500, 9500]
+  }
+};
+var QWEN3_NO_EXPANSION_BUDGETS = {
+  simple: [600, 1200],
+  standard: [750, 1500],
+  complex: [900, 1750],
+  dense: [1050, 2000]
+};
+function resolveRouteDialect(provider, modelId, parameters, settings) {
+  const normModel = modelId.trim().toLowerCase();
+  const normProvider = provider.trim().toLowerCase();
+  const ideogramMode = settings?.ideogramPromptMode ?? "auto";
+  const flux3KleinMode = settings?.flux3KleinPromptMode ?? "auto";
+  if (flux3KleinMode === "pup-caption") {
+    return {
+      dialect: "flux3-klein",
+      family: "flux",
+      negativePolicy: "positive-only",
+      features: { references: true, layoutBoxes: true, exactText: true }
+    };
+  }
+  if (ideogramMode === "json" || ideogramMode === "structured-prose") {
+    return {
+      dialect: "ideogram-v4",
+      family: "ideogram",
+      negativePolicy: "positive-only",
+      features: { references: true, exactText: true, layoutBoxes: true }
+    };
+  }
+  if (ideogramMode === "off" && normModel.includes("ideogram")) {
+    return {
+      dialect: "generic-prose",
+      family: "ideogram",
+      negativePolicy: "positive-only",
+      features: { references: true }
+    };
+  }
+  if (flux3KleinMode === "off" && (normModel === "blackforestlabs/flux-3/klein/text-to-image" || normModel === "blackforestlabs/flux-3/klein/edit-image" || normModel === "blackforestlabs/flux-3/klein/base/text-to-image" || normModel === "blackforestlabs/flux-3/klein/base/edit-image" || /(?:^|[\/._-])flux[-_.]?3.*klein/.test(normModel))) {
+    return {
+      dialect: "generic-prose",
+      family: "flux",
+      negativePolicy: "positive-only",
+      features: { references: true }
+    };
+  }
+  if (normModel.includes("ideogram")) {
+    return {
+      dialect: "ideogram-v4",
+      family: "ideogram",
+      negativePolicy: "positive-only",
+      features: { references: true, exactText: true, layoutBoxes: true }
+    };
+  }
+  if (normProvider === "novelai") {
+    return {
+      dialect: "novelai",
+      family: "novelai",
+      negativePolicy: "native",
+      features: { references: false }
+    };
+  }
+  if (normModel === "blackforestlabs/flux-3/klein/text-to-image" || normModel === "blackforestlabs/flux-3/klein/edit-image" || normModel === "blackforestlabs/flux-3/klein/base/text-to-image" || normModel === "blackforestlabs/flux-3/klein/base/edit-image" || /(?:^|[\/._-])flux[-_.]?3.*klein/.test(normModel)) {
+    return {
+      dialect: "flux3-klein",
+      family: "flux",
+      negativePolicy: "positive-only",
+      features: { references: true, layoutBoxes: true, exactText: true }
+    };
+  }
+  if (normModel === "black-forest-labs/flux-3/text-to-image" || normModel === "blackforestlabs/flux-3/pro/text-to-image" || normModel === "blackforestlabs/flux-3/dev/text-to-image" || /(?:^|[\/._-])flux[-_.]?3/.test(normModel)) {
+    return {
+      dialect: "flux3",
+      family: "flux",
+      negativePolicy: "positive-only",
+      features: { references: true }
+    };
+  }
+  if (normModel.includes("flux-2") || normModel.includes("flux")) {
+    return {
+      dialect: "generic-prose",
+      family: "flux",
+      negativePolicy: normModel.startsWith("flux-2-") ? "positive-only" : "positive-only",
+      features: { references: true }
+    };
+  }
+  if (normModel === "openai/gpt-image-2.5/flare/text-to-image" || normModel === "openai/gpt-image-2.5/flare/edit" || normModel === "openai/gpt-image-2.5/sunburst/text-to-image" || normModel === "openai/gpt-image-2.5/sunburst/edit" || normModel.includes("gpt-image-2.5")) {
+    return {
+      dialect: "gpt-image-2.5",
+      family: "gpt-image",
+      negativePolicy: "positive-only",
+      features: { exactText: true, references: true }
+    };
+  }
+  if (!normModel.includes("animagine") && (normModel === "xai/grok-imagine-image/v2.0/text-to-image" || normModel === "xai/grok-imagine-image/v2.0/edit" || normModel === "grok-imagine-image/v2.0" || /(?:^|[\/._-])grok.*imagine/.test(normModel))) {
+    return {
+      dialect: "grok-imagine-2",
+      family: "grok",
+      negativePolicy: "positive-only",
+      features: { references: true, exactText: true }
+    };
+  }
+  if (normModel === "qwen-image-3" || normModel === "qwen-image-3-pro" || /(?:^|\/)qwen-image-3(?:-pro)?(?:\/|$)/.test(normModel)) {
+    const expansionEnabled = parameters?.prompt_expansion !== false;
+    return {
+      dialect: "qwen-image-3",
+      family: "qwen",
+      negativePolicy: "native",
+      features: { references: true, exactText: true },
+      promptExpansion: {
+        supported: true,
+        enabled: expansionEnabled
+      }
+    };
+  }
+  if (/qwen/.test(normModel)) {
+    return {
+      dialect: "generic-prose",
+      family: "qwen",
+      negativePolicy: "positive-only",
+      features: { references: true }
+    };
+  }
+  if (normModel === "nano-banana-2.1" || normModel === "gemini-nano-banana-2.1" || normModel === "google/nano-banana-2.1" || normModel.includes("nano-banana-2.1") || /^(?:google\/)?(?:gemini-)?nano-banana-2\.1(?:\/.*)?$/.test(normModel)) {
+    return {
+      dialect: "nano-banana-2.1",
+      family: "nano-banana",
+      negativePolicy: "positive-only",
+      features: { references: true, thinking: true, exactText: true }
+    };
+  }
+  if (/see[\s_-]?dream/.test(normModel)) {
+    return {
+      dialect: "seedream-5",
+      family: "seedream",
+      negativePolicy: "positive-only",
+      features: { references: true, exactText: true }
+    };
+  }
+  if (/recraft/.test(normModel)) {
+    if (/v3/i.test(normModel)) {
+      return {
+        dialect: "generic-prose",
+        family: "recraft",
+        negativePolicy: "positive-only",
+        features: { references: true, exactText: true }
+      };
+    }
+    return {
+      dialect: "recraft-v4",
+      family: "recraft",
+      negativePolicy: "positive-only",
+      features: { references: true, exactText: true }
+    };
+  }
+  if (/(?:^|[\/._-])krea(?:[\/._-]|$)/.test(normModel)) {
+    return {
+      dialect: "krea-2-turbo",
+      family: "krea",
+      negativePolicy: "positive-only",
+      features: { references: true }
+    };
+  }
+  if (/minimax/.test(normModel)) {
+    return {
+      dialect: "minimax-h3",
+      family: "minimax",
+      negativePolicy: "positive-only",
+      features: { references: true, exactText: true }
+    };
+  }
+  if (/(?:^|[\/._-])muse(?:[\/._-]|$)/.test(normModel)) {
+    return {
+      dialect: "muse",
+      family: "muse",
+      negativePolicy: "positive-only",
+      features: { references: true, exactText: true, thinking: true }
+    };
+  }
+  if (/z[\s_-]?image/.test(normModel)) {
+    return {
+      dialect: "z-image-turbo",
+      family: "z-image",
+      negativePolicy: "positive-only",
+      features: { references: normModel.includes("image-to-image") }
+    };
+  }
+  if (normModel === "anima/text-to-image" || normModel === "anima/text-to-image-lora" || /^anima(?:\/|$)/.test(normModel)) {
+    return {
+      dialect: "anima",
+      family: "anima",
+      negativePolicy: "positive-only",
+      features: { references: false }
+    };
+  }
+  if (/(?:danbooru|pony|illustrious|animagine|aniflatmix|artiwaifu|wai-illustrious|hentai|anime|tags)/.test(normModel)) {
+    return {
+      dialect: "generic-tags",
+      family: normModel.includes("pony") ? "pony" : normModel.includes("illustrious") ? "illustrious" : "anime-generic",
+      negativePolicy: "unknown",
+      features: {}
+    };
+  }
+  return {
+    dialect: "generic-prose",
+    family: "generic",
+    negativePolicy: "unknown",
+    features: {}
+  };
+}
+function resolveImagePromptProfileV2(provider, model, settings = {}, liveLimits, liveOutputs, parameters) {
+  const p = provider?.trim().toLowerCase() ?? "";
+  const rawModel = model?.trim() ?? "unknown";
+  const id10 = rawModel;
+  const resolution = resolveRouteDialect(p, id10, parameters, settings);
+  const dialect = resolution.dialect;
+  const family2 = resolution.family;
+  const liveLimit = p === "nanogpt" ? liveLimits?.get(id10) : undefined;
+  const catalogueLimit = p === "nanogpt" && Object.hasOwn(NANOGPT_PROMPT_CAPABILITIES, id10) ? NANOGPT_PROMPT_CAPABILITIES[id10] : undefined;
+  const providerLimit = liveLimit ?? catalogueLimit;
+  let capabilitySource = "fallback";
+  if (liveLimit !== undefined) {
+    capabilitySource = "live";
+  } else if (catalogueLimit !== undefined) {
+    capabilitySource = "catalogue";
+  }
+  const dialectFallbackCeiling = {
+    "flux3-klein": 1e4,
+    flux3: 6000,
+    "gpt-image-2.5": 32000,
+    "grok-imagine-2": 8000,
+    "qwen-image-3": 800,
+    "nano-banana-2.1": 50000,
+    "seedream-5": /lite/i.test(rawModel) ? 3000 : 5000,
+    "recraft-v4": 1e4,
+    "krea-2-turbo": 5000,
+    "minimax-h3": 6000,
+    muse: 1e4,
+    "z-image-turbo": 1200,
+    anima: 3000,
+    novelai: 3000,
+    "generic-prose": 3000,
+    "generic-tags": 3000,
+    "ideogram-v4": 1e4
+  };
+  const defaultCeiling = providerLimit ?? dialectFallbackCeiling[dialect] ?? 3000;
+  let hardMaxCharacters = defaultCeiling;
+  if (settings.imagePromptBudgetOverride && typeof settings.imagePromptBudget === "number" && Number.isFinite(settings.imagePromptBudget)) {
+    const manualBudget = Math.min(65000, Math.max(256, Math.trunc(settings.imagePromptBudget)));
+    hardMaxCharacters = providerLimit !== undefined ? Math.min(manualBudget, providerLimit) : manualBudget;
+  }
+  const liveOutput = p === "nanogpt" ? liveOutputs?.get(id10) : undefined;
+  const catalogueOutput = p === "nanogpt" && Object.hasOwn(NANOGPT_OUTPUT_CAPABILITIES, id10) ? NANOGPT_OUTPUT_CAPABILITIES[id10] : undefined;
+  const outputCapabilities = liveOutput ?? catalogueOutput;
+  let softBudgets = DIALECT_BUDGETS[dialect];
+  if (dialect === "qwen-image-3" && resolution.promptExpansion?.enabled === false) {
+    softBudgets = QWEN3_NO_EXPANSION_BUDGETS;
+  }
+  return ImagePromptProfileV2Schema.parse({
+    version: 2,
+    exactModel: rawModel,
+    family: family2,
+    dialect,
+    serializerRevision: V2_SERIALIZER_REVISION,
+    hardMaxCharacters,
+    capabilitySource,
+    negativePolicy: resolution.negativePolicy,
+    softBudgets,
+    ...resolution.promptExpansion ? { promptExpansion: resolution.promptExpansion } : {},
+    features: resolution.features,
+    ...dialect === "ideogram-v4" ? { ideogramMode: settings.ideogramPromptMode === "structured-prose" ? "structured-prose" : "json" } : {},
+    ...outputCapabilities ? { outputCapabilities } : {},
+    guidance: `Dialect: ${dialect}. Model-aware Prompt Engine v2.`
+  });
+}
+
 // src/frontend/image-review/picture-explanation.ts
 function describePictureExplanation(value) {
   const missing = "Not recorded";
@@ -68162,12 +64194,12 @@ class PreparedBriefView {
     links.className = "row";
     links.dataset.briefLinks = "";
     for (const [destination, label] of [["prompt", "Edit wording"], ["subject", "Correct subject"], ["template", "Template"], ["output", "Output settings"]]) {
-      const button2 = document.createElement("button");
-      button2.type = "button";
-      button2.textContent = label;
-      button2.dataset.briefLink = destination;
-      button2.onclick = () => this.navigate(destination);
-      links.append(button2);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.dataset.briefLink = destination;
+      button.onclick = () => this.navigate(destination);
+      links.append(button);
     }
     this.engineDetails.dataset.engineDetails = "";
     const engineTitle = document.createElement("summary");
@@ -68340,13 +64372,13 @@ class PreparedBriefView {
         this.engineContent.replaceChildren(container);
       }
     }
-    for (const button2 of this.element.querySelectorAll("[data-brief-link]"))
-      button2.disabled = !available[button2.dataset.briefLink];
+    for (const button of this.element.querySelectorAll("[data-brief-link]"))
+      button.disabled = !available[button.dataset.briefLink];
   }
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.46-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.47-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -68603,7 +64635,8 @@ class ImageStudio {
   activity = new ImageActivityPanel((record2) => {
     if (!this.turn)
       return;
-    this.send({ type: "vn_image_review", chatId: this.turn.chatId, messageId: this.turn.messageId, sourceFingerprint: this.turn.sourceFingerprint, requestId: record2.requestId, action: "generate" });
+    this.submitted.add(record2.requestId);
+    this.send({ type: "vn_image_review", chatId: this.turn.chatId, messageId: this.turn.messageId, sourceFingerprint: this.turn.sourceFingerprint, swipeId: this.turn.swipeId, requestId: record2.requestId, ...record2.jobId ? { jobId: record2.jobId } : {}, action: "generate" });
   });
   recoveryJob = "";
   replanning = false;
@@ -68887,12 +64920,12 @@ class ImageStudio {
       const conn = this.imageConnections.find((c) => c.id === connectionId);
       const model = conn?.model || undefined;
       const profileName = conn?.name || connectionId || "selected profile";
-      const singleBtn = this.el("[data-regenerate-model-single]");
-      singleBtn.disabled = true;
-      singleBtn.textContent = "Regenerating...";
-      this.showModelStatus(`Starting generation with ${profileName}...`, "working");
       const record2 = this.record();
       if (record2?.state === "review") {
+        const singleBtn2 = this.el("[data-regenerate-model-single]");
+        singleBtn2.disabled = true;
+        singleBtn2.textContent = "Regenerating...";
+        this.showModelStatus(`Starting generation with ${profileName}...`, "working");
         const templateId2 = record2.imagePromptMetadata?.template.id ?? this.el("[data-template]").value ?? this.defaultTemplate;
         this.rebuilding.add(record2.requestId);
         this.render();
@@ -68911,6 +64944,10 @@ class ImageStudio {
       }
       if (!this.turn || !this.selectedJob || this.preparing.has(this.selectedJob))
         return;
+      const singleBtn = this.el("[data-regenerate-model-single]");
+      singleBtn.disabled = true;
+      singleBtn.textContent = "Regenerating...";
+      this.showModelStatus(`Starting generation with ${profileName}...`, "working");
       const templateId = record2?.imagePromptMetadata?.template.id ?? this.el("[data-template]").value ?? this.defaultTemplate;
       this.beginPreparation(this.selectedJob);
       this.render();
@@ -68957,11 +64994,10 @@ class ImageStudio {
       const assets = this.turn.assets.filter((a) => a.source !== "cache");
       if (assets.length === 0)
         return;
-      for (const asset of assets) {
+      this.pendingBatchRegens = assets.slice(1).map((asset) => {
         const rec = this.turn.imageRequests?.filter((r) => r.jobId === asset.jobId).at(-1);
         const templateId = rec?.imagePromptMetadata?.template.id ?? this.defaultTemplate;
-        this.beginPreparation(asset.jobId);
-        this.send({
+        return {
           type: "vn_prepare_image",
           chatId: this.turn.chatId,
           messageId: this.turn.messageId,
@@ -68971,8 +65007,23 @@ class ImageStudio {
           model,
           connectionId,
           quickGenerate: true
-        });
-      }
+        };
+      });
+      const first = assets[0];
+      const firstRec = this.turn.imageRequests?.filter((r) => r.jobId === first.jobId).at(-1);
+      const firstTemplateId = firstRec?.imagePromptMetadata?.template.id ?? this.defaultTemplate;
+      this.beginPreparation(first.jobId);
+      this.send({
+        type: "vn_prepare_image",
+        chatId: this.turn.chatId,
+        messageId: this.turn.messageId,
+        sourceFingerprint: this.turn.sourceFingerprint,
+        jobId: first.jobId,
+        ...firstTemplateId ? { templateId: firstTemplateId } : {},
+        model,
+        connectionId,
+        quickGenerate: true
+      });
       this.showModelStatus(`Regenerating all ${assets.length} pictures with ${profileName}...`, "working");
       this.render();
     };
@@ -69884,13 +65935,13 @@ class ImageStudio {
     const correctionButtons = document.createElement("div");
     correctionButtons.style.cssText = "display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0";
     for (const [goal, label] of [["subject", "Person or outfit"], ["camera", "Camera or framing"], ["prompt", "Edit wording"], ["replacement", "Another image"]]) {
-      const button2 = document.createElement("button");
-      button2.type = "button";
-      button2.dataset.correctionGoal = goal;
-      button2.textContent = label;
-      button2.style.cssText = "min-height:44px;white-space:normal;overflow-wrap:anywhere";
-      button2.onclick = () => this.openCorrection(goal);
-      correctionButtons.append(button2);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.correctionGoal = goal;
+      button.textContent = label;
+      button.style.cssText = "min-height:44px;white-space:normal;overflow-wrap:anywhere";
+      button.onclick = () => this.openCorrection(goal);
+      correctionButtons.append(button);
     }
     const fixEnsembleBtn = document.createElement("button");
     fixEnsembleBtn.type = "button";
@@ -70484,15 +66535,15 @@ class ImageStudio {
     this.navigateBrief("prompt");
   }
   replacementAction() {
-    return Array.from(this.el("[data-studio-footer]").querySelectorAll("button")).find((button2) => button2.matches("[data-primary-repair],[data-generate],[data-prepare],[data-retry-image]") && !button2.hidden && !button2.disabled);
+    return Array.from(this.el("[data-studio-footer]").querySelectorAll("button")).find((button) => button.matches("[data-primary-repair],[data-generate],[data-prepare],[data-retry-image]") && !button.hidden && !button.disabled);
   }
   updateCorrectionNavigation() {
     const selected = Boolean(this.turn?.assets.some((asset) => asset.jobId === this.selectedJob));
     this.el("[data-picture-corrections]").hidden = !selected || Boolean(this.planningChat) || this.turn?.status === "planning";
-    for (const button2 of this.root.querySelectorAll("[data-correction-goal]")) {
-      const goal = button2.dataset.correctionGoal;
+    for (const button of this.root.querySelectorAll("[data-correction-goal]")) {
+      const goal = button.dataset.correctionGoal;
       const needsWording = goal === "prompt" || goal === "subject" && this.el("[data-recovery]").hidden;
-      button2.disabled = !selected || (goal === "replacement" ? !this.replacementAction() : goal === "camera" ? this.el("[data-template]").disabled : needsWording ? this.el("[data-positive]").readOnly : false);
+      button.disabled = !selected || (goal === "replacement" ? !this.replacementAction() : goal === "camera" ? this.el("[data-template]").disabled : needsWording ? this.el("[data-positive]").readOnly : false);
     }
   }
   diagnosticText() {
@@ -70571,19 +66622,12 @@ class ImageStudio {
     const alternate = resolveImagePromptProfileV2("preview", undefined, format.startsWith("ideogram") ? { ideogramPromptMode: format === "ideogram-json" ? "json" : "structured-prose" } : {});
     const profile = format === "tags" ? { ...alternate, dialect: "generic-tags" } : alternate;
     try {
-      const result = compileModelPrompt({
-        brief: metadata.brief,
-        shotSpec,
-        outputPlan,
-        profile,
-        styleDNA: record2.styleSnapshot ?? metadata.styleSnapshot ?? {}
-      });
-      const count2 = result.prompt.length + (result.negativePrompt?.length ?? 0);
-      status.textContent = count2.toLocaleString() + " / " + profile.hardMaxCharacters.toLocaleString() + " characters in this example. Compiled from the saved scene without local wording edits or attached references. Choosing a format here makes no request.";
-      output2.value = result.negativePrompt ? result.prompt + `
-
-Negative prompt
-` + result.negativePrompt : result.prompt;
+      const brief = metadata.brief;
+      const fields2 = [brief.subject, brief.action, brief.setting, brief.lighting, brief.mood, brief.camera, brief.style].filter((v) => typeof v === "string" && v.trim().length > 0);
+      const previewText = format === "ideogram-json" ? JSON.stringify({ format, scene: fields2.join(", "), aspectRatio: outputPlan.requestedRatio ?? outputPlan.actualRatio ?? "16:9" }, null, 2) : format === "tags" ? fields2.flatMap((f) => f.split(/,\s*/)).filter(Boolean).join(", ") : fields2.join(". ");
+      const count2 = previewText.length;
+      status.textContent = count2.toLocaleString() + " / " + profile.hardMaxCharacters.toLocaleString() + " characters in this example. Previewed from the saved scene without attached references. Choosing a format here makes no request.";
+      output2.value = previewText;
     } catch {
       status.textContent = "This saved scene couldn’t be previewed in the selected format.";
       output2.value = "";
@@ -70794,9 +66838,9 @@ Negative prompt
     for (const selector of ["[data-positive]", "[data-negative]"])
       this.el(selector).setAttribute("aria-invalid", String(Boolean(error61)));
     for (const selector of ["[data-generate]", "[data-prepare]"]) {
-      const button2 = this.el(selector);
-      if (button2.dataset.available !== undefined)
-        button2.disabled = button2.dataset.available !== "true" || Boolean(error61);
+      const button = this.el(selector);
+      if (button.dataset.available !== undefined)
+        button.disabled = button.dataset.available !== "true" || Boolean(error61);
     }
     const retry = this.el("[data-retry-image]");
     if (retry.dataset.available !== undefined)
@@ -71184,6 +67228,15 @@ Negative prompt
         this.preparationStarts.delete(jobId);
       }
     }
+    if (this.preparing.size === 0 && this.pendingBatchRegens.length > 0 && this.turn) {
+      const next = this.pendingBatchRegens.shift();
+      if (next.chatId === this.turn.chatId && next.messageId === this.turn.messageId) {
+        this.beginPreparation(next.jobId);
+        this.send(next);
+      } else {
+        this.pendingBatchRegens = [];
+      }
+    }
     this.render();
   }
   setPlanning(chatId, planning) {
@@ -71220,12 +67273,12 @@ Negative prompt
     this.browseLibrary = open2;
     if (this.root.querySelector("[data-workspace-library]"))
       return;
-    const button2 = document.createElement("button");
-    button2.type = "button";
-    button2.dataset.workspaceLibrary = "";
-    button2.textContent = "Browse saved artwork";
-    button2.onclick = () => this.browseLibrary?.();
-    this.el("[data-studio-body]").prepend(button2);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.workspaceLibrary = "";
+    button.textContent = "Browse saved artwork";
+    button.onclick = () => this.browseLibrary?.();
+    this.el("[data-studio-body]").prepend(button);
   }
   setReview(enabled) {
     this.review = enabled;
@@ -71273,10 +67326,18 @@ Negative prompt
       this.comparison.element.scrollIntoView?.({ block: "nearest" });
     }
   }
+  pendingBatchRegens = [];
   prepareDirectedPicture(request) {
     this.openPicture(request.jobId);
-    if (this.preparing.has(request.jobId) || this.hasDraftForPicture(request.jobId))
+    if (this.preparing.has(request.jobId)) {
+      this.showError("This picture is already preparing. Wait for it to finish before redirecting.");
       return;
+    }
+    if (this.hasDraftForPicture(request.jobId)) {
+      this.switchTab("prompt");
+      this.showError("You have an unsaved prompt draft for this picture. Apply or discard it before using Quick Director.");
+      return;
+    }
     this.beginPreparation(request.jobId);
     this.render();
     try {
@@ -71505,15 +67566,15 @@ Negative prompt
     }
   }
   updateRewriteLabel() {
-    const record2 = this.record(), button2 = this.el("[data-regenerate-prompt]");
+    const record2 = this.record(), button = this.el("[data-regenerate-prompt]");
     const total = this.el("[data-positive]").value.length + this.el("[data-negative]").value.length;
     const isIdeo = Boolean(record2?.model && /ideogram/i.test(record2.model));
     const maxBudget = record2?.promptProfileV2?.hardMaxCharacters ?? record2?.promptProfile?.maxCharacters ?? (isIdeo ? 1e4 : 3000);
     const posOnly = record2?.promptProfile?.negativeMode === "positive-only" || record2?.promptProfileV2?.negativePolicy === "positive-only" || isIdeo;
     const needsFit = Boolean(record2) && (total > maxBudget || posOnly && Boolean(this.el("[data-negative]").value.trim()));
     const busy = this.preparing.has(this.selectedJob) || Boolean(record2 && this.rerolling.has(record2.requestId));
-    button2.textContent = busy ? needsFit ? "Fitting prompt…" : "Rewriting prompt…" : needsFit ? "Fit to budget" : "Rewrite prompt";
-    button2.title = needsFit ? "Compresses the current edited draft while preserving named subjects and their appearance facts. Uses story-reader text tokens; generation still requires approval." : "Uses the current edited wording to describe the same scene again. Uses story-reader text tokens; generation still requires approval.";
+    button.textContent = busy ? needsFit ? "Fitting prompt…" : "Rewriting prompt…" : needsFit ? "Fit to budget" : "Rewrite prompt";
+    button.title = needsFit ? "Compresses the current edited draft while preserving named subjects and their appearance facts. Uses story-reader text tokens; generation still requires approval." : "Uses the current edited wording to describe the same scene again. Uses story-reader text tokens; generation still requires approval.";
   }
   setImageActivity(chatId, activity) {
     const wasWaiting = this.activity.waiting;
@@ -71617,7 +67678,36 @@ ${metadata.presentationRuleTrace.summary}`;
     }
     this.updateCounts();
     this.el("[data-edit-help]").textContent = localEditable ? "Edit a local replacement draft below, then Prepare replacement. The recorded request stays unchanged; generation still needs approval." : record2?.state === "review" ? "Editable preview. Positive and negative share the prepared budget shown below." : !record2 ? "No editable request is saved for this picture. Choose Prepare new preview first; generation still needs approval." : "Recorded request — read-only while this picture is running. Finish or skip waiting pictures to prepare a replacement.";
-    this.el("[data-reference]").textContent = record2?.referenceSummary ?? "";
+    const refEl = this.el("[data-reference]");
+    refEl.textContent = record2?.referenceSummary ?? "";
+    const boundRefs = Array.isArray(record2?.parameters?.resolvedReferenceImages) ? record2.parameters.resolvedReferenceImages : [];
+    let strip = this.root.querySelector("[data-bound-refs]");
+    if (boundRefs.length > 0) {
+      if (!strip) {
+        strip = document.createElement("div");
+        strip.dataset.boundRefs = "";
+        strip.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;";
+        refEl.after(strip);
+      }
+      strip.replaceChildren(...boundRefs.slice(0, 6).map((ref, idx) => {
+        const badge = document.createElement("div");
+        badge.style.cssText = "display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:8px;border:1px solid var(--vn-shell-border,rgba(255,255,255,0.16));background:var(--vn-shell-field,rgba(255,255,255,0.06));font-size:11px;";
+        const src = ref.dataUrl || ref.url;
+        if (src) {
+          const img = document.createElement("img");
+          img.src = src;
+          img.alt = "";
+          img.style.cssText = "width:22px;height:22px;border-radius:4px;object-fit:cover;";
+          badge.append(img);
+        }
+        const lbl = document.createElement("span");
+        lbl.textContent = ref.label || ref.role || `Ref ${idx + 1}`;
+        badge.append(lbl);
+        return badge;
+      }));
+    } else {
+      strip?.remove();
+    }
     const modelHelp = this.el("[data-model-help]");
     const dialect = record2?.promptProfileV2?.dialect;
     const modelIdLower = (record2?.model ?? "").toLowerCase();
@@ -71971,27 +68061,27 @@ ${metadata.presentationRuleTrace.summary}`;
         const label = pictureStateLabel(stateFor(entry.jobId));
         const wrap = document.createElement("div");
         wrap.className = "studio-strip-item";
-        const button2 = document.createElement("button");
-        button2.type = "button";
-        button2.dataset.stripPick = entry.jobId;
-        button2.setAttribute("aria-pressed", String(entry.jobId === this.selectedJob));
-        button2.setAttribute("aria-label", `Picture ${index + 1}, paragraph ${entry.paragraphIndex + 1}`);
-        button2.setAttribute("aria-description", label);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.stripPick = entry.jobId;
+        button.setAttribute("aria-pressed", String(entry.jobId === this.selectedJob));
+        button.setAttribute("aria-label", `Picture ${index + 1}, paragraph ${entry.paragraphIndex + 1}`);
+        button.setAttribute("aria-description", label);
         if (entry.imageUrl) {
           const thumb = document.createElement("img");
           thumb.src = entry.imageUrl;
           thumb.alt = "";
-          button2.append(thumb);
+          button.append(thumb);
         }
         const caption = document.createElement("span");
         caption.textContent = `Picture ${index + 1} · ${label}`;
-        button2.append(caption);
-        button2.onclick = () => {
+        button.append(caption);
+        button.onclick = () => {
           this.selectedJob = entry.jobId;
           this.selectedRequest = "";
           this.render();
         };
-        wrap.append(button2);
+        wrap.append(button);
         const heldRec = reviewByJob.get(entry.jobId);
         if (heldRec) {
           if (uneditedByJob.has(entry.jobId)) {
@@ -72167,9 +68257,9 @@ ${metadata.presentationRuleTrace.summary}`;
     this.el("[data-rewrite-changed]").hidden = record2?.state !== "review" || !previous || previous.requestId === record2.requestId || pending;
     const selected = { generate: "[data-generate]", retry: "[data-retry-image]", prepare: "[data-prepare]" };
     for (const [action, selector] of Object.entries(selected)) {
-      const button2 = this.el(selector);
-      button2.hidden = state.action !== action;
-      button2.dataset.available = String(!button2.disabled);
+      const button = this.el(selector);
+      button.hidden = state.action !== action;
+      button.dataset.available = String(!button.disabled);
     }
     this.el("[data-generate]").textContent = "Generate picture";
     this.el("[data-retry-image]").textContent = "Edit before retry";
@@ -72633,17 +68723,17 @@ class ImageLibrary {
     tabs.dataset.historyViews = "";
     tabs.setAttribute("aria-label", "History views");
     for (const mode of ["story", "images"]) {
-      const button2 = document.createElement("button");
-      button2.type = "button";
-      button2.dataset.historyView = mode;
-      button2.textContent = mode === "story" ? "Story" : "Images";
-      button2.onclick = () => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.historyView = mode;
+      button.textContent = mode === "story" ? "Story" : "Images";
+      button.onclick = () => {
         this.mode = mode;
         this.pages = ["0:0"];
         this.pageIndex = 0;
         this.load();
       };
-      tabs.append(button2);
+      tabs.append(button);
     }
     this.el("[data-browse]").prepend(tabs);
     this.readingHistorySlot.dataset.readingHistory = "";
@@ -73938,6 +70028,7 @@ class CharacterFolio {
   swipeCharacterCache = new Map;
   lastRenderedSwipeKey = null;
   turnRpgCompanions = new Map;
+  storyDna = null;
   storyCursor = "";
   sceneActionTools = null;
   sceneActionForName = null;
@@ -74699,6 +70790,7 @@ class CharacterFolio {
           gap: 10px;
         }
         .folio-cg-card {
+          position: relative;
           border-radius: min(var(--vn-shell-radius, 12px), 10px);
           overflow: hidden;
           background: var(--vn-shell-panel, rgba(0, 0, 0, 0.3));
@@ -74784,6 +70876,11 @@ class CharacterFolio {
     this.renderDetail();
   }
   leave() {}
+  setStoryDna(storyDna) {
+    this.storyDna = storyDna;
+    if (this.activeCharacterId)
+      this.renderDetail();
+  }
   syncFromTurn(turn, paragraphIndex = 0) {
     const cursorKey = JSON.stringify([turn?.chatId, turn?.messageId, turn?.swipeId, turn?.sourceFingerprint, turn?.revision, paragraphIndex]);
     const currentSwipeKey = turn?.messageId ? `${turn.messageId}::${turn.swipeId ?? 0}` : null;
@@ -75095,7 +71192,8 @@ class CharacterFolio {
     const saveState = this.element.querySelector("[data-dna-save-state]");
     if (saveState)
       saveState.textContent = this.activeCharacterId && this.dirty.has(this.activeCharacterId) ? "Unsaved changes — Save changes to use in pictures" : "Saved DNA is used for matching pictured characters";
-    const focused = document.activeElement;
+    const rootNode = this.element.getRootNode?.();
+    const focused = (rootNode && "activeElement" in rootNode ? rootNode.activeElement : null) ?? document.activeElement;
     if (!focused || !this.element.contains(focused) || !focused.matches("input,textarea"))
       this.renderDetail();
   }
@@ -75371,23 +71469,52 @@ class CharacterFolio {
     renameBtn.innerHTML = "✏️ <span>Reveal True Name</span>";
     renameBtn.title = "Reveal true name or rename character (demotes previous name to alias)";
     renameBtn.onclick = () => {
-      const current = char.name;
-      const next = typeof window !== "undefined" ? window.prompt?.(`Enter revealed true name for "${current}" (previous name will be kept as an alias):`, current) : null;
-      if (!next || !next.trim() || next.trim() === current)
+      const existingForm = titleRow.parentElement?.querySelector(".folio-inline-rename");
+      if (existingForm) {
+        existingForm.remove();
         return;
-      const newName = next.trim();
-      const oldName = char.name;
-      char.name = newName;
-      if (!char.aliases)
-        char.aliases = [];
-      if (!char.aliases.some((a) => a.toLowerCase() === oldName.toLowerCase())) {
-        char.aliases.push(oldName);
       }
-      char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
-      this.dirty.add(char.id);
-      this.handlers.onSaveDNA?.(structuredClone(char), this.revision);
-      this.renderRoster();
-      this.renderDetail();
+      const form = document.createElement("div");
+      form.className = "folio-inline-rename";
+      form.style.cssText = "display:flex;gap:6px;align-items:center;margin:6px 0;flex-wrap:wrap;";
+      const input2 = document.createElement("input");
+      input2.type = "text";
+      input2.value = char.name;
+      input2.placeholder = "Revealed true name…";
+      input2.setAttribute("aria-label", "Revealed true name");
+      input2.style.cssText = "flex:1;min-width:140px;min-height:36px;padding:4px 8px;border-radius:6px;border:1px solid var(--vn-shell-border,rgba(255,255,255,0.22));background:var(--vn-shell-field,rgba(0,0,0,0.3));color:inherit;";
+      const applyBtn = document.createElement("button");
+      applyBtn.type = "button";
+      applyBtn.className = "folio-action-btn";
+      applyBtn.textContent = "Apply";
+      applyBtn.onclick = () => {
+        const newName = input2.value.trim();
+        if (!newName || newName === char.name) {
+          form.remove();
+          return;
+        }
+        const oldName = char.name;
+        char.name = newName;
+        char.autoDiscovered = false;
+        if (!char.aliases)
+          char.aliases = [];
+        if (!char.aliases.some((a) => a.toLowerCase() === oldName.toLowerCase())) {
+          char.aliases.push(oldName);
+        }
+        char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
+        this.dirty.add(char.id);
+        this.handlers.onSaveDNA?.(structuredClone(char), this.revision);
+        this.renderRoster();
+        this.renderDetail();
+      };
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "folio-action-btn";
+      cancelBtn.textContent = "Cancel";
+      cancelBtn.onclick = () => form.remove();
+      form.append(input2, applyBtn, cancelBtn);
+      titleRow.after(form);
+      input2.focus();
     };
     titleRow.append(renameBtn);
     const metaTags = document.createElement("div");
@@ -75670,10 +71797,7 @@ class CharacterFolio {
     idCard.innerHTML = `<div class="folio-group-header"><h4>\uD83D\uDC64 Identity & Demeanor</h4></div>`;
     const idGrid = document.createElement("div");
     idGrid.className = "folio-fields-grid";
-    idGrid.append(this.createFormField("Aliases / Known As", (char.aliases ?? []).join(", "), "e.g. Lady Marseline, Vane, Mars (comma-separated)", (v) => {
-      char.aliases = v.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
-      onFieldChange();
-    }), this.createFormField("Age", char.build.age ?? "", "e.g. late 20s, early 30s", (v) => {
+    idGrid.append(this.createFormField("Age", char.build.age ?? "", "e.g. late 20s, early 30s", (v) => {
       char.build.age = v;
       onFieldChange();
     }, (el) => onSingleAutoFill("age", el)), this.createFormField("Gender", char.build.gender ?? "", "e.g. woman, man", (v) => {
@@ -75798,6 +71922,7 @@ class CharacterFolio {
       selectBtn.onclick = () => {
         char.activeWardrobeKey = key;
         char.activeOutfit = outfitVal;
+        char.autoDiscovered = false;
         char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
         this.dirty.add(char.id);
         this.handlers.onSaveDNA?.(structuredClone(char), this.revision);
@@ -75830,21 +71955,56 @@ class CharacterFolio {
     addPresetBtn.style.cssText = "padding:3px 9px;font-size:11px;border-radius:999px;";
     addPresetBtn.textContent = "+ Add Wardrobe Preset";
     addPresetBtn.onclick = () => {
-      const name2 = typeof window !== "undefined" ? window.prompt?.("Enter name for wardrobe preset (e.g. Formal, Battle Armor, Casual):") : null;
-      if (!name2 || !name2.trim())
+      const existing = lockerBox.querySelector(".folio-inline-wardrobe");
+      if (existing) {
+        existing.remove();
         return;
-      const desc = typeof window !== "undefined" ? window.prompt?.(`Enter visual attire description for "${name2}":`, char.activeOutfit || char.signatureOutfit || "") : null;
-      if (!desc || !desc.trim())
-        return;
-      if (!char.wardrobeStates)
-        char.wardrobeStates = {};
-      char.wardrobeStates[name2.trim()] = desc.trim();
-      char.activeWardrobeKey = name2.trim();
-      char.activeOutfit = desc.trim();
-      char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
-      this.dirty.add(char.id);
-      this.handlers.onSaveDNA?.(structuredClone(char), this.revision);
-      this.renderDetail();
+      }
+      const form = document.createElement("div");
+      form.className = "folio-inline-wardrobe";
+      form.style.cssText = "display:grid;gap:6px;margin-top:8px;padding:8px;border-radius:8px;border:1px solid var(--vn-shell-border,rgba(255,255,255,0.18));background:var(--vn-shell-field,rgba(0,0,0,0.22));";
+      const nameInput = document.createElement("input");
+      nameInput.type = "text";
+      nameInput.placeholder = "Preset name (e.g. Formal, Battle Armor)…";
+      nameInput.setAttribute("aria-label", "Wardrobe preset name");
+      nameInput.style.cssText = "min-height:36px;padding:4px 8px;border-radius:6px;border:1px solid var(--vn-shell-border,rgba(255,255,255,0.22));background:var(--vn-shell-panel,rgba(0,0,0,0.3));color:inherit;";
+      const descInput = document.createElement("input");
+      descInput.type = "text";
+      descInput.value = char.activeOutfit || char.signatureOutfit || "";
+      descInput.placeholder = "Visual attire description…";
+      descInput.setAttribute("aria-label", "Wardrobe attire description");
+      descInput.style.cssText = "min-height:36px;padding:4px 8px;border-radius:6px;border:1px solid var(--vn-shell-border,rgba(255,255,255,0.22));background:var(--vn-shell-panel,rgba(0,0,0,0.3));color:inherit;";
+      const actions = document.createElement("div");
+      actions.style.cssText = "display:flex;gap:6px;";
+      const savePreset = document.createElement("button");
+      savePreset.type = "button";
+      savePreset.className = "folio-action-btn";
+      savePreset.textContent = "Save Preset";
+      savePreset.onclick = () => {
+        const name2 = nameInput.value.trim();
+        const desc = descInput.value.trim();
+        if (!name2 || !desc)
+          return;
+        if (!char.wardrobeStates)
+          char.wardrobeStates = {};
+        char.wardrobeStates[name2] = desc;
+        char.activeWardrobeKey = name2;
+        char.activeOutfit = desc;
+        char.autoDiscovered = false;
+        char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
+        this.dirty.add(char.id);
+        this.handlers.onSaveDNA?.(structuredClone(char), this.revision);
+        this.renderDetail();
+      };
+      const cancelPreset = document.createElement("button");
+      cancelPreset.type = "button";
+      cancelPreset.className = "folio-action-btn";
+      cancelPreset.textContent = "Cancel";
+      cancelPreset.onclick = () => form.remove();
+      actions.append(savePreset, cancelPreset);
+      form.append(nameInput, descInput, actions);
+      lockerBox.append(form);
+      nameInput.focus();
     };
     presetWrap.append(addPresetBtn);
     lockerBox.append(presetWrap);
@@ -75860,7 +72020,11 @@ class CharacterFolio {
       }
       wardCard.append(condWrap);
     }
-    if (char.mindLedger && ((char.mindLedger.knownFacts?.length ?? 0) > 0 || (char.mindLedger.falseBeliefs?.length ?? 0) > 0 || (char.mindLedger.secrets?.length ?? 0) > 0)) {
+    const matchedBeliefs = Object.entries(this.storyDna?.npcBeliefs ?? {}).filter(([npcName]) => areNamesEquivalent(npcName, char.name) || (char.aliases ?? []).some((a) => areNamesEquivalent(npcName, a))).flatMap(([, entries]) => entries);
+    const liveKnown = [...char.mindLedger?.knownFacts ?? [], ...matchedBeliefs.filter((b) => b.knowledgeStatus === "knows").map((b) => `${b.topic}: ${b.belief}`)];
+    const liveUncertain = [...char.mindLedger?.falseBeliefs ?? [], ...matchedBeliefs.filter((b) => b.knowledgeStatus !== "knows").map((b) => `${b.topic}: ${b.belief} (${b.knowledgeStatus ?? "suspects"})`)];
+    const liveSecrets = [...char.mindLedger?.secrets ?? [], ...matchedBeliefs.filter((b) => b.knowsSecret).map((b) => `${b.topic}: ${b.belief}`)];
+    if (liveKnown.length > 0 || liveUncertain.length > 0 || liveSecrets.length > 0) {
       const mlCard = document.createElement("div");
       mlCard.style.cssText = "margin-top:10px;padding:10px;border-radius:8px;background:rgba(15,23,42,0.5);border:1px solid rgba(148,163,184,0.2);display:flex;flex-direction:column;gap:4px;";
       const mlHdr = document.createElement("div");
@@ -75875,13 +72039,13 @@ class CharacterFolio {
         const b = document.createElement("strong");
         b.textContent = `${title}: `;
         const s = document.createElement("span");
-        s.textContent = items.join(" · ");
+        s.textContent = [...new Set(items)].join(" · ");
         p.append(b, s);
         mlCard.append(p);
       };
-      addList("Known Facts", char.mindLedger.knownFacts);
-      addList("False Beliefs", char.mindLedger.falseBeliefs);
-      addList("Secrets", char.mindLedger.secrets);
+      addList("Known Facts", liveKnown);
+      addList("Suspicions / Unaware", liveUncertain);
+      addList("Secrets", liveSecrets);
       wardCard.append(mlCard);
     }
     this.detailContainer.append(idCard, propCard, faceCard, wardCard);
@@ -76689,12 +72853,17 @@ class CharacterFolio {
           if (isPrimary) {
             delete char.referenceImageUrl;
             delete char.referenceImageId;
+            delete char.referenceCropMeta;
           } else {
             char.referenceImageUrl = cg.imageUrl;
             const m1 = /\/api\/v1\/images\/([^/?#]+)/.exec(cg.imageUrl);
             if (m1 && m1[1])
               char.referenceImageId = decodeURIComponent(m1[1]);
+            else
+              delete char.referenceImageId;
+            delete char.referenceCropMeta;
             char.avatarUrl = cg.imageUrl;
+            char.autoDiscovered = false;
           }
           char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
           this.dirty.add(char.id);
@@ -76712,11 +72881,16 @@ class CharacterFolio {
           if (isSecondary) {
             delete char.secondaryReferenceImageUrl;
             delete char.secondaryReferenceImageId;
+            delete char.secondaryReferenceCropMeta;
           } else {
             char.secondaryReferenceImageUrl = cg.imageUrl;
             const m2 = /\/api\/v1\/images\/([^/?#]+)/.exec(cg.imageUrl);
             if (m2 && m2[1])
               char.secondaryReferenceImageId = decodeURIComponent(m2[1]);
+            else
+              delete char.secondaryReferenceImageId;
+            delete char.secondaryReferenceCropMeta;
+            char.autoDiscovered = false;
           }
           char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
           this.dirty.add(char.id);
@@ -76778,8 +72952,10 @@ class CharacterFolio {
             initialMeta: char.referenceCropMeta,
             onConfirm: (result) => {
               char.referenceImageUrl = result.dataUrl;
+              delete char.referenceImageId;
               char.referenceCropMeta = result.cropMeta;
               char.avatarUrl = result.dataUrl;
+              char.autoDiscovered = false;
               char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
               this.dirty.add(char.id);
               this.handlers.onSaveDNA?.(structuredClone(char), this.revision);
@@ -76802,7 +72978,9 @@ class CharacterFolio {
             initialMeta: char.secondaryReferenceCropMeta,
             onConfirm: (result) => {
               char.secondaryReferenceImageUrl = result.dataUrl;
+              delete char.secondaryReferenceImageId;
               char.secondaryReferenceCropMeta = result.cropMeta;
+              char.autoDiscovered = false;
               char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
               this.dirty.add(char.id);
               this.handlers.onSaveDNA?.(structuredClone(char), this.revision);
@@ -76932,7 +73110,7 @@ class CharacterFolio {
     const box = document.createElement("section");
     box.className = "folio-workflow";
     box.setAttribute("aria-live", "polite");
-    const button2 = (name2, action) => {
+    const button = (name2, action) => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "folio-action-btn";
@@ -76946,17 +73124,17 @@ class CharacterFolio {
       box.append(p2);
     }
     if (this.pending)
-      box.append(button2("Cancel auto-fill", () => {
+      box.append(button("Cancel auto-fill", () => {
         this.cancelProposal();
         this.renderDetail();
       }));
     if (this.deleteConfirm) {
       const p2 = document.createElement("p");
       p2.textContent = `Delete ${char.name} from this chat’s Cast? Story, lore and gallery images remain. You can undo this.`;
-      box.append(p2, button2("Delete from this chat", () => {
+      box.append(p2, button("Delete from this chat", () => {
         this.deleteConfirm = false;
         this.handlers.onDeleteDNA?.(char, this.revision);
-      }), button2("Keep character", () => {
+      }), button("Keep character", () => {
         this.deleteConfirm = false;
         this.renderDetail();
       }));
@@ -77017,7 +73195,7 @@ class CharacterFolio {
         empty.textContent = "No unambiguous changes were proposed. Your profile is unchanged.";
         box.append(empty);
       }
-      box.append(button2("Apply selected fields", () => {
+      box.append(button("Apply selected fields", () => {
         if (!selected.size) {
           this.notice = "Select at least one field to apply.";
           this.renderDetail();
@@ -77025,7 +73203,7 @@ class CharacterFolio {
         }
         this.pending = true;
         this.handlers.onApplyDNA?.(p.id, [...selected]);
-      }), button2("Discard suggestions", () => {
+      }), button("Discard suggestions", () => {
         this.cancelProposal();
         this.renderDetail();
       }));
@@ -77045,7 +73223,7 @@ class CharacterFolio {
       }
       const explanation = document.createElement("p");
       explanation.textContent = `Keep ${char.name} and its existing values. Fill only blank fields from the selected duplicate and retain its name as an alias. Conflicting values stay with ${char.name}.`;
-      details.append(explanation, select, button2("Preview merge", () => {
+      details.append(explanation, select, button("Preview merge", () => {
         this.mergeOther = select.value;
         this.renderDetail();
       }));
@@ -77057,7 +73235,7 @@ class CharacterFolio {
             const a = dnaFieldValue(char, path), b = dnaFieldValue(other, path);
             return b ? `${DNA_FIELD_LABELS[path]}: ${a ? `${JSON.stringify(a)} kept; duplicate ${JSON.stringify(b)}` : `fill ${JSON.stringify(b)}`}` : "";
           }).filter(Boolean).join(" · ");
-          details.append(preview, button2("Merge into this character", () => {
+          details.append(preview, button("Merge into this character", () => {
             if (this.savedLibrary[char.id] && this.savedLibrary[other.id]) {
               this.handlers.onMergeDNA?.(char.id, other.id, this.revision);
             } else {
@@ -77065,7 +73243,7 @@ class CharacterFolio {
                 const current = dnaFieldValue(char, path);
                 const value = dnaFieldValue(other, path);
                 if ((!current || Array.isArray(current) && !current.length) && value) {
-                  applyDnaChanges(char, [{ path, value, classification: "generated", sourceRefs: [] }]);
+                  Object.assign(char, applyDnaChanges(char, [{ path, value, classification: "generated", sourceRefs: [] }]));
                 }
               }
               char.aliases = [...new Set([...char.aliases, other.name, ...other.aliases])].filter((n2) => n2 !== char.name).slice(0, 16);
@@ -77226,15 +73404,19 @@ class GameBridge {
     if (!chatId)
       return { busy: false, timedOut: false, providers: [], busyLabel: null };
     const providers = [];
+    const labels2 = [];
     for (const [provider, state] of this.states) {
-      if (state.chatId === chatId && state.busy)
+      if (state.chatId === chatId && state.busy) {
         providers.push(provider);
+        if (state.busyLabel)
+          labels2.push(state.busyLabel);
+      }
     }
     return {
       busy: providers.length > 0,
       timedOut: providers.some((p) => this.timedOutProviders.has(p)),
       providers,
-      busyLabel: providers.length > 0 ? providers.join(", ") : null
+      busyLabel: labels2.length > 0 ? labels2.join(", ") : providers.length > 0 ? providers.join(", ") : null
     };
   }
   busyFor(chatId) {
@@ -77541,11 +73723,11 @@ class PanelDock {
     window.addEventListener("vn-panel-export-v1", this.receiveBridge);
   }
   button(text2, action) {
-    const button2 = document.createElement("button");
-    button2.type = "button";
-    button2.textContent = text2;
-    button2.onclick = action;
-    return button2;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = text2;
+    button.onclick = action;
+    return button;
   }
   toggle(open2) {
     const next = typeof open2 === "boolean" ? open2 : Boolean(this.drawer.hidden);
@@ -78203,13 +74385,16 @@ function formatSpeechDelivery(spoken, original, settings, model, direction, pose
     tired: "yawn",
     panicked: "gasp",
     sarcastic: "snicker",
-    mischievously: "chuckle"
+    mischievously: "chuckle",
+    amazed: "gasp",
+    curious: "gasp",
+    serious: "sigh"
   };
   const manual = settings.deliveryTag.trim();
   if (manual) {
     if (!modern)
       return prefix(manual);
-    const rawEvent = manual.toLowerCase().replace(/^[\[<]|[\]>]$/g, "").trim();
+    const rawEvent = manual.toLowerCase().replace(/^[\[<]+|[\]>]+$/g, "").trim();
     const event = legacyToModern[rawEvent] ?? rawEvent;
     return SPEECH_EVENTS.includes(event) ? { text: `<${event}> ${spoken}`, tag: `<${event}>` } : plain;
   }
@@ -78272,15 +74457,21 @@ function resolveVoiceForParagraph(settings, input2) {
     return { ref: settings.narrator, source: "narrator", role: "character", speakerName: name2 };
   return { ref: null, source: "none", role: "character", speakerName: name2 };
 }
-var FEMALE_RE = /\b(female|woman|girl|lady|she|her|feminine|soprano|alto|princess|queen)\b/i;
-var MALE_RE = /\b(male|man|boy|gentleman|he|him|masculine|baritone|bass|tenor|prince|king)\b/i;
+var FEMALE_RE = /\b(female|woman|girl|lady|she|her|feminine|soprano|alto|princess|queen|aoede|kore|leda|zephyr|autonoe|callirrhoe|despina|erinome|laomedeia|pulcherrima|sulafat|vindemiatrix|nova|shimmer|rachel|bella|elli|domi|sarah|emily|charlotte|matilda|freya|grace|lily|alice|dorothy|serena|mimi)\b/i;
+var MALE_RE = /\b(male|man|boy|gentleman|he|him|masculine|baritone|bass|tenor|prince|king|fenrir|charon|puck|orus|achird|algenib|algieba|alnilam|enceladus|gacrux|iapetus|rasalgethi|sadachbia|sadaltager|schedar|umbriel|zubenelgenubi|onyx|echo|fable|adam|antoni|arnold|josh|sam|daniel|thomas|charlie|george|liam|harry|callum|jeremy|ethan|michael|patrick|joseph|james|bill|brian|chris)\b/i;
 function autoCastVoicesForCast(input2) {
   const nextOverrides = { ...input2.existingOverrides };
   const assignments = [];
   if (!input2.chatId || input2.cast.length === 0 || input2.availableVoices.length === 0) {
     return { nextOverrides, assignedCount: 0, assignments };
   }
-  const usedVoiceKeys = new Set(Object.values(input2.existingOverrides).map((ref) => `${ref.connectionId}\x00${ref.voice}`));
+  const chatPrefix = `${input2.chatId}\x00`;
+  const usedVoiceKeys = new Set(Object.entries(input2.existingOverrides).filter(([key]) => key.startsWith(chatPrefix) || !key.includes("\x00")).map(([, ref]) => `${ref.connectionId}\x00${ref.voice}`));
+  for (const ref of input2.excludeVoiceRefs ?? []) {
+    if (ref?.connectionId && ref.voice) {
+      usedVoiceKeys.add(`${ref.connectionId}\x00${ref.voice}`);
+    }
+  }
   for (const member of input2.cast) {
     const cleanName = member.name.trim();
     if (!cleanName || !speakerNameKey(cleanName))
@@ -78646,12 +74837,12 @@ class SpeechController {
       this.cache.delete(key);
       this.cache.set(key, cached2);
       this.recordSpokenTurn(cursor);
-      await this.playUrl(cached2.url, key, myEpoch, options.auto === true);
+      await this.playUrl(cached2.url, key, myEpoch, options.auto === true, cached2.extraUrls);
       return;
     }
-    let blob;
+    let parts;
     try {
-      blob = await this.synthesizePossiblyChunked(resolved.ref, outbound, abort.signal);
+      parts = await this.synthesizePossiblyChunked(resolved.ref, outbound, abort.signal);
     } catch (error61) {
       if (this.inflight === abort)
         this.inflight = null;
@@ -78672,16 +74863,19 @@ class SpeechController {
       this.inflight = null;
     if (this.disposed || myEpoch !== this.epoch)
       return;
-    if (blob.size === 0) {
+    const totalBytes = parts.reduce((sum, p) => sum + p.size, 0);
+    if (totalBytes === 0) {
       this.publish({ kind: "error", message: "The TTS endpoint returned empty audio." });
       return;
     }
-    const url3 = this.createObjectUrl(blob);
-    this.cache.set(key, { url: url3, bytes: blob.size });
-    this.cacheBytes += blob.size;
+    const urls = parts.map((p) => this.createObjectUrl(p));
+    const url3 = urls[0];
+    const extraUrls = urls.length > 1 ? urls.slice(1) : undefined;
+    this.cache.set(key, { url: url3, ...extraUrls ? { extraUrls } : {}, bytes: totalBytes });
+    this.cacheBytes += totalBytes;
     this.evictOverflow(key);
     this.recordSpokenTurn(cursor);
-    await this.playUrl(url3, key, myEpoch, options.auto === true);
+    await this.playUrl(url3, key, myEpoch, options.auto === true, extraUrls);
   }
   setPlaybackRate(rate) {
     const clamped = Math.max(0.5, Math.min(2, Number.isFinite(rate) ? rate : 1));
@@ -78691,6 +74885,7 @@ class SpeechController {
         this.audio.playbackRate = clamped;
       } catch {}
     }
+    this.publishProgress();
   }
   getPlaybackRate() {
     return this.playbackRate;
@@ -78744,7 +74939,8 @@ class SpeechController {
         ].join("\x00");
         if (this.cache.has(key))
           return;
-        const blob = await this.synthesizePossiblyChunked(ref, outbound, abort.signal);
+        const blobs = await this.synthesizePossiblyChunked(ref, outbound, abort.signal);
+        const blob = blobs.length === 1 ? blobs[0] : new Blob(blobs, { type: blobs[0]?.type || "audio/mpeg" });
         if (this.disposed || myEpoch !== this.epoch || abort.signal.aborted || blob.size === 0)
           return;
         const url3 = this.createObjectUrl(blob);
@@ -78768,7 +74964,8 @@ class SpeechController {
   }
   async synthesizePossiblyChunked(ref, outbound, signal) {
     if (outbound.length <= 2000) {
-      return this.transport.synthesize({ ref, text: outbound }, signal);
+      const part = await this.transport.synthesize({ ref, text: outbound }, signal);
+      return part.size > 0 ? [part] : [];
     }
     const chunks = splitSpeechChunks(outbound, 1900);
     const blobs = [];
@@ -78779,9 +74976,13 @@ class SpeechController {
       if (part.size > 0)
         blobs.push(part);
     }
-    if (blobs.length === 0)
-      return new Blob([]);
-    return new Blob(blobs, { type: blobs[0]?.type || "audio/mpeg" });
+    if (blobs.length <= 1)
+      return blobs;
+    const mime = blobs[0]?.type || "audio/mpeg";
+    if (/mpeg|mp3/i.test(mime)) {
+      return [new Blob(blobs, { type: mime })];
+    }
+    return blobs;
   }
   dispose() {
     this.profileMemo.clear();
@@ -78934,8 +75135,9 @@ class SpeechController {
     }
     return this.audio;
   }
+  queuedChunkUrls = [];
   publishProgress() {
-    this.onProgress(this.playState === "playing" && !this.starting && this.eligible() && this.loadedKey && this.audio && this.loadedUrl === this.audio.src ? speechPlaybackProgress(this.cursor, this.audio.currentTime, this.audio.duration) : null);
+    this.onProgress(this.playState === "playing" && !this.starting && this.eligible() && this.loadedKey && this.audio && this.loadedUrl === this.audio.src ? speechPlaybackProgress(this.cursor, this.audio.currentTime, this.audio.duration, this.playbackRate) : null);
   }
   detachAudioListeners() {
     if (this.audio)
@@ -78968,19 +75170,26 @@ class SpeechController {
     bind("ended", () => {
       if (!owns() || audio.ended === false)
         return;
+      const nextChunk = this.queuedChunkUrls.shift();
+      if (nextChunk) {
+        this.playUrl(nextChunk, key, epoch, true, this.queuedChunkUrls);
+        return;
+      }
       this.playState = "stopped";
       this.publishBaseline();
     });
     bind("error", () => {
       if (!owns())
         return;
+      this.queuedChunkUrls = [];
       this.stop("media-error");
       this.publish({ kind: "error", message: "Paragraph audio could not be played. Press Play to try again." });
     });
   }
-  async playUrl(url3, key, myEpoch, auto) {
+  async playUrl(url3, key, myEpoch, auto, extraUrls) {
     if (myEpoch !== this.epoch || this.disposed)
       return;
+    this.queuedChunkUrls = extraUrls ? [...extraUrls] : [];
     const audio = this.ensureAudio();
     audio.src = url3;
     this.loadedUrl = url3;
@@ -79217,9 +75426,10 @@ button:disabled { opacity: 0.42; cursor: default; }
   overflow-wrap: anywhere;
 }
 [data-status]:empty { display: none; }
-[data-status][data-tone="error"] { color: var(--lumiverse-danger, #ff9aa8); }
+[data-status][data-tone="error"] { color: var(--vn-shell-danger-ink, #ff9aa8); }
 .tts-speed-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -79729,7 +75939,8 @@ class SpeechSettingsSection {
           chatId,
           cast,
           availableVoices: available,
-          existingOverrides: settings.characters
+          existingOverrides: settings.characters,
+          excludeVoiceRefs: [settings.narrator, settings.characterDefault]
         });
         if (result.assignedCount === 0) {
           this.autoCastMessage = "Every discovered cast member already has an override.";
@@ -79979,7 +76190,11 @@ async function probeDisplayRules(rulesText, probe = probeRuleInWorker) {
   const { rules } = compileDisplayRules(rulesText);
   if (!rules.length)
     return { safeText: rulesText, slowLines: [], unavailable: false };
-  const outcomes = await Promise.all(rules.map((rule) => probe(rule)));
+  const outcomes = [];
+  for (let i = 0;i < rules.length; i += 4) {
+    const batch = await Promise.all(rules.slice(i, i + 4).map((rule) => probe(rule)));
+    outcomes.push(...batch);
+  }
   if (outcomes.includes("unavailable"))
     return { safeText: rulesText, slowLines: [], unavailable: true };
   const slowLines = rules.flatMap((rule, index) => outcomes[index] === "slow" && rule.line ? [rule.line] : []);
@@ -80050,8 +76265,6 @@ function applyVisualConfigToStage(stage, config2) {
 }
 
 // src/demo.ts
-document.body.classList.add("theme-dark");
-document.documentElement.dataset.apertureMode = "dark";
 var mount = document.querySelector("#preview");
 if (!mount)
   throw new Error("Preview mount is missing.");

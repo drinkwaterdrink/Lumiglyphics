@@ -9,6 +9,7 @@ export class TypewriterAudioSynthesizer {
   private ctx: AudioContext | null = null;
   private clickNoiseBuffer: AudioBuffer | null = null;
   private mode: TypewriterAudioMode = "blip";
+  private speakerName = "";
   private volume = 0.35;
   private lastPlayTime = 0;
   private readonly minIntervalMs = 30;
@@ -22,6 +23,10 @@ export class TypewriterAudioSynthesizer {
     this.mode = mode;
   }
 
+  setSpeaker(speaker?: string | null): void {
+    this.speakerName = (speaker ?? "").trim().toLowerCase();
+  }
+
   setVolume(volume: number): void {
     this.volume = Math.max(0, Math.min(1, volume));
   }
@@ -32,6 +37,10 @@ export class TypewriterAudioSynthesizer {
 
   private jitter(base: number, spread = 0.05): number {
     return base * (1 + (Math.random() * 2 - 1) * spread);
+  }
+
+  setSharedContext(ctx: AudioContext | null): void {
+    if (ctx) this.ctx = ctx;
   }
 
   private initContext(): AudioContext | null {
@@ -97,6 +106,9 @@ export class TypewriterAudioSynthesizer {
         case "soft_chime":
           this.playSoftChime(ctx);
           break;
+        case "adaptive":
+          this.playAdaptiveVoiceprint(ctx);
+          break;
         case "blip":
         default:
           this.playBlip(ctx);
@@ -105,6 +117,30 @@ export class TypewriterAudioSynthesizer {
     } catch {
       // Audio autoplay or device permissions safe fallback
     }
+  }
+
+  private playAdaptiveVoiceprint(ctx: AudioContext): void {
+    let hash = 2166136261;
+    const key = this.speakerName || "narrator";
+    for (let i = 0; i < key.length; i++) {
+      hash ^= key.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    const norm = (hash >>> 0) / 0xffffffff;
+    const baseFreq = 360 + norm * 540;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const t = ctx.currentTime;
+    osc.type = (hash & 1) === 0 ? "sine" : "triangle";
+    osc.frequency.setValueAtTime(this.jitter(baseFreq, 0.03), t);
+    osc.frequency.exponentialRampToValueAtTime(this.jitter(baseFreq * 0.86, 0.03), t + 0.032);
+    const masterVol = this.volume * 0.14;
+    gain.gain.setValueAtTime(masterVol, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.034);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.036);
   }
 
   private playBlip(ctx: AudioContext): void {

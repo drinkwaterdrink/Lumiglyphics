@@ -152,6 +152,10 @@ export async function findSetupDisplayArt(api:SpindleAPI,chat:string,identity:{c
  const outfit=identity.attire===null?preferred:preferred?.description===identity.attire?preferred:setup.outfits.find(o=>o.description===identity.attire);
  const target=outfit??(!identity.attire&&!setup.defaultOutfitId?setup:undefined);
  if(!target?.imageId)return null;
+ if(target.imageAppearance&&identity.baseIdentity){
+  const a=target.imageAppearance.toLowerCase().replace(/\s+/g,' ').trim(),b=identity.baseIdentity.toLowerCase().replace(/\s+/g,' ').trim();
+  if(a&&b&&!b.includes(a)&&!a.includes(b))return null;
+ }
  try{const image=await api.images.get(target.imageId,user);if(token!==castArtToken(api,chat,user)||!image||!isCastStillImage(image.mime_type))return null;return `/api/v1/images/${encodeURIComponent(image.id)}`;}catch{return null;}
 }
 

@@ -77,7 +77,7 @@ export class CastStage {
   if(composition.scope!==this.scope){this.selected='';this.host.replaceChildren();this.scope=composition.scope;this.structureSignature='';composition=selectCastComposition(this.turn!,this.index,undefined,this.absenceDisplay)!;}
   const signature=JSON.stringify([composition.scope,composition.portraits,composition.otherCast,composition.offScene,this.collapsed]);
   if(signature===this.signature)return composition.background;
-  const structureSignature=JSON.stringify([composition.scope,composition.portraits.map(p=>[p.name,p.asset?.paragraphIndex??null,p.asset?.imageId??null,p.asset?.imageUrl??null,p.asset?.stageAsset?.attire??null,p.asset?.stageAsset?.displayImageUrl??null]),composition.otherCast.map(p=>p.name),composition.offScene.map(p=>[p.name,p.asset?.imageId,p.asset?.imageUrl]),this.collapsed]);
+  const structureSignature=JSON.stringify([composition.scope,composition.portraits.map(p=>[p.name,p.attireMismatch,p.asset?.paragraphIndex??null,p.asset?.imageId??null,p.asset?.imageUrl??null,p.asset?.stageAsset?.attire??null,p.asset?.stageAsset?.displayImageUrl??null]),composition.otherCast.map(p=>[p.name,p.attireMismatch,Boolean(p.asset)]),composition.offScene.map(p=>[p.name,p.asset?.imageId,p.asset?.imageUrl]),this.collapsed]);
   this.signature=signature;
   if(structureSignature===this.structureSignature&&!this.collapsed){
    this.syncActiveSpeaker(composition.portraits);

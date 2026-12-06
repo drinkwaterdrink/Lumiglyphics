@@ -1,7 +1,7 @@
 import { THEME_PRESET_IDS, type VisualNovelConfig, type VisualNovelThemePreset } from "../../config.js";
 import { normalizeReaderPreferences } from "../../shared/reader-preferences.js";
 import { trapFocusWithin } from "../image-review/focus-trap.js";
-import { VN_SHELL_PRESET_TOKENS_CSS } from "../theme/palette-tokens.js";
+import { THEME_PALETTE_SPECS, VN_SHELL_PRESET_TOKENS_CSS } from "../theme/palette-tokens.js";
 
 export type QuickTunerDrawerOptions = {
   mount: HTMLElement;
@@ -27,22 +27,9 @@ const PRESET_SHORT_LABELS: Record<VisualNovelThemePreset, string> = {
   "velvet-opera": "Velvet Opera",
 };
 
-const PRESET_SWATCH_COLORS: Record<VisualNovelThemePreset, string> = {
-  lumiverse: "#dcebad",
-  "vaporwave-plaza": "#ff5fd2",
-  "boxed-console": "#7dffa1",
-  "paper-novel": "#8a2f23",
-  "midnight-noir": "#d9a441",
-  "yamaku-classic": "#ff7095",
-  "literature-club": "#c73262",
-  "astral-glass": "#8ab4f8",
-  "neon-rain": "#f472b6",
-  "obsidian-reliquary": "#c9a8f8",
-  "sumi-scroll": "#b52b27",
-  "cobalt-blueprint": "#38bdf8",
-  "botanical-herbarium": "#245c43",
-  "velvet-opera": "#e5a982",
-};
+const PRESET_SWATCH_COLORS = Object.fromEntries(
+  THEME_PRESET_IDS.map((id) => [id, THEME_PALETTE_SPECS[id].accent]),
+) as Record<VisualNovelThemePreset, string>;
 
 const TUNER_CSS = `
 ${VN_SHELL_PRESET_TOKENS_CSS}
@@ -167,7 +154,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   height: 10px;
   border-radius: 50%;
   flex: none;
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.35));
 }
 button:focus-visible,
 input:focus-visible {
@@ -241,6 +228,10 @@ export class QuickTunerDrawer {
   private readonly textScaleVal: HTMLElement;
   private readonly ambientInput: HTMLInputElement;
   private readonly ambientVal: HTMLElement;
+  private readonly bgmInput: HTMLInputElement;
+  private readonly bgmVal: HTMLElement;
+  private readonly typewriterInput: HTMLInputElement;
+  private readonly typewriterVal: HTMLElement;
   private readonly ttsInput: HTMLInputElement;
   private readonly ttsVal: HTMLElement;
   private readonly rimCheckbox: HTMLInputElement;
@@ -373,7 +364,7 @@ export class QuickTunerDrawer {
       this.options.onPatch({ readerPreferences: nextPrefs });
     });
 
-    const ts = makeRange("Text Scale", 0.85, 1.35, 0.05, "textScale");
+    const ts = makeRange("Text Scale", 0.8, 1.6, 0.05, "textScale");
     this.textScaleInput = ts.input;
     this.textScaleVal = ts.val;
     this.textScaleInput.addEventListener("input", () => {
@@ -382,6 +373,17 @@ export class QuickTunerDrawer {
       this.textScaleVal.textContent = `${Math.round(v * 100)}%`;
       this.config = { ...this.config, textScale: v };
       this.options.onPatch({ textScale: v });
+    });
+
+    const bgm = makeRange("BGM Volume", 0, 1, 0.05, "bgmVolume");
+    this.bgmInput = bgm.input;
+    this.bgmVal = bgm.val;
+    this.bgmInput.addEventListener("input", () => {
+      if (!this.config) return;
+      const v = Number(this.bgmInput.value);
+      this.bgmVal.textContent = `${Math.round(v * 100)}%`;
+      this.config = { ...this.config, bgmVolume: v };
+      this.options.onPatch({ bgmVolume: v });
     });
 
     const amb = makeRange("Ambience Volume", 0, 1, 0.05, "ambientVolume");
@@ -393,6 +395,18 @@ export class QuickTunerDrawer {
       this.ambientVal.textContent = `${Math.round(v * 100)}%`;
       this.config = { ...this.config, ambientVolume: v };
       this.options.onPatch({ ambientVolume: v });
+    });
+
+    const tw = makeRange("Typewriter Volume", 0, 1, 0.05, "typewriterVolume");
+    this.typewriterInput = tw.input;
+    this.typewriterVal = tw.val;
+    this.typewriterInput.addEventListener("input", () => {
+      if (!this.config) return;
+      const v = Number(this.typewriterInput.value);
+      this.typewriterVal.textContent = `${Math.round(v * 100)}%`;
+      const nextPrefs = normalizeReaderPreferences({ ...this.config.readerPreferences, typewriterVolume: v });
+      this.config = { ...this.config, readerPreferences: nextPrefs };
+      this.options.onPatch({ readerPreferences: nextPrefs });
     });
 
     const tts = makeRange("TTS Volume", 0, 1, 0.05, "ttsVolume");
@@ -436,7 +450,7 @@ export class QuickTunerDrawer {
     });
     letterboxLabel.append(letterboxText, letterboxCheckbox);
 
-    sheet.append(head, tabs, presetsWrap, op.wrap, ts.wrap, amb.wrap, tts.wrap, rimLabel, letterboxLabel);
+    sheet.append(head, tabs, presetsWrap, op.wrap, ts.wrap, bgm.wrap, amb.wrap, tw.wrap, tts.wrap, rimLabel, letterboxLabel);
     backdrop.appendChild(sheet);
     this.shadow.append(style, backdrop);
     options.mount.appendChild(this.host);
@@ -496,8 +510,16 @@ export class QuickTunerDrawer {
     this.textScaleInput.value = String(cfg.textScale);
     this.textScaleVal.textContent = `${Math.round(cfg.textScale * 100)}%`;
 
+    const bgmVol = cfg.bgmVolume ?? 0.5;
+    this.bgmInput.value = String(bgmVol);
+    this.bgmVal.textContent = `${Math.round(bgmVol * 100)}%`;
+
     this.ambientInput.value = String(cfg.ambientVolume);
     this.ambientVal.textContent = `${Math.round(cfg.ambientVolume * 100)}%`;
+
+    const twVol = cfg.readerPreferences.typewriterVolume ?? 0.35;
+    this.typewriterInput.value = String(twVol);
+    this.typewriterVal.textContent = `${Math.round(twVol * 100)}%`;
 
     const ttsVol = cfg.speech?.volume ?? 1;
     this.ttsInput.value = String(ttsVol);

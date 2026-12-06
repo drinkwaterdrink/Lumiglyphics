@@ -5,7 +5,13 @@ import {plannerImagePromptProfile} from "./image-prompt-profile.js";
 import type {ImagePromptProfile} from "../../shared/image-prompt-profile.js";
 import {freshPlanPreferences} from './presentation-rules.js';
 import { filterStrictStoryDocuments, mergeStoryDocuments, normalizeStoryDocuments, senseDocumentsDeterministically, STORY_DOCUMENT_KINDS } from '../../shared/story-documents.js';
-import { MASTER_LORE_REFERENCE_PROMPT } from '../../shared/master-system-prompts.js';
+import {
+  MASTER_LORE_REFERENCE_PROMPT,
+  MASTER_SIDECAR_CURATOR_PROMPT,
+  MASTER_SIDECAR_LORE_PROMPT,
+  MASTER_SIDECAR_MIND_PROMPT,
+  MASTER_SIDECAR_PERFORMANCE_PROMPT,
+} from '../../shared/master-system-prompts.js';
 import { TEXT_EFFECT_IDS, normalizeTextEffectAnnotations, type TextEffectAnnotation } from '../../shared/text-effects.js';
 import {imageDetailGuidance} from './prompt-detail.js';
 import { normalizeStoryReferences } from "../../shared/story-references.js";
@@ -2934,17 +2940,20 @@ export interface SidecarNpcBelief {
   topic: string;
   belief: string;
   status: "knows" | "suspects" | "unaware";
+  paragraphIndex?: number;
 }
 
 export interface SidecarThreadUpdate {
   title: string;
   action: "open" | "advance" | "resolve";
   summary?: string;
+  paragraphIndex?: number;
 }
 
 export interface SidecarWardrobeDelta {
   character: string;
   activeOutfit: string;
+  paragraphIndex?: number;
 }
 
 const SIDECAR_CHANNELS = ["storyReferences", "storyDocuments", "suppressedDocumentNouns", "npcBeliefs", "threadUpdates", "wardrobeDeltas", "speechDirections", "textEffectAnnotations"] as const;
@@ -2989,7 +2998,8 @@ function parseSidecarNpcBeliefs(raw: unknown): SidecarNpcBelief[] {
     const belief = typeof rec.belief === "string" ? rec.belief.trim().slice(0, 400) : "";
     const status = rec.status;
     if (status !== "knows" && status !== "suspects" && status !== "unaware") continue;
-    if (npc && topic && belief) out.push({ npc, topic, belief, status });
+    const pIdx = typeof rec.paragraphIndex === "number" && Number.isInteger(rec.paragraphIndex) && rec.paragraphIndex >= 0 ? rec.paragraphIndex : undefined;
+    if (npc && topic && belief) out.push({ npc, topic, belief, status, ...(pIdx !== undefined ? { paragraphIndex: pIdx } : {}) });
   }
   return out;
 }
@@ -3005,7 +3015,8 @@ function parseSidecarThreadUpdates(raw: unknown): SidecarThreadUpdate[] {
     const action = rec.action;
     if (action !== "open" && action !== "advance" && action !== "resolve") continue;
     const summary = typeof rec.summary === "string" ? rec.summary.trim().slice(0, 400) : undefined;
-    if (title) out.push({ title, action, ...(summary ? { summary } : {}) });
+    const pIdx = typeof rec.paragraphIndex === "number" && Number.isInteger(rec.paragraphIndex) && rec.paragraphIndex >= 0 ? rec.paragraphIndex : undefined;
+    if (title) out.push({ title, action, ...(summary ? { summary } : {}), ...(pIdx !== undefined ? { paragraphIndex: pIdx } : {}) });
   }
   return out;
 }
@@ -3019,7 +3030,8 @@ function parseSidecarWardrobeDeltas(raw: unknown): SidecarWardrobeDelta[] {
     const rec = item as Record<string, unknown>;
     const character = typeof rec.character === "string" ? rec.character.trim().slice(0, 120) : "";
     const activeOutfit = typeof rec.activeOutfit === "string" ? rec.activeOutfit.trim().slice(0, 320) : "";
-    if (character && activeOutfit) out.push({ character, activeOutfit });
+    const pIdx = typeof rec.paragraphIndex === "number" && Number.isInteger(rec.paragraphIndex) && rec.paragraphIndex >= 0 ? rec.paragraphIndex : undefined;
+    if (character && activeOutfit) out.push({ character, activeOutfit, ...(pIdx !== undefined ? { paragraphIndex: pIdx } : {}) });
   }
   return out;
 }
@@ -3027,6 +3039,7 @@ function parseSidecarWardrobeDeltas(raw: unknown): SidecarWardrobeDelta[] {
 export function buildSidecarSystemPrompt(
   selected: ReadonlySet<SidecarChannel>,
   referencePromptOverride?: string,
+  specialistRole: "unified" | "lore" | "mind" | "performance" = "unified",
 ): string {
   const outputs: Record<SidecarChannel, string> = {
     storyReferences: "Salient story references only. Resolve aliases and omit incidental details.",
@@ -3041,8 +3054,16 @@ export function buildSidecarSystemPrompt(
   };
   const selectedKeys = SIDECAR_CHANNELS.filter((key) => selected.has(key));
   const refOverride = referencePromptOverride?.trim();
+  const roleLead = specialistRole === "lore"
+    ? MASTER_SIDECAR_LORE_PROMPT
+    : specialistRole === "mind"
+      ? MASTER_SIDECAR_MIND_PROMPT
+      : specialistRole === "performance"
+        ? MASTER_SIDECAR_PERFORMANCE_PROMPT
+        : MASTER_SIDECAR_CURATOR_PROMPT;
   return [
-    "You are the Master Narrative Sidecar Curator. Extract only the following selected fields from the numbered paragraphs.",
+    roleLead,
+    "Extract only the following selected fields from the numbered paragraphs.",
     ...selectedKeys.map((key) => `${key}: ${outputs[key]}`),
     ...(selected.has("storyReferences")
       ? [
@@ -3069,6 +3090,7 @@ export async function extractTurnLoreAsync(
     paragraphSpeakers?: readonly (string | null)[];
     sourceIndexes?: readonly number[];
     onlyChannels?: readonly SidecarChannel[];
+    specialistRole?: "unified" | "lore" | "mind" | "performance";
     userId?: string;
     signal?: AbortSignal;
   },
@@ -3081,6 +3103,58 @@ export async function extractTurnLoreAsync(
   const selected = params.onlyChannels?.length
     ? new Set<SidecarChannel>(params.onlyChannels.filter((ch) => baseSelected.has(ch)))
     : baseSelected;
+  if (params.config.sidecarExecutionMode === "multi-pass" && !params.onlyChannels?.length && selected.size > 1) {
+    const groups: Array<{ role: "lore" | "mind" | "performance"; channels: SidecarChannel[] }> = [
+      { role: "lore", channels: (["storyReferences", "storyDocuments", "suppressedDocumentNouns"] as SidecarChannel[]).filter(c => selected.has(c)) },
+      { role: "mind", channels: (["npcBeliefs", "threadUpdates", "wardrobeDeltas"] as SidecarChannel[]).filter(c => selected.has(c)) },
+      { role: "performance", channels: (["speechDirections", "textEffectAnnotations"] as SidecarChannel[]).filter(c => selected.has(c)) },
+    ];
+    const activeGroups = groups.filter(g => g.channels.length > 0);
+    if (activeGroups.length > 1) {
+      const results = await Promise.all(activeGroups.map(g => extractTurnLoreAsync(spindle, {
+        ...params,
+        onlyChannels: g.channels,
+        specialistRole: g.role,
+      })));
+      const mergedChannels = sidecarChannelStatuses("disabled");
+      const mergedCounts = Object.fromEntries(SIDECAR_CHANNELS.map(k => [k, 0])) as Record<SidecarChannel, number>;
+      const merged: SidecarCuratorResult = {
+        storyReferences: [],
+        storyDocuments: [],
+        suppressedDocumentNouns: [],
+        npcBeliefs: [],
+        threadUpdates: [],
+        wardrobeDeltas: [],
+        speechDirections: [],
+        textEffectAnnotations: [],
+        channels: mergedChannels,
+        acceptedCounts: mergedCounts,
+        sidecarSucceeded: false,
+      };
+      for (let i = 0; i < activeGroups.length; i++) {
+        const g = activeGroups[i]!;
+        const r = results[i]!;
+        if (r.sidecarSucceeded) merged.sidecarSucceeded = true;
+        for (const ch of g.channels) {
+          merged.channels[ch] = r.channels[ch];
+          merged.acceptedCounts[ch] = r.acceptedCounts[ch];
+        }
+        if (g.role === "lore") {
+          merged.storyReferences = r.storyReferences;
+          merged.storyDocuments = r.storyDocuments;
+          merged.suppressedDocumentNouns = r.suppressedDocumentNouns;
+        } else if (g.role === "mind") {
+          merged.npcBeliefs = r.npcBeliefs;
+          merged.threadUpdates = r.threadUpdates;
+          merged.wardrobeDeltas = r.wardrobeDeltas;
+        } else {
+          merged.speechDirections = r.speechDirections;
+          merged.textEffectAnnotations = r.textEffectAnnotations;
+        }
+      }
+      return merged;
+    }
+  }
   const zeroCounts = Object.fromEntries(SIDECAR_CHANNELS.map((key) => [key, 0])) as Record<SidecarChannel, number>;
   const emptyResult = (docs: ReturnType<typeof normalizeStoryDocuments>, status: SidecarChannelStatus): SidecarCuratorResult => ({
     storyReferences: [],
@@ -3135,7 +3209,7 @@ export async function extractTurnLoreAsync(
     ? `Context hints (disambiguation only — extract ONLY facts explicitly stated in the numbered paragraphs below):\n${contextLines.join("\n")}\n\nVisible paragraphs:\n${paragraphText}`
     : paragraphText) + speechTranscript;
 
-  const systemPrompt = buildSidecarSystemPrompt(selected, params.config.referencePromptOverride);
+  const systemPrompt = buildSidecarSystemPrompt(selected, params.config.referencePromptOverride, params.specialistRole);
 
   const maxTokens = Math.min(12000, 4000 + params.paragraphs.length * 300);
   const parameters = structuredJsonParametersFor(connection, maxTokens, params.config.parserParameters);

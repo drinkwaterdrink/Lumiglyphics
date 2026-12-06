@@ -553,6 +553,7 @@ export class SpeechSettingsSection {
           cast,
           availableVoices: available,
           existingOverrides: settings.characters,
+          excludeVoiceRefs: [settings.narrator, settings.characterDefault],
         });
         if (result.assignedCount === 0) {
           this.autoCastMessage = "Every discovered cast member already has an override.";

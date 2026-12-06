@@ -159,7 +159,9 @@ export class AmbientSynth {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private enclosureFilter: BiquadFilterNode | null = null;
+  private indoorBus: GainNode | null = null;
   private duckGain: GainNode | null = null;
+  private readonly noiseCache = new Map<string, AudioBuffer>();
   private bedNodes: Array<{ stop?: () => void; disconnect: () => void }> = [];
   private bedTimers: Array<ReturnType<typeof setInterval>> = [];
   private activePreset: AmbientPresetKind | null = null;
@@ -546,7 +548,9 @@ export class AmbientSynth {
     }
     this.masterGain = null;
     this.enclosureFilter = null;
+    this.indoorBus = null;
     this.duckGain = null;
+    this.noiseCache.clear();
   }
 
   private ensureContext(): AudioContext | null {
@@ -568,17 +572,21 @@ export class AmbientSynth {
       const filter = ctx.createBiquadFilter();
       filter.type = "lowpass";
       filter.frequency.value = this.indoor ? 650 : 18000;
+      const indoorBus = ctx.createGain();
+      indoorBus.gain.value = 1;
       const duck = ctx.createGain();
       duck.gain.value = this.duckFactor;
       const master = ctx.createGain();
       master.gain.value = 0;
 
       filter.connect(duck);
+      indoorBus.connect(duck);
       duck.connect(master);
       master.connect(ctx.destination);
 
       this.ctx = ctx;
       this.enclosureFilter = filter;
+      this.indoorBus = indoorBus;
       this.duckGain = duck;
       this.masterGain = master;
       return ctx;
@@ -622,7 +630,18 @@ export class AmbientSynth {
     this.bedNodes = [];
   }
 
+  getContext(): AudioContext | null {
+    return this.ensureContext();
+  }
+
+  private canPlayInterval(): boolean {
+    return !this.disposed && Boolean(this.ctx && this.ctx.state === "running") && this.enabled && !this.userTrackActive;
+  }
+
   private createNoiseBuffer(ctx: AudioContext, seconds: number, color: "pink" | "brown"): AudioBuffer {
+    const cacheKey = `${ctx.sampleRate}:${color}:${seconds}`;
+    const cached = this.noiseCache.get(cacheKey);
+    if (cached) return cached;
     const length = Math.max(1, Math.floor(ctx.sampleRate * seconds));
     const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -639,6 +658,7 @@ export class AmbientSynth {
         data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.1848) * 0.14));
       }
     }
+    this.noiseCache.set(cacheKey, buffer);
     return buffer;
   }
 
@@ -649,7 +669,10 @@ export class AmbientSynth {
     if (!ctx || !this.enclosureFilter) return;
 
     const preset = this.activePreset;
-    const out = this.enclosureFilter;
+    const isIndoorBed = preset === "candlelight_warmth" || preset === "embers" || preset === "room_tone"
+      || preset === "tavern" || preset === "library" || preset === "cathedral" || preset === "spaceship"
+      || preset === "coffee_shop" || preset === "clocktower" || preset === "vinyl_crackle" || preset === "neon_haze";
+    const out = isIndoorBed && this.indoorBus ? this.indoorBus : this.enclosureFilter;
 
     if (preset === "rain" || preset === "heavy_rain" || preset === "storm") {
       const noise = ctx.createBufferSource();
@@ -669,7 +692,8 @@ export class AmbientSynth {
 
       if (preset === "storm") {
         const thunderTimer = setInterval(() => {
-          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive) return;
+          if (!this.canPlayInterval() || !this.ctx || !this.enclosureFilter) return;
+          const filter = this.enclosureFilter;
           const now = this.ctx.currentTime;
           const sub = this.ctx.createOscillator();
           const g = this.ctx.createGain();
@@ -680,7 +704,7 @@ export class AmbientSynth {
           g.gain.exponentialRampToValueAtTime(0.42, now + 0.35);
           g.gain.exponentialRampToValueAtTime(0.0001, now + 2.6);
           sub.connect(g);
-          g.connect(this.enclosureFilter);
+          g.connect(this.enclosureFilter as AudioNode);
           sub.start(now);
           sub.stop(now + 2.7);
         }, 11_000);
@@ -705,7 +729,7 @@ export class AmbientSynth {
       this.bedNodes.push(noise, lp, gain);
 
       const crackleTimer = setInterval(() => {
-        if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive) return;
+        if (!this.canPlayInterval() || !this.ctx) return;
         if (Math.random() > 0.55) return;
         const now = this.ctx.currentTime;
         const pop = this.ctx.createOscillator();
@@ -715,7 +739,7 @@ export class AmbientSynth {
         g.gain.setValueAtTime(0.08, now);
         g.gain.exponentialRampToValueAtTime(0.0001, now + 0.028);
         pop.connect(g);
-        g.connect(this.enclosureFilter);
+        g.connect(this.enclosureFilter as AudioNode);
         pop.start(now);
         pop.stop(now + 0.032);
       }, 420);
@@ -772,9 +796,8 @@ export class AmbientSynth {
         fifth.type = "sine";
         fifth.frequency.value = preset === "cathedral" ? baseFreq * 1.5 : baseFreq * 2;
         fg.gain.value = 0.09;
-        fifth.connect(lp);
-        lp.connect(fg);
-        fg.connect(out);
+        fifth.connect(fg);
+        fg.connect(lp);
         fifth.start();
         this.bedNodes.push(fifth, fg);
       }
@@ -799,7 +822,7 @@ export class AmbientSynth {
       if (preset === "library") {
         let tickToggle = false;
         const clockTimer = setInterval(() => {
-          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive) return;
+          if (!this.canPlayInterval() || !this.ctx) return;
           const now = this.ctx.currentTime;
           const osc = this.ctx.createOscillator();
           const g = this.ctx.createGain();
@@ -809,14 +832,14 @@ export class AmbientSynth {
           g.gain.setValueAtTime(0.06, now);
           g.gain.exponentialRampToValueAtTime(0.0001, now + 0.025);
           osc.connect(g);
-          g.connect(this.enclosureFilter);
+          g.connect(this.enclosureFilter as AudioNode);
           osc.start(now);
           osc.stop(now + 0.03);
         }, 1000);
         this.bedTimers.push(clockTimer);
       } else if (preset === "train") {
         const railTimer = setInterval(() => {
-          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive) return;
+          if (!this.canPlayInterval() || !this.ctx) return;
           const now = this.ctx.currentTime;
           for (const offset of [0, 0.16]) {
             const osc = this.ctx.createOscillator();
@@ -827,7 +850,7 @@ export class AmbientSynth {
             g.gain.setValueAtTime(0.16, now + offset);
             g.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.08);
             osc.connect(g);
-            g.connect(this.enclosureFilter);
+            g.connect(this.enclosureFilter as AudioNode);
             osc.start(now + offset);
             osc.stop(now + offset + 0.09);
           }
@@ -836,7 +859,7 @@ export class AmbientSynth {
       } else if (preset === "wind_chimes") {
         const scale = [1046.5, 1174.66, 1318.51, 1567.98, 1760.0];
         const chimeTimer = setInterval(() => {
-          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive) return;
+          if (!this.canPlayInterval() || !this.ctx) return;
           if (Math.random() > 0.6) return;
           const now = this.ctx.currentTime;
           const freq = scale[Math.floor(Math.random() * scale.length)]!;
@@ -848,14 +871,14 @@ export class AmbientSynth {
           g.gain.exponentialRampToValueAtTime(0.09, now + 0.02);
           g.gain.exponentialRampToValueAtTime(0.0001, now + 1.4);
           osc.connect(g);
-          g.connect(this.enclosureFilter);
+          g.connect(this.enclosureFilter as AudioNode);
           osc.start(now);
           osc.stop(now + 1.45);
         }, 1600);
         this.bedTimers.push(chimeTimer);
       } else if (preset === "crickets") {
         const cricketTimer = setInterval(() => {
-          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive) return;
+          if (!this.canPlayInterval() || !this.ctx) return;
           if (Math.random() > 0.65) return;
           const now = this.ctx.currentTime;
           for (const offset of [0, 0.06, 0.12]) {
@@ -867,7 +890,7 @@ export class AmbientSynth {
             g.gain.exponentialRampToValueAtTime(0.045, now + offset + 0.01);
             g.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.045);
             osc.connect(g);
-            g.connect(this.enclosureFilter);
+            g.connect(this.enclosureFilter as AudioNode);
             osc.start(now + offset);
             osc.stop(now + offset + 0.05);
           }
@@ -902,7 +925,7 @@ export class AmbientSynth {
       if (preset === "clocktower") {
         let heavyTick = false;
         const tmr = setInterval(() => {
-          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive) return;
+          if (!this.canPlayInterval() || !this.ctx) return;
           const now = this.ctx.currentTime;
           const osc = this.ctx.createOscillator();
           const g = this.ctx.createGain();
@@ -912,14 +935,14 @@ export class AmbientSynth {
           g.gain.setValueAtTime(0.14, now);
           g.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
           osc.connect(g);
-          g.connect(this.enclosureFilter);
+          g.connect(this.enclosureFilter as AudioNode);
           osc.start(now);
           osc.stop(now + 0.09);
         }, 1250);
         this.bedTimers.push(tmr);
       } else if (preset === "dungeon_drips") {
         const tmr = setInterval(() => {
-          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive) return;
+          if (!this.canPlayInterval() || !this.ctx) return;
           if (Math.random() > 0.55) return;
           const now = this.ctx.currentTime;
           const osc = this.ctx.createOscillator();
@@ -932,14 +955,14 @@ export class AmbientSynth {
           g.gain.exponentialRampToValueAtTime(0.11, now + 0.01);
           g.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
           osc.connect(g);
-          g.connect(this.enclosureFilter);
+          g.connect(this.enclosureFilter as AudioNode);
           osc.start(now);
           osc.stop(now + 0.16);
         }, 1500);
         this.bedTimers.push(tmr);
       } else if (preset === "vinyl_crackle") {
         const tmr = setInterval(() => {
-          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive) return;
+          if (!this.canPlayInterval() || !this.ctx) return;
           if (Math.random() > 0.6) return;
           const now = this.ctx.currentTime;
           const osc = this.ctx.createOscillator();
@@ -949,14 +972,14 @@ export class AmbientSynth {
           g.gain.setValueAtTime(0.045, now);
           g.gain.exponentialRampToValueAtTime(0.0001, now + 0.009);
           osc.connect(g);
-          g.connect(this.enclosureFilter);
+          g.connect(this.enclosureFilter as AudioNode);
           osc.start(now);
           osc.stop(now + 0.012);
         }, 320);
         this.bedTimers.push(tmr);
       } else if (preset === "harbor") {
         const tmr = setInterval(() => {
-          if (this.disposed || !this.ctx || !this.enclosureFilter || !this.enabled || this.userTrackActive) return;
+          if (!this.canPlayInterval() || !this.ctx) return;
           if (Math.random() > 0.45) return;
           const now = this.ctx.currentTime;
           const osc = this.ctx.createOscillator();
@@ -967,7 +990,7 @@ export class AmbientSynth {
           g.gain.exponentialRampToValueAtTime(0.07, now + 0.04);
           g.gain.exponentialRampToValueAtTime(0.0001, now + 0.9);
           osc.connect(g);
-          g.connect(this.enclosureFilter);
+          g.connect(this.enclosureFilter as AudioNode);
           osc.start(now);
           osc.stop(now + 0.95);
         }, 2800);

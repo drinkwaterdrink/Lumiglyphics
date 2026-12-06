@@ -146,14 +146,18 @@ export class GameBridge {
   busyStatusFor(chatId: string): GameBusyStatus {
     if (!chatId) return { busy: false, timedOut: false, providers: [], busyLabel: null };
     const providers: string[] = [];
+    const labels: string[] = [];
     for (const [provider, state] of this.states) {
-      if (state.chatId === chatId && state.busy) providers.push(provider);
+      if (state.chatId === chatId && state.busy) {
+        providers.push(provider);
+        if (state.busyLabel) labels.push(state.busyLabel);
+      }
     }
     return {
       busy: providers.length > 0,
       timedOut: providers.some((p) => this.timedOutProviders.has(p)),
       providers,
-      busyLabel: providers.length > 0 ? providers.join(", ") : null,
+      busyLabel: labels.length > 0 ? labels.join(", ") : providers.length > 0 ? providers.join(", ") : null,
     };
   }
 

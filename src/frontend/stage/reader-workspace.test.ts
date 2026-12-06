@@ -12,7 +12,7 @@ describe('reader-first same-instance workspace',()=>{
  afterEach(()=>{workspace.destroy();restore();});
  test('navigation labels separate reading destinations from the protected exit',()=>{
   expect(shell.querySelector('[data-vn-reader-header]')?.className).toContain('reader-topbar');
-  expect(shell.querySelectorAll('[data-aperture-route]').map(n=>n.dataset.apertureRoute)).toEqual(['read','world','character','studio','history','settings','workspace','chat']);
+  expect(shell.querySelectorAll('[data-aperture-route]').map(n=>n.dataset.apertureRoute)).toEqual(['read','world','character','studio','history','settings','chat']);
   expect(shell.querySelector('[data-workspace-close]')?.getAttribute('aria-label')).toBe('Close workspace and return to reader');
  });
  test('moves the original tool and restores its exact home, siblings and local draft',()=>{

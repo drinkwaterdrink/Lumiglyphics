@@ -39,6 +39,7 @@ export async function handleImageReviewRpc(request:ImageReviewRpcRequest,context
         model: request.model,
         connectionId: request.connectionId,
         manualCamera: request.manualCamera,
+        aspectRatio: (request as { aspectRatio?: never }).aspectRatio,
         generate: request.generate
       }))) throw new Error("This request has already been handled or cancelled.");
       return;

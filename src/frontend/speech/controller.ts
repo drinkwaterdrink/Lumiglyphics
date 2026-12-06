@@ -174,7 +174,7 @@ export class SpeechController {
   private readonly profileMemo = new Map<string, { snapshot: TtsProfileSnapshot; fetchedAt: number }>();
   private playbackRate = 1;
   /** Session LRU: cache key -> revocable object URL. Never stores failures. */
-  private readonly cache = new Map<string, { url: string; bytes: number }>();
+  private readonly cache = new Map<string, { url: string; extraUrls?: string[]; bytes: number }>();
   private cacheBytes = 0;
   private audio: SpeechAudioElement | null = null;
   /** Cache key currently loaded into the audio element (for pause/resume). */
@@ -438,13 +438,13 @@ export class SpeechController {
       this.cache.delete(key);
       this.cache.set(key, cached);
       this.recordSpokenTurn(cursor);
-      await this.playUrl(cached.url, key, myEpoch, options.auto === true);
+      await this.playUrl(cached.url, key, myEpoch, options.auto === true, cached.extraUrls);
       return;
     }
 
-    let blob: Blob;
+    let parts: Blob[];
     try {
-      blob = await this.synthesizePossiblyChunked(resolved.ref, outbound, abort.signal);
+      parts = await this.synthesizePossiblyChunked(resolved.ref, outbound, abort.signal);
     } catch (error) {
       if (this.inflight === abort) this.inflight = null;
       if (this.disposed || myEpoch !== this.epoch) return; // superseded: stay quiet
@@ -462,18 +462,21 @@ export class SpeechController {
     if (this.inflight === abort) this.inflight = null;
     // A response that lands after any boundary is dropped: never played, never cached.
     if (this.disposed || myEpoch !== this.epoch) return;
-    if (blob.size === 0) {
+    const totalBytes = parts.reduce((sum, p) => sum + p.size, 0);
+    if (totalBytes === 0) {
       this.publish({ kind: "error", message: "The TTS endpoint returned empty audio." });
       return;
     }
-    const url = this.createObjectUrl(blob);
-    this.cache.set(key, { url, bytes: blob.size });
-    this.cacheBytes += blob.size;
+    const urls = parts.map((p) => this.createObjectUrl(p));
+    const url = urls[0]!;
+    const extraUrls = urls.length > 1 ? urls.slice(1) : undefined;
+    this.cache.set(key, { url, ...(extraUrls ? { extraUrls } : {}), bytes: totalBytes });
+    this.cacheBytes += totalBytes;
     // Protect the entry being played: eviction must take older entries first
     // and never revoke this URL before the element loads it.
     this.evictOverflow(key);
     this.recordSpokenTurn(cursor);
-    await this.playUrl(url, key, myEpoch, options.auto === true);
+    await this.playUrl(url, key, myEpoch, options.auto === true, extraUrls);
   }
 
   setPlaybackRate(rate: number): void {
@@ -482,6 +485,7 @@ export class SpeechController {
     if (this.audio && "playbackRate" in this.audio) {
       try { this.audio.playbackRate = clamped; } catch { /* ignore */ }
     }
+    this.publishProgress();
   }
 
   getPlaybackRate(): number {
@@ -538,7 +542,8 @@ export class SpeechController {
           outbound,
         ].join("\u0000");
         if (this.cache.has(key)) return;
-        const blob = await this.synthesizePossiblyChunked(ref, outbound, abort.signal);
+        const blobs = await this.synthesizePossiblyChunked(ref, outbound, abort.signal);
+        const blob = blobs.length === 1 ? blobs[0]! : new Blob(blobs, { type: blobs[0]?.type || "audio/mpeg" });
         if (this.disposed || myEpoch !== this.epoch || abort.signal.aborted || blob.size === 0) return;
         const url = this.createObjectUrl(blob);
         this.cache.set(key, { url, bytes: blob.size });
@@ -566,9 +571,10 @@ export class SpeechController {
     ref: Parameters<TtsTransport["synthesize"]>[0]["ref"],
     outbound: string,
     signal: AbortSignal,
-  ): Promise<Blob> {
+  ): Promise<Blob[]> {
     if (outbound.length <= 2000) {
-      return this.transport.synthesize({ ref, text: outbound }, signal);
+      const part = await this.transport.synthesize({ ref, text: outbound }, signal);
+      return part.size > 0 ? [part] : [];
     }
     const chunks = splitSpeechChunks(outbound, 1900);
     const blobs: Blob[] = [];
@@ -577,8 +583,12 @@ export class SpeechController {
       const part = await this.transport.synthesize({ ref, text: chunk }, signal);
       if (part.size > 0) blobs.push(part);
     }
-    if (blobs.length === 0) return new Blob([]);
-    return new Blob(blobs, { type: blobs[0]?.type || "audio/mpeg" });
+    if (blobs.length <= 1) return blobs;
+    const mime = blobs[0]?.type || "audio/mpeg";
+    if (/mpeg|mp3/i.test(mime)) {
+      return [new Blob(blobs, { type: mime })];
+    }
+    return blobs;
   }
 
   dispose(): void {
@@ -759,7 +769,8 @@ export class SpeechController {
     return this.audio;
   }
 
-  private publishProgress():void{this.onProgress(this.playState==='playing'&&!this.starting&&this.eligible()&&this.loadedKey&&this.audio&&this.loadedUrl===this.audio.src?speechPlaybackProgress(this.cursor!,this.audio.currentTime,this.audio.duration):null);}
+  private queuedChunkUrls: string[] = [];
+  private publishProgress():void{this.onProgress(this.playState==='playing'&&!this.starting&&this.eligible()&&this.loadedKey&&this.audio&&this.loadedUrl===this.audio.src?speechPlaybackProgress(this.cursor!,this.audio.currentTime,this.audio.duration,this.playbackRate):null);}
   private detachAudioListeners():void{if(this.audio)for(const {type,listener}of this.audioListeners)this.audio.removeEventListener(type,listener);this.audioListeners=[];}
   private bindAudioListeners(audio:SpeechAudioElement,key:string,epoch:number):void{
     this.detachAudioListeners();
@@ -768,14 +779,20 @@ export class SpeechController {
     for(const type of ['timeupdate','durationchange','loadedmetadata','seeked'])bind(type,()=>{if(owns())this.publishProgress();});
     bind('seeking',()=>{if(owns())this.onProgress(null);});
     bind('pause',()=>{if(owns()&&audio.paused===true&&!audio.ended&&this.playState==='playing'){this.playState='paused';this.publish({kind:'paused',...this.speakerLabel()});}});
-    bind('ended',()=>{if(!owns()||audio.ended===false)return;this.playState='stopped';this.publishBaseline();});
-    bind('error',()=>{if(!owns())return;this.stop('media-error');this.publish({kind:'error',message:'Paragraph audio could not be played. Press Play to try again.'});});
+    bind('ended',()=>{
+      if(!owns()||audio.ended===false)return;
+      const nextChunk=this.queuedChunkUrls.shift();
+      if(nextChunk){void this.playUrl(nextChunk,key,epoch,true,this.queuedChunkUrls);return;}
+      this.playState='stopped';this.publishBaseline();
+    });
+    bind('error',()=>{if(!owns())return;this.queuedChunkUrls=[];this.stop('media-error');this.publish({kind:'error',message:'Paragraph audio could not be played. Press Play to try again.'});});
   }
 
-  private async playUrl(url: string, key: string, myEpoch: number, auto: boolean): Promise<void> {
+  private async playUrl(url: string, key: string, myEpoch: number, auto: boolean, extraUrls?: readonly string[]): Promise<void> {
     // A boundary that lands before the element is touched must leave it alone:
     // never point shared audio at a stale URL.
     if (myEpoch !== this.epoch || this.disposed) return;
+    this.queuedChunkUrls = extraUrls ? [...extraUrls] : [];
     const audio = this.ensureAudio();
     audio.src = url;
     this.loadedUrl=url;

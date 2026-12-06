@@ -33,7 +33,7 @@ export const RPG_HUD_CSS = `
 }
 [data-vn-rpg-bar] {
   position: absolute;
-  top: calc(var(--reader-header, 56px) + env(safe-area-inset-top, 0px) + 8px);
+  top: calc(var(--reader-header, 56px) + env(safe-area-inset-top, 0px) + 14px);
   left: max(12px, env(safe-area-inset-left, 0px));
   max-width: calc(100% - 24px);
   min-height: 44px;
@@ -53,6 +53,9 @@ export const RPG_HUD_CSS = `
   cursor: pointer;
   backdrop-filter: blur(12px);
   transition: transform 140ms ease, border-color 140ms ease;
+}
+:is([data-vn-root][data-vn-clean-view="true"], [data-vn-root][data-vn-hud-hidden="true"], [data-vn-root][data-vn-text-hidden="true"]) :is([data-vn-rpg-bar], [data-vn-rpg-theatre]) {
+  display: none !important;
 }
 @media (max-width: 760px) {
   [data-vn-rpg-bar] {
@@ -289,14 +292,26 @@ export class RpgStageController {
     theatre.setAttribute("role", "status");
     theatre.setAttribute("aria-live", "polite");
     theatre.title = "Click to dismiss";
-    theatre.addEventListener("click", () => this.dismissTheatre());
+    for (const evt of ["pointerdown", "touchend", "wheel", "keydown"] as const) {
+      theatre.addEventListener(evt, (event) => event.stopPropagation(), { passive: evt === "wheel" || evt === "touchend" });
+    }
+    theatre.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (!(event.target instanceof Element && event.target.closest("[data-rpg-push-effort]"))) {
+        this.dismissTheatre();
+      }
+    });
     stageEl.appendChild(theatre);
     this.theatreEl = theatre;
 
     const drawer = document.createElement("div");
     drawer.dataset.vnRpgDrawer = "";
     drawer.hidden = true;
+    for (const evt of ["pointerdown", "touchend", "wheel", "keydown"] as const) {
+      drawer.addEventListener(evt, (event) => event.stopPropagation(), { passive: evt === "wheel" || evt === "touchend" });
+    }
     drawer.addEventListener("click", (event) => {
+      event.stopPropagation();
       if (event.target === drawer) this.toggleDrawer(false);
     });
     stageEl.appendChild(drawer);
@@ -341,7 +356,12 @@ export class RpgStageController {
       return;
     }
     if (mode !== "full" || !this.rpgState) {
-      if (this.barEl) this.barEl.hidden = true;
+      if (mode === "full" && this.barEl) {
+        this.barEl.innerHTML = `<span>⚔️ RPG Active</span><span style="opacity:0.78;">Tracking starts next turn</span>`;
+        this.barEl.hidden = false;
+      } else if (this.barEl) {
+        this.barEl.hidden = true;
+      }
       this.toggleDrawer(false);
       return;
     }
@@ -389,9 +409,8 @@ export class RpgStageController {
     }
     const badge = document.createElement("span");
     badge.dataset.vnChoiceCheck = "";
-    badge.style.cssText = "display:inline-flex;align-items:center;gap:6px;margin-left:8px;font-size:0.78em;transform:perspective(220px) rotateX(4deg);";
-    const risk = pct < 40 ? "High risk" : pct < 70 ? "Moderate risk" : "Low risk";
-    badge.setAttribute("aria-label", risk + " · estimated " + pct + "%");
+    badge.setAttribute("aria-hidden", "true");
+    badge.style.cssText = "display:inline-flex;align-items:center;gap:6px;margin-left:8px;font-size:0.78em;";
     badge.textContent = `🎲 ${check.stat} DC ${check.dc}${modStr}${rollTag} · ${pct}%`;
     const meter = document.createElement("span");
     meter.style.cssText = "display:inline-block;width:36px;height:4px;border-radius:999px;background:rgba(255,255,255,0.16);overflow:hidden;vertical-align:middle;";
@@ -400,55 +419,36 @@ export class RpgStageController {
     fill.style.cssText = `display:block;height:100%;width:${pct}%;background:${meterColor};`;
     meter.appendChild(fill);
     badge.appendChild(meter);
-    if (breakdownText) {
-      const info = document.createElement("span");
-      info.setAttribute("role", "button");
-      info.tabIndex = 0;
-      info.dataset.vnCheckInfo = "";
-      info.setAttribute("aria-expanded", "false");
-      info.setAttribute("aria-label", `Inspect ${check.stat} modifiers`);
-      info.textContent = "ⓘ";
-      const choiceKey = choice.id || choice.label;
-      const toggleInfo = (event: Event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        const scope = button.closest("ol, ul, [data-vn-choices]") ?? button.parentElement;
-        if (!scope) return;
-        const existing = scope.querySelector<HTMLElement>(".vn-rpg-check-breakdown");
-        const isSameChoice = existing?.dataset.vnCheckFor === choiceKey;
-        if (existing) existing.remove();
-        scope.querySelectorAll<HTMLElement>("[data-vn-check-info]").forEach((el) => {
-          el.setAttribute("aria-expanded", "false");
-        });
-        if (isSameChoice) return;
-        const card = document.createElement("div");
-        card.className = "vn-rpg-check-breakdown";
-        card.dataset.vnCheckFor = choiceKey;
-        card.textContent = `Modifiers (${check.stat} DC ${check.dc}): ${breakdownText}`;
-        if (typeof button.insertAdjacentElement === "function") {
-          button.insertAdjacentElement("afterend", card);
-        } else {
-          button.parentElement?.insertBefore(card, button.nextSibling);
-        }
-        info.setAttribute("aria-expanded", "true");
-      };
-      info.addEventListener("click", toggleInfo);
-      info.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" || event.key === " ") toggleInfo(event);
-      });
-      badge.appendChild(info);
-    }
     button.appendChild(badge);
+    const parent = button.parentElement;
+    if (parent) {
+      const infoBtn = document.createElement("button");
+      infoBtn.type = "button";
+      infoBtn.dataset.vnCheckInfo = "";
+      infoBtn.setAttribute("aria-expanded", "false");
+      infoBtn.setAttribute("aria-label", `Breakdown for ${choice.label}`);
+      infoBtn.textContent = "ⓘ";
+      infoBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const wasOpen = infoBtn.getAttribute("aria-expanded") === "true";
+        for (const el of Array.from(parent.querySelectorAll<HTMLElement>("[data-vn-check-info]"))) {
+          el.setAttribute("aria-expanded", "false");
+        }
+        parent.querySelector(".vn-rpg-check-breakdown")?.remove();
+        if (wasOpen) return;
+        infoBtn.setAttribute("aria-expanded", "true");
+        const box = document.createElement("div");
+        box.className = "vn-rpg-check-breakdown";
+        box.dataset.vnCheckFor = choice.id;
+        box.textContent = breakdownText || `${check.stat} DC ${check.dc}${modStr}`;
+        infoBtn.after(box);
+      });
+      button.after(infoBtn);
+    }
   }
 
   resolveChoiceSubmission(choice: VnChoice): string {
-    let payload = choice.value;
-    if (this.rpgMode !== "off" && choice.setsFlags && Object.keys(choice.setsFlags).length > 0) {
-      const flagPairs = Object.entries(choice.setsFlags)
-        .map(([key, val]) => `${key}=${val ? "true" : "false"}`)
-        .join(", ");
-      payload = `${payload}\n[FLAGS: ${flagPairs}]`;
-    }
+    const payload = choice.value;
     if (this.rpgMode === "off" || !choice.check) return payload;
     const { check, sources } = evaluateContextualSkillCheckDetailed(choice.check, this.rpgState?.vitals);
     const outcome = resolveSkillCheck(check);
@@ -480,12 +480,35 @@ export class RpgStageController {
       this.onRollEffect?.(tier === "critical_success" ? "zoom_punch" : "shake_hard");
     }
     this.theatreEl.dataset.rollPhase = "rolling";
+    const canPushEffort = this.rpgMode === "full" && (tier === "failure" || tier === "partial") && Boolean(this.rpgState && this.rpgState.vitals.stamina >= 20);
+    const pushBtnHtml = canPushEffort
+      ? `<button type="button" data-rpg-push-effort style="margin-top:8px;min-height:36px;padding:4px 12px;border-radius:999px;border:1px solid rgba(252,211,77,0.55);background:rgba(252,211,77,0.16);color:inherit;font:inherit;font-size:0.74rem;font-weight:700;cursor:pointer;">Push Effort (-20 STA / +15 Stress → Reroll w/ Adv)</button>`
+      : "";
     this.theatreEl.innerHTML = `
       <div style="font-size:0.72rem;letter-spacing:0.08em;opacity:0.85;display:inline-flex;align-items:center;justify-content:center;">${d20Svg}${esc(check.stat)} SKILL CHECK (DC ${check.dc})</div>
       <div style="font-size:1rem;font-weight:700;">${esc(TIER_LABELS[tier])}</div>
       <div class="vn-rpg-roll-total" style="font-size:0.78rem;opacity:0.88;">${esc(rollDetail)} ${modStr} = <b>${total}</b> vs DC ${check.dc}</div>
       <div class="vn-rpg-breakdown">${esc(breakdown)}</div>
+      ${pushBtnHtml}
     `;
+    const pushBtn = this.theatreEl.querySelector<HTMLButtonElement>("[data-rpg-push-effort]");
+    if (pushBtn && this.rpgState) {
+      pushBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (!this.rpgState || this.rpgState.vitals.stamina < 20) return;
+        this.rpgState = {
+          ...this.rpgState,
+          vitals: {
+            ...this.rpgState.vitals,
+            stamina: Math.max(0, this.rpgState.vitals.stamina - 20),
+            stress: Math.min(100, this.rpgState.vitals.stress + 15),
+          },
+        };
+        this.renderBar();
+        const reroll = resolveSkillCheck({ ...check, rollMode: "advantage" });
+        this.showRollTheatre(reroll, [...sources, { label: "Pushed Effort", delta: 0, advantage: true }]);
+      });
+    }
     this.theatreEl.hidden = false;
     this.settleTimer = setTimeout(() => {
       if (this.theatreEl) this.theatreEl.dataset.rollPhase = "settled";
@@ -524,6 +547,7 @@ export class RpgStageController {
 
   private toggleDrawer(open: boolean): void {
     if (!this.drawerEl) return;
+    const wasOpen = !this.drawerEl.hidden;
     this.drawerEl.hidden = !open;
     if (typeof window !== "undefined") {
       window.removeEventListener("keydown", this.handleDrawerKeyDown, true);
@@ -534,8 +558,8 @@ export class RpgStageController {
         window.addEventListener("keydown", this.handleDrawerKeyDown, true);
       }
       this.drawerEl.querySelector<HTMLElement>("[data-rpg-close]")?.focus?.();
-    } else {
-      this.barEl?.focus?.();
+    } else if (wasOpen && this.barEl && !this.barEl.hidden) {
+      this.barEl.focus?.();
     }
   }
 
@@ -587,8 +611,10 @@ export class RpgStageController {
       } else {
         bodyHtml = state.quests.map((q) => {
           const urgency = computeQuestUrgency(q);
+          const remaining = typeof q.deadlineTurns === "number" ? Math.max(0, q.deadlineTurns - q.turnsElapsed) : null;
+          const countdown = remaining !== null && q.status === "active" ? ` · ${remaining} turn${remaining === 1 ? "" : "s"} left` : "";
           const badge = urgency !== "none" ? ` · <span style="text-transform:uppercase;font-weight:700;">${esc(urgency.replace("_", " "))}</span>` : "";
-          return `<div class="vn-rpg-card"><b>${esc(q.title)}</b> <small>[${esc(q.status.toUpperCase())}${badge}]</small><div style="margin-top:4px;opacity:0.9;">${esc(q.objective)}</div></div>`;
+          return `<div class="vn-rpg-card"><b>${esc(q.title)}</b> <small>[${esc(q.status.toUpperCase())}${esc(countdown)}${badge}]</small><div style="margin-top:4px;opacity:0.9;">${esc(q.objective)}</div></div>`;
         }).join("");
       }
     } else {
@@ -599,14 +625,15 @@ export class RpgStageController {
       } else {
         const positions = new Map<string, { x: number; y: number }>();
         const cx = 260;
-        const cy = 110;
-        const rx = Math.min(200, Math.max(70, nodes.length * 28));
-        const ry = 72;
+        const cy = 120;
+        const rx = Math.min(220, Math.max(85, nodes.length * 30));
+        const ry = Math.min(96, Math.max(70, nodes.length * 8));
         nodes.forEach((node, idx) => {
           const angle = nodes.length === 1 ? 0 : (idx / nodes.length) * Math.PI * 2 - Math.PI / 2;
+          const radialOffset = nodes.length > 8 && idx % 2 === 1 ? 0.72 : 1;
           positions.set(node.id, {
-            x: nodes.length === 1 ? cx : Math.round(cx + Math.cos(angle) * rx),
-            y: nodes.length === 1 ? cy : Math.round(cy + Math.sin(angle) * ry),
+            x: nodes.length === 1 ? cx : Math.round(cx + Math.cos(angle) * rx * radialOffset),
+            y: nodes.length === 1 ? cy : Math.round(cy + Math.sin(angle) * ry * radialOffset),
           });
         });
         const svgEdges = edges.map((edge) => {
@@ -633,13 +660,13 @@ export class RpgStageController {
       <div class="vn-rpg-sheet" role="dialog" aria-label="RPG Campaign Sheet">
         <div class="vn-rpg-sheet-head">
           <div class="vn-rpg-tabs" role="tablist">
-            <button type="button" class="vn-rpg-tab" data-rpg-tab="vitals" aria-selected="${this.activeTab === "vitals"}">⚔️ Vitals &amp; Party</button>
-            <button type="button" class="vn-rpg-tab" data-rpg-tab="quests" aria-selected="${this.activeTab === "quests"}">📜 Quests (${state.quests.length})</button>
-            <button type="button" class="vn-rpg-tab" data-rpg-tab="atlas" aria-selected="${this.activeTab === "atlas"}">🗺️ Node Atlas (${state.atlas.nodes.length})</button>
+            <button type="button" role="tab" class="vn-rpg-tab" data-rpg-tab="vitals" aria-selected="${this.activeTab === "vitals"}">⚔️ Vitals &amp; Party</button>
+            <button type="button" role="tab" class="vn-rpg-tab" data-rpg-tab="quests" aria-selected="${this.activeTab === "quests"}">📜 Quests (${state.quests.length})</button>
+            <button type="button" role="tab" class="vn-rpg-tab" data-rpg-tab="atlas" aria-selected="${this.activeTab === "atlas"}">🗺️ Node Atlas (${state.atlas.nodes.length})</button>
           </div>
           <button type="button" class="vn-rpg-tab" data-rpg-close aria-label="Close RPG Sheet">✕</button>
         </div>
-        <div class="vn-rpg-sheet-body">${bodyHtml}</div>
+        <div class="vn-rpg-sheet-body" role="tabpanel">${bodyHtml}</div>
       </div>
     `;
     this.drawerEl.querySelectorAll<HTMLButtonElement>("[data-rpg-tab]").forEach((btn) => {

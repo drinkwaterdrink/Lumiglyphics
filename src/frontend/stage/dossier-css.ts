@@ -87,12 +87,6 @@ export const DOSSIER_CSS = `
 .world-lens.world-lens-preview{display:flex;flex-direction:column;align-items:stretch;gap:8px;cursor:default}
 .world-lens-preview-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .world-threads-card{display:flex;flex-direction:column;gap:8px;margin-top:10px;padding:10px 12px;border-radius:10px;background:rgba(15,23,42,.55);border:1px solid rgba(148,163,184,.22)}
-[data-world-clocks]{display:block;min-width:0;overflow-wrap:anywhere}
-[data-world-clocks] summary{min-height:44px;align-content:center;cursor:pointer;font-weight:650}
-[data-world-clocks] p{margin-block:6px}
-[data-world-clocks] [data-world-clock-status]:empty{display:none}
-[data-world-clocks] [data-clock-id]{border-block-start:1px solid var(--vn-shell-border,#456);padding-block:4px}
-[data-world-clocks] form{display:grid;gap:8px;margin-block:12px}
 [data-world-clocks] label{display:grid;gap:4px;min-width:0}
 [data-world-clocks] [hidden]{display:none}
 [data-world-clocks] input,[data-world-clocks] select,[data-world-clocks] textarea,[data-world-clocks] button{min-height:44px;min-width:0;max-width:100%;font:inherit}

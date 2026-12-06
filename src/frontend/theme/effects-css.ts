@@ -1438,6 +1438,9 @@ export const VN_EFFECTS_CSS = `
     animation: none !important;
   }
 
+  [data-vn-ambient] .vn-pt {
+    top: var(--y, 50%) !important;
+  }
   [data-vn-ambient] *,
   [data-vn-ambient] *::before,
   [data-vn-ambient] *::after,
@@ -1558,6 +1561,8 @@ export const VN_EFFECTS_CSS = `
 }
 .vn-pt.vn-shooting-star {
   position: absolute;
+  top: var(--y, 18%);
+  left: var(--x, 12%);
   width: var(--sz);
   height: 24px;
   background-image: ${SHAPE_SHOOTING_STAR};
@@ -1691,6 +1696,7 @@ export const VN_EFFECTS_CSS = `
 }
 .vn-pt.vn-snowstorm-shard {
   position: absolute;
+  top: var(--y, 0%);
   width: var(--sz);
   height: 2.5px;
   background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, #ffffff 50%, rgba(200, 230, 255, 0.8) 100%);
@@ -2179,13 +2185,12 @@ export const VN_EFFECTS_CSS = `
   left: 50%;
   top: 48%;
   width: var(--sz, 20px);
-  height: calc(var(--sz, 20px) * 0.65);
-  border-radius: 75% 25% 75% 25%;
-  background: linear-gradient(135deg, #ffe4ec 0%, #f9a8d4 65%, #f472b6 100%);
+  height: calc(var(--sz, 20px) * 1.15);
+  background: ${SHAPE_PETAL_A} center / contain no-repeat;
   animation: vn-petal-burst-fly 820ms cubic-bezier(0.16, 1, 0.3, 1) var(--dl, 0ms) both;
 }
-.vn-petal-burst--b { background: linear-gradient(135deg, #fff1f5 0%, #fbcfe8 70%, #f9a8d4 100%); }
-.vn-petal-burst--c { background: linear-gradient(135deg, #fde68a 0%, #fda4af 70%, #fb7185 100%); }
+.vn-petal-burst--b { background-image: ${SHAPE_PETAL_B}; }
+.vn-petal-burst--c { background-image: ${SHAPE_PETAL_C}; }
 
 @keyframes vn-iris-vignette-pulse {
   0% { opacity: 0; transform: scale(1.18); }
@@ -2218,6 +2223,24 @@ export const VN_EFFECTS_CSS = `
   border: 2px solid rgba(255, 255, 255, 0.65);
   box-shadow: 0 0 24px rgba(186, 230, 253, 0.45);
   animation: vn-iris-ring-pulse 720ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+[data-vn-root]:not([data-vn-effect-intensity="off"]) [data-vn-scene-image] {
+  transform: translate3d(var(--vn-px, 0px), var(--vn-py, 0px), 0) scale(1.02);
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-vn-scene-image] {
+    transform: none !important;
+    transition: none !important;
+  }
+}
+[data-vn-ambient][data-vn-indoor="true"].vn-ambient-rain::after,
+[data-vn-ambient][data-vn-indoor="true"].vn-ambient-heavy_rain::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 20% 20%, rgba(200, 230, 255, 0.08), transparent 45%), radial-gradient(circle at 80% 75%, rgba(186, 230, 253, 0.07), transparent 42%);
 }
 
 `;

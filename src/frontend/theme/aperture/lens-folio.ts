@@ -532,10 +532,10 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   left: 0 !important;
   pointer-events: none !important;
   z-index: 0 !important;
-  border-radius: 5px !important;
-  background: color-mix(in srgb, var(--aperture-accent, #c4b5fd) 17%, transparent) !important;
-  border-bottom: 1.5px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) 72%, transparent) !important;
-  box-shadow: 0 1px 10px color-mix(in srgb, var(--aperture-accent, #c4b5fd) 22%, transparent) !important;
+  border-radius: var(--vn-tts-glow-radius, var(--vn-control-radius, 5px)) !important;
+  background: var(--vn-tts-glow-bg, color-mix(in srgb, var(--aperture-accent, #c4b5fd) 18%, transparent)) !important;
+  border-bottom: var(--vn-tts-glow-border, 1.5px solid color-mix(in srgb, var(--aperture-accent, #c4b5fd) 74%, transparent)) !important;
+  box-shadow: var(--vn-tts-glow-shadow, 0 1px 12px color-mix(in srgb, var(--aperture-accent, #c4b5fd) 26%, transparent)) !important;
   transition: transform 72ms cubic-bezier(0.22, 1, 0.36, 1), width 72ms ease, height 72ms ease, opacity 120ms ease !important;
 }
 

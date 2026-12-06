@@ -6,7 +6,7 @@ import {castAllocationCandidates} from './cast-allocation.js';
 import { loadImagePromptProfile, loadImagePromptProfileV2, prepareCapabilityOutput } from "./image-prompt-profile.js";
 import { resolveImageOutputPlan, selectSmartFramingRatio } from './image-output-plan.js';
 import { resolveShotSpec } from './shot-director.js';
-import { resolveReferencePlan, type ReferencePlan } from './reference-plan.js';
+import { resolveReferencePlan, resolveReferencePlanBudgeted, type ReferencePlan } from './reference-plan.js';
 import { resolveStyleDNA, type StyleDNA } from '../../shared/style-dna.js';
 import { filterEmptySceneSuffix } from './prompt-serializers/helpers.js';
 import type { ImageShotSpec } from '../../shared/image-shot-spec.js';
@@ -316,7 +316,7 @@ function compilePromptEntry(
 }
 
 export function cueUsesCharacterReference(cue: VisualCue): boolean {
-  return !cue.imageTemplate || cue.imageTemplate.subjectMode === "one" && cue.imageTemplate.referencePolicy === "character";
+  return !cue.imageTemplate || ((cue.imageTemplate.subjectMode === "one" || cue.imageTemplate.subjectMode === "ensemble") && cue.imageTemplate.referencePolicy === "character");
 }
 
 function withoutImageReferences(parameters: Record<string, unknown>): Record<string, unknown> {
@@ -1421,7 +1421,8 @@ export async function generateAssets(
   const profile = await resolveImageProfile(spindle, config, userId);
   const provider = profile.provider;
   if (provider === "novelai") config = { ...config, imageModel: config.imageModel || profile.model || "nai-diffusion-4-5-full" };
-  const anchorable = plan.visualCues.some(cueUsesCharacterReference) && referenceAnchoringEnabled(config) && provider !== null && REFERENCE_PROVIDERS.has(provider);
+  const profileV2ForAnchor = resolveImagePromptProfileV2(provider, config.imageModel || profile.model);
+  const anchorable = plan.visualCues.some(cueUsesCharacterReference) && referenceAnchoringEnabled(config) && provider !== null && (REFERENCE_PROVIDERS.has(provider) || Boolean(profileV2ForAnchor?.features.references));
   const cardSource = anchorable && config.referenceSource === "card";
 
   const [initialPortraits, characterAppearance, characterDNALibrary, storyDNASet] = await Promise.all([
@@ -1774,8 +1775,9 @@ export async function generateAssets(
           if (activeDnaForRefs) {
             await hydrateDnaReferenceImages(spindle, plan.key.chatId, userId, activeDnaForRefs, cue, signal);
           }
-          const v1RefPlan = provider && REFERENCE_PROVIDERS.has(provider) && (portrait || activeDnaForRefs)
-            ? resolveReferencePlan({
+          const canUseV1Refs = provider && (REFERENCE_PROVIDERS.has(provider) || Boolean(profileV2ForAnchor?.features.references));
+          const v1RefPlan = canUseV1Refs && (portrait || activeDnaForRefs)
+            ? await resolveReferencePlanBudgeted({
                 brief: initialCompiled?.brief,
                 cue,
                 portraits: activePortraits,
@@ -1972,44 +1974,50 @@ export async function generateAssets(
                 imageTemplateReason: options?.correctedCue ? "Manual subject correction" : "Manual template selection",
                 presentationRuleTrace: undefined,
               };
-              const nextCompiled = compileTemplateCue(config, relightScene, nextCue, characterAppearance, characterDNALibrary, storyDNASet);
-              const usesReference = referenceAnchoringEnabled(config) && cueUsesCharacterReference(nextCue) && provider !== null && REFERENCE_PROVIDERS.has(provider);
+              const nextCompiled = compileTemplateCue(latestConfig, relightScene, nextCue, characterAppearance, characterDNALibrary, storyDNASet);
+              const effectiveConnectionId = options?.connectionId !== undefined ? (options.connectionId.trim() || undefined) : selected?.id;
+              const effectiveSelected = effectiveConnectionId && typeof spindle.imageGen?.getConnection === 'function'
+                ? await spindle.imageGen.getConnection(effectiveConnectionId, userId)
+                : selected;
+              const effectiveProvider = effectiveSelected?.provider?.trim().toLowerCase() ?? selected?.provider ?? provider;
+              const effectiveCharacterName = options?.correctedCue ? (nextCue.character ?? "") : characterName;
+              const effectiveCharacterKey = options?.correctedCue ? characterAppearanceKey(effectiveCharacterName) : characterKey;
+              const effectiveIdentityFingerprint = options?.correctedCue
+                ? portraitIdentityFingerprint(effectiveCharacterName, effectiveCharacterName, latestConfig, effectiveProvider)
+                : identityFingerprint;
+              const rebuildProfileV2 = resolveImagePromptProfileV2(effectiveProvider, options?.model || latestConfig.imageModel || effectiveSelected?.model);
+              const usesReference = referenceAnchoringEnabled(latestConfig) && cueUsesCharacterReference(nextCue) && effectiveProvider !== null && (REFERENCE_PROVIDERS.has(effectiveProvider) || Boolean(rebuildProfileV2?.features.references));
               let nextPortrait: StoredPortrait | undefined;
               if (usesReference) {
                 const refreshed = await loadPortraits(spindle, plan.key.chatId, userId).catch(() => ({} as Record<string, StoredPortrait>));
                 Object.assign(portraits, refreshed);
-                if (config.referenceSource === "card") {
-                  nextPortrait = cardPortraitFor(portraits, characterKey);
+                if (latestConfig.referenceSource === "card") {
+                  nextPortrait = cardPortraitFor(portraits, effectiveCharacterKey);
                   if (!nextPortrait) {
                     const context = cardContext ?? await loadCardReferenceContext(spindle, { ...plan, visualCues: [nextCue] }, userId, cacheOptions).catch(() => null);
-                    const resolution = context?.resolutions.get(characterKey);
-                    if (resolution) nextPortrait = (await acquireCardPortrait(characterName, characterKey, resolution)) ?? undefined;
+                    const resolution = context?.resolutions.get(effectiveCharacterKey);
+                    if (resolution) nextPortrait = (await acquireCardPortrait(effectiveCharacterName, effectiveCharacterKey, resolution)) ?? undefined;
                   }
                 }
-                nextPortrait ??= compatiblePortrait(portraits[characterKey], identityFingerprint);
+                nextPortrait ??= compatiblePortrait(portraits[effectiveCharacterKey], effectiveIdentityFingerprint);
               }
               if (signal.aborted || jobSignal.aborted) throw abortError(jobSignal);
               portrait = nextPortrait;
-              wantsCapture = usesReference && Boolean(characterKey) && Boolean(identityFingerprint) && !nextPortrait;
-              const nextPortraitsForCue = compatiblePortraitsFor(characterKey, nextPortrait);
-              const nextDnaForRefs = !referenceAnchoringEnabled(config) || !cueUsesCharacterReference(nextCue) || wantsCapture
+              wantsCapture = usesReference && Boolean(effectiveCharacterKey) && Boolean(effectiveIdentityFingerprint) && !nextPortrait;
+              const nextPortraitsForCue = compatiblePortraitsFor(effectiveCharacterKey, nextPortrait);
+              const nextDnaForRefs = !referenceAnchoringEnabled(latestConfig) || !cueUsesCharacterReference(nextCue) || wantsCapture
                 ? undefined
                 : characterDNALibrary;
               if (nextDnaForRefs) {
                 await hydrateDnaReferenceImages(spindle, plan.key.chatId, userId, nextDnaForRefs, nextCue, signal);
               }
               const updated = applyImageEdits({...frozen,prompt:nextCompiled.prompt,negativePrompt:nextCompiled.negativePrompt,ensembleCast:nextCompiled.brief.ensembleCast}, {});
-              const effectiveConnectionId = options?.connectionId !== undefined ? (options.connectionId.trim() || undefined) : selected?.id;
-              const effectiveSelected = effectiveConnectionId && typeof spindle.imageGen?.getConnection === 'function'
-                ? await spindle.imageGen.getConnection(effectiveConnectionId, userId)
-                : selected;
-              const effectiveProvider = effectiveSelected?.provider?.trim().toLowerCase() ?? selected?.provider ?? provider;
-              const effectiveModel = options?.model !== undefined ? (options.model.trim() || undefined) : (updated.model || config.imageModel || effectiveSelected?.model);
+              const effectiveModel = options?.model !== undefined ? (options.model.trim() || undefined) : (updated.model || latestConfig.imageModel || effectiveSelected?.model);
               const nextNai = effectiveProvider === "novelai"
                 ? compileNovelAiRequest({ ...latestConfig, imageModel: effectiveModel ?? "" }, relightScene, nextCue, characterAppearance, characterDNALibrary, storyDNASet)
                 : null;
               const nextRefPlan = effectiveProvider && (nextPortrait || nextDnaForRefs)
-                ? resolveReferencePlan({ brief: nextCompiled.brief, cue: nextCue, portraits: nextPortraitsForCue, characterDNALibrary: nextDnaForRefs })
+                ? await resolveReferencePlanBudgeted({ brief: nextCompiled.brief, cue: nextCue, portraits: nextPortraitsForCue, characterDNALibrary: nextDnaForRefs })
                 : undefined;
               const nextMultiRef = effectiveProvider
                 ? multiReferenceParametersFor(effectiveProvider, nextRefPlan, latestConfig, nextPortrait)
@@ -2131,7 +2139,7 @@ export async function generateAssets(
           const activeProvider = activeSelected?.provider?.trim().toLowerCase() ?? selected?.provider ?? provider;
           assertModelOutputParameters(activeProvider, approved.model, approved.parameters ?? {});
           if(approved.promptProfile?.output)assertCapabilityOutput(approved.promptProfile.output,approved.parameters??{});
-          const {promptProfile:_promptProfile,ensembleCast,...providerRequest}=approved;
+          const {promptProfile:_promptProfile,promptProfileV2:_promptProfileV2,outputPlan:_outputPlan,shotSpec:_shotSpec,styleSnapshot:_styleSnapshot,ensembleCast,...providerRequest}=approved;
           if (approved.promptProfile?.negativeMode === 'positive-only' || approved.promptProfileV2?.negativePolicy === 'positive-only' || sanitizeImagePayloadParameters({}, activeProvider, approved.model) && approved.model && /ideogram|flux-3.*klein|recraft|banana/i.test(approved.model)) {
             delete providerRequest.negativePrompt;
           }

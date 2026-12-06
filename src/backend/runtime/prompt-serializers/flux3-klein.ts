@@ -327,7 +327,7 @@ export function serializeFlux3Klein(input: SerializerInput): SerializerResult {
 
   // 6. Dialogue Safe Area & Multi-Reference Directives (P2)
   const constraints: string[] = [];
-  const safeAreaText = formatDialogueSafeArea(shotSpec);
+  const safeAreaText = formatDialogueSafeArea(shotSpec, brief.subjectMode);
   if (safeAreaText) {
     constraints.push(safeAreaText);
   }

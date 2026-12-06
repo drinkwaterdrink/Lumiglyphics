@@ -266,12 +266,12 @@
     ]
   },
   "anima/solo": {
-    "prompt": "watercolor illustration, muted green and brass, 1person, solo, silver hair, violet eyes, green coat, reading an open book beside the window, cowboy shot, Rainy library with brass lamps and red curtains, warm lamplight against cool rain, [Layout: Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter.; Use reference image 1 specifically for Mira's facial identity and hair; follow the scene prompt for current pose, outfit, and setting.]",
+    "prompt": "watercolor illustration, muted green and brass, 1person, solo, silver hair, violet eyes, green coat, reading an open book beside the window, cowboy shot, Rainy library with brass lamps and red curtains, warm lamplight against cool rain, layout: Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter., Use reference image 1 specifically for Mira's facial identity and hair; follow the scene prompt for current pose, outfit, and setting.",
     "negativePrompt": "worst quality, low quality, deformed anatomy, bad hands, missing limbs",
     "warnings": []
   },
   "anima/ensemble": {
-    "prompt": "watercolor illustration, muted green and brass, 2characters, multiple people, [Mira: silver hair, violet eyes, green coat], [Jo: black curls, amber eyes, blue jacket], reading an open book beside the window, medium shot, from side, Rainy library with brass lamps and red curtains, warm lamplight against cool rain, [Layout: Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter.]",
+    "prompt": "watercolor illustration, muted green and brass, 2characters, multiple people, [Mira: silver hair, violet eyes, green coat], [Jo: black curls, amber eyes, blue jacket], reading an open book beside the window, medium shot, from side, Rainy library with brass lamps and red curtains, warm lamplight against cool rain, layout: Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter.",
     "negativePrompt": "worst quality, low quality, deformed anatomy, bad hands, missing limbs",
     "warnings": []
   },
@@ -281,19 +281,19 @@
     "warnings": []
   },
   "anima/long": {
-    "prompt": "watercolor illustration, muted green and brass, 1person, solo, silver hair, violet eyes, green coat, reading an open book beside the window, upper body, from side, Rainy library, brass lamps, red curtains., warm lamplight against cool rain, [Layout: Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter.]",
+    "prompt": "watercolor illustration, muted green and brass, 1person, solo, silver hair, violet eyes, green coat, reading an open book beside the window, upper body, from side, Rainy library, brass lamps, red curtains., warm lamplight against cool rain, layout: Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter.",
     "negativePrompt": "worst quality, low quality, deformed anatomy, bad hands, missing limbs",
     "warnings": [
-      "Prompt fitted by condensing oversized environment or secondary details while preserving style and lighting (409/1710 chars)."
+      "Prompt fitted by condensing oversized environment or secondary details while preserving style and lighting (407/1710 chars)."
     ]
   },
   "novelai/solo": {
-    "prompt": "watercolor illustration, muted green and brass, 1person, solo, silver hair, violet eyes, green coat, reading an open book beside the window, cowboy shot, Rainy library with brass lamps and red curtains, warm lamplight against cool rain, [Layout: Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter.; Use reference image 1 specifically for Mira's facial identity and hair; follow the scene prompt for current pose, outfit, and setting.]",
+    "prompt": "watercolor illustration, muted green and brass, 1person, solo, silver hair, violet eyes, green coat, reading an open book beside the window, cowboy shot, Rainy library with brass lamps and red curtains, warm lamplight against cool rain, layout: Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter., Use reference image 1 specifically for Mira's facial identity and hair; follow the scene prompt for current pose, outfit, and setting.",
     "negativePrompt": "worst quality, low quality, deformed anatomy, bad hands, missing limbs",
     "warnings": []
   },
   "novelai/ensemble": {
-    "prompt": "watercolor illustration, muted green and brass, 2characters, multiple people, [Mira: silver hair, violet eyes, green coat], [Jo: black curls, amber eyes, blue jacket], reading an open book beside the window, medium shot, from side, Rainy library with brass lamps and red curtains, warm lamplight against cool rain, [Layout: Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter.]",
+    "prompt": "watercolor illustration, muted green and brass, 2characters, multiple people, [Mira: silver hair, violet eyes, green coat], [Jo: black curls, amber eyes, blue jacket], reading an open book beside the window, medium shot, from side, Rainy library with brass lamps and red curtains, warm lamplight against cool rain, layout: Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter.",
     "negativePrompt": "worst quality, low quality, deformed anatomy, bad hands, missing limbs",
     "warnings": []
   },
@@ -303,10 +303,10 @@
     "warnings": []
   },
   "novelai/long": {
-    "prompt": "watercolor illustration, muted green and brass, 1person, solo, silver hair, violet eyes, green coat, reading an open book beside the window, upper body, from side, Rainy library, brass lamps, red curtains., warm lamplight against cool rain, [Layout: Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter.]",
+    "prompt": "watercolor illustration, muted green and brass, 1person, solo, silver hair, violet eyes, green coat, reading an open book beside the window, upper body, from side, Rainy library, brass lamps, red curtains., warm lamplight against cool rain, layout: Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter.",
     "negativePrompt": "worst quality, low quality, deformed anatomy, bad hands, missing limbs",
     "warnings": [
-      "Prompt fitted by condensing oversized environment or secondary details while preserving style and lighting (409/1710 chars)."
+      "Prompt fitted by condensing oversized environment or secondary details while preserving style and lighting (407/1710 chars)."
     ]
   },
   "generic-prose/solo": {

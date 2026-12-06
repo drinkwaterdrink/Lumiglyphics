@@ -317,7 +317,7 @@ describe("Wave 3 RpgStageController DOM & Breakdown UI", () => {
       check: { stat: "CHA", dc: 14, modifier: 1, rollMode: "normal" },
     });
     expect(submission).toContain("[SKILL CHECK:");
-    expect(submission).toContain("[FLAGS: backup_asked=true]");
+    expect(submission).not.toContain("[FLAGS:");
 
     const theatre = (stageEl as unknown as FakeNode).querySelector("[data-vn-rpg-theatre]")!;
     expect(theatre.hidden).toBe(false);

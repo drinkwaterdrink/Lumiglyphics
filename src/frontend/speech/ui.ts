@@ -161,9 +161,10 @@ button:disabled { opacity: 0.42; cursor: default; }
   overflow-wrap: anywhere;
 }
 [data-status]:empty { display: none; }
-[data-status][data-tone="error"] { color: var(--lumiverse-danger, #ff9aa8); }
+[data-status][data-tone="error"] { color: var(--vn-shell-danger-ink, #ff9aa8); }
 .tts-speed-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -311,7 +312,7 @@ export class SpeechDock {
     speedLabel.className = "tts-speed-label";
     speedLabel.textContent = "Speed";
     speedRow.appendChild(speedLabel);
-    const speedRates = [0.85, 1, 1.15, 1.3];
+    const speedRates = [0.85, 1, 1.15, 1.3, 1.5, 1.75, 2];
     const speedButtons: HTMLButtonElement[] = [];
     for (const rate of speedRates) {
       const btn = document.createElement("button");

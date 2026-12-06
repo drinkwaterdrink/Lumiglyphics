@@ -158,8 +158,10 @@ export async function handleCharacterDnaRequest(spindle:SpindleAPI,request:DnaRe
               const needsSwipe = current.autoDiscovered && !swipes.includes(u.tag);
               if (needsSwipe) return true;
               if (!current.locked) {
-                const existingRel = (current.relationships ?? []).find(r => r.targetName.toLowerCase() === u.item.character.name.toLowerCase() || (u.item.character.aliases ?? []).some(a => r.targetName.toLowerCase() === a.toLowerCase()));
-                if (!existingRel && (u.item.character.name || u.item.character.attire)) return true;
+                const targetName = 'Protagonist / User';
+                const existingRel = (current.relationships ?? []).find(r => r.targetName.toLowerCase() === targetName.toLowerCase());
+                if (!existingRel && u.item.character.name) return true;
+                if (u.item.character.attire && u.item.character.attire !== current.activeOutfit) return true;
               }
               return false;
             });
@@ -179,6 +181,9 @@ export async function handleCharacterDnaRequest(spindle:SpindleAPI,request:DnaRe
                   }
                   if (!current.locked) {
                     upsertTrackerRelationship(current, u.item);
+                    if (u.item.character.attire && u.item.character.attire !== current.activeOutfit) {
+                      current.activeOutfit = u.item.character.attire;
+                    }
                   }
                 }
               });
@@ -255,6 +260,16 @@ export async function handleCharacterDnaRequest(spindle:SpindleAPI,request:DnaRe
     }
     if(other.seenInSwipes?.length){
      next.seenInSwipes=[...new Set([...(next.seenInSwipes??[]),...other.seenInSwipes])].slice(-60);
+    }
+    if(other.transientConditions?.length){
+     next.transientConditions=[...new Set([...(next.transientConditions??[]),...other.transientConditions])].slice(-20);
+    }
+    if(other.mindLedger){
+     next.mindLedger={
+      knownFacts:[...new Set([...(next.mindLedger?.knownFacts??[]),...(other.mindLedger.knownFacts??[])])],
+      falseBeliefs:[...new Set([...(next.mindLedger?.falseBeliefs??[]),...(other.mindLedger.falseBeliefs??[])])],
+      secrets:[...new Set([...(next.mindLedger?.secrets??[]),...(other.mindLedger.secrets??[])])],
+     };
     }
     next.lastUpdated=Math.max(Date.now(),(target.lastUpdated??0)+1);
     l.characters[target.id]=next;l.deleted??={};l.deleted[other.id]=other;delete l.characters[other.id];

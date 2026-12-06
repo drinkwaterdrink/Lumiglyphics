@@ -75,8 +75,9 @@ describe("Council Wave 5: RPG HUD, GameBridge, World Lens & Character Folio", ()
       check: { stat: "STR", rollMode: "normal", dc: 14, modifier: 1 },
     });
 
-    const infoA = btnA.querySelector("[data-vn-check-info]")!;
-    const infoB = btnB.querySelector("[data-vn-check-info]")!;
+    const infoBtns = list.querySelectorAll("[data-vn-check-info]");
+    const infoA = infoBtns[0]!;
+    const infoB = infoBtns[1]!;
     infoA.click();
     expect(infoA.getAttribute("aria-expanded")).toBe("true");
     let breakdown = list.querySelector(".vn-rpg-check-breakdown")!;

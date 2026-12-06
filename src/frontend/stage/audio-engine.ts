@@ -375,6 +375,7 @@ export class AudioEngine {
       sfx.removeEventListener("error", cleanup);
     }
     this.activeSfx.clear();
+    this.ambientSynth.setUserTrackActive(false);
     this.ambientSynth.stop();
   }
 

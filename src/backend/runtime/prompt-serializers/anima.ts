@@ -64,8 +64,8 @@ export function serializeAnima(input: SerializerInput): SerializerResult {
   } else {
     const main = subjects[0];
     const cat = cue?.subjectCategory;
-    const isFemale = cat === 'female' || /\b(woman|girl|female)\b/i.test(brief.subjects);
-    const isMale = cat === 'male' || /\b(man|boy|male)\b/i.test(brief.subjects);
+    const isMale = cat === 'male' || (cat !== 'female' && /\b(man|boy|male)\b/i.test(brief.subjects));
+    const isFemale = !isMale && (cat === 'female' || /\b(woman|girl|female)\b/i.test(brief.subjects));
     const countTag = isFemale ? '1girl' : isMale ? '1boy' : '1person';
     appearanceTags.push(countTag, 'solo');
     if (main?.appearance) {
@@ -167,7 +167,7 @@ export function serializeAnima(input: SerializerInput): SerializerResult {
 
   // 8. Minimal prose caption ONLY for spatial relations, dialogue safe-area, or references (P1/P2)
   const spatialText = formatSpatialPlacements(shotSpec);
-  const safeAreaText = formatDialogueSafeArea(shotSpec);
+  const safeAreaText = formatDialogueSafeArea(shotSpec, brief.subjectMode);
   const refDirectives = formatReferenceDirectives(input.referencePlan);
   const proseParts = [spatialText, safeAreaText, ...refDirectives].filter(Boolean);
   if (proseParts.length > 0) {
@@ -176,7 +176,7 @@ export function serializeAnima(input: SerializerInput): SerializerResult {
       priority: 1,
       required: false,
       compressible: true,
-      text: `[Layout: ${proseParts.join('; ')}]`
+      text: `layout: ${proseParts.join(', ')}`
     });
   }
 

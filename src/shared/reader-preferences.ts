@@ -41,6 +41,7 @@ export const TYPEWRITER_AUDIO_MODES = [
   "harp",
   "terminal",
   "soft_chime",
+  "adaptive",
 ] as const;
 
 export type TypewriterAudioMode = (typeof TYPEWRITER_AUDIO_MODES)[number];

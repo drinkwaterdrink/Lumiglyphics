@@ -1,12 +1,10 @@
 import { READER_SHELL_CSS } from "./reader-shell-css.js";
-import { ATELIER_SHELL_CSS } from "./atelier.js";
 import { APERTURE_OUTER_CSS } from "./aperture-theme.js";
 /**
  * The exit control lives in this outer shadow root. User theme CSS is installed
  * in a nested shadow root and cannot select or hide the exit control.
  */
 const LEGACY_OUTER_CSS = `
-${ATELIER_SHELL_CSS}
 :host {
   /* Lumiverse scales its UI with body > * { zoom: var(--lumiverse-ui-scale) }.
      Plain viewport units are measured before that zoom, so a 90% UI scale would

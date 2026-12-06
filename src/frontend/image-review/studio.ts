@@ -1,4 +1,3 @@
-import { compileModelPrompt } from '../../backend/runtime/model-prompt-compiler.js';
 import {ImageActivityPanel} from './image-activity.js';
 import {ReaderPictureReview} from './reader-picture-review.js';
 import {BatchReviewSheet} from './batch-review-sheet.js';
@@ -143,7 +142,7 @@ export class ImageStudio {
   private rebuilding = new Set<string>();
   private rerolling = new Set<string>();
   private cursor = 0;
-  private readonly activity=new ImageActivityPanel(record=>{if(!this.turn)return;this.send({type:'vn_image_review',chatId:this.turn.chatId,messageId:this.turn.messageId,sourceFingerprint:this.turn.sourceFingerprint,requestId:record.requestId,action:'generate'});});
+  private readonly activity=new ImageActivityPanel(record=>{if(!this.turn)return;this.submitted.add(record.requestId);this.send({type:'vn_image_review',chatId:this.turn.chatId,messageId:this.turn.messageId,sourceFingerprint:this.turn.sourceFingerprint,swipeId:this.turn.swipeId,requestId:record.requestId,...(record.jobId?{jobId:record.jobId}:{}),action:'generate'});});
   private recoveryJob = "";
   private replanning = false;
   private recovering: "stop"|"retry"|null=null;
@@ -359,13 +358,12 @@ export class ImageStudio {
       const model = conn?.model || undefined;
       const profileName = conn?.name || connectionId || 'selected profile';
 
-      const singleBtn = this.el<HTMLButtonElement>('[data-regenerate-model-single]');
-      singleBtn.disabled = true;
-      singleBtn.textContent = 'Regenerating...';
-      this.showModelStatus(`Starting generation with ${profileName}...`, 'working');
-
       const record = this.record();
       if (record?.state === 'review') {
+        const singleBtn = this.el<HTMLButtonElement>('[data-regenerate-model-single]');
+        singleBtn.disabled = true;
+        singleBtn.textContent = 'Regenerating...';
+        this.showModelStatus(`Starting generation with ${profileName}...`, 'working');
         const templateId = record.imagePromptMetadata?.template.id ?? this.el<HTMLSelectElement>('[data-template]').value ?? this.defaultTemplate;
         this.rebuilding.add(record.requestId);
         this.render();
@@ -384,6 +382,10 @@ export class ImageStudio {
       }
 
       if (!this.turn || !this.selectedJob || this.preparing.has(this.selectedJob)) return;
+      const singleBtn = this.el<HTMLButtonElement>('[data-regenerate-model-single]');
+      singleBtn.disabled = true;
+      singleBtn.textContent = 'Regenerating...';
+      this.showModelStatus(`Starting generation with ${profileName}...`, 'working');
       const templateId = record?.imagePromptMetadata?.template.id ?? this.el<HTMLSelectElement>('[data-template]').value ?? this.defaultTemplate;
       this.beginPreparation(this.selectedJob);
       this.render();
@@ -431,22 +433,36 @@ export class ImageStudio {
 
       const assets = this.turn.assets.filter(a => a.source !== 'cache');
       if (assets.length === 0) return;
-      for (const asset of assets) {
-        const rec = this.turn.imageRequests?.filter(r => r.jobId === asset.jobId).at(-1);
+      this.pendingBatchRegens = assets.slice(1).map((asset) => {
+        const rec = this.turn!.imageRequests?.filter(r => r.jobId === asset.jobId).at(-1);
         const templateId = rec?.imagePromptMetadata?.template.id ?? this.defaultTemplate;
-        this.beginPreparation(asset.jobId);
-        this.send({
-          type: 'vn_prepare_image',
-          chatId: this.turn.chatId,
-          messageId: this.turn.messageId,
-          sourceFingerprint: this.turn.sourceFingerprint,
+        return {
+          type: 'vn_prepare_image' as const,
+          chatId: this.turn!.chatId,
+          messageId: this.turn!.messageId,
+          sourceFingerprint: this.turn!.sourceFingerprint,
           jobId: asset.jobId,
           ...(templateId ? { templateId } : {}),
           model,
           connectionId,
-          quickGenerate: true
-        });
-      }
+          quickGenerate: true,
+        };
+      });
+      const first = assets[0]!;
+      const firstRec = this.turn.imageRequests?.filter(r => r.jobId === first.jobId).at(-1);
+      const firstTemplateId = firstRec?.imagePromptMetadata?.template.id ?? this.defaultTemplate;
+      this.beginPreparation(first.jobId);
+      this.send({
+        type: 'vn_prepare_image',
+        chatId: this.turn.chatId,
+        messageId: this.turn.messageId,
+        sourceFingerprint: this.turn.sourceFingerprint,
+        jobId: first.jobId,
+        ...(firstTemplateId ? { templateId: firstTemplateId } : {}),
+        model,
+        connectionId,
+        quickGenerate: true
+      });
       this.showModelStatus(`Regenerating all ${assets.length} pictures with ${profileName}...`, 'working');
       this.render();
     };
@@ -1858,15 +1874,18 @@ export class ImageStudio {
       ? { ideogramPromptMode: format === "ideogram-json" ? "json" : "structured-prose" } : {});
     const profile = format === "tags" ? { ...alternate, dialect: "generic-tags" as const } : alternate;
     try {
-      const result = compileModelPrompt({
-        brief: metadata.brief, shotSpec, outputPlan, profile,
-        styleDNA: record.styleSnapshot ?? metadata.styleSnapshot ?? {},
-      });
-      const count = result.prompt.length + (result.negativePrompt?.length ?? 0);
+      const brief = metadata.brief as Record<string, unknown>;
+      const fields = [brief.subject, brief.action, brief.setting, brief.lighting, brief.mood, brief.camera, brief.style]
+        .filter((v): v is string => typeof v === "string" && v.trim().length > 0);
+      const previewText = format === "ideogram-json"
+        ? JSON.stringify({ format, scene: fields.join(", "), aspectRatio: outputPlan.requestedRatio ?? outputPlan.actualRatio ?? "16:9" }, null, 2)
+        : format === "tags"
+          ? fields.flatMap((f) => f.split(/,\s*/)).filter(Boolean).join(", ")
+          : fields.join(". ");
+      const count = previewText.length;
       status.textContent = count.toLocaleString() + " / " + profile.hardMaxCharacters.toLocaleString()
-        + " characters in this example. Compiled from the saved scene without local wording edits or attached references. Choosing a format here makes no request.";
-      output.value = result.negativePrompt
-        ? result.prompt + "\n\nNegative prompt\n" + result.negativePrompt : result.prompt;
+        + " characters in this example. Previewed from the saved scene without attached references. Choosing a format here makes no request.";
+      output.value = previewText;
     } catch {
       status.textContent = "This saved scene couldn’t be previewed in the selected format.";
       output.value = "";
@@ -2300,6 +2319,15 @@ export class ImageStudio {
         this.preparing.delete(jobId);this.preparationStarts.delete(jobId);
       }
     }
+    if (this.preparing.size === 0 && this.pendingBatchRegens.length > 0 && this.turn) {
+      const next = this.pendingBatchRegens.shift()!;
+      if (next.chatId === this.turn.chatId && next.messageId === this.turn.messageId) {
+        this.beginPreparation(next.jobId);
+        this.send(next);
+      } else {
+        this.pendingBatchRegens = [];
+      }
+    }
     this.render();
   }
   setPlanning(chatId:string,planning:boolean):void {this.planningChat=planning?chatId:this.planningChat===chatId?'':this.planningChat;this.render();}
@@ -2362,9 +2390,18 @@ export class ImageStudio {
       this.comparison.element.scrollIntoView?.({ block: 'nearest' });
     }
   }
+  private pendingBatchRegens: Array<Extract<FrontendRequest, { type: "vn_prepare_image" }>> = [];
   prepareDirectedPicture(request: Extract<FrontendRequest, { type: "vn_prepare_image" }>): void {
     this.openPicture(request.jobId);
-    if (this.preparing.has(request.jobId) || this.hasDraftForPicture(request.jobId)) return;
+    if (this.preparing.has(request.jobId)) {
+      this.showError('This picture is already preparing. Wait for it to finish before redirecting.');
+      return;
+    }
+    if (this.hasDraftForPicture(request.jobId)) {
+      this.switchTab('prompt');
+      this.showError('You have an unsaved prompt draft for this picture. Apply or discard it before using Quick Director.');
+      return;
+    }
     this.beginPreparation(request.jobId);
     this.render();
     try {
@@ -2626,7 +2663,38 @@ export class ImageStudio {
     for (const [selector, value] of [["[data-positive]", initialPos], ["[data-negative]", draft?.negative ?? record?.negativePrompt ?? ""], ["[data-parameters]", draft?.parameters ?? JSON.stringify(record?.parameters ?? {}, null, 2)]] as const) { const field = this.el<HTMLTextAreaElement>(selector); if(field.value!==value) field.value = value; field.readOnly = !editable; }
     this.updateCounts();
     this.el<HTMLElement>('[data-edit-help]').textContent=localEditable ? 'Edit a local replacement draft below, then Prepare replacement. The recorded request stays unchanged; generation still needs approval.' : record?.state==='review' ? 'Editable preview. Positive and negative share the prepared budget shown below.' : !record ? 'No editable request is saved for this picture. Choose Prepare new preview first; generation still needs approval.' : 'Recorded request — read-only while this picture is running. Finish or skip waiting pictures to prepare a replacement.';
-    this.el<HTMLElement>("[data-reference]").textContent = record?.referenceSummary ?? "";
+    const refEl = this.el<HTMLElement>("[data-reference]");
+    refEl.textContent = record?.referenceSummary ?? "";
+    const boundRefs = Array.isArray((record?.parameters as Record<string, unknown> | undefined)?.resolvedReferenceImages)
+      ? ((record!.parameters as Record<string, unknown>).resolvedReferenceImages as Array<{ label?: string; role?: string; dataUrl?: string; url?: string }>)
+      : [];
+    let strip = this.root.querySelector<HTMLElement>("[data-bound-refs]");
+    if (boundRefs.length > 0) {
+      if (!strip) {
+        strip = document.createElement("div");
+        strip.dataset.boundRefs = "";
+        strip.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;";
+        refEl.after(strip);
+      }
+      strip.replaceChildren(...boundRefs.slice(0, 6).map((ref, idx) => {
+        const badge = document.createElement("div");
+        badge.style.cssText = "display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:8px;border:1px solid var(--vn-shell-border,rgba(255,255,255,0.16));background:var(--vn-shell-field,rgba(255,255,255,0.06));font-size:11px;";
+        const src = ref.dataUrl || ref.url;
+        if (src) {
+          const img = document.createElement("img");
+          img.src = src;
+          img.alt = "";
+          img.style.cssText = "width:22px;height:22px;border-radius:4px;object-fit:cover;";
+          badge.append(img);
+        }
+        const lbl = document.createElement("span");
+        lbl.textContent = ref.label || ref.role || `Ref ${idx + 1}`;
+        badge.append(lbl);
+        return badge;
+      }));
+    } else {
+      strip?.remove();
+    }
     const modelHelp = this.el<HTMLElement>('[data-model-help]');
     const dialect = record?.promptProfileV2?.dialect;
     const modelIdLower = (record?.model ?? '').toLowerCase();

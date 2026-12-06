@@ -58,8 +58,14 @@ export function buildV2ImageRequest(input:V2ImageRequestInput):{request:ImageGen
  const cue=input.brief.ensembleCast ? {...input.cue,ensembleSubjects:input.brief.ensembleCast} : input.cue;
  const request={...input.request,parameters:{...input.request.parameters}};
  const metadata=input.metadata?structuredClone(input.metadata):undefined;
- const effectiveRatio=cue.preferredAspectRatio??(config.imageOutputAspectRatio!=='default'?config.imageOutputAspectRatio:cue.imageTemplate?.outputAspectRatio==='9:16'?'9:16':undefined);
- const outputPlan=resolveImageOutputPlan({capabilities:profile.outputCapabilities,parameters:input.planParameters??request.parameters,requestedRatio:effectiveRatio,resolutionPreference:config.imageResolutionPreference,source:profile.capabilitySource,modelId:request.model});
+ const cfgRatio = config.imageOutputAspectRatio !== 'default' && config.imageOutputAspectRatio !== 'smart' ? config.imageOutputAspectRatio : undefined;
+ const tplAspect = cue.imageTemplate?.outputAspectRatio as string | undefined;
+ const tplRatio = tplAspect && tplAspect !== 'default' && tplAspect !== 'smart' ? tplAspect : undefined;
+ const effectiveRatio = rebuild?.aspectRatio ?? cue.preferredAspectRatio ?? cfgRatio ?? tplRatio ?? (config.imageOutputAspectRatio === 'smart' && input.request.outputPlan?.actualRatio && input.request.outputPlan.actualRatio !== 'smart' ? input.request.outputPlan.actualRatio : undefined);
+ const resolvedPlan = resolveImageOutputPlan({capabilities:profile.outputCapabilities,parameters:input.planParameters??request.parameters,requestedRatio:effectiveRatio,resolutionPreference:config.imageResolutionPreference,source:profile.capabilitySource,modelId:request.model});
+ const outputPlan = config.imageOutputAspectRatio === 'smart' && input.request.outputPlan?.framingMode === 'smart' && !rebuild?.aspectRatio
+   ? { ...resolvedPlan, framingMode: 'smart' as const, ...(input.request.outputPlan.framingReason ? { framingReason: input.request.outputPlan.framingReason } : {}) }
+   : resolvedPlan;
  const effectiveStyleId=(!rebuild?.styleId&&config.presentationRulesAllowStyleOverride&&cue.preferredStyleId)?cue.preferredStyleId:input.styleId;
  const styleSnapshot=resolveStyleDNA(config,effectiveStyleId);
  const effectiveStyleDNA:StyleDNA={...styleSnapshot.styleDNA};
@@ -97,7 +103,7 @@ export function buildV2ImageRequest(input:V2ImageRequestInput):{request:ImageGen
  request.parameters={...request.parameters,...outputPlan.parameters};
  let builtReferencePlan: ReturnType<typeof resolveReferencePlan> | undefined;
  if(cue.imageTemplate?.cameraPolicy!=='fixed'||Boolean(rebuild?.manualCamera||rebuild?.fitToModel||input.styleId)){
-  const isTextToImageModel=/\/text-to-image$/i.test(request.model??'');
+  const isTextToImageModel=/text-to-image|txt2img/i.test(request.model??'');
   const referencePayloadSupported=!isTextToImageModel&&(profile.features.references===true||profile.dialect==='novelai'||['comfyui','swarmui'].some(p=>(profile.family??'').toLowerCase().includes(p)));
   const referencePlan=referencePayloadSupported?resolveReferencePlan({brief:input.metadata?.brief,cue,portraits:input.portraits,characterDNALibrary:input.characterDNALibrary}):createReferencePlan([]);
   builtReferencePlan=referencePlan;
@@ -118,7 +124,7 @@ export function buildV2ImageRequest(input:V2ImageRequestInput):{request:ImageGen
    if(request.parameters&&'layout_boxes' in request.parameters){
     delete request.parameters.layout_boxes;
    }
-   request.prompt=request.prompt.replace(/<(?:character_[a-z0-9_]+|scene_typography)>\s*/gi,'').replace(/\s{2,}/g,' ').trim();
+   request.prompt=request.prompt.replace(/<(?:character_[a-z0-9_]+|subject_[a-z0-9_]+|scene_typography)>\s*/gi,'').replace(/\s{2,}/g,' ').trim();
   }
   if(metadata){
    metadata.budgetSummary={complexity:compiled.budgetPlan.complexity,softRange:compiled.budgetPlan.softRange,hardLimit:compiled.budgetPlan.hardLimit,finalCharacters:request.prompt.length+(request.negativePrompt?.length??0)};

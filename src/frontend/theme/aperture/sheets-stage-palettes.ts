@@ -1,7 +1,7 @@
 /** Part of the APERTURE stylesheet. aperture-theme.ts joins the parts in order. */
 import { VN_SHELL_PRESET_TOKENS_CSS } from "../palette-tokens.js";
 
-export const APERTURE_CSS_SHEETS_STAGE_PALETTES = `/* =========================================================================
+const APERTURE_CSS_SHEETS_STAGE_PALETTES_BASE = `/* =========================================================================
    CANONICAL FULL-SCREEN SHEET GEOMETRY FOR WORKSPACE, FOLIO & LENS
    ========================================================================= */
 
@@ -205,7 +205,7 @@ aside[data-vn-workspace] > header > div {
 }
 
 [data-vn-dossier-card] header h2 {
-  font-family: Georgia, serif !important;
+  font-family: var(--vn-shell-display-font, Georgia, serif) !important;
   font-size: 16px !important;
   font-weight: 600 !important;
   margin: 0 !important;
@@ -233,22 +233,22 @@ aside[data-vn-workspace]:before,
 /* Dark Mode Radial Lines (Default) */
 aside[data-vn-workspace]:before,
 [data-workspace-content]:before {
-  background: repeating-radial-gradient(ellipse at 102% 96%, transparent 0 59px, var(--aperture-ring-color, rgba(140, 195, 160, 0.12)) 60px, transparent 61px) !important;
+  background: var(--vn-shell-card-pattern, none), repeating-radial-gradient(ellipse at 102% 96%, transparent 0 59px, var(--aperture-ring-color, rgba(140, 195, 160, 0.12)) 60px, transparent 61px) !important;
 }
 [data-vn-reference-sheet]:before,
 [data-surface="world"]:before {
-  background: repeating-radial-gradient(circle at -12% 35%, transparent 0 52px, var(--aperture-ring-color, rgba(140, 195, 160, 0.12)) 53px, transparent 54px) !important;
+  background: var(--vn-shell-card-pattern, none), repeating-radial-gradient(circle at -12% 35%, transparent 0 52px, var(--aperture-ring-color, rgba(140, 195, 160, 0.12)) 53px, transparent 54px) !important;
 }
 [data-vn-dossier]:before,
 [data-vn-dossier-card]:before,
 [data-surface="character"]:before {
-  background: repeating-radial-gradient(ellipse at 108% 18%, transparent 0 49px, var(--aperture-ring-color, rgba(140, 195, 160, 0.12)) 50px, transparent 51px) !important;
+  background: var(--vn-shell-card-pattern, none), repeating-radial-gradient(ellipse at 108% 18%, transparent 0 49px, var(--aperture-ring-color, rgba(140, 195, 160, 0.12)) 50px, transparent 51px) !important;
 }
 [data-vn-settings]:before,
 .settings-page:before,
 [data-settings-route]:before,
 [data-surface="settings"]:before {
-  background: repeating-radial-gradient(ellipse at 105% 88%, transparent 0 44px, var(--vn-shell-ring, var(--aperture-ring-color, rgba(140, 195, 160, 0.12))) 45px, transparent 46px) !important;
+  background: var(--vn-shell-card-pattern, none), repeating-radial-gradient(ellipse at 105% 88%, transparent 0 44px, var(--vn-shell-ring, var(--aperture-ring-color, rgba(140, 195, 160, 0.12))) 45px, transparent 46px) !important;
 }
 
 /* Hide reader header when workspace is open */
@@ -398,7 +398,7 @@ section[data-reference-observations] h3 {
 }
 
 [data-vn-backlog-item]:hover {
-  background: var(--vn-shell-hover-bg, rgba(22, 38, 42, 0.85)) !important;
+  background: var(--vn-shell-bg-hover, rgba(22, 38, 42, 0.85)) !important;
   border-color: var(--vn-shell-accent, rgba(134, 219, 178, 0.35)) !important;
 }
 
@@ -791,7 +791,15 @@ section[data-reference-observations] h3 {
    ========================================================================= */
 
 ${VN_SHELL_PRESET_TOKENS_CSS}
+`;
 
+/**
+ * Layer-2 Aperture preset overrides: appended into VnStage's preset <style>
+ * after THEME_PRESET_CSS so bespoke Aperture dialogue cards, typography, and
+ * micro-animations are never overwritten by legacy preset rules, while user
+ * custom CSS (Layer 3) still overrides cleanly.
+ */
+export const APERTURE_STAGE_PRESET_PALETTES = `
 /* 1. Lumiverse (Host Adaptive Obsidian Glass) */
 [data-vn-root][data-vn-preset="lumiverse"] [data-vn-dialogue] {
   border-radius: 16px;
@@ -1345,6 +1353,122 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 }
 [data-vn-root][data-vn-preset="obsidian-reliquary"] [data-vn-speaker]::before { content: "❖ "; color: #dbe6f5; }
 
+/* Subtle GPU-only micro-signatures for quiet editorial/glass/herbarium themes */
+@keyframes vn-theme-prism-shimmer {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.85; }
+}
+@keyframes vn-theme-ember-breathe {
+  0%, 100% { opacity: 0.72; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="astral-glass"] [data-vn-dialogue]::before {
+    animation: vn-theme-prism-shimmer 6.4s ease-in-out infinite;
+  }
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="obsidian-reliquary"] [data-vn-dialogue]::after {
+    animation: vn-theme-ember-breathe 5.2s ease-in-out infinite;
+  }
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="sumi-scroll"] [data-vn-dialogue]::after {
+    animation: vn-theme-ember-breathe 7.2s ease-in-out infinite;
+  }
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="botanical-herbarium"] [data-vn-dialogue]::after {
+    animation: vn-theme-prism-shimmer 6.8s ease-in-out infinite;
+  }
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="paper-novel"] [data-vn-dialogue]::after {
+    animation: vn-theme-ember-breathe 7.5s ease-in-out infinite;
+  }
+}
+
+/* 14 Theme-Native TTS Read-Along Glow Tokens */
+[data-vn-root][data-vn-preset="lumiverse"] {
+  --vn-tts-glow-bg: color-mix(in srgb, var(--lumiverse-primary, #dcebad) 19%, transparent);
+  --vn-tts-glow-border: 1.5px solid color-mix(in srgb, var(--lumiverse-primary, #dcebad) 78%, transparent);
+  --vn-tts-glow-shadow: 0 1px 12px color-mix(in srgb, var(--lumiverse-primary, #dcebad) 28%, transparent);
+  --vn-tts-glow-radius: 6px;
+}
+[data-vn-root][data-vn-preset="vaporwave-plaza"] {
+  --vn-tts-glow-bg: linear-gradient(90deg, rgba(255, 95, 210, 0.24), rgba(34, 240, 255, 0.22));
+  --vn-tts-glow-border: 1.5px solid #22f0ff;
+  --vn-tts-glow-shadow: 0 0 14px rgba(255, 95, 210, 0.42), 0 0 6px rgba(34, 240, 255, 0.35);
+  --vn-tts-glow-radius: 4px;
+}
+[data-vn-root][data-vn-preset="boxed-console"] {
+  --vn-tts-glow-bg: rgba(125, 255, 161, 0.22);
+  --vn-tts-glow-border: 1.5px solid #7dffa1;
+  --vn-tts-glow-shadow: 0 0 10px rgba(125, 255, 161, 0.34);
+  --vn-tts-glow-radius: 2px;
+}
+[data-vn-root][data-vn-preset="paper-novel"] {
+  --vn-tts-glow-bg: rgba(181, 122, 46, 0.22);
+  --vn-tts-glow-border: 2px solid #8a2f23;
+  --vn-tts-glow-shadow: 0 1px 6px rgba(138, 47, 35, 0.16);
+  --vn-tts-glow-radius: 3px;
+}
+[data-vn-root][data-vn-preset="midnight-noir"] {
+  --vn-tts-glow-bg: rgba(217, 164, 65, 0.2);
+  --vn-tts-glow-border: 1.5px solid #d9a441;
+  --vn-tts-glow-shadow: 0 0 12px rgba(217, 164, 65, 0.34);
+  --vn-tts-glow-radius: 3px;
+}
+[data-vn-root][data-vn-preset="yamaku-classic"] {
+  --vn-tts-glow-bg: rgba(255, 112, 149, 0.24);
+  --vn-tts-glow-border: 1.5px solid #ff7095;
+  --vn-tts-glow-shadow: 0 0 12px rgba(255, 112, 149, 0.36);
+  --vn-tts-glow-radius: 8px;
+}
+[data-vn-root][data-vn-preset="literature-club"] {
+  --vn-tts-glow-bg: rgba(199, 50, 98, 0.18);
+  --vn-tts-glow-border: 2px solid #c73262;
+  --vn-tts-glow-shadow: 0 1px 8px rgba(199, 50, 98, 0.22);
+  --vn-tts-glow-radius: 7px;
+}
+[data-vn-root][data-vn-preset="astral-glass"] {
+  --vn-tts-glow-bg: linear-gradient(90deg, rgba(183, 234, 255, 0.22), rgba(189, 154, 255, 0.22));
+  --vn-tts-glow-border: 1.5px solid #b7eaff;
+  --vn-tts-glow-shadow: 0 0 14px rgba(183, 234, 255, 0.34);
+  --vn-tts-glow-radius: 8px;
+}
+[data-vn-root][data-vn-preset="neon-rain"] {
+  --vn-tts-glow-bg: rgba(45, 212, 191, 0.2);
+  --vn-tts-glow-border: 1.5px solid #f472b6;
+  --vn-tts-glow-shadow: 0 0 14px rgba(45, 212, 191, 0.36);
+  --vn-tts-glow-radius: 4px;
+}
+[data-vn-root][data-vn-preset="obsidian-reliquary"] {
+  --vn-tts-glow-bg: rgba(201, 168, 248, 0.22);
+  --vn-tts-glow-border: 1.5px solid #c9a8f8;
+  --vn-tts-glow-shadow: 0 0 14px rgba(201, 168, 248, 0.36);
+  --vn-tts-glow-radius: 6px;
+}
+[data-vn-root][data-vn-preset="sumi-scroll"] {
+  --vn-tts-glow-bg: rgba(181, 43, 39, 0.14);
+  --vn-tts-glow-border: 2px solid #b52b27;
+  --vn-tts-glow-shadow: 0 1px 6px rgba(181, 43, 39, 0.18);
+  --vn-tts-glow-radius: 2px;
+}
+[data-vn-root][data-vn-preset="cobalt-blueprint"] {
+  --vn-tts-glow-bg: rgba(56, 189, 248, 0.22);
+  --vn-tts-glow-border: 1.5px solid #38bdf8;
+  --vn-tts-glow-shadow: 0 0 12px rgba(56, 189, 248, 0.36);
+  --vn-tts-glow-radius: 0px;
+}
+[data-vn-root][data-vn-preset="botanical-herbarium"] {
+  --vn-tts-glow-bg: rgba(36, 92, 67, 0.16);
+  --vn-tts-glow-border: 2px solid #245c43;
+  --vn-tts-glow-shadow: 0 1px 6px rgba(36, 92, 67, 0.18);
+  --vn-tts-glow-radius: 8px 2px 8px 2px;
+}
+[data-vn-root][data-vn-preset="velvet-opera"] {
+  --vn-tts-glow-bg: rgba(229, 169, 130, 0.22);
+  --vn-tts-glow-border: 1.5px solid #f4c8a8;
+  --vn-tts-glow-shadow: 0 0 14px rgba(229, 169, 130, 0.38);
+  --vn-tts-glow-radius: 6px;
+}
+`;
+
+export const APERTURE_CSS_SHEETS_STAGE_PALETTES = APERTURE_CSS_SHEETS_STAGE_PALETTES_BASE + APERTURE_STAGE_PRESET_PALETTES + `
+
 /* =========================================================================
    ALTERNATE TEXT VIEWER STYLES (Independent of Theme Palette)
    ========================================================================= */
@@ -1394,7 +1518,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *:not([data-vn-text-fx-ch]):not([data-vn-text-fx-word]), *::before, *::after {
+  *:not([data-vn-text-fx-ch]):not([data-vn-text-fx-word]):not([data-vn-burst] *), *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

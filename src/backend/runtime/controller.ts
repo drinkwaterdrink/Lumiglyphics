@@ -1,4 +1,5 @@
 import {isScenarioTitle,sanitizeDisplayCharacterName} from '../../shared/card-role.js';
+import { reduceRpgState } from '../../shared/rpg-state.js';
 import {archiveCurrentImageVersion,resolveImageVersion,imageVersionView,summarizeImageVersionData} from './image-version-provenance.js';
 import {handleImageReviewRpc} from './review-rpc-handlers.js';
 import {ImageUsageLedger} from './image-usage.js';
@@ -1061,9 +1062,7 @@ export function turnView(record: StoredTurnRecord): TurnView {
       value: choice.submission,
       source: choice.source,
       ...(choice.disabled ? { disabled: true } : {}),
-      ...(choice.disabled ? { lockedReason: choice.lockedReason && record.plan.paragraphs.some(paragraph =>
-        paragraph.text.toLowerCase().includes(choice.lockedReason!.replace(/^Requires\s+/i, "").toLowerCase()))
-          ? choice.lockedReason : "A prerequisite is unmet" } : {}),
+      ...(choice.disabled ? { lockedReason: choice.lockedReason || "A prerequisite is unmet" } : {}),
       ...(choice.check ? { check: choice.check } : {}),
       ...(choice.setsFlags ? { setsFlags: choice.setsFlags } : {})
     })),
@@ -2239,6 +2238,19 @@ async function submitScopedChoice(spindle: SpindleAPI, request: Extract<Frontend
       || scope.paragraphIndex < choice.unlocksAfterParagraph || scope.paragraphIndex >= record.plan.paragraphs.length) {
       throw new Error("This choice is locked or has been disabled.");
     }
+    if (config.rpgMode !== "off" && choice.setsFlags && Object.keys(choice.setsFlags).length > 0 && state.activeTurnPath) {
+      try {
+        await mutateActiveTurnRecord(spindle, request.chatId, state.activeTurnPath, userId, (current) => ({
+          ...current,
+          plan: {
+            ...current.plan,
+            rpgState: reduceRpgState(current.plan.rpgState, { rpgDeltas: { flagsSet: choice.setsFlags } }),
+          },
+        }));
+      } catch {
+        // Non-fatal if flag persistence fails before append
+      }
+    }
     try {
       await spindle.chat.appendMessage(request.chatId, {
         role: "user", content: request.content,
@@ -2917,6 +2929,7 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
         }
       });
 
+      const readingPosition = await loadReadingPosition(spindle, request.chatId, userId);
       const cleanedStory = await mutateStoryDNASet(spindle, request.chatId, userId, undefined, (set) => {
         const filtered = filterStoryDnaForActiveBranch(set, activeTags);
         for (const [id, loc] of Object.entries(set.locations)) {
@@ -2938,6 +2951,23 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
               removedDocuments += 1;
             }
           }
+        }
+        if (set.thoughtCabinet && filtered.thoughtCabinet) {
+          set.thoughtCabinet = filtered.thoughtCabinet;
+        }
+        if (set.chapterCodex && filtered.chapterCodex) {
+          set.chapterCodex = filtered.chapterCodex;
+        }
+        if (set.npcBeliefs) {
+          for (const [id] of Object.entries(set.npcBeliefs)) {
+            if (!filtered.npcBeliefs?.[id]) delete set.npcBeliefs[id];
+          }
+        }
+        if (set.loreEvents) {
+          set.loreEvents = filtered.loreEvents ?? [];
+        }
+        if (set.loreHeads && filtered.loreHeads) {
+          set.loreHeads = filtered.loreHeads;
         }
       });
 
@@ -2982,8 +3012,41 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
         type: 'vn_story_dna',
         chatId: request.chatId,
         requestId: request.requestId,
-        storyDna: filterStoryDnaForActiveBranch(cleanedStory, activeTags),
+        storyDna: filterStoryDnaForActiveBranch(cleanedStory, activeTags, readingPosition ?? undefined),
       }, userId);
+
+      // Actually re-run the Sidecar curator on the latest active assistant turn so "Rescan lore" refreshes live lore & effects.
+      try {
+        const latestMsg = [...messages].reverse().find((m) => m.role === 'assistant');
+        if (latestMsg) {
+          const swipeId = Number(latestMsg.swipe_id ?? 0) || 0;
+          const activePath = turnPath(request.chatId, latestMsg.id, swipeId);
+          const activeRec = await loadTurnRecord(spindle, activePath, userId).catch(() => null);
+          if (activeRec && activeRec.plan.paragraphs.length > 0) {
+            const config = await loadConfig(spindle, userId);
+            const strippedParagraphs = activeRec.plan.paragraphs.map((p) => ({
+              ...p,
+              text: stripTextEffectTags(p.text),
+            }));
+            scheduleSplitHorizonLore(spindle, {
+              ...(userId ? { userId } : {}),
+              chatId: request.chatId,
+              path: activePath,
+              turnKey: activeRec.plan.key,
+              intakeEpoch: intakeEpochs.get(runtimeKey(userId, request.chatId)) ?? 0,
+              config,
+              paragraphs: strippedParagraphs,
+              ...(activeRec.cardRole ? { cardRole: activeRec.cardRole } : {}),
+              prevLocationName: activeRec.plan.scenes.at(-1)?.environment.location ?? null,
+              knownCast: Array.from(survivingCharNames),
+              ...(activeRec.plan.paragraphSpeakers ? { paragraphSpeakers: activeRec.plan.paragraphSpeakers } : {}),
+              messages,
+            });
+          }
+        }
+      } catch {
+        // Non-fatal if active turn cannot be rescanned
+      }
       return;
     }
     case 'vn_retry_sidecar_channel': {
@@ -3014,6 +3077,7 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
         const channelStatus = lore.channels[request.channel];
         const succeeded = channelStatus === 'valid' || channelStatus === 'partial';
         let mutated = true;
+        const retryChannel: string = request.channel;
         if (succeeded) {
           mutated = Boolean(await mutateActiveTurnRecord(spindle, request.chatId, recordPath, userId, (current) => {
             if (current.plan.key.assistantMessageId !== request.messageId ||
@@ -3021,11 +3085,17 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
                 current.plan.key.revision !== request.revision) {
               return null;
             }
-            const retryChannel: string = request.channel;
+            const nextParagraphs = retryChannel === 'textEffectAnnotations' && lore.textEffectAnnotations.length
+              ? current.plan.paragraphs.map((p) => ({
+                  ...p,
+                  text: applyTextEffectAnnotations(stripTextEffectTags(p.text), lore.textEffectAnnotations.filter((a) => a.paragraphIndex === p.index)),
+                }))
+              : current.plan.paragraphs;
             return {
               ...current,
               plan: {
                 ...current.plan,
+                paragraphs: nextParagraphs,
                 ...(retryChannel === 'speechDirections' ? { speechDirections: lore.speechDirections } : {}),
                 ...(retryChannel === 'storyReferences' ? { storyReferences: lore.storyReferences } : {}),
                 ...(retryChannel === 'storyDocuments' ? { storyDocuments: lore.storyDocuments } : {}),
@@ -3033,7 +3103,32 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
             };
           }));
           if (!mutated || !views.isOpen(userId, request.chatId)) return;
-          if (request.channel === 'speechDirections') {
+          if (retryChannel === 'npcBeliefs' || retryChannel === 'threadUpdates' || retryChannel === 'wardrobeDeltas' || retryChannel === 'storyReferences' || retryChannel === 'storyDocuments') {
+            const updatedRecord = await loadTurnRecord(spindle, recordPath, userId).catch(() => loaded);
+            if (!updatedRecord) return;
+            const swipeTag = swipeTurnTag(request.messageId, Number(request.swipeId ?? 0) || 0);
+            const updatedStoryDna = await mutateStoryDNASet(spindle, request.chatId, userId, undefined, (set) => {
+              harvestTurnStoryDNA(updatedRecord.plan, set, swipeTag, updatedRecord.plan.scenes.at(-1)?.environment.location ?? null, {
+                mindLedgerEnabled: config.mindLedgerEnabled,
+                chapterCodexEnabled: config.chapterCodexEnabled,
+                sidecar: {
+                  npcBeliefs: lore.npcBeliefs,
+                  threadUpdates: lore.threadUpdates,
+                  wardrobeDeltas: lore.wardrobeDeltas,
+                },
+              });
+            });
+            const msgs = (await spindle.chat.getMessages(request.chatId).catch(() => [])) as NormalizedChatMessage[];
+            const readingPos = await loadReadingPosition(spindle, request.chatId, userId);
+            spindle.sendToFrontend({
+              type: 'vn_story_dna',
+              chatId: request.chatId,
+              storyDna: filterStoryDnaForActiveBranch(updatedStoryDna, activeBranchSwipeTags(msgs), readingPos ?? undefined),
+            }, userId);
+          }
+          if (retryChannel === 'speechDirections' || retryChannel === 'textEffectAnnotations') {
+            const refreshed = await loadTurnRecord(spindle, recordPath, userId).catch(() => loaded);
+            if (!refreshed) return;
             spindle.sendToFrontend({
               type: 'vn_turn_lore_patch',
               chatId: request.chatId,
@@ -3041,7 +3136,8 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
               swipeId: request.swipeId,
               sourceFingerprint: request.sourceFingerprint,
               revision: request.revision,
-              speechDirections: lore.speechDirections,
+              ...(retryChannel === 'speechDirections' ? { speechDirections: lore.speechDirections } : {}),
+              ...(retryChannel === 'textEffectAnnotations' ? { paragraphTexts: refreshed.plan.paragraphs.map((p) => p.text) } : {}),
             }, userId);
           }
         }

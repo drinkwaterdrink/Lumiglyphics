@@ -111,9 +111,8 @@ export class ReaderWorkspace {
           <button type="button" data-aperture-route="studio" class="aperture-link"><span class="number">04</span><span>Art studio</span>${APERTURE_ICONS.image}</button>
           <button type="button" data-aperture-route="history" class="aperture-link"><span class="number">05</span><span>History</span>${APERTURE_ICONS.history}</button>
           <button type="button" data-aperture-route="settings" class="aperture-link"><span class="number">06</span><span>Settings</span>${APERTURE_ICONS.settings}</button>
-          <button type="button" data-aperture-route="workspace" class="aperture-link"><span class="number">07</span><span>Workspace</span>${APERTURE_ICONS.layers}</button>
-          <button type="button" data-action="cast-toggle" class="aperture-link" style="min-height:44px"><span class="number">08</span><span>Toggle cast portraits</span>${APERTURE_ICONS.cast}</button>
-          <button type="button" data-action="quick-tuner" class="aperture-link" style="min-height:44px"><span class="number">09</span><span>Scene &amp; Look</span>${APERTURE_ICONS.settings}</button>
+          <button type="button" data-action="cast-toggle" class="aperture-link" style="min-height:44px"><span class="number">07</span><span>Toggle cast portraits</span>${APERTURE_ICONS.cast}</button>
+          <button type="button" data-action="quick-tuner" class="aperture-link" style="min-height:44px"><span class="number">08</span><span>Scene &amp; Look</span>${APERTURE_ICONS.settings}</button>
           <button type="button" data-aperture-route="chat" class="aperture-link"><span class="number">→</span><span>Back to Lumiverse chat</span>${APERTURE_ICONS.chat}</button>
         </div>
         <div class="aperture-foot"><span data-aperture-chapter>CURRENT SCENE</span><span>EVERY DETAIL HAS A PLACE</span></div>
@@ -238,12 +237,6 @@ export class ReaderWorkspace {
       if (tunerBtn) {
         this.toggleAperture(false);
         this.shell.dispatchEvent(new CustomEvent('lumiglyphics:quick-tuner', { bubbles: true, detail: { opener: openMenuBtn } }));
-        return;
-      }
-      const directorBtn = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('[data-action="quick-director"]') : null;
-      if (directorBtn) {
-        this.toggleAperture(false);
-        this.shell.dispatchEvent(new CustomEvent('lumiglyphics:quick-director', { bubbles: true, detail: { opener: openMenuBtn } }));
         return;
       }
       const link = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('[data-aperture-route]') : null;
@@ -516,8 +509,21 @@ export class ReaderWorkspace {
     if (path.some(node => node instanceof Element && node.tagName === 'DIALOG' && node.hasAttribute('open'))) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); event.stopPropagation(); this.openSearch(); return; }
     if(event.key==='Tab'&&this.current){this.wrapFocus(event,path[0]);return;}
-    if ((event.key === 'm' || event.key === 'M') && !event.ctrlKey && !event.metaKey && !path.some(n => n instanceof Element && ['INPUT','TEXTAREA','SELECT'].includes(n.tagName))) {
-      event.preventDefault(); this.toggleAperture(); return;
+    const inEditable = path.some(n => n instanceof HTMLElement && (['INPUT','TEXTAREA','SELECT'].includes(n.tagName) || n.isContentEditable));
+    if (!inEditable && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (event.key === '/') {
+        event.preventDefault();
+        this.openSearch();
+        return;
+      }
+      if (event.key === '[') {
+        event.preventDefault();
+        this.shell.querySelector<HTMLButtonElement>('[data-reader-focus]')?.click();
+        return;
+      }
+      if (event.key === 'm' || event.key === 'M') {
+        event.preventDefault(); this.toggleAperture(); return;
+      }
     }
     if (event.key !== 'Escape') return;
     if (this.apertureOverlay.classList.contains('open')) { event.preventDefault(); this.toggleAperture(false); return; }

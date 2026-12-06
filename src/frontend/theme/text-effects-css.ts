@@ -399,7 +399,8 @@ export const VN_TEXT_EFFECTS_CSS = `
 [data-vn-preset="paper-novel"],
 [data-vn-preset="sumi-scroll"],
 [data-vn-preset="botanical-herbarium"],
-[data-vn-preset="literature-club"] {
+[data-vn-preset="literature-club"],
+[data-vn-preset="yamaku-classic"] {
   --vn-text-fx-rainbow-mix: 90%;
   --vn-text-fx-rainbow-1: #c21f3c;
   --vn-text-fx-rainbow-2: #b04a00;

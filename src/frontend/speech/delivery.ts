@@ -123,11 +123,14 @@ export function formatSpeechDelivery(
     panicked: "gasp",
     sarcastic: "snicker",
     mischievously: "chuckle",
+    amazed: "gasp",
+    curious: "gasp",
+    serious: "sigh",
   };
   const manual = settings.deliveryTag.trim();
   if (manual) {
     if (!modern) return prefix(manual);
-    const rawEvent = manual.toLowerCase().replace(/^[\[<]|[\]>]$/g, "").trim();
+    const rawEvent = manual.toLowerCase().replace(/^[\[<]+|[\]>]+$/g, "").trim();
     const event = legacyToModern[rawEvent] ?? rawEvent;
     return (SPEECH_EVENTS as readonly string[]).includes(event) ? { text: `<${event}> ${spoken}`, tag: `<${event}>` } : plain;
   }

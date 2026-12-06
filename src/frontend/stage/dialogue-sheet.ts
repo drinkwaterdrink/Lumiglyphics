@@ -75,30 +75,33 @@ export class DialogueSheet {
 
     const onMove = (clientY: number) => {
       if (!this.drag) return;
+      if (Math.abs(clientY - this.drag.y) > 3) (this.drag as { moved?: boolean }).moved = true;
       const height = Math.min(this.usableHeight(), Math.max(this.minHeightFloor(), this.drag.height + (this.drag.y - clientY) * this.coordinateScale()));
       this.applyOccupiedMetrics(height);
+      this.handle.setAttribute("aria-valuenow", String(Math.round(height)));
     };
     const onUp = (_clientY: number) => {
       if (!this.drag) return;
+      const moved = Boolean((this.drag as { moved?: boolean }).moved);
       const measured = dialogue.getBoundingClientRect().height || Number.parseFloat(dialogue.style.height) || this.drag.height;
       const height = measured * this.coordinateScale();
       this.cancelDrag();
-      this.changeHeight(height);
+      if (moved) this.changeHeight(height);
     };
 
     const startPointerDrag = (target: HTMLElement, event: PointerEvent) => {
       if (event.button !== 0) return;
       event.preventDefault();
-      this.drag = { id: event.pointerId, y: event.clientY, height: dialogue.getBoundingClientRect().height * this.coordinateScale() };
+      this.drag = { id: event.pointerId, y: event.clientY, height: dialogue.getBoundingClientRect().height * this.coordinateScale(), kind: "pointer", moved: false } as typeof this.drag;
       if (typeof target.setPointerCapture === "function") target.setPointerCapture(event.pointerId);
       this.pause();
     };
     this.handle.addEventListener("pointerdown", event => startPointerDrag(this.handle, event), { signal });
     this.handle.addEventListener("pointermove", event => {
-      if (this.drag && this.drag.id === event.pointerId) onMove(event.clientY);
+      if (this.drag && (this.drag as { kind?: string }).kind !== "touch" && this.drag.id === event.pointerId) onMove(event.clientY);
     }, { signal });
     this.handle.addEventListener("pointerup", event => {
-      if (this.drag && this.drag.id === event.pointerId) onUp(event.clientY);
+      if (this.drag && (this.drag as { kind?: string }).kind !== "touch" && this.drag.id === event.pointerId) onUp(event.clientY);
     }, { signal });
     this.handle.addEventListener("pointercancel", () => { this.cancelDrag(); this.resize(); }, { signal });
 
@@ -109,27 +112,27 @@ export class DialogueSheet {
       startPointerDrag(header, event);
     }, { signal });
     header.addEventListener("pointermove", event => {
-      if (this.drag && this.drag.id === event.pointerId) onMove(event.clientY);
+      if (this.drag && (this.drag as { kind?: string }).kind !== "touch" && this.drag.id === event.pointerId) onMove(event.clientY);
     }, { signal });
     header.addEventListener("pointerup", event => {
-      if (this.drag && this.drag.id === event.pointerId) onUp(event.clientY);
+      if (this.drag && (this.drag as { kind?: string }).kind !== "touch" && this.drag.id === event.pointerId) onUp(event.clientY);
     }, { signal });
     header.addEventListener("pointercancel", () => { this.cancelDrag(); this.resize(); }, { signal });
 
     window.addEventListener("pointermove", event => {
-      if (this.drag && this.drag.id === event.pointerId) {
+      if (this.drag && (this.drag as { kind?: string }).kind !== "touch" && this.drag.id === event.pointerId) {
         event.preventDefault();
         onMove(event.clientY);
       }
     }, { signal, passive: false });
     window.addEventListener("pointerup", event => {
-      if (this.drag && this.drag.id === event.pointerId) onUp(event.clientY);
+      if (this.drag && (this.drag as { kind?: string }).kind !== "touch" && this.drag.id === event.pointerId) onUp(event.clientY);
     }, { signal });
 
     const startTouchDrag = (event: TouchEvent) => {
       if (event.touches[0]) {
         event.preventDefault();
-        this.drag = { id: event.touches[0].identifier, y: event.touches[0].clientY, height: dialogue.getBoundingClientRect().height * this.coordinateScale() };
+        this.drag = { id: event.touches[0].identifier, y: event.touches[0].clientY, height: dialogue.getBoundingClientRect().height * this.coordinateScale(), kind: "touch", moved: false } as typeof this.drag;
         this.pause();
       }
     };
@@ -139,13 +142,13 @@ export class DialogueSheet {
       startTouchDrag(event);
     }, { signal, passive: false });
     window.addEventListener("touchmove", event => {
-      if (this.drag && event.touches[0]) {
+      if (this.drag && (this.drag as { kind?: string }).kind === "touch" && event.touches[0]) {
         event.preventDefault();
         onMove(event.touches[0].clientY);
       }
     }, { signal, passive: false });
     window.addEventListener("touchend", event => {
-      if (this.drag && event.changedTouches[0]) {
+      if (this.drag && (this.drag as { kind?: string }).kind === "touch" && event.changedTouches[0]) {
         onUp(event.changedTouches[0].clientY);
       }
     }, { signal });

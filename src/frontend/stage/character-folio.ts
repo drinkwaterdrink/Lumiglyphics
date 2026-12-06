@@ -16,6 +16,7 @@ import { openReferenceCropperModal } from './reference-cropper.js';
 import { InteractionTray } from './interaction-tray.js';
 import type { DraftMergeMode, InteractionDraft } from '../../shared/scene-interactions.js';
 import type { WorkspaceSurface } from './reader-workspace.js';
+import type { StoryDNASet } from '../../shared/story-dna.js';
 import type { TurnView, AssetView } from '../../protocol.js';
 
 export interface CharacterFolioHandlers {
@@ -65,6 +66,7 @@ export class CharacterFolio implements WorkspaceSurface {
   private swipeCharacterCache = new Map<string, Map<string, CharacterDNA>>();
   private lastRenderedSwipeKey: string | null = null;
   private turnRpgCompanions = new Map<string, { name: string; affinity: number; status: string }>();
+  private storyDna: StoryDNASet | null = null;
   private storyCursor = "";
   private sceneActionTools: CharacterSceneActionTools | null = null;
   private sceneActionForName: string | null = null;
@@ -764,6 +766,7 @@ export class CharacterFolio implements WorkspaceSurface {
           gap: 10px;
         }
         .folio-cg-card {
+          position: relative;
           border-radius: min(var(--vn-shell-radius, 12px), 10px);
           overflow: hidden;
           background: var(--vn-shell-panel, rgba(0, 0, 0, 0.3));
@@ -854,6 +857,11 @@ export class CharacterFolio implements WorkspaceSurface {
 
   leave(): void {
     // Keep character selection state
+  }
+
+  setStoryDna(storyDna: StoryDNASet | null): void {
+    this.storyDna = storyDna;
+    if (this.activeCharacterId) this.renderDetail();
   }
 
   syncFromTurn(turn: TurnView | null, paragraphIndex = 0): void {
@@ -1071,7 +1079,9 @@ export class CharacterFolio implements WorkspaceSurface {
     const stickyWrap=this.element.querySelector<HTMLElement>('[data-folio-sticky-save]');if(stickyWrap)stickyWrap.hidden=!this.activeCharacterId||!this.dirty.has(this.activeCharacterId);
     const stickyBtn=this.element.querySelector<HTMLButtonElement>('[data-dna-sticky-save]');if(stickyBtn)stickyBtn.disabled=!this.activeCharacterId||!this.dirty.has(this.activeCharacterId)||this.saving.has(this.activeCharacterId);
     const saveState=this.element.querySelector('[data-dna-save-state]');if(saveState)saveState.textContent=this.activeCharacterId&&this.dirty.has(this.activeCharacterId)?'Unsaved changes — Save changes to use in pictures':'Saved DNA is used for matching pictured characters';
-    const focused=document.activeElement;if(!focused||!this.element.contains(focused)||!focused.matches('input,textarea'))this.renderDetail();
+    const rootNode = this.element.getRootNode?.() as Document | ShadowRoot | undefined;
+    const focused = (rootNode && 'activeElement' in rootNode ? rootNode.activeElement : null) ?? document.activeElement;
+    if(!focused||!this.element.contains(focused)||!focused.matches('input,textarea'))this.renderDetail();
   }
 
   setActiveCharacter(idOrName: string): void {
@@ -1331,21 +1341,45 @@ export class CharacterFolio implements WorkspaceSurface {
     renameBtn.innerHTML = '✏️ <span>Reveal True Name</span>';
     renameBtn.title = 'Reveal true name or rename character (demotes previous name to alias)';
     renameBtn.onclick = () => {
-      const current = char.name;
-      const next = typeof window !== 'undefined' ? window.prompt?.(`Enter revealed true name for "${current}" (previous name will be kept as an alias):`, current) : null;
-      if (!next || !next.trim() || next.trim() === current) return;
-      const newName = next.trim();
-      const oldName = char.name;
-      char.name = newName;
-      if (!char.aliases) char.aliases = [];
-      if (!char.aliases.some(a => a.toLowerCase() === oldName.toLowerCase())) {
-        char.aliases.push(oldName);
-      }
-      char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
-      this.dirty.add(char.id);
-      this.handlers.onSaveDNA?.(structuredClone(char), this.revision);
-      this.renderRoster();
-      this.renderDetail();
+      const existingForm = titleRow.parentElement?.querySelector('.folio-inline-rename');
+      if (existingForm) { existingForm.remove(); return; }
+      const form = document.createElement('div');
+      form.className = 'folio-inline-rename';
+      form.style.cssText = 'display:flex;gap:6px;align-items:center;margin:6px 0;flex-wrap:wrap;';
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.value = char.name;
+      input.placeholder = 'Revealed true name…';
+      input.setAttribute('aria-label', 'Revealed true name');
+      input.style.cssText = 'flex:1;min-width:140px;min-height:36px;padding:4px 8px;border-radius:6px;border:1px solid var(--vn-shell-border,rgba(255,255,255,0.22));background:var(--vn-shell-field,rgba(0,0,0,0.3));color:inherit;';
+      const applyBtn = document.createElement('button');
+      applyBtn.type = 'button';
+      applyBtn.className = 'folio-action-btn';
+      applyBtn.textContent = 'Apply';
+      applyBtn.onclick = () => {
+        const newName = input.value.trim();
+        if (!newName || newName === char.name) { form.remove(); return; }
+        const oldName = char.name;
+        char.name = newName;
+        char.autoDiscovered = false;
+        if (!char.aliases) char.aliases = [];
+        if (!char.aliases.some(a => a.toLowerCase() === oldName.toLowerCase())) {
+          char.aliases.push(oldName);
+        }
+        char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
+        this.dirty.add(char.id);
+        this.handlers.onSaveDNA?.(structuredClone(char), this.revision);
+        this.renderRoster();
+        this.renderDetail();
+      };
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'folio-action-btn';
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.onclick = () => form.remove();
+      form.append(input, applyBtn, cancelBtn);
+      titleRow.after(form);
+      input.focus();
     };
     titleRow.append(renameBtn);
 
@@ -1619,10 +1653,6 @@ export class CharacterFolio implements WorkspaceSurface {
     idGrid.className = 'folio-fields-grid';
 
     idGrid.append(
-      this.createFormField('Aliases / Known As', (char.aliases ?? []).join(', '), 'e.g. Lady Marseline, Vane, Mars (comma-separated)', v => {
-        char.aliases = v.split(/[,;\n]/).map(s => s.trim()).filter(Boolean);
-        onFieldChange();
-      }),
       this.createFormField('Age', char.build.age ?? '', 'e.g. late 20s, early 30s', v => { char.build.age = v; onFieldChange(); }, el => onSingleAutoFill('age', el)),
       this.createFormField('Gender', char.build.gender ?? '', 'e.g. woman, man', v => { char.build.gender = v; onFieldChange(); }, el => onSingleAutoFill('gender', el)),
       this.createFormField('Species', char.build.species ?? '', 'e.g. human, elf, kitsune', v => { char.build.species = v; onFieldChange(); }, el => onSingleAutoFill('species', el)),
@@ -1735,6 +1765,7 @@ export class CharacterFolio implements WorkspaceSurface {
       selectBtn.onclick = () => {
         char.activeWardrobeKey = key;
         char.activeOutfit = outfitVal;
+        char.autoDiscovered = false;
         char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
         this.dirty.add(char.id);
         this.handlers.onSaveDNA?.(structuredClone(char), this.revision);
@@ -1766,18 +1797,51 @@ export class CharacterFolio implements WorkspaceSurface {
     addPresetBtn.style.cssText = 'padding:3px 9px;font-size:11px;border-radius:999px;';
     addPresetBtn.textContent = '+ Add Wardrobe Preset';
     addPresetBtn.onclick = () => {
-      const name = typeof window !== 'undefined' ? window.prompt?.('Enter name for wardrobe preset (e.g. Formal, Battle Armor, Casual):') : null;
-      if (!name || !name.trim()) return;
-      const desc = typeof window !== 'undefined' ? window.prompt?.(`Enter visual attire description for "${name}":`, char.activeOutfit || char.signatureOutfit || '') : null;
-      if (!desc || !desc.trim()) return;
-      if (!char.wardrobeStates) char.wardrobeStates = {};
-      char.wardrobeStates[name.trim()] = desc.trim();
-      char.activeWardrobeKey = name.trim();
-      char.activeOutfit = desc.trim();
-      char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
-      this.dirty.add(char.id);
-      this.handlers.onSaveDNA?.(structuredClone(char), this.revision);
-      this.renderDetail();
+      const existing = lockerBox.querySelector('.folio-inline-wardrobe');
+      if (existing) { existing.remove(); return; }
+      const form = document.createElement('div');
+      form.className = 'folio-inline-wardrobe';
+      form.style.cssText = 'display:grid;gap:6px;margin-top:8px;padding:8px;border-radius:8px;border:1px solid var(--vn-shell-border,rgba(255,255,255,0.18));background:var(--vn-shell-field,rgba(0,0,0,0.22));';
+      const nameInput = document.createElement('input');
+      nameInput.type = 'text';
+      nameInput.placeholder = 'Preset name (e.g. Formal, Battle Armor)…';
+      nameInput.setAttribute('aria-label', 'Wardrobe preset name');
+      nameInput.style.cssText = 'min-height:36px;padding:4px 8px;border-radius:6px;border:1px solid var(--vn-shell-border,rgba(255,255,255,0.22));background:var(--vn-shell-panel,rgba(0,0,0,0.3));color:inherit;';
+      const descInput = document.createElement('input');
+      descInput.type = 'text';
+      descInput.value = char.activeOutfit || char.signatureOutfit || '';
+      descInput.placeholder = 'Visual attire description…';
+      descInput.setAttribute('aria-label', 'Wardrobe attire description');
+      descInput.style.cssText = 'min-height:36px;padding:4px 8px;border-radius:6px;border:1px solid var(--vn-shell-border,rgba(255,255,255,0.22));background:var(--vn-shell-panel,rgba(0,0,0,0.3));color:inherit;';
+      const actions = document.createElement('div');
+      actions.style.cssText = 'display:flex;gap:6px;';
+      const savePreset = document.createElement('button');
+      savePreset.type = 'button';
+      savePreset.className = 'folio-action-btn';
+      savePreset.textContent = 'Save Preset';
+      savePreset.onclick = () => {
+        const name = nameInput.value.trim();
+        const desc = descInput.value.trim();
+        if (!name || !desc) return;
+        if (!char.wardrobeStates) char.wardrobeStates = {};
+        char.wardrobeStates[name] = desc;
+        char.activeWardrobeKey = name;
+        char.activeOutfit = desc;
+        char.autoDiscovered = false;
+        char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
+        this.dirty.add(char.id);
+        this.handlers.onSaveDNA?.(structuredClone(char), this.revision);
+        this.renderDetail();
+      };
+      const cancelPreset = document.createElement('button');
+      cancelPreset.type = 'button';
+      cancelPreset.className = 'folio-action-btn';
+      cancelPreset.textContent = 'Cancel';
+      cancelPreset.onclick = () => form.remove();
+      actions.append(savePreset, cancelPreset);
+      form.append(nameInput, descInput, actions);
+      lockerBox.append(form);
+      nameInput.focus();
     };
     presetWrap.append(addPresetBtn);
     lockerBox.append(presetWrap);
@@ -1793,7 +1857,13 @@ export class CharacterFolio implements WorkspaceSurface {
       }
       wardCard.append(condWrap);
     }
-    if (char.mindLedger && ((char.mindLedger.knownFacts?.length ?? 0) > 0 || (char.mindLedger.falseBeliefs?.length ?? 0) > 0 || (char.mindLedger.secrets?.length ?? 0) > 0)) {
+    const matchedBeliefs = Object.entries(this.storyDna?.npcBeliefs ?? {})
+      .filter(([npcName]) => areNamesEquivalent(npcName, char.name) || (char.aliases ?? []).some((a) => areNamesEquivalent(npcName, a)))
+      .flatMap(([, entries]) => entries);
+    const liveKnown = [...(char.mindLedger?.knownFacts ?? []), ...matchedBeliefs.filter((b) => b.knowledgeStatus === 'knows').map((b) => `${b.topic}: ${b.belief}`)];
+    const liveUncertain = [...(char.mindLedger?.falseBeliefs ?? []), ...matchedBeliefs.filter((b) => b.knowledgeStatus !== 'knows').map((b) => `${b.topic}: ${b.belief} (${b.knowledgeStatus ?? 'suspects'})`)];
+    const liveSecrets = [...(char.mindLedger?.secrets ?? []), ...matchedBeliefs.filter((b) => b.knowsSecret).map((b) => `${b.topic}: ${b.belief}`)];
+    if (liveKnown.length > 0 || liveUncertain.length > 0 || liveSecrets.length > 0) {
       const mlCard = document.createElement('div');
       mlCard.style.cssText = 'margin-top:10px;padding:10px;border-radius:8px;background:rgba(15,23,42,0.5);border:1px solid rgba(148,163,184,0.2);display:flex;flex-direction:column;gap:4px;';
       const mlHdr = document.createElement('div');
@@ -1807,13 +1877,13 @@ export class CharacterFolio implements WorkspaceSurface {
         const b = document.createElement('strong');
         b.textContent = `${title}: `;
         const s = document.createElement('span');
-        s.textContent = items.join(' · ');
+        s.textContent = [...new Set(items)].join(' · ');
         p.append(b, s);
         mlCard.append(p);
       };
-      addList('Known Facts', char.mindLedger.knownFacts);
-      addList('False Beliefs', char.mindLedger.falseBeliefs);
-      addList('Secrets', char.mindLedger.secrets);
+      addList('Known Facts', liveKnown);
+      addList('Suspicions / Unaware', liveUncertain);
+      addList('Secrets', liveSecrets);
       wardCard.append(mlCard);
     }
 
@@ -2728,10 +2798,12 @@ export class CharacterFolio implements WorkspaceSurface {
         primaryBtn.onclick = () => {
           this.cancelProposal();
           if (isPrimary) {
-            delete char.referenceImageUrl; delete char.referenceImageId;
+            delete char.referenceImageUrl; delete char.referenceImageId; delete char.referenceCropMeta;
           } else {
-            char.referenceImageUrl = cg.imageUrl; const m1 = /\/api\/v1\/images\/([^/?#]+)/.exec(cg.imageUrl); if (m1 && m1[1]) char.referenceImageId = decodeURIComponent(m1[1]);
+            char.referenceImageUrl = cg.imageUrl; const m1 = /\/api\/v1\/images\/([^/?#]+)/.exec(cg.imageUrl); if (m1 && m1[1]) char.referenceImageId = decodeURIComponent(m1[1]); else delete char.referenceImageId;
+            delete char.referenceCropMeta;
             char.avatarUrl = cg.imageUrl;
+            char.autoDiscovered = false;
           }
           char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
           this.dirty.add(char.id);
@@ -2749,9 +2821,11 @@ export class CharacterFolio implements WorkspaceSurface {
         secondaryBtn.onclick = () => {
           this.cancelProposal();
           if (isSecondary) {
-            delete char.secondaryReferenceImageUrl; delete char.secondaryReferenceImageId;
+            delete char.secondaryReferenceImageUrl; delete char.secondaryReferenceImageId; delete char.secondaryReferenceCropMeta;
           } else {
-            char.secondaryReferenceImageUrl = cg.imageUrl; const m2 = /\/api\/v1\/images\/([^/?#]+)/.exec(cg.imageUrl); if (m2 && m2[1]) char.secondaryReferenceImageId = decodeURIComponent(m2[1]);
+            char.secondaryReferenceImageUrl = cg.imageUrl; const m2 = /\/api\/v1\/images\/([^/?#]+)/.exec(cg.imageUrl); if (m2 && m2[1]) char.secondaryReferenceImageId = decodeURIComponent(m2[1]); else delete char.secondaryReferenceImageId;
+            delete char.secondaryReferenceCropMeta;
+            char.autoDiscovered = false;
           }
           char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
           this.dirty.add(char.id);
@@ -2812,8 +2886,10 @@ export class CharacterFolio implements WorkspaceSurface {
             initialMeta: char.referenceCropMeta,
             onConfirm: (result) => {
               char.referenceImageUrl = result.dataUrl;
+              delete char.referenceImageId;
               char.referenceCropMeta = result.cropMeta;
               char.avatarUrl = result.dataUrl;
+              char.autoDiscovered = false;
               char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
               this.dirty.add(char.id);
               this.handlers.onSaveDNA?.(structuredClone(char), this.revision);
@@ -2837,7 +2913,9 @@ export class CharacterFolio implements WorkspaceSurface {
             initialMeta: char.secondaryReferenceCropMeta,
             onConfirm: (result) => {
               char.secondaryReferenceImageUrl = result.dataUrl;
+              delete char.secondaryReferenceImageId;
               char.secondaryReferenceCropMeta = result.cropMeta;
+              char.autoDiscovered = false;
               char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
               this.dirty.add(char.id);
               this.handlers.onSaveDNA?.(structuredClone(char), this.revision);
@@ -2981,7 +3059,7 @@ export class CharacterFolio implements WorkspaceSurface {
             const current = dnaFieldValue(char, path);
             const value = dnaFieldValue(other, path);
             if ((!current || (Array.isArray(current) && !current.length)) && value) {
-              applyDnaChanges(char, [{ path, value, classification: 'generated', sourceRefs: [] }]);
+              Object.assign(char, applyDnaChanges(char, [{ path, value, classification: 'generated', sourceRefs: [] }]));
             }
           }
           char.aliases = [...new Set([...char.aliases, other.name, ...other.aliases])].filter(n => n !== char.name).slice(0, 16);

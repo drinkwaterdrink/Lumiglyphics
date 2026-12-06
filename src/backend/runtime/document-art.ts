@@ -413,6 +413,9 @@ export async function generateDocumentPropArtwork(params: {
   }
 
   const config = await loadConfig(spindle, userId);
+  if (config.dataSaverMode) {
+    throw new Error('Item artwork generation is paused while Data Saver is on.');
+  }
   const preferredConn = config.documentImageConnectionId?.trim() || config.imageConnectionId;
   const { connectionId, workflowId } = splitConnectionSelection(preferredConn);
   const selected = connectionId && typeof spindle.imageGen?.getConnection === 'function'
@@ -536,6 +539,9 @@ export async function generateItemPropArtwork(params: {
   }
 
   const config = await loadConfig(spindle, userId);
+  if (config.dataSaverMode) {
+    throw new Error('Item artwork generation is paused while Data Saver is on.');
+  }
   const preferredConn = config.documentImageConnectionId?.trim() || config.imageConnectionId;
   const { connectionId, workflowId } = splitConnectionSelection(preferredConn);
   const selected = connectionId && typeof spindle.imageGen?.getConnection === 'function'

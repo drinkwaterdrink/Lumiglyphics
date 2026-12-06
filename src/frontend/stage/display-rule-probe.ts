@@ -78,7 +78,11 @@ export async function probeDisplayRules(
 ): Promise<DisplayRuleProbe> {
   const { rules } = compileDisplayRules(rulesText);
   if (!rules.length) return { safeText: rulesText, slowLines: [], unavailable: false };
-  const outcomes = await Promise.all(rules.map((rule) => probe(rule)));
+  const outcomes: RuleProbeOutcome[] = [];
+  for (let i = 0; i < rules.length; i += 4) {
+    const batch = await Promise.all(rules.slice(i, i + 4).map((rule) => probe(rule)));
+    outcomes.push(...batch);
+  }
   if (outcomes.includes("unavailable")) return { safeText: rulesText, slowLines: [], unavailable: true };
   const slowLines = rules.flatMap((rule, index) => (outcomes[index] === "slow" && rule.line ? [rule.line] : []));
   if (!slowLines.length) return { safeText: rulesText, slowLines, unavailable: false };

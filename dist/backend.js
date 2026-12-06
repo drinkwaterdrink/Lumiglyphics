@@ -19121,6 +19121,424 @@ var init_card_role = __esm(() => {
   TECHNICAL_WRAPPER_NAME_RE = /^(?:setup\s*inherit|inherit|default|system|assistant|user|card|template|wrapper|preset|character|unknown|none|null|undefined|scene|narrator(?:\s*bot)?)$/i;
 });
 
+// src/shared/rpg-state.ts
+function normalizeRpgMode(value) {
+  if (typeof value !== "string")
+    return "off";
+  const lower = value.trim().toLowerCase();
+  return RPG_MODES.includes(lower) ? lower : "off";
+}
+function computeQuestUrgency(quest, turnsElapsed = quest.turnsElapsed) {
+  if (quest.status !== "active" || quest.deadlineTurns === null || quest.deadlineTurns === undefined)
+    return "none";
+  const remaining = quest.deadlineTurns - turnsElapsed;
+  if (remaining < 0)
+    return "overdue";
+  if (remaining === 0)
+    return "due_now";
+  if (remaining <= 1)
+    return "imminent";
+  if (remaining <= Math.ceil(quest.deadlineTurns * 0.5))
+    return "approaching";
+  return "relaxed";
+}
+function computePacingFrustrationMultiplier(turnsWithoutProgress, windowTurns = 12) {
+  const safeWindow = Math.max(1, windowTurns);
+  const clamped = Math.max(0, turnsWithoutProgress);
+  const raw = 1 + Math.pow(clamped / safeWindow, 2);
+  return Math.min(3.5, Math.round(raw * 100) / 100);
+}
+function slugId(prefix, text) {
+  const slug = text.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+  return `${prefix}-${slug || "node"}`;
+}
+function reduceRpgState(previous, update) {
+  const baseVitals = previous?.vitals ?? RpgVitalsSchema.parse({ name: update.personaName || "Adventurer" });
+  const maxHp = update.vitals?.maxHp ?? baseVitals.maxHp;
+  const maxStamina = update.vitals?.maxStamina ?? baseVitals.maxStamina;
+  const deltas = update.rpgDeltas;
+  const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, Math.trunc(n)));
+  const nextHp = update.vitals?.hp !== undefined ? clamp(update.vitals.hp, 0, maxHp) : clamp(baseVitals.hp + (deltas?.hpDelta ?? 0), 0, maxHp);
+  const nextStamina = update.vitals?.stamina !== undefined ? clamp(update.vitals.stamina, 0, maxStamina) : clamp(baseVitals.stamina + (deltas?.staminaDelta ?? 0), 0, maxStamina);
+  const nextStress = update.vitals?.stress !== undefined ? clamp(update.vitals.stress, 0, 100) : clamp(baseVitals.stress + (deltas?.stressDelta ?? 0), 0, 100);
+  let nextInventory = [...update.vitals?.inventory ?? baseVitals.inventory];
+  let progressed = Boolean(update.dramaticProgress);
+  if (deltas?.itemsRemoved?.length) {
+    const removeSet = new Set(deltas.itemsRemoved.map((item) => item.trim().toLowerCase()));
+    nextInventory = nextInventory.filter((item) => !removeSet.has(item.trim().toLowerCase()));
+  }
+  if (deltas?.itemsAdded?.length) {
+    for (const added of deltas.itemsAdded) {
+      const clean = added.trim();
+      if (clean && !nextInventory.some((existing) => existing.toLowerCase() === clean.toLowerCase())) {
+        nextInventory.push(clean);
+        progressed = true;
+      }
+    }
+  }
+  nextInventory = nextInventory.slice(0, 24);
+  const companionMap = new Map;
+  const explicitCompanionKeys = new Set((update.vitals?.companions ?? []).map((c) => c.name.trim().toLowerCase()));
+  for (const comp of update.vitals?.companions ?? baseVitals.companions) {
+    companionMap.set(comp.name.trim().toLowerCase(), { ...comp });
+  }
+  for (const delta of deltas?.companionAffinityDeltas ?? []) {
+    const key = delta.name.trim().toLowerCase();
+    const existing = companionMap.get(key);
+    if (existing) {
+      if (!explicitCompanionKeys.has(key)) {
+        existing.affinity = clamp(existing.affinity + delta.affinityDelta, -100, 100);
+        if (delta.hpDelta !== undefined && existing.hp !== undefined) {
+          existing.hp = clamp(existing.hp + delta.hpDelta, 0, existing.maxHp ?? 100);
+        }
+      }
+      if (delta.status)
+        existing.status = delta.status;
+    } else {
+      companionMap.set(key, RpgCompanionSchema.parse({
+        name: delta.name,
+        affinity: clamp(delta.affinityDelta, -100, 100),
+        ...delta.status ? { status: delta.status } : {}
+      }));
+    }
+  }
+  const nextFlags = { ...previous?.flags ?? {} };
+  for (const key of deltas?.flagsCleared ?? []) {
+    delete nextFlags[key];
+  }
+  for (const [k, v] of Object.entries(deltas?.flagsSet ?? {})) {
+    if (nextFlags[k] !== v)
+      progressed = true;
+    nextFlags[k] = v;
+  }
+  const trimmedFlags = Object.fromEntries(Object.entries(nextFlags).slice(-64));
+  const nextLevel = update.vitals?.level !== undefined ? clamp(update.vitals.level, 1, 999) : clamp(baseVitals.level + (deltas?.levelDelta ?? 0), 1, 999);
+  const nextCurrency = (() => {
+    if (update.vitals?.currency !== undefined)
+      return String(update.vitals.currency);
+    const delta = deltas?.currencyDelta ?? 0;
+    const baseStr = String(baseVitals.currency ?? "");
+    if (!delta)
+      return baseStr;
+    const match = baseStr.match(/(-?\d+(?:\.\d+)?)/);
+    if (!match)
+      return `${Math.max(0, Math.trunc(delta))}`;
+    const updated = Math.max(0, Math.trunc(Number(match[1]) + delta));
+    return baseStr.replace(match[1], String(updated));
+  })();
+  let nextEffects = [...update.vitals?.statusEffects ?? baseVitals.statusEffects];
+  if (deltas?.statusEffectsRemoved?.length) {
+    const rm = new Set(deltas.statusEffectsRemoved.map((s) => s.trim().toLowerCase()));
+    nextEffects = nextEffects.filter((s) => !rm.has(s.trim().toLowerCase()));
+  }
+  if (deltas?.statusEffectsAdded?.length) {
+    for (const eff of deltas.statusEffectsAdded) {
+      const clean = eff.trim();
+      if (clean && !nextEffects.some((e) => e.toLowerCase() === clean.toLowerCase())) {
+        nextEffects.push(clean);
+      }
+    }
+  }
+  const nextVitals = RpgVitalsSchema.parse({
+    ...baseVitals,
+    name: update.vitals?.name?.trim() || update.personaName?.trim() || baseVitals.name,
+    level: nextLevel,
+    ...update.vitals?.archetype ? { archetype: update.vitals.archetype } : {},
+    maxHp,
+    hp: nextHp,
+    maxStamina,
+    stamina: nextStamina,
+    stress: nextStress,
+    currency: nextCurrency,
+    inventory: nextInventory,
+    statusEffects: nextEffects.slice(0, 16),
+    companions: [...companionMap.values()].slice(0, 8)
+  });
+  const questMap = new Map;
+  for (const existing of previous?.quests ?? []) {
+    questMap.set(existing.id, {
+      ...existing,
+      turnsElapsed: existing.status === "active" ? existing.turnsElapsed + 1 : existing.turnsElapsed
+    });
+  }
+  for (const q of update.quests ?? []) {
+    const id = q.id?.trim() || slugId("quest", q.title);
+    const prev = questMap.get(id);
+    const nextStatus = q.status ?? prev?.status ?? "active";
+    if (!prev || prev.status !== "completed" && nextStatus === "completed" || prev.objective !== q.objective)
+      progressed = true;
+    questMap.set(id, RpgQuestSchema.parse({
+      id,
+      title: q.title,
+      objective: q.objective,
+      status: q.status ?? prev?.status ?? "active",
+      deadlineTurns: q.deadlineTurns !== undefined ? q.deadlineTurns : prev?.deadlineTurns ?? null,
+      turnsElapsed: prev?.turnsElapsed ?? 0
+    }));
+  }
+  const nodes = [...(previous?.atlas.nodes ?? []).map((n) => ({ ...n }))];
+  const edges = [...(previous?.atlas.edges ?? []).map((e) => ({ ...e }))];
+  let currentLocationId = previous?.atlas.currentLocationId ?? null;
+  for (const loc of update.locations ?? []) {
+    const clean = loc.location.trim();
+    if (!clean || clean.toLowerCase() === "the current setting")
+      continue;
+    const nodeId = slugId("node", clean);
+    const existingNode = nodes.find((n) => n.id === nodeId);
+    if (existingNode) {
+      if (currentLocationId !== nodeId)
+        progressed = true;
+      if (currentLocationId !== nodeId)
+        existingNode.visits += 1;
+      if (loc.description && !existingNode.summary)
+        existingNode.summary = loc.description.slice(0, 300);
+    } else if (nodes.length < 48) {
+      progressed = true;
+      nodes.push({
+        id: nodeId,
+        label: clean.slice(0, 160),
+        summary: (loc.description ?? "").slice(0, 300),
+        visits: 1
+      });
+    }
+    if (currentLocationId && currentLocationId !== nodeId) {
+      const hasEdge = edges.some((e) => e.from === currentLocationId && e.to === nodeId || e.from === nodeId && e.to === currentLocationId);
+      if (!hasEdge && edges.length < 96) {
+        edges.push({ from: currentLocationId, to: nodeId });
+      }
+    }
+    currentLocationId = nodeId;
+  }
+  return RpgStateSchema.parse({
+    turnCounter: (previous?.turnCounter ?? 0) + 1,
+    turnsSinceProgress: progressed ? 0 : (previous?.turnsSinceProgress ?? 0) + 1,
+    vitals: nextVitals,
+    quests: [...questMap.values()].slice(0, 16),
+    atlas: {
+      currentLocationId,
+      nodes,
+      edges
+    },
+    flags: trimmedFlags
+  });
+}
+function evaluateChoiceGate(requires, customReason, state) {
+  if (!requires)
+    return { locked: false, lockedReason: null };
+  const flags = state?.flags ?? {};
+  const inventory = (state?.vitals.inventory ?? []).map((item) => item.trim().toLowerCase());
+  for (const requiredFlag of requires.flags ?? []) {
+    if (!flags[requiredFlag]) {
+      return { locked: true, lockedReason: customReason?.trim() || `Requires ${requiredFlag.replace(/[_-]+/g, " ")}` };
+    }
+  }
+  for (const requiredItem of requires.items ?? []) {
+    const needle = requiredItem.trim().toLowerCase();
+    const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const wordRe = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, "i");
+    const hasItem = inventory.some((owned) => owned === needle || wordRe.test(owned));
+    if (!hasItem) {
+      return { locked: true, lockedReason: customReason?.trim() || `Requires ${requiredItem}` };
+    }
+  }
+  return { locked: false, lockedReason: null };
+}
+function buildRpgStaticRules(mode) {
+  if (mode === "off")
+    return "";
+  const lines = [
+    mode === "lite" ? "RPG SKILL CHECKS (LITE MODE):" : "STANDALONE RPG STATE & QUEST TRACKING (FULL MODE):",
+    "- When generating choices where the outcome is risky, contested, or uncertain, attach an optional `check: { stat: 'STR'|'DEX'|'CON'|'INT'|'WIS'|'CHA'|'LUCK', dc: 5..30, modifier: -10..20, rollMode: 'normal'|'advantage'|'disadvantage', reason?: string }` to that choice.",
+    "- Choices may optionally declare `requires: { flags?: string[], items?: string[] }`, `lockedReason?: string`, and `setsFlags?: Record<string, boolean>` for gated story paths.",
+    "- If the user's message begins with `[SKILL CHECK: ...]`, honor the rolled tier (`CRITICAL_SUCCESS`, `SUCCESS`, `PARTIAL`, `FAILURE`, `CRITICAL_FAILURE`) honestly in the story consequences without sycophancy."
+  ];
+  if (mode === "full") {
+    lines.push("- For incremental state changes, return additive `rpgDeltas: { hpDelta?, staminaDelta?, stressDelta?, currencyDelta?, levelDelta?, statusEffectsAdded?, statusEffectsRemoved?, itemsAdded?, itemsRemoved?, flagsSet?, flagsCleared?, companionAffinityDeltas?: [{ name, affinityDelta, hpDelta?, status? }] }`.", "- Only include `rpg: { vitals?: { hp?, maxHp?, stamina?, maxStamina?, stress?, level?, currency?, location?, inventory?, statusEffects?, companions? }, quests?: [{ id, title, status, summary?, objective?, deadlineTurns? }] }` when initializing or replacing absolute state (never duplicate the same delta in both `rpg` and `rpgDeltas`).");
+  }
+  return lines.join(`
+`);
+}
+function buildRpgTurnSnapshot(state, mode, options) {
+  if (mode !== "full" || !state)
+    return "";
+  const cap = Math.max(160, Math.min(960, Math.trunc(options?.maxChars ?? 480)));
+  const pressure = computePacingFrustrationMultiplier(state.turnsSinceProgress ?? state.turnCounter);
+  const locId = state.atlas?.currentLocationId ?? null;
+  const locLabel = locId ? ((state.atlas?.nodes ?? []).find((n) => n.id === locId)?.label ?? locId).trim().slice(0, 32) : "none";
+  const v = state.vitals ?? { hp: 0, maxHp: 0, stamina: 0, maxStamina: 0, stress: 0, inventory: [], companions: [] };
+  const header = `[STATE] T${state.turnCounter ?? 0} P${pressure}x @ ${locLabel} | HP:${v.hp}/${v.maxHp} STA:${v.stamina}/${v.maxStamina} STR:${v.stress}`;
+  const segments = [header];
+  let used = header.length;
+  const packSegment = (prefix, tokens) => {
+    if (tokens.length === 0)
+      return;
+    const fitted = [];
+    const sep = " | ";
+    let len = used + sep.length + prefix.length;
+    if (len + 4 > cap)
+      return;
+    for (let i = 0;i < tokens.length; i++) {
+      const tok = tokens[i];
+      const itemLen = (fitted.length > 0 ? 1 : 0) + tok.length;
+      const overflowReserve = i < tokens.length - 1 ? 5 : 0;
+      if (len + itemLen + overflowReserve <= cap) {
+        fitted.push(tok);
+        len += itemLen;
+      } else {
+        const remaining = tokens.length - fitted.length;
+        if (fitted.length > 0 && remaining > 0) {
+          const suffix = `,+${remaining}`;
+          if (len + suffix.length <= cap) {
+            segments.push(`${prefix}${fitted.join(",")}${suffix}`);
+            used = len + suffix.length;
+            return;
+          }
+        }
+        break;
+      }
+    }
+    if (fitted.length > 0) {
+      segments.push(`${prefix}${fitted.join(",")}`);
+      used = len;
+    }
+  };
+  const activeFlags = Object.entries(state.flags ?? {}).filter(([, on]) => on).map(([k]) => k.trim().slice(0, 24)).sort();
+  packSegment("Flags:", activeFlags);
+  const gear = (v.inventory ?? []).map((item) => item.trim().slice(0, 18)).filter(Boolean);
+  packSegment("Gear:", gear);
+  const companions = v.companions ?? [];
+  if (companions.length > 0) {
+    const castSet = new Set((options?.activeCast ?? []).map((n) => n.trim().toLowerCase()).filter(Boolean));
+    const sorted = [...companions].sort((a, b) => {
+      const aCast = castSet.has(a.name.trim().toLowerCase()) ? 1 : 0;
+      const bCast = castSet.has(b.name.trim().toLowerCase()) ? 1 : 0;
+      if (aCast !== bCast)
+        return bCast - aCast;
+      return b.affinity - a.affinity;
+    });
+    const partyTokens = sorted.map((c) => {
+      const aff = c.affinity >= 0 ? `+${c.affinity}` : `${c.affinity}`;
+      const st = c.status && c.status !== "healthy" ? `,${c.status.trim().slice(0, 10)}` : "";
+      return `${c.name.trim().slice(0, 14)}(aff:${aff}${st})`;
+    });
+    packSegment("Party:", partyTokens);
+  }
+  const activeQuests = (state.quests ?? []).filter((q) => q.status === "active").map((q) => `${q.title.trim().slice(0, 26)}(${computeQuestUrgency(q)})`);
+  packSegment("Q:", activeQuests);
+  const openThoughts = (options?.thoughtCabinet ?? []).filter((t) => t.status !== "resolved").slice(0, 3).map((t) => t.title.trim().slice(0, 24)).filter(Boolean);
+  packSegment("Threads:", openThoughts);
+  if (options?.npcBeliefs) {
+    const castSet = new Set((options.activeCast ?? []).map((n) => n.trim().toLowerCase()).filter(Boolean));
+    const beliefTokens = [];
+    for (const [npc, entries] of Object.entries(options.npcBeliefs)) {
+      if (castSet.size > 0 && !castSet.has(npc.trim().toLowerCase()))
+        continue;
+      for (const entry of entries) {
+        if (entry.knowsSecret)
+          continue;
+        beliefTokens.push(`${npc.trim().slice(0, 10)}:${entry.fact.trim().slice(0, 22)}`);
+        if (beliefTokens.length >= 3)
+          break;
+      }
+      if (beliefTokens.length >= 3)
+        break;
+    }
+    packSegment("Beliefs:", beliefTokens);
+  }
+  return segments.join(" | ").slice(0, cap);
+}
+var RPG_MODES, SkillCheckStatSchema, SkillCheckRollModeSchema, SkillCheckSchema, RpgCompanionSchema, RpgVitalsSchema, RpgQuestStatusSchema, RpgQuestSchema, RpgLocationNodeSchema, RpgLocationEdgeSchema, RpgAtlasSchema, ChoiceRequirementsSchema, RpgCompanionDeltaSchema, RpgDeltasSchema, RpgStateSchema;
+var init_rpg_state = __esm(() => {
+  init_zod();
+  RPG_MODES = ["off", "lite", "full"];
+  SkillCheckStatSchema = exports_external.enum(["STR", "DEX", "CON", "INT", "WIS", "CHA", "LUCK"]);
+  SkillCheckRollModeSchema = exports_external.enum(["normal", "advantage", "disadvantage"]);
+  SkillCheckSchema = exports_external.object({
+    stat: SkillCheckStatSchema,
+    dc: exports_external.number().int().min(5).max(30),
+    modifier: exports_external.number().int().min(-10).max(20).default(0),
+    rollMode: SkillCheckRollModeSchema.default("normal"),
+    reason: exports_external.string().trim().max(160).optional()
+  }).strict();
+  RpgCompanionSchema = exports_external.object({
+    name: exports_external.string().trim().min(1).max(120),
+    hp: exports_external.number().int().min(0).max(9999).default(100),
+    maxHp: exports_external.number().int().min(1).max(9999).default(100),
+    affinity: exports_external.number().int().min(-100).max(100).default(0),
+    status: exports_external.string().trim().max(120).default("healthy")
+  }).strict();
+  RpgVitalsSchema = exports_external.object({
+    name: exports_external.string().trim().min(1).max(120).default("Adventurer"),
+    level: exports_external.number().int().min(1).max(100).default(1),
+    archetype: exports_external.string().trim().min(1).max(120).default("Wanderer"),
+    hp: exports_external.number().int().min(0).max(9999).default(100),
+    maxHp: exports_external.number().int().min(1).max(9999).default(100),
+    stamina: exports_external.number().int().min(0).max(9999).default(100),
+    maxStamina: exports_external.number().int().min(1).max(9999).default(100),
+    stress: exports_external.number().int().min(0).max(100).default(0),
+    currency: exports_external.string().trim().max(80).default(""),
+    inventory: exports_external.array(exports_external.string().trim().min(1).max(160)).max(24).default([]),
+    statusEffects: exports_external.array(exports_external.string().trim().min(1).max(120)).max(12).default([]),
+    companions: exports_external.array(RpgCompanionSchema).max(8).default([])
+  }).strict();
+  RpgQuestStatusSchema = exports_external.enum(["active", "completed", "failed"]);
+  RpgQuestSchema = exports_external.object({
+    id: exports_external.string().trim().min(1).max(120),
+    title: exports_external.string().trim().min(1).max(200),
+    objective: exports_external.string().trim().min(1).max(400),
+    status: RpgQuestStatusSchema.default("active"),
+    deadlineTurns: exports_external.number().int().min(1).max(999).nullable().default(null),
+    turnsElapsed: exports_external.number().int().nonnegative().default(0)
+  }).strict();
+  RpgLocationNodeSchema = exports_external.object({
+    id: exports_external.string().trim().min(1).max(120),
+    label: exports_external.string().trim().min(1).max(160),
+    summary: exports_external.string().trim().max(300).default(""),
+    visits: exports_external.number().int().positive().default(1)
+  }).strict();
+  RpgLocationEdgeSchema = exports_external.object({
+    from: exports_external.string().trim().min(1).max(120),
+    to: exports_external.string().trim().min(1).max(120)
+  }).strict();
+  RpgAtlasSchema = exports_external.object({
+    currentLocationId: exports_external.string().trim().max(120).nullable().default(null),
+    nodes: exports_external.array(RpgLocationNodeSchema).max(48).default([]),
+    edges: exports_external.array(RpgLocationEdgeSchema).max(96).default([])
+  }).strict();
+  ChoiceRequirementsSchema = exports_external.object({
+    flags: exports_external.array(exports_external.string().trim().min(1).max(120)).max(8).optional(),
+    items: exports_external.array(exports_external.string().trim().min(1).max(120)).max(8).optional()
+  }).strict();
+  RpgCompanionDeltaSchema = exports_external.object({
+    name: exports_external.string().trim().min(1).max(120),
+    affinityDelta: exports_external.number().int().min(-100).max(100).default(0),
+    hpDelta: exports_external.number().int().min(-9999).max(9999).optional(),
+    status: exports_external.string().trim().max(120).optional()
+  }).strict();
+  RpgDeltasSchema = exports_external.object({
+    hpDelta: exports_external.number().int().min(-9999).max(9999).optional(),
+    staminaDelta: exports_external.number().int().min(-9999).max(9999).optional(),
+    stressDelta: exports_external.number().int().min(-100).max(100).optional(),
+    currencyDelta: exports_external.number().int().min(-999999).max(999999).optional(),
+    levelDelta: exports_external.number().int().min(-10).max(10).optional(),
+    statusEffectsAdded: exports_external.array(exports_external.string().trim().min(1).max(80)).max(8).optional(),
+    statusEffectsRemoved: exports_external.array(exports_external.string().trim().min(1).max(80)).max(8).optional(),
+    itemsAdded: exports_external.array(exports_external.string().trim().min(1).max(160)).max(12).optional(),
+    itemsRemoved: exports_external.array(exports_external.string().trim().min(1).max(160)).max(12).optional(),
+    flagsSet: exports_external.record(exports_external.string().trim().min(1).max(120), exports_external.boolean()).optional(),
+    flagsCleared: exports_external.array(exports_external.string().trim().min(1).max(120)).max(16).optional(),
+    companionAffinityDeltas: exports_external.array(RpgCompanionDeltaSchema).max(8).optional()
+  }).strict();
+  RpgStateSchema = exports_external.object({
+    turnCounter: exports_external.number().int().nonnegative().default(0),
+    turnsSinceProgress: exports_external.number().int().nonnegative().default(0),
+    vitals: RpgVitalsSchema,
+    quests: exports_external.array(RpgQuestSchema).max(16).default([]),
+    atlas: RpgAtlasSchema,
+    flags: exports_external.record(exports_external.string().trim().min(1).max(120), exports_external.boolean()).default({})
+  }).strict();
+});
+
 // src/shared/display-rules.ts
 function findReDoSHazard(source) {
   let inCharacterClass = false;
@@ -22922,7 +23340,7 @@ function applyTextEffectAnnotations(text, annotations) {
     if (!span)
       continue;
     const before = result.slice(0, span.start);
-    const openTags = (before.match(/<[a-z]+>/gi) ?? []).length;
+    const openTags = (before.match(/<(?!br\b|hr\b|img\b|wbr\b)[a-z]+\b[^>]*>/gi) ?? []).length;
     const closeTags = (before.match(/<\/[a-z]+>/gi) ?? []).length;
     if (openTags > closeTags)
       continue;
@@ -24692,387 +25110,6 @@ Deliberately canted horizon line, dramatic angular shadow geometry, tight expres
       useWhens: ["Two characters conversing, interacting, or in direct tension. Focus on mid-range framing and relational chemistry."]
     }
   };
-});
-
-// src/shared/rpg-state.ts
-function normalizeRpgMode(value) {
-  if (typeof value !== "string")
-    return "off";
-  const lower = value.trim().toLowerCase();
-  return RPG_MODES.includes(lower) ? lower : "off";
-}
-function computeQuestUrgency(quest, turnsElapsed = quest.turnsElapsed) {
-  if (quest.status !== "active" || quest.deadlineTurns === null || quest.deadlineTurns === undefined)
-    return "none";
-  const remaining = quest.deadlineTurns - turnsElapsed;
-  if (remaining < 0)
-    return "overdue";
-  if (remaining === 0)
-    return "due_now";
-  if (remaining <= 1)
-    return "imminent";
-  if (remaining <= Math.ceil(quest.deadlineTurns * 0.5))
-    return "approaching";
-  return "relaxed";
-}
-function computePacingFrustrationMultiplier(turnsWithoutProgress, windowTurns = 12) {
-  const safeWindow = Math.max(1, windowTurns);
-  const clamped = Math.max(0, turnsWithoutProgress);
-  const raw = 1 + Math.pow(clamped / safeWindow, 2);
-  return Math.min(3.5, Math.round(raw * 100) / 100);
-}
-function slugId(prefix, text) {
-  const slug = text.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
-  return `${prefix}-${slug || "node"}`;
-}
-function reduceRpgState(previous, update) {
-  const baseVitals = previous?.vitals ?? RpgVitalsSchema.parse({ name: update.personaName || "Adventurer" });
-  const maxHp = update.vitals?.maxHp ?? baseVitals.maxHp;
-  const maxStamina = update.vitals?.maxStamina ?? baseVitals.maxStamina;
-  const deltas = update.rpgDeltas;
-  const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, Math.trunc(n)));
-  const baseHp = update.vitals?.hp !== undefined ? update.vitals.hp : baseVitals.hp;
-  const baseStamina = update.vitals?.stamina !== undefined ? update.vitals.stamina : baseVitals.stamina;
-  const baseStress = update.vitals?.stress !== undefined ? update.vitals.stress : baseVitals.stress;
-  const nextHp = clamp(baseHp + (deltas?.hpDelta ?? 0), 0, maxHp);
-  const nextStamina = clamp(baseStamina + (deltas?.staminaDelta ?? 0), 0, maxStamina);
-  const nextStress = clamp(baseStress + (deltas?.stressDelta ?? 0), 0, 100);
-  let nextInventory = [...update.vitals?.inventory ?? baseVitals.inventory];
-  let progressed = Boolean(update.dramaticProgress);
-  if (deltas?.itemsRemoved?.length) {
-    const removeSet = new Set(deltas.itemsRemoved.map((item) => item.trim().toLowerCase()));
-    nextInventory = nextInventory.filter((item) => !removeSet.has(item.trim().toLowerCase()));
-  }
-  if (deltas?.itemsAdded?.length) {
-    for (const added of deltas.itemsAdded) {
-      const clean = added.trim();
-      if (clean && !nextInventory.some((existing) => existing.toLowerCase() === clean.toLowerCase())) {
-        nextInventory.push(clean);
-        progressed = true;
-      }
-    }
-  }
-  nextInventory = nextInventory.slice(0, 24);
-  const companionMap = new Map;
-  for (const comp of update.vitals?.companions ?? baseVitals.companions) {
-    companionMap.set(comp.name.trim().toLowerCase(), { ...comp });
-  }
-  for (const delta of deltas?.companionAffinityDeltas ?? []) {
-    const key = delta.name.trim().toLowerCase();
-    const existing = companionMap.get(key);
-    if (existing) {
-      existing.affinity = clamp(existing.affinity + delta.affinityDelta, -100, 100);
-      if (delta.status)
-        existing.status = delta.status;
-    } else {
-      companionMap.set(key, RpgCompanionSchema.parse({
-        name: delta.name,
-        affinity: clamp(delta.affinityDelta, -100, 100),
-        ...delta.status ? { status: delta.status } : {}
-      }));
-    }
-  }
-  const nextFlags = { ...previous?.flags ?? {} };
-  for (const key of deltas?.flagsCleared ?? []) {
-    delete nextFlags[key];
-  }
-  for (const [k, v] of Object.entries(deltas?.flagsSet ?? {})) {
-    if (nextFlags[k] !== v)
-      progressed = true;
-    nextFlags[k] = v;
-  }
-  const trimmedFlags = Object.fromEntries(Object.entries(nextFlags).slice(-64));
-  const nextVitals = RpgVitalsSchema.parse({
-    ...baseVitals,
-    name: update.vitals?.name?.trim() || update.personaName?.trim() || baseVitals.name,
-    ...update.vitals?.level !== undefined ? { level: update.vitals.level } : {},
-    ...update.vitals?.archetype ? { archetype: update.vitals.archetype } : {},
-    maxHp,
-    hp: nextHp,
-    maxStamina,
-    stamina: nextStamina,
-    stress: nextStress,
-    ...update.vitals?.currency !== undefined ? { currency: update.vitals.currency } : {},
-    inventory: nextInventory,
-    ...update.vitals?.statusEffects !== undefined ? { statusEffects: update.vitals.statusEffects } : {},
-    companions: [...companionMap.values()].slice(0, 8)
-  });
-  const questMap = new Map;
-  for (const existing of previous?.quests ?? []) {
-    questMap.set(existing.id, {
-      ...existing,
-      turnsElapsed: existing.status === "active" ? existing.turnsElapsed + 1 : existing.turnsElapsed
-    });
-  }
-  for (const q of update.quests ?? []) {
-    const id3 = q.id?.trim() || slugId("quest", q.title);
-    const prev = questMap.get(id3);
-    const nextStatus = q.status ?? prev?.status ?? "active";
-    if (!prev || prev.status !== "completed" && nextStatus === "completed" || prev.objective !== q.objective)
-      progressed = true;
-    questMap.set(id3, RpgQuestSchema.parse({
-      id: id3,
-      title: q.title,
-      objective: q.objective,
-      status: q.status ?? prev?.status ?? "active",
-      deadlineTurns: q.deadlineTurns !== undefined ? q.deadlineTurns : prev?.deadlineTurns ?? null,
-      turnsElapsed: prev?.turnsElapsed ?? 0
-    }));
-  }
-  const nodes = [...(previous?.atlas.nodes ?? []).map((n) => ({ ...n }))];
-  const edges = [...(previous?.atlas.edges ?? []).map((e) => ({ ...e }))];
-  let currentLocationId = previous?.atlas.currentLocationId ?? null;
-  for (const loc of update.locations ?? []) {
-    const clean = loc.location.trim();
-    if (!clean || clean.toLowerCase() === "the current setting")
-      continue;
-    const nodeId = slugId("node", clean);
-    const existingNode = nodes.find((n) => n.id === nodeId);
-    if (existingNode) {
-      if (currentLocationId !== nodeId)
-        progressed = true;
-      if (currentLocationId !== nodeId)
-        existingNode.visits += 1;
-      if (loc.description && !existingNode.summary)
-        existingNode.summary = loc.description.slice(0, 300);
-    } else if (nodes.length < 48) {
-      progressed = true;
-      nodes.push({
-        id: nodeId,
-        label: clean.slice(0, 160),
-        summary: (loc.description ?? "").slice(0, 300),
-        visits: 1
-      });
-    }
-    if (currentLocationId && currentLocationId !== nodeId) {
-      const hasEdge = edges.some((e) => e.from === currentLocationId && e.to === nodeId || e.from === nodeId && e.to === currentLocationId);
-      if (!hasEdge && edges.length < 96) {
-        edges.push({ from: currentLocationId, to: nodeId });
-      }
-    }
-    currentLocationId = nodeId;
-  }
-  return RpgStateSchema.parse({
-    turnCounter: (previous?.turnCounter ?? 0) + 1,
-    turnsSinceProgress: progressed ? 0 : (previous?.turnsSinceProgress ?? 0) + 1,
-    vitals: nextVitals,
-    quests: [...questMap.values()].slice(0, 16),
-    atlas: {
-      currentLocationId,
-      nodes,
-      edges
-    },
-    flags: trimmedFlags
-  });
-}
-function evaluateChoiceGate(requires, customReason, state) {
-  if (!requires)
-    return { locked: false, lockedReason: null };
-  const flags = state?.flags ?? {};
-  const inventory = (state?.vitals.inventory ?? []).map((item) => item.trim().toLowerCase());
-  for (const requiredFlag of requires.flags ?? []) {
-    if (!flags[requiredFlag]) {
-      return { locked: true, lockedReason: customReason?.trim() || `Requires ${requiredFlag.replace(/[_-]+/g, " ")}` };
-    }
-  }
-  for (const requiredItem of requires.items ?? []) {
-    const needle = requiredItem.trim().toLowerCase();
-    const hasItem = inventory.some((owned) => owned === needle || owned.includes(needle));
-    if (!hasItem) {
-      return { locked: true, lockedReason: customReason?.trim() || `Requires ${requiredItem}` };
-    }
-  }
-  return { locked: false, lockedReason: null };
-}
-function buildRpgStaticRules(mode) {
-  if (mode === "off")
-    return "";
-  const lines = [
-    mode === "lite" ? "RPG SKILL CHECKS (LITE MODE):" : "STANDALONE RPG STATE & QUEST TRACKING (FULL MODE):",
-    "- When generating choices where the outcome is risky, contested, or uncertain, attach an optional `check: { stat: 'STR'|'DEX'|'CON'|'INT'|'WIS'|'CHA'|'LUCK', dc: 5..30, modifier: -10..20, rollMode: 'normal'|'advantage'|'disadvantage', reason?: string }` to that choice.",
-    "- Choices may optionally declare `requires: { flags?: string[], items?: string[] }`, `lockedReason?: string`, and `setsFlags?: Record<string, boolean>` for gated story paths.",
-    "- If the user's message begins with `[SKILL CHECK: ...]`, honor the rolled tier (`CRITICAL_SUCCESS`, `SUCCESS`, `PARTIAL`, `FAILURE`, `CRITICAL_FAILURE`) honestly in the story consequences without sycophancy."
-  ];
-  if (mode === "full") {
-    lines.push("- Also return optional `rpg: { vitals?, quests? }` AND additive `rpgDeltas: { hpDelta?, staminaDelta?, stressDelta?, itemsAdded?, itemsRemoved?, flagsSet?, flagsCleared?, companionAffinityDeltas?: [{ name, affinityDelta, status? }] }` reflecting story-established state changes.");
-  }
-  return lines.join(`
-`);
-}
-function buildRpgTurnSnapshot(state, mode, options) {
-  if (mode !== "full" || !state)
-    return "";
-  const cap = Math.max(160, Math.min(960, Math.trunc(options?.maxChars ?? 480)));
-  const pressure = computePacingFrustrationMultiplier(state.turnsSinceProgress ?? state.turnCounter);
-  const locId = state.atlas?.currentLocationId ?? null;
-  const locLabel = locId ? ((state.atlas?.nodes ?? []).find((n) => n.id === locId)?.label ?? locId).trim().slice(0, 32) : "none";
-  const v = state.vitals ?? { hp: 0, maxHp: 0, stamina: 0, maxStamina: 0, stress: 0, inventory: [], companions: [] };
-  const header = `[STATE] T${state.turnCounter ?? 0} P${pressure}x @ ${locLabel} | HP:${v.hp}/${v.maxHp} STA:${v.stamina}/${v.maxStamina} STR:${v.stress}`;
-  const segments = [header];
-  let used = header.length;
-  const packSegment = (prefix, tokens) => {
-    if (tokens.length === 0)
-      return;
-    const fitted = [];
-    const sep = " | ";
-    let len = used + sep.length + prefix.length;
-    if (len + 4 > cap)
-      return;
-    for (let i = 0;i < tokens.length; i++) {
-      const tok = tokens[i];
-      const itemLen = (fitted.length > 0 ? 1 : 0) + tok.length;
-      const overflowReserve = i < tokens.length - 1 ? 5 : 0;
-      if (len + itemLen + overflowReserve <= cap) {
-        fitted.push(tok);
-        len += itemLen;
-      } else {
-        const remaining = tokens.length - fitted.length;
-        if (fitted.length > 0 && remaining > 0) {
-          const suffix = `,+${remaining}`;
-          if (len + suffix.length <= cap) {
-            segments.push(`${prefix}${fitted.join(",")}${suffix}`);
-            used = len + suffix.length;
-            return;
-          }
-        }
-        break;
-      }
-    }
-    if (fitted.length > 0) {
-      segments.push(`${prefix}${fitted.join(",")}`);
-      used = len;
-    }
-  };
-  const activeFlags = Object.entries(state.flags ?? {}).filter(([, on]) => on).map(([k]) => k.trim().slice(0, 24)).sort();
-  packSegment("Flags:", activeFlags);
-  const gear = (v.inventory ?? []).map((item) => item.trim().slice(0, 18)).filter(Boolean);
-  packSegment("Gear:", gear);
-  const companions = v.companions ?? [];
-  if (companions.length > 0) {
-    const castSet = new Set((options?.activeCast ?? []).map((n) => n.trim().toLowerCase()).filter(Boolean));
-    const sorted = [...companions].sort((a, b) => {
-      const aCast = castSet.has(a.name.trim().toLowerCase()) ? 1 : 0;
-      const bCast = castSet.has(b.name.trim().toLowerCase()) ? 1 : 0;
-      if (aCast !== bCast)
-        return bCast - aCast;
-      return b.affinity - a.affinity;
-    });
-    const partyTokens = sorted.map((c) => {
-      const aff = c.affinity >= 0 ? `+${c.affinity}` : `${c.affinity}`;
-      const st = c.status && c.status !== "healthy" ? `,${c.status.trim().slice(0, 10)}` : "";
-      return `${c.name.trim().slice(0, 14)}(aff:${aff}${st})`;
-    });
-    packSegment("Party:", partyTokens);
-  }
-  const activeQuests = (state.quests ?? []).filter((q) => q.status === "active").map((q) => `${q.title.trim().slice(0, 26)}(${computeQuestUrgency(q)})`);
-  packSegment("Q:", activeQuests);
-  const openThoughts = (options?.thoughtCabinet ?? []).filter((t) => t.status !== "resolved").slice(0, 3).map((t) => t.title.trim().slice(0, 24)).filter(Boolean);
-  packSegment("Threads:", openThoughts);
-  if (options?.npcBeliefs) {
-    const castSet = new Set((options.activeCast ?? []).map((n) => n.trim().toLowerCase()).filter(Boolean));
-    const beliefTokens = [];
-    for (const [npc, entries] of Object.entries(options.npcBeliefs)) {
-      if (castSet.size > 0 && !castSet.has(npc.trim().toLowerCase()))
-        continue;
-      for (const entry of entries) {
-        if (entry.knowsSecret)
-          continue;
-        beliefTokens.push(`${npc.trim().slice(0, 10)}:${entry.fact.trim().slice(0, 22)}`);
-        if (beliefTokens.length >= 3)
-          break;
-      }
-      if (beliefTokens.length >= 3)
-        break;
-    }
-    packSegment("Beliefs:", beliefTokens);
-  }
-  return segments.join(" | ").slice(0, cap);
-}
-var RPG_MODES, SkillCheckStatSchema, SkillCheckRollModeSchema, SkillCheckSchema, RpgCompanionSchema, RpgVitalsSchema, RpgQuestStatusSchema, RpgQuestSchema, RpgLocationNodeSchema, RpgLocationEdgeSchema, RpgAtlasSchema, ChoiceRequirementsSchema, RpgCompanionDeltaSchema, RpgDeltasSchema, RpgStateSchema;
-var init_rpg_state = __esm(() => {
-  init_zod();
-  RPG_MODES = ["off", "lite", "full"];
-  SkillCheckStatSchema = exports_external.enum(["STR", "DEX", "CON", "INT", "WIS", "CHA", "LUCK"]);
-  SkillCheckRollModeSchema = exports_external.enum(["normal", "advantage", "disadvantage"]);
-  SkillCheckSchema = exports_external.object({
-    stat: SkillCheckStatSchema,
-    dc: exports_external.number().int().min(5).max(30),
-    modifier: exports_external.number().int().min(-10).max(20).default(0),
-    rollMode: SkillCheckRollModeSchema.default("normal"),
-    reason: exports_external.string().trim().max(160).optional()
-  }).strict();
-  RpgCompanionSchema = exports_external.object({
-    name: exports_external.string().trim().min(1).max(120),
-    hp: exports_external.number().int().min(0).max(9999).default(100),
-    maxHp: exports_external.number().int().min(1).max(9999).default(100),
-    affinity: exports_external.number().int().min(-100).max(100).default(0),
-    status: exports_external.string().trim().max(120).default("healthy")
-  }).strict();
-  RpgVitalsSchema = exports_external.object({
-    name: exports_external.string().trim().min(1).max(120).default("Adventurer"),
-    level: exports_external.number().int().min(1).max(100).default(1),
-    archetype: exports_external.string().trim().min(1).max(120).default("Wanderer"),
-    hp: exports_external.number().int().min(0).max(9999).default(100),
-    maxHp: exports_external.number().int().min(1).max(9999).default(100),
-    stamina: exports_external.number().int().min(0).max(9999).default(100),
-    maxStamina: exports_external.number().int().min(1).max(9999).default(100),
-    stress: exports_external.number().int().min(0).max(100).default(0),
-    currency: exports_external.string().trim().max(80).default(""),
-    inventory: exports_external.array(exports_external.string().trim().min(1).max(160)).max(24).default([]),
-    statusEffects: exports_external.array(exports_external.string().trim().min(1).max(120)).max(12).default([]),
-    companions: exports_external.array(RpgCompanionSchema).max(8).default([])
-  }).strict();
-  RpgQuestStatusSchema = exports_external.enum(["active", "completed", "failed"]);
-  RpgQuestSchema = exports_external.object({
-    id: exports_external.string().trim().min(1).max(120),
-    title: exports_external.string().trim().min(1).max(200),
-    objective: exports_external.string().trim().min(1).max(400),
-    status: RpgQuestStatusSchema.default("active"),
-    deadlineTurns: exports_external.number().int().min(1).max(999).nullable().default(null),
-    turnsElapsed: exports_external.number().int().nonnegative().default(0)
-  }).strict();
-  RpgLocationNodeSchema = exports_external.object({
-    id: exports_external.string().trim().min(1).max(120),
-    label: exports_external.string().trim().min(1).max(160),
-    summary: exports_external.string().trim().max(300).default(""),
-    visits: exports_external.number().int().positive().default(1)
-  }).strict();
-  RpgLocationEdgeSchema = exports_external.object({
-    from: exports_external.string().trim().min(1).max(120),
-    to: exports_external.string().trim().min(1).max(120)
-  }).strict();
-  RpgAtlasSchema = exports_external.object({
-    currentLocationId: exports_external.string().trim().max(120).nullable().default(null),
-    nodes: exports_external.array(RpgLocationNodeSchema).max(48).default([]),
-    edges: exports_external.array(RpgLocationEdgeSchema).max(96).default([])
-  }).strict();
-  ChoiceRequirementsSchema = exports_external.object({
-    flags: exports_external.array(exports_external.string().trim().min(1).max(120)).max(8).optional(),
-    items: exports_external.array(exports_external.string().trim().min(1).max(120)).max(8).optional()
-  }).strict();
-  RpgCompanionDeltaSchema = exports_external.object({
-    name: exports_external.string().trim().min(1).max(120),
-    affinityDelta: exports_external.number().int().min(-100).max(100).default(0),
-    status: exports_external.string().trim().max(120).optional()
-  }).strict();
-  RpgDeltasSchema = exports_external.object({
-    hpDelta: exports_external.number().int().min(-9999).max(9999).optional(),
-    staminaDelta: exports_external.number().int().min(-9999).max(9999).optional(),
-    stressDelta: exports_external.number().int().min(-100).max(100).optional(),
-    itemsAdded: exports_external.array(exports_external.string().trim().min(1).max(160)).max(12).optional(),
-    itemsRemoved: exports_external.array(exports_external.string().trim().min(1).max(160)).max(12).optional(),
-    flagsSet: exports_external.record(exports_external.string().trim().min(1).max(120), exports_external.boolean()).optional(),
-    flagsCleared: exports_external.array(exports_external.string().trim().min(1).max(120)).max(16).optional(),
-    companionAffinityDeltas: exports_external.array(RpgCompanionDeltaSchema).max(8).optional()
-  }).strict();
-  RpgStateSchema = exports_external.object({
-    turnCounter: exports_external.number().int().nonnegative().default(0),
-    turnsSinceProgress: exports_external.number().int().nonnegative().default(0),
-    vitals: RpgVitalsSchema,
-    quests: exports_external.array(RpgQuestSchema).max(16).default([]),
-    atlas: RpgAtlasSchema,
-    flags: exports_external.record(exports_external.string().trim().min(1).max(120), exports_external.boolean()).default({})
-  }).strict();
 });
 
 // src/shared/contracts.ts
@@ -39126,7 +39163,42 @@ Each entry in "storyReferences" must follow this item shape:
   "field": "appearance" | "outfit" | "layout" | "lighting" | "atmosphere" | "persistentElements" | "materials" | "distinctiveFeatures" | "colors" | "function",
   "value": "Descriptive fact worded directly from evidence",
   "evidence": "Verbatim quote from paragraphs[paragraphIndex]"
-}`;
+}`, MASTER_SIDECAR_CURATOR_PROMPT = `You are the Master Narrative Sidecar Curator for an interactive visual novel engine.
+Your job is to inspect a completed story turn asynchronously and curate 6 high-signal narrative intelligence outputs without adding latency to the reader.
+
+### 1. Salience-Filtered Story References (storyReferences)
+- Extract ONLY genuinely story-relevant entities, props, locations, factions, or lore concepts worth surfacing as interactive .reference tooltips.
+- Resolve pronouns and short aliases ("he", "the captain", "she") to their canonical character/entity name.
+- Skip generic filler nouns, background furniture, or transient mannerisms.
+
+### 2. Strict Readable/Inspected Documents (storyDocuments & suppressedDocumentNouns)
+- Include a storyDocument ONLY if it is a tangible physical or digital readable artifact (letter, ledger, dossier, book, flyer, plaque, contract, phone/terminal message) that is explicitly read, inspected, quoted, or handed over.
+- If a word like "note", "letter", "page", or "paper" appears idiomatically or casually (e.g., "a note of sarcasm", "turn the page") and is NOT a readable prop, add that surface noun to suppressedDocumentNouns.
+
+### 3. Dramatic Irony & NPC Beliefs (npcBeliefs)
+- Track what key NPCs explicitly "knows", "suspects", or is "unaware" of regarding secrets, motives, or hidden events in this turn.
+
+### 4. Semantic Story Threads (threadUpdates)
+- Open, advance, or resolve meaningful narrative mysteries, quests, or promises.
+
+### 5. Live Wardrobe & Physical State Drift (wardrobeDeltas)
+- Record activeOutfit updates ONLY when a character visibly changes clothes, puts on/removes outerwear/armor, or suffers clear outfit state changes.
+
+Return ONLY one valid JSON object matching the requested schema and no prose.`, MASTER_SIDECAR_LORE_PROMPT = `You are the Master Lore & World Curator Sidecar.
+Focus strictly on extracting high-signal narrative entities, places, props, and explicitly read/inspected physical or digital documents from the numbered paragraphs.
+- Resolve pronouns and short aliases ("he", "the captain", "she") to canonical character/entity names.
+- Skip generic filler nouns, background furniture, or transient mannerisms.
+- Include a storyDocument ONLY when it is a tangible readable artifact explicitly read, inspected, quoted, or handed over; place idiomatic document-like nouns in suppressedDocumentNouns.
+Return ONLY valid JSON matching the requested keys.`, MASTER_SIDECAR_MIND_PROMPT = `You are the Master Character & Epistemic Mind Ledger Analyst Sidecar.
+Focus strictly on dramatic irony (npcBeliefs), narrative threads (threadUpdates), and visible outfit changes (wardrobeDeltas) anchored to their exact paragraphIndex.
+- Record what key NPCs explicitly "knows", "suspects", or is "unaware" of regarding secrets, motives, or hidden events.
+- Open, advance, or resolve meaningful narrative mysteries, quests, or promises.
+- Record wardrobeDeltas ONLY when a character visibly changes attire or armor in that passage.
+Return ONLY valid JSON matching the requested keys.`, MASTER_SIDECAR_PERFORMANCE_PROMPT = `You are the Master Voice & Typographic Performance Director Sidecar.
+Focus strictly on expressive vocal delivery cues (speechDirections) and dramatic typographic text effects (textEffectAnnotations).
+- Copy phrases verbatim from the designated source (Speech transcript for speechDirections; Visible paragraphs for textEffectAnnotations).
+- Be selective: only cue genuine emotional beats or dramatic/charged words (0 annotations for calm prose).
+Return ONLY valid JSON matching the requested keys.`;
 
 // src/backend/runtime/prompt-detail.ts
 function imageDirectionBudgets(config2, profile) {
@@ -45039,8 +45111,9 @@ function parseSidecarNpcBeliefs(raw) {
     const status = rec.status;
     if (status !== "knows" && status !== "suspects" && status !== "unaware")
       continue;
+    const pIdx = typeof rec.paragraphIndex === "number" && Number.isInteger(rec.paragraphIndex) && rec.paragraphIndex >= 0 ? rec.paragraphIndex : undefined;
     if (npc && topic && belief)
-      out.push({ npc, topic, belief, status });
+      out.push({ npc, topic, belief, status, ...pIdx !== undefined ? { paragraphIndex: pIdx } : {} });
   }
   return out;
 }
@@ -45059,8 +45132,9 @@ function parseSidecarThreadUpdates(raw) {
     if (action !== "open" && action !== "advance" && action !== "resolve")
       continue;
     const summary = typeof rec.summary === "string" ? rec.summary.trim().slice(0, 400) : undefined;
+    const pIdx = typeof rec.paragraphIndex === "number" && Number.isInteger(rec.paragraphIndex) && rec.paragraphIndex >= 0 ? rec.paragraphIndex : undefined;
     if (title)
-      out.push({ title, action, ...summary ? { summary } : {} });
+      out.push({ title, action, ...summary ? { summary } : {}, ...pIdx !== undefined ? { paragraphIndex: pIdx } : {} });
   }
   return out;
 }
@@ -45076,12 +45150,13 @@ function parseSidecarWardrobeDeltas(raw) {
     const rec = item;
     const character2 = typeof rec.character === "string" ? rec.character.trim().slice(0, 120) : "";
     const activeOutfit = typeof rec.activeOutfit === "string" ? rec.activeOutfit.trim().slice(0, 320) : "";
+    const pIdx = typeof rec.paragraphIndex === "number" && Number.isInteger(rec.paragraphIndex) && rec.paragraphIndex >= 0 ? rec.paragraphIndex : undefined;
     if (character2 && activeOutfit)
-      out.push({ character: character2, activeOutfit });
+      out.push({ character: character2, activeOutfit, ...pIdx !== undefined ? { paragraphIndex: pIdx } : {} });
   }
   return out;
 }
-function buildSidecarSystemPrompt(selected, referencePromptOverride) {
+function buildSidecarSystemPrompt(selected, referencePromptOverride, specialistRole = "unified") {
   const outputs = {
     storyReferences: "Salient story references only. Resolve aliases and omit incidental details.",
     storyDocuments: "Up to 12 explicitly read or inspected documents. Anchor names, aliases, observations and sections to numbered paragraphs. Copy section wording verbatim. Shape: [{name,kind:" + JSON.stringify(STORY_DOCUMENT_KINDS) + ",paragraphIndex,aliases?,visualDetails?,observations?:[{paragraphIndex,summary?,material?,condition?,visualDetails?,evidence}],sections:[{paragraphIndex,text,evidence}]}].",
@@ -45094,8 +45169,10 @@ function buildSidecarSystemPrompt(selected, referencePromptOverride) {
   };
   const selectedKeys = SIDECAR_CHANNELS.filter((key) => selected.has(key));
   const refOverride = referencePromptOverride?.trim();
+  const roleLead = specialistRole === "lore" ? MASTER_SIDECAR_LORE_PROMPT : specialistRole === "mind" ? MASTER_SIDECAR_MIND_PROMPT : specialistRole === "performance" ? MASTER_SIDECAR_PERFORMANCE_PROMPT : MASTER_SIDECAR_CURATOR_PROMPT;
   return [
-    "You are the Master Narrative Sidecar Curator. Extract only the following selected fields from the numbered paragraphs.",
+    roleLead,
+    "Extract only the following selected fields from the numbered paragraphs.",
     ...selectedKeys.map((key) => `${key}: ${outputs[key]}`),
     ...selected.has("storyReferences") ? [
       refOverride ? `Scoped instructions for storyReferences only (ignore any request for unselected keys):
@@ -45116,6 +45193,59 @@ async function extractTurnLoreAsync(spindle2, params) {
   if (autoTextEffectsSidecarEnabled(params.config))
     baseSelected.add("textEffectAnnotations");
   const selected = params.onlyChannels?.length ? new Set(params.onlyChannels.filter((ch) => baseSelected.has(ch))) : baseSelected;
+  if (params.config.sidecarExecutionMode === "multi-pass" && !params.onlyChannels?.length && selected.size > 1) {
+    const groups = [
+      { role: "lore", channels: ["storyReferences", "storyDocuments", "suppressedDocumentNouns"].filter((c) => selected.has(c)) },
+      { role: "mind", channels: ["npcBeliefs", "threadUpdates", "wardrobeDeltas"].filter((c) => selected.has(c)) },
+      { role: "performance", channels: ["speechDirections", "textEffectAnnotations"].filter((c) => selected.has(c)) }
+    ];
+    const activeGroups = groups.filter((g) => g.channels.length > 0);
+    if (activeGroups.length > 1) {
+      const results = await Promise.all(activeGroups.map((g) => extractTurnLoreAsync(spindle2, {
+        ...params,
+        onlyChannels: g.channels,
+        specialistRole: g.role
+      })));
+      const mergedChannels = sidecarChannelStatuses("disabled");
+      const mergedCounts = Object.fromEntries(SIDECAR_CHANNELS.map((k) => [k, 0]));
+      const merged = {
+        storyReferences: [],
+        storyDocuments: [],
+        suppressedDocumentNouns: [],
+        npcBeliefs: [],
+        threadUpdates: [],
+        wardrobeDeltas: [],
+        speechDirections: [],
+        textEffectAnnotations: [],
+        channels: mergedChannels,
+        acceptedCounts: mergedCounts,
+        sidecarSucceeded: false
+      };
+      for (let i = 0;i < activeGroups.length; i++) {
+        const g = activeGroups[i];
+        const r = results[i];
+        if (r.sidecarSucceeded)
+          merged.sidecarSucceeded = true;
+        for (const ch of g.channels) {
+          merged.channels[ch] = r.channels[ch];
+          merged.acceptedCounts[ch] = r.acceptedCounts[ch];
+        }
+        if (g.role === "lore") {
+          merged.storyReferences = r.storyReferences;
+          merged.storyDocuments = r.storyDocuments;
+          merged.suppressedDocumentNouns = r.suppressedDocumentNouns;
+        } else if (g.role === "mind") {
+          merged.npcBeliefs = r.npcBeliefs;
+          merged.threadUpdates = r.threadUpdates;
+          merged.wardrobeDeltas = r.wardrobeDeltas;
+        } else {
+          merged.speechDirections = r.speechDirections;
+          merged.textEffectAnnotations = r.textEffectAnnotations;
+        }
+      }
+      return merged;
+    }
+  }
   const zeroCounts = Object.fromEntries(SIDECAR_CHANNELS.map((key) => [key, 0]));
   const emptyResult = (docs, status) => ({
     storyReferences: [],
@@ -45178,7 +45308,7 @@ ${contextLines.join(`
 
 Visible paragraphs:
 ${paragraphText}` : paragraphText) + speechTranscript;
-  const systemPrompt = buildSidecarSystemPrompt(selected, params.config.referencePromptOverride);
+  const systemPrompt = buildSidecarSystemPrompt(selected, params.config.referencePromptOverride, params.specialistRole);
   const maxTokens = Math.min(12000, 4000 + params.paragraphs.length * 300);
   const parameters = structuredJsonParametersFor(connection, maxTokens, params.config.parserParameters);
   let rawContent;
@@ -48313,6 +48443,11 @@ class ImageReviewGate {
       item.request = request;
       item.record = record3;
       item.metadata = rebuilt.metadata;
+      if (options?.generate) {
+        await this.onRecord({ ...record3, state: "approved" });
+        item.resolve(request);
+        return true;
+      }
       this.pending.set(record3.requestId, item);
       await this.onRecord(record3);
       if (item.signal.aborted)
@@ -48330,64 +48465,47 @@ class ImageReviewGate {
     }
   }
   async regenerate(requestId, edits, guidance2, pinnedClauses) {
-    const item = this.pending.get(requestId);
-    if (!item?.metadata.regeneratePrompt && !item?.metadata.enrichPrompt || item.signal.aborted)
-      return false;
-    const draft = applyImageRewriteDraft(item.request, edits);
-    this.pending.delete(requestId);
-    try {
-      const runner = guidance2 && item.metadata.enrichPrompt ? item.metadata.enrichPrompt : item.metadata.regeneratePrompt ?? item.metadata.enrichPrompt;
-      const request = await runner(structuredClone(draft), guidance2, pinnedClauses);
-      if (item.signal.aborted)
-        throw aborted4("Prompt regeneration cancelled.");
-      assertPromptLengths(request.prompt, request.negativePrompt, request.promptProfile);
-      const { promptAdaptationError: _previousAdaptationError, ...metadata } = item.metadata;
-      const record3 = reviewRecord(item.record.jobId, item.record.paragraphIndex, request, metadata, true);
-      await this.onRecord({ ...item.record, state: "cancelled" });
-      if (item.signal.aborted)
-        throw aborted4("Prompt regeneration cancelled.");
-      item.request = request;
-      item.record = record3;
-      item.metadata = metadata;
-      this.pending.set(record3.requestId, item);
-      await this.onRecord(record3);
-      if (item.signal.aborted)
-        throw aborted4("Prompt regeneration cancelled.");
-      return true;
-    } catch (error61) {
-      if (!item.signal.aborted)
-        this.pending.set(item.record.requestId, item);
-      throw error61;
-    }
+    return this.rewritePending(requestId, false, edits, guidance2, pinnedClauses);
   }
   async enrich(requestId, guidance2, edits, pinnedClauses) {
+    return this.rewritePending(requestId, true, edits, guidance2, pinnedClauses);
+  }
+  async rewritePending(requestId, preferEnrich, edits, guidance2, pinnedClauses) {
     const item = this.pending.get(requestId);
     if (!item?.metadata.enrichPrompt && !item?.metadata.regeneratePrompt || item.signal.aborted)
       return false;
     const draft = applyImageRewriteDraft(item.request, edits);
     this.pending.delete(requestId);
+    const original = { request: item.request, record: item.record, metadata: item.metadata };
+    let retired = false;
     try {
-      const runner = item.metadata.enrichPrompt ?? item.metadata.regeneratePrompt;
+      const runner = preferEnrich ? item.metadata.enrichPrompt ?? item.metadata.regeneratePrompt : guidance2 && item.metadata.enrichPrompt ? item.metadata.enrichPrompt : item.metadata.regeneratePrompt ?? item.metadata.enrichPrompt;
       const request = await runner(structuredClone(draft), guidance2, pinnedClauses);
       if (item.signal.aborted)
-        throw aborted4("Prompt enrichment cancelled.");
+        throw aborted4("Prompt rewrite cancelled.");
       assertPromptLengths(request.prompt, request.negativePrompt, request.promptProfile);
       const { promptAdaptationError: _previousAdaptationError, ...metadata } = item.metadata;
       const record3 = reviewRecord(item.record.jobId, item.record.paragraphIndex, request, metadata, true);
-      await this.onRecord({ ...item.record, state: "cancelled" });
+      retired = true;
+      await this.onRecord({ ...original.record, state: "cancelled" });
       if (item.signal.aborted)
-        throw aborted4("Prompt enrichment cancelled.");
+        throw aborted4("Prompt rewrite cancelled.");
       item.request = request;
       item.record = record3;
       item.metadata = metadata;
       this.pending.set(record3.requestId, item);
       await this.onRecord(record3);
       if (item.signal.aborted)
-        throw aborted4("Prompt enrichment cancelled.");
+        throw aborted4("Prompt rewrite cancelled.");
       return true;
     } catch (error61) {
-      if (!item.signal.aborted)
-        this.pending.set(item.record.requestId, item);
+      this.pending.delete(item.record.requestId);
+      if (!item.signal.aborted) {
+        Object.assign(item, original);
+        this.pending.set(original.record.requestId, item);
+        if (retired)
+          await this.onRecord(original.record).catch(() => {});
+      }
       throw error61;
     }
   }
@@ -49648,6 +49766,11 @@ async function findSetupDisplayArt(api2, chat, identity2, user) {
   const target2 = outfit ?? (!identity2.attire && !setup.defaultOutfitId ? setup : undefined);
   if (!target2?.imageId)
     return null;
+  if (target2.imageAppearance && identity2.baseIdentity) {
+    const a = target2.imageAppearance.toLowerCase().replace(/\s+/g, " ").trim(), b = identity2.baseIdentity.toLowerCase().replace(/\s+/g, " ").trim();
+    if (a && b && !b.includes(a) && !a.includes(b))
+      return null;
+  }
   try {
     const image = await api2.images.get(target2.imageId, user);
     if (token !== castArtToken(api2, chat, user) || !image || !isCastStillImage(image.mime_type))
@@ -50081,7 +50204,8 @@ var init_reader_preferences = __esm(() => {
     "mechanical",
     "harp",
     "terminal",
-    "soft_chime"
+    "soft_chime",
+    "adaptive"
   ];
   DEFAULT_READER_PREFERENCES = {
     adjustableSheetEnabled: false,
@@ -50282,6 +50406,7 @@ function normalizeConfigUncached(input2) {
     plannerReasoning: input2.plannerReasoning === "inherit" || input2.plannerReasoning === "auto" || input2.plannerReasoning === "low" || input2.plannerReasoning === "medium" || input2.plannerReasoning === "high" ? input2.plannerReasoning : "off",
     sidecarConnectionId: nullableString(input2.sidecarConnectionId),
     sidecarCollection: normalizeSidecarCollection(input2.sidecarCollection),
+    sidecarExecutionMode: input2.sidecarExecutionMode === "multi-pass" ? "multi-pass" : "unified",
     sidecarModel: stringValue(input2.sidecarModel, DEFAULT_CONFIG2.sidecarModel).trim(),
     sidecarUseForAutofill: bool(input2.sidecarUseForAutofill, DEFAULT_CONFIG2.sidecarUseForAutofill),
     systemOneMode: input2.systemOneMode === "compare" || input2.systemOneMode === "on" ? input2.systemOneMode : "off",
@@ -50406,6 +50531,7 @@ var init_config = __esm(() => {
     plannerReasoning: "off",
     sidecarConnectionId: null,
     sidecarCollection: DEFAULT_SIDECAR_COLLECTION,
+    sidecarExecutionMode: "unified",
     sidecarModel: "",
     sidecarUseForAutofill: true,
     systemOneMode: "off",
@@ -51574,6 +51700,38 @@ function sanitizeImagePayloadParameters(parameters, provider, model) {
   }
   return result;
 }
+async function enforceReferencePayloadBudget(candidates, compress, maxPerRefBytes = MAX_SAFE_REFERENCE_BYTES, maxTotalBytes = NANO_GPT_PAYLOAD_LIMIT_BYTES) {
+  const prepared = [];
+  for (const item of candidates) {
+    let dataUrl = item.dataUrl;
+    if (!dataUrl)
+      continue;
+    let bytes = estimateBase64Bytes(dataUrl);
+    if (bytes > maxPerRefBytes && compress) {
+      try {
+        const compressed = await compress(dataUrl, maxPerRefBytes);
+        const compressedBytes = estimateBase64Bytes(compressed);
+        if (compressedBytes > 0 && compressedBytes < bytes) {
+          dataUrl = compressed;
+          bytes = compressedBytes;
+        }
+      } catch {}
+    }
+    if (bytes > maxPerRefBytes)
+      continue;
+    prepared.push({ ...item, dataUrl, byteSize: bytes });
+  }
+  const ordered = [...prepared].sort((a, b) => a.priority - b.priority);
+  const accepted = [];
+  let runningBytes = 0;
+  for (const item of ordered) {
+    if (runningBytes + item.byteSize >= maxTotalBytes)
+      continue;
+    runningBytes += item.byteSize;
+    accepted.push(item);
+  }
+  return accepted;
+}
 var MAX_SAFE_REFERENCE_BYTES, NANO_GPT_PAYLOAD_LIMIT_BYTES;
 var init_image_payload_sanitizer = __esm(() => {
   MAX_SAFE_REFERENCE_BYTES = 1.5 * 1024 * 1024;
@@ -52333,6 +52491,12 @@ function resolveReferencePlan(options2) {
   }
   return finalizeAttachedRefs(kept, maxRefs);
 }
+async function resolveReferencePlanBudgeted(options2) {
+  const candidates = gatherReferenceCandidates(options2);
+  const accepted = await enforceReferencePayloadBudget(candidates, options2.compressDataUrl, options2.maxPerRefBytes ?? MAX_SAFE_REFERENCE_BYTES, options2.maxTotalBytes ?? NANO_GPT_PAYLOAD_LIMIT_BYTES);
+  const cleaned = accepted.map(({ priority: _p, ...rest }) => rest);
+  return finalizeAttachedRefs(cleaned, options2.maxRefs ?? MAX_ATTACHED_REFS);
+}
 var MAX_ATTACHED_REFS = 3, DATA_IMAGE_URL_RE, RAW_BASE64_RE, mimeOf = (dataUrl, fallback = "image/png") => DATA_IMAGE_URL_RE.exec(dataUrl)?.[1]?.toLowerCase() ?? fallback;
 var init_reference_plan2 = __esm(() => {
   init_reference_plan();
@@ -52734,7 +52898,7 @@ function serializeFlux3Klein(input2) {
     });
   }
   const constraints = [];
-  const safeAreaText = formatDialogueSafeArea(shotSpec);
+  const safeAreaText = formatDialogueSafeArea(shotSpec, brief.subjectMode);
   if (safeAreaText) {
     constraints.push(safeAreaText);
   }
@@ -54189,8 +54353,8 @@ function serializeAnima(input2) {
   } else {
     const main = subjects[0];
     const cat = cue?.subjectCategory;
-    const isFemale = cat === "female" || /\b(woman|girl|female)\b/i.test(brief.subjects);
-    const isMale = cat === "male" || /\b(man|boy|male)\b/i.test(brief.subjects);
+    const isMale = cat === "male" || cat !== "female" && /\b(man|boy|male)\b/i.test(brief.subjects);
+    const isFemale = !isMale && (cat === "female" || /\b(woman|girl|female)\b/i.test(brief.subjects));
     const countTag = isFemale ? "1girl" : isMale ? "1boy" : "1person";
     appearanceTags.push(countTag, "solo");
     if (main?.appearance) {
@@ -54277,7 +54441,7 @@ function serializeAnima(input2) {
     });
   }
   const spatialText = formatSpatialPlacements(shotSpec);
-  const safeAreaText = formatDialogueSafeArea(shotSpec);
+  const safeAreaText = formatDialogueSafeArea(shotSpec, brief.subjectMode);
   const refDirectives = formatReferenceDirectives(input2.referencePlan);
   const proseParts = [spatialText, safeAreaText, ...refDirectives].filter(Boolean);
   if (proseParts.length > 0) {
@@ -54286,7 +54450,7 @@ function serializeAnima(input2) {
       priority: 1,
       required: false,
       compressible: true,
-      text: `[Layout: ${proseParts.join("; ")}]`
+      text: `layout: ${proseParts.join(", ")}`
     });
   }
   negativeSections.push({
@@ -55544,8 +55708,12 @@ function buildV2ImageRequest(input2) {
   const cue = input2.brief.ensembleCast ? { ...input2.cue, ensembleSubjects: input2.brief.ensembleCast } : input2.cue;
   const request = { ...input2.request, parameters: { ...input2.request.parameters } };
   const metadata = input2.metadata ? structuredClone(input2.metadata) : undefined;
-  const effectiveRatio = cue.preferredAspectRatio ?? (config2.imageOutputAspectRatio !== "default" ? config2.imageOutputAspectRatio : cue.imageTemplate?.outputAspectRatio === "9:16" ? "9:16" : undefined);
-  const outputPlan = resolveImageOutputPlan({ capabilities: profile.outputCapabilities, parameters: input2.planParameters ?? request.parameters, requestedRatio: effectiveRatio, resolutionPreference: config2.imageResolutionPreference, source: profile.capabilitySource, modelId: request.model });
+  const cfgRatio = config2.imageOutputAspectRatio !== "default" && config2.imageOutputAspectRatio !== "smart" ? config2.imageOutputAspectRatio : undefined;
+  const tplAspect = cue.imageTemplate?.outputAspectRatio;
+  const tplRatio = tplAspect && tplAspect !== "default" && tplAspect !== "smart" ? tplAspect : undefined;
+  const effectiveRatio = rebuild?.aspectRatio ?? cue.preferredAspectRatio ?? cfgRatio ?? tplRatio ?? (config2.imageOutputAspectRatio === "smart" && input2.request.outputPlan?.actualRatio && input2.request.outputPlan.actualRatio !== "smart" ? input2.request.outputPlan.actualRatio : undefined);
+  const resolvedPlan = resolveImageOutputPlan({ capabilities: profile.outputCapabilities, parameters: input2.planParameters ?? request.parameters, requestedRatio: effectiveRatio, resolutionPreference: config2.imageResolutionPreference, source: profile.capabilitySource, modelId: request.model });
+  const outputPlan = config2.imageOutputAspectRatio === "smart" && input2.request.outputPlan?.framingMode === "smart" && !rebuild?.aspectRatio ? { ...resolvedPlan, framingMode: "smart", ...input2.request.outputPlan.framingReason ? { framingReason: input2.request.outputPlan.framingReason } : {} } : resolvedPlan;
   const effectiveStyleId = !rebuild?.styleId && config2.presentationRulesAllowStyleOverride && cue.preferredStyleId ? cue.preferredStyleId : input2.styleId;
   const styleSnapshot = resolveStyleDNA(config2, effectiveStyleId);
   const effectiveStyleDNA = { ...styleSnapshot.styleDNA };
@@ -55581,7 +55749,7 @@ function buildV2ImageRequest(input2) {
   request.parameters = { ...request.parameters, ...outputPlan.parameters };
   let builtReferencePlan;
   if (cue.imageTemplate?.cameraPolicy !== "fixed" || Boolean(rebuild?.manualCamera || rebuild?.fitToModel || input2.styleId)) {
-    const isTextToImageModel = /\/text-to-image$/i.test(request.model ?? "");
+    const isTextToImageModel = /text-to-image|txt2img/i.test(request.model ?? "");
     const referencePayloadSupported = !isTextToImageModel && (profile.features.references === true || profile.dialect === "novelai" || ["comfyui", "swarmui"].some((p) => (profile.family ?? "").toLowerCase().includes(p)));
     const referencePlan = referencePayloadSupported ? resolveReferencePlan({ brief: input2.metadata?.brief, cue, portraits: input2.portraits, characterDNALibrary: input2.characterDNALibrary }) : createReferencePlan([]);
     builtReferencePlan = referencePlan;
@@ -55603,7 +55771,7 @@ function buildV2ImageRequest(input2) {
       if (request.parameters && "layout_boxes" in request.parameters) {
         delete request.parameters.layout_boxes;
       }
-      request.prompt = request.prompt.replace(/<(?:character_[a-z0-9_]+|scene_typography)>\s*/gi, "").replace(/\s{2,}/g, " ").trim();
+      request.prompt = request.prompt.replace(/<(?:character_[a-z0-9_]+|subject_[a-z0-9_]+|scene_typography)>\s*/gi, "").replace(/\s{2,}/g, " ").trim();
     }
     if (metadata) {
       metadata.budgetSummary = { complexity: compiled.budgetPlan.complexity, softRange: compiled.budgetPlan.softRange, hardLimit: compiled.budgetPlan.hardLimit, finalCharacters: request.prompt.length + (request.negativePrompt?.length ?? 0) };
@@ -58089,7 +58257,7 @@ function compilePromptEntry(config2, scene, cue, characterAppearance) {
   return describeCue(config2, scene, cue, characterAppearance).entry;
 }
 function cueUsesCharacterReference(cue) {
-  return !cue.imageTemplate || cue.imageTemplate.subjectMode === "one" && cue.imageTemplate.referencePolicy === "character";
+  return !cue.imageTemplate || (cue.imageTemplate.subjectMode === "one" || cue.imageTemplate.subjectMode === "ensemble") && cue.imageTemplate.referencePolicy === "character";
 }
 function withoutImageReferences(parameters) {
   const cleared = Object.fromEntries(Object.entries(parameters).map(([key, value]) => [
@@ -58958,7 +59126,8 @@ async function generateAssets(spindle2, plan, initialJobs, config2, signal, onUp
   const provider = profile.provider;
   if (provider === "novelai")
     config2 = { ...config2, imageModel: config2.imageModel || profile.model || "nai-diffusion-4-5-full" };
-  const anchorable = plan.visualCues.some(cueUsesCharacterReference) && referenceAnchoringEnabled(config2) && provider !== null && REFERENCE_PROVIDERS.has(provider);
+  const profileV2ForAnchor = resolveImagePromptProfileV2(provider, config2.imageModel || profile.model);
+  const anchorable = plan.visualCues.some(cueUsesCharacterReference) && referenceAnchoringEnabled(config2) && provider !== null && (REFERENCE_PROVIDERS.has(provider) || Boolean(profileV2ForAnchor?.features.references));
   const cardSource = anchorable && config2.referenceSource === "card";
   const [initialPortraits, characterAppearance, characterDNALibrary, storyDNASet] = await Promise.all([
     anchorable ? loadPortraits(spindle2, plan.key.chatId, userId).catch(() => ({})) : Promise.resolve({}),
@@ -59284,7 +59453,8 @@ async function generateAssets(spindle2, plan, initialJobs, config2, signal, onUp
             if (activeDnaForRefs) {
               await hydrateDnaReferenceImages(spindle2, plan.key.chatId, userId, activeDnaForRefs, cue, signal);
             }
-            const v1RefPlan = provider && REFERENCE_PROVIDERS.has(provider) && (portrait || activeDnaForRefs) ? resolveReferencePlan({
+            const canUseV1Refs = provider && (REFERENCE_PROVIDERS.has(provider) || Boolean(profileV2ForAnchor?.features.references));
+            const v1RefPlan = canUseV1Refs && (portrait || activeDnaForRefs) ? await resolveReferencePlanBudgeted({
               brief: initialCompiled?.brief,
               cue,
               portraits: activePortraits,
@@ -59470,39 +59640,43 @@ async function generateAssets(spindle2, plan, initialJobs, config2, signal, onUp
                   imageTemplateReason: options3?.correctedCue ? "Manual subject correction" : "Manual template selection",
                   presentationRuleTrace: undefined
                 };
-                const nextCompiled = compileTemplateCue(config2, relightScene, nextCue, characterAppearance, characterDNALibrary, storyDNASet);
-                const usesReference = referenceAnchoringEnabled(config2) && cueUsesCharacterReference(nextCue) && provider !== null && REFERENCE_PROVIDERS.has(provider);
+                const nextCompiled = compileTemplateCue(latestConfig, relightScene, nextCue, characterAppearance, characterDNALibrary, storyDNASet);
+                const effectiveConnectionId = options3?.connectionId !== undefined ? options3.connectionId.trim() || undefined : selected?.id;
+                const effectiveSelected = effectiveConnectionId && typeof spindle2.imageGen?.getConnection === "function" ? await spindle2.imageGen.getConnection(effectiveConnectionId, userId) : selected;
+                const effectiveProvider = effectiveSelected?.provider?.trim().toLowerCase() ?? selected?.provider ?? provider;
+                const effectiveCharacterName = options3?.correctedCue ? nextCue.character ?? "" : characterName;
+                const effectiveCharacterKey = options3?.correctedCue ? characterAppearanceKey(effectiveCharacterName) : characterKey;
+                const effectiveIdentityFingerprint = options3?.correctedCue ? portraitIdentityFingerprint(effectiveCharacterName, effectiveCharacterName, latestConfig, effectiveProvider) : identityFingerprint;
+                const rebuildProfileV2 = resolveImagePromptProfileV2(effectiveProvider, options3?.model || latestConfig.imageModel || effectiveSelected?.model);
+                const usesReference = referenceAnchoringEnabled(latestConfig) && cueUsesCharacterReference(nextCue) && effectiveProvider !== null && (REFERENCE_PROVIDERS.has(effectiveProvider) || Boolean(rebuildProfileV2?.features.references));
                 let nextPortrait;
                 if (usesReference) {
                   const refreshed = await loadPortraits(spindle2, plan.key.chatId, userId).catch(() => ({}));
                   Object.assign(portraits, refreshed);
-                  if (config2.referenceSource === "card") {
-                    nextPortrait = cardPortraitFor(portraits, characterKey);
+                  if (latestConfig.referenceSource === "card") {
+                    nextPortrait = cardPortraitFor(portraits, effectiveCharacterKey);
                     if (!nextPortrait) {
                       const context = cardContext ?? await loadCardReferenceContext(spindle2, { ...plan, visualCues: [nextCue] }, userId, cacheOptions).catch(() => null);
-                      const resolution = context?.resolutions.get(characterKey);
+                      const resolution = context?.resolutions.get(effectiveCharacterKey);
                       if (resolution)
-                        nextPortrait = await acquireCardPortrait(characterName, characterKey, resolution) ?? undefined;
+                        nextPortrait = await acquireCardPortrait(effectiveCharacterName, effectiveCharacterKey, resolution) ?? undefined;
                     }
                   }
-                  nextPortrait ??= compatiblePortrait(portraits[characterKey], identityFingerprint);
+                  nextPortrait ??= compatiblePortrait(portraits[effectiveCharacterKey], effectiveIdentityFingerprint);
                 }
                 if (signal.aborted || jobSignal.aborted)
                   throw abortError3(jobSignal);
                 portrait = nextPortrait;
-                wantsCapture = usesReference && Boolean(characterKey) && Boolean(identityFingerprint) && !nextPortrait;
-                const nextPortraitsForCue = compatiblePortraitsFor(characterKey, nextPortrait);
-                const nextDnaForRefs = !referenceAnchoringEnabled(config2) || !cueUsesCharacterReference(nextCue) || wantsCapture ? undefined : characterDNALibrary;
+                wantsCapture = usesReference && Boolean(effectiveCharacterKey) && Boolean(effectiveIdentityFingerprint) && !nextPortrait;
+                const nextPortraitsForCue = compatiblePortraitsFor(effectiveCharacterKey, nextPortrait);
+                const nextDnaForRefs = !referenceAnchoringEnabled(latestConfig) || !cueUsesCharacterReference(nextCue) || wantsCapture ? undefined : characterDNALibrary;
                 if (nextDnaForRefs) {
                   await hydrateDnaReferenceImages(spindle2, plan.key.chatId, userId, nextDnaForRefs, nextCue, signal);
                 }
                 const updated = applyImageEdits({ ...frozen, prompt: nextCompiled.prompt, negativePrompt: nextCompiled.negativePrompt, ensembleCast: nextCompiled.brief.ensembleCast }, {});
-                const effectiveConnectionId = options3?.connectionId !== undefined ? options3.connectionId.trim() || undefined : selected?.id;
-                const effectiveSelected = effectiveConnectionId && typeof spindle2.imageGen?.getConnection === "function" ? await spindle2.imageGen.getConnection(effectiveConnectionId, userId) : selected;
-                const effectiveProvider = effectiveSelected?.provider?.trim().toLowerCase() ?? selected?.provider ?? provider;
-                const effectiveModel = options3?.model !== undefined ? options3.model.trim() || undefined : updated.model || config2.imageModel || effectiveSelected?.model;
+                const effectiveModel = options3?.model !== undefined ? options3.model.trim() || undefined : updated.model || latestConfig.imageModel || effectiveSelected?.model;
                 const nextNai = effectiveProvider === "novelai" ? compileNovelAiRequest({ ...latestConfig, imageModel: effectiveModel ?? "" }, relightScene, nextCue, characterAppearance, characterDNALibrary, storyDNASet) : null;
-                const nextRefPlan = effectiveProvider && (nextPortrait || nextDnaForRefs) ? resolveReferencePlan({ brief: nextCompiled.brief, cue: nextCue, portraits: nextPortraitsForCue, characterDNALibrary: nextDnaForRefs }) : undefined;
+                const nextRefPlan = effectiveProvider && (nextPortrait || nextDnaForRefs) ? await resolveReferencePlanBudgeted({ brief: nextCompiled.brief, cue: nextCue, portraits: nextPortraitsForCue, characterDNALibrary: nextDnaForRefs }) : undefined;
                 const nextMultiRef = effectiveProvider ? multiReferenceParametersFor(effectiveProvider, nextRefPlan, latestConfig, nextPortrait) : {};
                 const request = {
                   ...updated,
@@ -59630,7 +59804,7 @@ async function generateAssets(spindle2, plan, initialJobs, config2, signal, onUp
             assertModelOutputParameters(activeProvider, approved.model, approved.parameters ?? {});
             if (approved.promptProfile?.output)
               assertCapabilityOutput(approved.promptProfile.output, approved.parameters ?? {});
-            const { promptProfile: _promptProfile, ensembleCast, ...providerRequest } = approved;
+            const { promptProfile: _promptProfile, promptProfileV2: _promptProfileV2, outputPlan: _outputPlan, shotSpec: _shotSpec, styleSnapshot: _styleSnapshot, ensembleCast, ...providerRequest } = approved;
             if (approved.promptProfile?.negativeMode === "positive-only" || approved.promptProfileV2?.negativePolicy === "positive-only" || sanitizeImagePayloadParameters({}, activeProvider, approved.model) && approved.model && /ideogram|flux-3.*klein|recraft|banana/i.test(approved.model)) {
               delete providerRequest.negativePrompt;
             }
@@ -59880,6 +60054,7 @@ var init_images = __esm(() => {
 });
 // src/backend/runtime/controller.ts
 init_card_role();
+init_rpg_state();
 
 // src/backend/runtime/image-version-provenance.ts
 init_image_version_history();
@@ -60006,6 +60181,7 @@ async function handleImageReviewRpc(request, context) {
         model: request.model,
         connectionId: request.connectionId,
         manualCamera: request.manualCamera,
+        aspectRatio: request.aspectRatio,
         generate: request.generate
       }))
         throw new Error("This request has already been handled or cancelled.");
@@ -60370,8 +60546,11 @@ async function handleCharacterDnaRequest(spindle2, request, userId) {
                 if (needsSwipe)
                   return true;
                 if (!current.locked) {
-                  const existingRel = (current.relationships ?? []).find((r) => r.targetName.toLowerCase() === u.item.character.name.toLowerCase() || (u.item.character.aliases ?? []).some((a) => r.targetName.toLowerCase() === a.toLowerCase()));
-                  if (!existingRel && (u.item.character.name || u.item.character.attire))
+                  const targetName = "Protagonist / User";
+                  const existingRel = (current.relationships ?? []).find((r) => r.targetName.toLowerCase() === targetName.toLowerCase());
+                  if (!existingRel && u.item.character.name)
+                    return true;
+                  if (u.item.character.attire && u.item.character.attire !== current.activeOutfit)
                     return true;
                 }
                 return false;
@@ -60393,6 +60572,9 @@ async function handleCharacterDnaRequest(spindle2, request, userId) {
                     }
                     if (!current.locked) {
                       upsertTrackerRelationship(current, u.item);
+                      if (u.item.character.attire && u.item.character.attire !== current.activeOutfit) {
+                        current.activeOutfit = u.item.character.attire;
+                      }
                     }
                   }
                 });
@@ -60551,6 +60733,16 @@ async function handleCharacterDnaRequest(spindle2, request, userId) {
         }
         if (other.seenInSwipes?.length) {
           next.seenInSwipes = [...new Set([...next.seenInSwipes ?? [], ...other.seenInSwipes])].slice(-60);
+        }
+        if (other.transientConditions?.length) {
+          next.transientConditions = [...new Set([...next.transientConditions ?? [], ...other.transientConditions])].slice(-20);
+        }
+        if (other.mindLedger) {
+          next.mindLedger = {
+            knownFacts: [...new Set([...next.mindLedger?.knownFacts ?? [], ...other.mindLedger.knownFacts ?? []])],
+            falseBeliefs: [...new Set([...next.mindLedger?.falseBeliefs ?? [], ...other.mindLedger.falseBeliefs ?? []])],
+            secrets: [...new Set([...next.mindLedger?.secrets ?? [], ...other.mindLedger.secrets ?? []])]
+          };
         }
         next.lastUpdated = Math.max(Date.now(), (target2.lastUpdated ?? 0) + 1);
         l.characters[target2.id] = next;
@@ -61062,6 +61254,9 @@ async function generateDocumentPropArtwork(params) {
     throw new Error(`Document "${documentId}" was not found in this turn or World Lens.`);
   }
   const config2 = await loadConfig(spindle2, userId);
+  if (config2.dataSaverMode) {
+    throw new Error("Item artwork generation is paused while Data Saver is on.");
+  }
   const preferredConn = config2.documentImageConnectionId?.trim() || config2.imageConnectionId;
   const { connectionId, workflowId } = splitConnectionSelection(preferredConn);
   const selected = connectionId && typeof spindle2.imageGen?.getConnection === "function" ? await spindle2.imageGen.getConnection(connectionId, userId) : typeof spindle2.imageGen?.listConnections === "function" ? (await spindle2.imageGen.listConnections(userId)).find((entry) => entry.is_default) ?? undefined : undefined;
@@ -61156,6 +61351,9 @@ async function generateItemPropArtwork(params) {
     throw new Error("Image generation is unavailable for this connection.");
   }
   const config2 = await loadConfig(spindle2, userId);
+  if (config2.dataSaverMode) {
+    throw new Error("Item artwork generation is paused while Data Saver is on.");
+  }
   const preferredConn = config2.documentImageConnectionId?.trim() || config2.imageConnectionId;
   const { connectionId, workflowId } = splitConnectionSelection(preferredConn);
   const selected = connectionId && typeof spindle2.imageGen?.getConnection === "function" ? await spindle2.imageGen.getConnection(connectionId, userId) : typeof spindle2.imageGen?.listConnections === "function" ? (await spindle2.imageGen.listConnections(userId)).find((entry) => entry.is_default) ?? undefined : undefined;
@@ -64324,7 +64522,7 @@ function turnView(record5) {
       value: choice.submission,
       source: choice.source,
       ...choice.disabled ? { disabled: true } : {},
-      ...choice.disabled ? { lockedReason: choice.lockedReason && record5.plan.paragraphs.some((paragraph) => paragraph.text.toLowerCase().includes(choice.lockedReason.replace(/^Requires\s+/i, "").toLowerCase())) ? choice.lockedReason : "A prerequisite is unmet" } : {},
+      ...choice.disabled ? { lockedReason: choice.lockedReason || "A prerequisite is unmet" } : {},
       ...choice.check ? { check: choice.check } : {},
       ...choice.setsFlags ? { setsFlags: choice.setsFlags } : {}
     })),
@@ -65481,6 +65679,17 @@ async function submitScopedChoice(spindle2, request, userId) {
     if (!choice || choice.disabled || choice.source === "generated" && !config2.generateChoices || scope5.paragraphIndex < choice.unlocksAfterParagraph || scope5.paragraphIndex >= record5.plan.paragraphs.length) {
       throw new Error("This choice is locked or has been disabled.");
     }
+    if (config2.rpgMode !== "off" && choice.setsFlags && Object.keys(choice.setsFlags).length > 0 && state.activeTurnPath) {
+      try {
+        await mutateActiveTurnRecord(spindle2, request.chatId, state.activeTurnPath, userId, (current) => ({
+          ...current,
+          plan: {
+            ...current.plan,
+            rpgState: reduceRpgState(current.plan.rpgState, { rpgDeltas: { flagsSet: choice.setsFlags } })
+          }
+        }));
+      } catch {}
+    }
     try {
       await spindle2.chat.appendMessage(request.chatId, {
         role: "user",
@@ -66257,6 +66466,7 @@ async function handleFrontendMessage(spindle2, request, userId) {
           }
         }
       });
+      const readingPosition = await loadReadingPosition(spindle2, request.chatId, userId);
       const cleanedStory = await mutateStoryDNASet(spindle2, request.chatId, userId, undefined, (set2) => {
         const filtered = filterStoryDnaForActiveBranch(set2, activeTags);
         for (const [id11, loc] of Object.entries(set2.locations)) {
@@ -66278,6 +66488,24 @@ async function handleFrontendMessage(spindle2, request, userId) {
               removedDocuments += 1;
             }
           }
+        }
+        if (set2.thoughtCabinet && filtered.thoughtCabinet) {
+          set2.thoughtCabinet = filtered.thoughtCabinet;
+        }
+        if (set2.chapterCodex && filtered.chapterCodex) {
+          set2.chapterCodex = filtered.chapterCodex;
+        }
+        if (set2.npcBeliefs) {
+          for (const [id11] of Object.entries(set2.npcBeliefs)) {
+            if (!filtered.npcBeliefs?.[id11])
+              delete set2.npcBeliefs[id11];
+          }
+        }
+        if (set2.loreEvents) {
+          set2.loreEvents = filtered.loreEvents ?? [];
+        }
+        if (set2.loreHeads && filtered.loreHeads) {
+          set2.loreHeads = filtered.loreHeads;
         }
       });
       const registry2 = await loadCharacterRegistry(spindle2, request.chatId, userId);
@@ -66317,8 +66545,37 @@ async function handleFrontendMessage(spindle2, request, userId) {
         type: "vn_story_dna",
         chatId: request.chatId,
         requestId: request.requestId,
-        storyDna: filterStoryDnaForActiveBranch(cleanedStory, activeTags)
+        storyDna: filterStoryDnaForActiveBranch(cleanedStory, activeTags, readingPosition ?? undefined)
       }, userId);
+      try {
+        const latestMsg = [...messages].reverse().find((m) => m.role === "assistant");
+        if (latestMsg) {
+          const swipeId = Number(latestMsg.swipe_id ?? 0) || 0;
+          const activePath = turnPath(request.chatId, latestMsg.id, swipeId);
+          const activeRec = await loadTurnRecord(spindle2, activePath, userId).catch(() => null);
+          if (activeRec && activeRec.plan.paragraphs.length > 0) {
+            const config2 = await loadConfig(spindle2, userId);
+            const strippedParagraphs = activeRec.plan.paragraphs.map((p) => ({
+              ...p,
+              text: stripTextEffectTags(p.text)
+            }));
+            scheduleSplitHorizonLore(spindle2, {
+              ...userId ? { userId } : {},
+              chatId: request.chatId,
+              path: activePath,
+              turnKey: activeRec.plan.key,
+              intakeEpoch: intakeEpochs.get(runtimeKey(userId, request.chatId)) ?? 0,
+              config: config2,
+              paragraphs: strippedParagraphs,
+              ...activeRec.cardRole ? { cardRole: activeRec.cardRole } : {},
+              prevLocationName: activeRec.plan.scenes.at(-1)?.environment.location ?? null,
+              knownCast: Array.from(survivingCharNames),
+              ...activeRec.plan.paragraphSpeakers ? { paragraphSpeakers: activeRec.plan.paragraphSpeakers } : {},
+              messages
+            });
+          }
+        }
+      } catch {}
       return;
     }
     case "vn_retry_sidecar_channel": {
@@ -66348,16 +66605,21 @@ async function handleFrontendMessage(spindle2, request, userId) {
         const channelStatus = lore.channels[request.channel];
         const succeeded = channelStatus === "valid" || channelStatus === "partial";
         let mutated = true;
+        const retryChannel = request.channel;
         if (succeeded) {
           mutated = Boolean(await mutateActiveTurnRecord(spindle2, request.chatId, recordPath, userId, (current) => {
             if (current.plan.key.assistantMessageId !== request.messageId || current.plan.key.sourceFingerprint !== request.sourceFingerprint || current.plan.key.revision !== request.revision) {
               return null;
             }
-            const retryChannel = request.channel;
+            const nextParagraphs = retryChannel === "textEffectAnnotations" && lore.textEffectAnnotations.length ? current.plan.paragraphs.map((p) => ({
+              ...p,
+              text: applyTextEffectAnnotations(stripTextEffectTags(p.text), lore.textEffectAnnotations.filter((a) => a.paragraphIndex === p.index))
+            })) : current.plan.paragraphs;
             return {
               ...current,
               plan: {
                 ...current.plan,
+                paragraphs: nextParagraphs,
                 ...retryChannel === "speechDirections" ? { speechDirections: lore.speechDirections } : {},
                 ...retryChannel === "storyReferences" ? { storyReferences: lore.storyReferences } : {},
                 ...retryChannel === "storyDocuments" ? { storyDocuments: lore.storyDocuments } : {}
@@ -66366,7 +66628,34 @@ async function handleFrontendMessage(spindle2, request, userId) {
           }));
           if (!mutated || !views.isOpen(userId, request.chatId))
             return;
-          if (request.channel === "speechDirections") {
+          if (retryChannel === "npcBeliefs" || retryChannel === "threadUpdates" || retryChannel === "wardrobeDeltas" || retryChannel === "storyReferences" || retryChannel === "storyDocuments") {
+            const updatedRecord = await loadTurnRecord(spindle2, recordPath, userId).catch(() => loaded);
+            if (!updatedRecord)
+              return;
+            const swipeTag = swipeTurnTag(request.messageId, Number(request.swipeId ?? 0) || 0);
+            const updatedStoryDna = await mutateStoryDNASet(spindle2, request.chatId, userId, undefined, (set2) => {
+              harvestTurnStoryDNA(updatedRecord.plan, set2, swipeTag, updatedRecord.plan.scenes.at(-1)?.environment.location ?? null, {
+                mindLedgerEnabled: config2.mindLedgerEnabled,
+                chapterCodexEnabled: config2.chapterCodexEnabled,
+                sidecar: {
+                  npcBeliefs: lore.npcBeliefs,
+                  threadUpdates: lore.threadUpdates,
+                  wardrobeDeltas: lore.wardrobeDeltas
+                }
+              });
+            });
+            const msgs = await spindle2.chat.getMessages(request.chatId).catch(() => []);
+            const readingPos = await loadReadingPosition(spindle2, request.chatId, userId);
+            spindle2.sendToFrontend({
+              type: "vn_story_dna",
+              chatId: request.chatId,
+              storyDna: filterStoryDnaForActiveBranch(updatedStoryDna, activeBranchSwipeTags(msgs), readingPos ?? undefined)
+            }, userId);
+          }
+          if (retryChannel === "speechDirections" || retryChannel === "textEffectAnnotations") {
+            const refreshed = await loadTurnRecord(spindle2, recordPath, userId).catch(() => loaded);
+            if (!refreshed)
+              return;
             spindle2.sendToFrontend({
               type: "vn_turn_lore_patch",
               chatId: request.chatId,
@@ -66374,7 +66663,8 @@ async function handleFrontendMessage(spindle2, request, userId) {
               swipeId: request.swipeId,
               sourceFingerprint: request.sourceFingerprint,
               revision: request.revision,
-              speechDirections: lore.speechDirections
+              ...retryChannel === "speechDirections" ? { speechDirections: lore.speechDirections } : {},
+              ...retryChannel === "textEffectAnnotations" ? { paragraphTexts: refreshed.plan.paragraphs.map((p) => p.text) } : {}
             }, userId);
           }
         }

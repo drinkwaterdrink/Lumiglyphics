@@ -24,7 +24,7 @@ const LAUNCHER_CSS = `
 
 button {
   display: inline-flex;
-  min-height: 2.25rem;
+  min-height: 44px;
   align-items: center;
   gap: 0.45rem;
   padding: 0.45rem 0.75rem;

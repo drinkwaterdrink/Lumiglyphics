@@ -231,9 +231,9 @@ export function applyTextEffectAnnotations(
     if (!ann.quote || ann.quote.includes("<") || ann.quote.includes(">")) continue;
     const span = findQuoteSpan(result, ann.quote);
     if (!span) continue;
-    // Avoid nesting inside a tag we just inserted earlier in this loop.
+    // Avoid nesting inside a tag we just inserted earlier in this loop (ignoring void tags like <br>/<hr>/<img>).
     const before = result.slice(0, span.start);
-    const openTags = (before.match(/<[a-z]+>/gi) ?? []).length;
+    const openTags = (before.match(/<(?!br\b|hr\b|img\b|wbr\b)[a-z]+\b[^>]*>/gi) ?? []).length;
     const closeTags = (before.match(/<\/[a-z]+>/gi) ?? []).length;
     if (openTags > closeTags) continue;
     const exact = result.slice(span.start, span.end);

@@ -794,7 +794,7 @@ export class VisualNovelSettingsPanel {
               <svg class="settings-orbit" viewBox="0 0 180 124" aria-hidden="true"><circle cx="111" cy="76" r="67"/><circle cx="111" cy="76" r="47"/><circle cx="111" cy="76" r="26"/><path d="M30 75L177 75M110 0V121"/><circle class="settings-orbit-point" cx="159" cy="51" r="3"/></svg>
               <h1 class="page-title">Make it yours.</h1>
               <p class="page-sub">Personalize the reading experience while keeping the scene in focus.</p>
-              <div class="settings-intro-foot"><span data-aperture-theme-status>LIGHT MODE / ACTIVE</span><span>THE WORLD IS YOURS TO FRAME ✦</span></div>
+              <div class="settings-intro-foot"><span>THEMES ACTIVE</span><span>THE WORLD IS YOURS TO FRAME ✦</span></div>
             </div>
             <label data-check><input type="checkbox" name="enabled"><span>Enable Lumiglyphics<small>All chats</small></span></label>
             <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;margin:12px 0 16px;background:var(--set-field,rgba(255,255,255,0.05));border:1px solid var(--set-border,rgba(255,255,255,0.12));border-radius:10px;">
@@ -1105,7 +1105,7 @@ export class VisualNovelSettingsPanel {
               </section>
             </section>
           `)}
-          ${pane("characters", `<p>Use Character Folio for character DNA and wardrobe, and World Lens for places, items, and documents. Use this page for saved portrait assignments, variant preferences, and location artwork management.</p><div data-character-tabs><button type="button" data-entity-tab="cast" aria-pressed="true">Characters</button><button type="button" data-entity-tab="places" aria-pressed="false">Places</button></div><div data-cast-mount ${find('Saved cast & location artwork','characters places cast appearance outfits portrait gallery scan context voice')}></div><div data-places-mount hidden></div>`)}
+          ${pane("characters", `<p><strong>Character Folio</strong> is the primary home for characters, DNA, wardrobe, and relationships; <strong>World Lens</strong> is the primary home for places, items, and documents.</p><div data-actions style="margin-bottom:10px;"><button type="button" data-open-folio>Open Character Folio</button><button type="button" data-open-world-lens>Open World Lens</button></div><div data-character-tabs><button type="button" data-entity-tab="cast" aria-pressed="true">Characters</button><button type="button" data-entity-tab="places" aria-pressed="false">Places</button></div><div data-cast-mount ${find('Saved cast & location artwork','characters places cast appearance outfits portrait gallery scan context voice')}></div><div data-places-mount hidden></div>`)}
           ${pane("sound", `
             <section data-workspace-page="audio"><div data-page-links>${this.pageLink('speech')}${this.pageLink('music')}</div></section>
             ${group("Typewriter sound effects", `
@@ -1172,6 +1172,14 @@ export class VisualNovelSettingsPanel {
               <label data-field>
                 <span>Sidecar model override (optional)</span>
                 <input name="sidecarModel" type="text" placeholder="Leave blank to use connection default">
+              </label>
+              <label data-field ${find("Sidecar execution mode", "sidecar multi pass unified curator specialist")}>
+                <span>Sidecar execution mode</span>
+                <select name="sidecarExecutionMode">
+                  <option value="unified">Unified curator (1 call per turn)</option>
+                  <option value="multi-pass">Multi-pass specialists (3 focused calls)</option>
+                </select>
+                <small>Multi-pass splits Lore/Documents, Mind Ledger/Threads/Wardrobe, and Speech/Text Effects into dedicated specialist prompts.</small>
               </label>
               <details data-sidecar-collection>
                 <summary>Background collection profile</summary>
@@ -1834,6 +1842,16 @@ export class VisualNovelSettingsPanel {
       });
     }
 
+    for (const btn of this.root.querySelectorAll<HTMLButtonElement>("[data-open-folio]")) {
+      btn.addEventListener("click", () => {
+        this.host.dispatchEvent(new CustomEvent("lumiglyphics:open-folio", { bubbles: true, composed: true }));
+      });
+    }
+    for (const btn of this.root.querySelectorAll<HTMLButtonElement>("[data-open-world-lens]")) {
+      btn.addEventListener("click", () => {
+        this.host.dispatchEvent(new CustomEvent("lumiglyphics:open-world-lens", { bubbles: true, composed: true }));
+      });
+    }
     for (const cleanupLoreBtn of this.root.querySelectorAll<HTMLButtonElement>("[data-cleanup-lore], [data-cleanup-lore-home]")) {
       cleanupLoreBtn.addEventListener("click", () => {
         for (const status of this.root.querySelectorAll<HTMLElement>("[data-cleanup-lore-status]")) {
@@ -2273,6 +2291,8 @@ export class VisualNovelSettingsPanel {
         return { sidecarConnectionId: target.value.trim() || null };
       case "sidecarModel":
         return { sidecarModel: target.value.trim() };
+      case "sidecarExecutionMode":
+        return { sidecarExecutionMode: target.value === "multi-pass" ? "multi-pass" : "unified" };
       case "sidecarUseForAutofill":
         return { sidecarUseForAutofill: checked };
       case "imageConnectionId":
@@ -2782,6 +2802,7 @@ export class VisualNovelSettingsPanel {
   private syncEveryday(config: VisualNovelConfig): void {
     const collection = config.sidecarCollection;
     this.control<HTMLSelectElement>("sidecarCollection").value = collection.profile;
+    this.control<HTMLSelectElement>("sidecarExecutionMode").value = config.sidecarExecutionMode ?? "unified";
     this.root.querySelector<HTMLElement>("[data-sidecar-channels]")!.hidden = collection.profile !== "custom";
     for (const input of this.root.querySelectorAll<HTMLInputElement>('input[name="sidecar-channel"]')) {
       input.checked = collection.selected.some(output => input.value === output);

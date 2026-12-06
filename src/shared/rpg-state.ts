@@ -184,6 +184,7 @@ export type ChoiceRequirements = z.infer<typeof ChoiceRequirementsSchema>;
 export const RpgCompanionDeltaSchema = z.object({
   name: z.string().trim().min(1).max(120),
   affinityDelta: z.number().int().min(-100).max(100).default(0),
+  hpDelta: z.number().int().min(-9999).max(9999).optional(),
   status: z.string().trim().max(120).optional(),
 }).strict();
 
@@ -191,6 +192,10 @@ export const RpgDeltasSchema = z.object({
   hpDelta: z.number().int().min(-9999).max(9999).optional(),
   staminaDelta: z.number().int().min(-9999).max(9999).optional(),
   stressDelta: z.number().int().min(-100).max(100).optional(),
+  currencyDelta: z.number().int().min(-999999).max(999999).optional(),
+  levelDelta: z.number().int().min(-10).max(10).optional(),
+  statusEffectsAdded: z.array(z.string().trim().min(1).max(80)).max(8).optional(),
+  statusEffectsRemoved: z.array(z.string().trim().min(1).max(80)).max(8).optional(),
   itemsAdded: z.array(z.string().trim().min(1).max(160)).max(12).optional(),
   itemsRemoved: z.array(z.string().trim().min(1).max(160)).max(12).optional(),
   flagsSet: z.record(z.string().trim().min(1).max(120), z.boolean()).optional(),
@@ -249,12 +254,10 @@ export function reduceRpgState(previous: RpgState | null | undefined, update: Rp
   const deltas = update.rpgDeltas;
   const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.trunc(n)));
 
-  const baseHp = update.vitals?.hp !== undefined ? update.vitals.hp : baseVitals.hp;
-  const baseStamina = update.vitals?.stamina !== undefined ? update.vitals.stamina : baseVitals.stamina;
-  const baseStress = update.vitals?.stress !== undefined ? update.vitals.stress : baseVitals.stress;
-  const nextHp = clamp(baseHp + (deltas?.hpDelta ?? 0), 0, maxHp);
-  const nextStamina = clamp(baseStamina + (deltas?.staminaDelta ?? 0), 0, maxStamina);
-  const nextStress = clamp(baseStress + (deltas?.stressDelta ?? 0), 0, 100);
+  // Never double-apply additive deltas on top of an explicit absolute vitals value from the same update.
+  const nextHp = update.vitals?.hp !== undefined ? clamp(update.vitals.hp, 0, maxHp) : clamp(baseVitals.hp + (deltas?.hpDelta ?? 0), 0, maxHp);
+  const nextStamina = update.vitals?.stamina !== undefined ? clamp(update.vitals.stamina, 0, maxStamina) : clamp(baseVitals.stamina + (deltas?.staminaDelta ?? 0), 0, maxStamina);
+  const nextStress = update.vitals?.stress !== undefined ? clamp(update.vitals.stress, 0, 100) : clamp(baseVitals.stress + (deltas?.stressDelta ?? 0), 0, 100);
 
   let nextInventory = [...(update.vitals?.inventory ?? baseVitals.inventory)];
   let progressed = Boolean(update.dramaticProgress);
@@ -274,6 +277,7 @@ export function reduceRpgState(previous: RpgState | null | undefined, update: Rp
   nextInventory = nextInventory.slice(0, 24);
 
   const companionMap = new Map<string, RpgCompanion>();
+  const explicitCompanionKeys = new Set((update.vitals?.companions ?? []).map(c => c.name.trim().toLowerCase()));
   for (const comp of update.vitals?.companions ?? baseVitals.companions) {
     companionMap.set(comp.name.trim().toLowerCase(), { ...comp });
   }
@@ -281,7 +285,12 @@ export function reduceRpgState(previous: RpgState | null | undefined, update: Rp
     const key = delta.name.trim().toLowerCase();
     const existing = companionMap.get(key);
     if (existing) {
-      existing.affinity = clamp(existing.affinity + delta.affinityDelta, -100, 100);
+      if (!explicitCompanionKeys.has(key)) {
+        existing.affinity = clamp(existing.affinity + delta.affinityDelta, -100, 100);
+        if (delta.hpDelta !== undefined && existing.hp !== undefined) {
+          existing.hp = clamp(existing.hp + delta.hpDelta, 0, existing.maxHp ?? 100);
+        }
+      }
       if (delta.status) existing.status = delta.status;
     } else {
       companionMap.set(key, RpgCompanionSchema.parse({
@@ -302,19 +311,45 @@ export function reduceRpgState(previous: RpgState | null | undefined, update: Rp
   }
   const trimmedFlags = Object.fromEntries(Object.entries(nextFlags).slice(-64));
 
+  const nextLevel = update.vitals?.level !== undefined
+    ? clamp(update.vitals.level, 1, 999)
+    : clamp(baseVitals.level + (deltas?.levelDelta ?? 0), 1, 999);
+  const nextCurrency = (() => {
+    if (update.vitals?.currency !== undefined) return String(update.vitals.currency);
+    const delta = deltas?.currencyDelta ?? 0;
+    const baseStr = String(baseVitals.currency ?? "");
+    if (!delta) return baseStr;
+    const match = baseStr.match(/(-?\d+(?:\.\d+)?)/);
+    if (!match) return `${Math.max(0, Math.trunc(delta))}`;
+    const updated = Math.max(0, Math.trunc(Number(match[1]) + delta));
+    return baseStr.replace(match[1]!, String(updated));
+  })();
+  let nextEffects = [...(update.vitals?.statusEffects ?? baseVitals.statusEffects)];
+  if (deltas?.statusEffectsRemoved?.length) {
+    const rm = new Set(deltas.statusEffectsRemoved.map((s) => s.trim().toLowerCase()));
+    nextEffects = nextEffects.filter((s) => !rm.has(s.trim().toLowerCase()));
+  }
+  if (deltas?.statusEffectsAdded?.length) {
+    for (const eff of deltas.statusEffectsAdded) {
+      const clean = eff.trim();
+      if (clean && !nextEffects.some((e) => e.toLowerCase() === clean.toLowerCase())) {
+        nextEffects.push(clean);
+      }
+    }
+  }
   const nextVitals = RpgVitalsSchema.parse({
     ...baseVitals,
     name: update.vitals?.name?.trim() || update.personaName?.trim() || baseVitals.name,
-    ...(update.vitals?.level !== undefined ? { level: update.vitals.level } : {}),
+    level: nextLevel,
     ...(update.vitals?.archetype ? { archetype: update.vitals.archetype } : {}),
     maxHp,
     hp: nextHp,
     maxStamina,
     stamina: nextStamina,
     stress: nextStress,
-    ...(update.vitals?.currency !== undefined ? { currency: update.vitals.currency } : {}),
+    currency: nextCurrency,
     inventory: nextInventory,
-    ...(update.vitals?.statusEffects !== undefined ? { statusEffects: update.vitals.statusEffects } : {}),
+    statusEffects: nextEffects.slice(0, 16),
     companions: [...companionMap.values()].slice(0, 8),
   });
 
@@ -409,7 +444,7 @@ export function evaluateContextualSkillCheckDetailed(
     mod -= 1;
     sources.push({ label: "High Stress", delta: -1 });
   }
-  if (vitals.stamina <= 15 && (check.stat === "STR" || check.stat === "DEX" || check.stat === "CON")) {
+  if (vitals.maxStamina > 0 && (vitals.stamina / vitals.maxStamina) <= 0.25 && (check.stat === "STR" || check.stat === "DEX" || check.stat === "CON")) {
     mod -= 1;
     sources.push({ label: "Low Stamina", delta: -1 });
   }
@@ -457,7 +492,9 @@ export function evaluateChoiceGate(
   }
   for (const requiredItem of requires.items ?? []) {
     const needle = requiredItem.trim().toLowerCase();
-    const hasItem = inventory.some((owned) => owned === needle || owned.includes(needle));
+    const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const wordRe = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, "i");
+    const hasItem = inventory.some((owned) => owned === needle || wordRe.test(owned));
     if (!hasItem) {
       return { locked: true, lockedReason: customReason?.trim() || `Requires ${requiredItem}` };
     }
@@ -478,7 +515,8 @@ export function buildRpgStaticRules(mode: RpgMode): string {
   ];
   if (mode === "full") {
     lines.push(
-      "- Also return optional `rpg: { vitals?, quests? }` AND additive `rpgDeltas: { hpDelta?, staminaDelta?, stressDelta?, itemsAdded?, itemsRemoved?, flagsSet?, flagsCleared?, companionAffinityDeltas?: [{ name, affinityDelta, status? }] }` reflecting story-established state changes.",
+      "- For incremental state changes, return additive `rpgDeltas: { hpDelta?, staminaDelta?, stressDelta?, currencyDelta?, levelDelta?, statusEffectsAdded?, statusEffectsRemoved?, itemsAdded?, itemsRemoved?, flagsSet?, flagsCleared?, companionAffinityDeltas?: [{ name, affinityDelta, hpDelta?, status? }] }`.",
+      "- Only include `rpg: { vitals?: { hp?, maxHp?, stamina?, maxStamina?, stress?, level?, currency?, location?, inventory?, statusEffects?, companions? }, quests?: [{ id, title, status, summary?, objective?, deadlineTurns? }] }` when initializing or replacing absolute state (never duplicate the same delta in both `rpg` and `rpgDeltas`).",
     );
   }
   return lines.join("\n");
