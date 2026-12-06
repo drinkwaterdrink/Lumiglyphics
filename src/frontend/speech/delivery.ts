@@ -112,10 +112,23 @@ export function formatSpeechDelivery(
     return text === spoken ? plain : { text, tag: text.slice(0, text.indexOf("]") + 1) };
   };
   const modern = usesAngleDeliveryTags(settings, model);
+  const legacyToModern: Record<string, string> = {
+    laughs: "laugh",
+    shouting: "shout",
+    crying: "cry",
+    giggles: "giggle",
+    trembling: "whimper",
+    excited: "cheer",
+    tired: "yawn",
+    panicked: "gasp",
+    sarcastic: "snicker",
+    mischievously: "chuckle",
+  };
   const manual = settings.deliveryTag.trim();
   if (manual) {
     if (!modern) return prefix(manual);
-    const event = manual.toLowerCase().replace(/^[\[<]|[\]>]$/g, "").trim();
+    const rawEvent = manual.toLowerCase().replace(/^[\[<]|[\]>]$/g, "").trim();
+    const event = legacyToModern[rawEvent] ?? rawEvent;
     return (SPEECH_EVENTS as readonly string[]).includes(event) ? { text: `<${event}> ${spoken}`, tag: `<${event}>` } : plain;
   }
   if (sceneSpeechEnabled(settings)) {
@@ -132,7 +145,6 @@ export function formatSpeechDelivery(
   if (!modern) return prefix(inferAutoDeliveryTag(original, pose));
   const autoHint = inferAutoDeliveryTag(original, pose).toLowerCase();
   if (!autoHint) return plain;
-  const legacyToModern: Record<string, string> = { laughs: "laugh" };
   const mapped = legacyToModern[autoHint] ?? autoHint;
   return (SPEECH_EVENTS as readonly string[]).includes(mapped)
     ? { text: `<${mapped}> ${spoken}`, tag: `<${mapped}>` }

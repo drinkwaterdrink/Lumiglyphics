@@ -4,6 +4,7 @@ import {
   type SpeechVoiceRef,
 } from "../../speech-config.js";
 import { GEMINI_AUDIO_TAG_SUGGESTIONS } from "./delivery.js";
+import { SPEECH_EVENTS } from "../../shared/speech-direction.js";
 import { autoCastVoicesForCast, characterOverrideKey, speakerNameKey, type AutoCastMember, type AutoCastVoiceOption } from "./voice-resolution.js";
 import type { SafeTtsProfile, VoiceOption } from "./transport.js";
 import { SETTINGS_TOKENS_CSS } from "../settings/controls-css.js";
@@ -631,7 +632,10 @@ export class SpeechSettingsSection {
     const tagListId = "gemini-tags";
     const tagList = document.createElement("datalist");
     tagList.id = tagListId;
-    for (const tag of GEMINI_AUDIO_TAG_SUGGESTIONS) {
+    const tagChoices = settings.deliveryTagSyntax === "brackets"
+      ? GEMINI_AUDIO_TAG_SUGGESTIONS
+      : Array.from(new Set([...SPEECH_EVENTS, ...GEMINI_AUDIO_TAG_SUGGESTIONS]));
+    for (const tag of tagChoices) {
       const option = document.createElement("option");
       option.value = tag;
       tagList.appendChild(option);
@@ -676,7 +680,7 @@ export class SpeechSettingsSection {
     const syntaxSelect = document.createElement("select");
     syntaxSelect.setAttribute("data-speech-field", "delivery-tag-syntax");
     for (const [val, label] of [
-      ["auto", "Auto (Gemini 2.5/3.x <tag> · Legacy [tag])"],
+      ["auto", "Auto (Gemini 3.x <tag> · Legacy [tag])"],
       ["angle", "Angle brackets (<sigh>, <short pause>)"],
       ["brackets", "Square brackets ([sighs], [whispers])"],
     ] as const) {

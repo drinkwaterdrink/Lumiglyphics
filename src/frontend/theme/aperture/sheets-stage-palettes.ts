@@ -548,7 +548,7 @@ section[data-reference-observations] h3 {
   letter-spacing: 0.01em !important;
 }
 [data-vn-root] [data-vn-dialogue-text] {
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8), 0 0 1px rgba(0, 0, 0, 0.9);
+  text-shadow: var(--aperture-text-shadow, 0 1px 3px rgba(0, 0, 0, 0.8), 0 0 1px rgba(0, 0, 0, 0.9));
 }
 
 /* Cinematic Chapter Card Splash */
@@ -891,7 +891,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 [data-vn-root][data-vn-preset="vaporwave-plaza"] [data-vn-dialogue]::after {
   content: '';
   position: absolute;
-  top: 7px;
+  bottom: 8px;
   right: 14px;
   width: 14px;
   height: 14px;
@@ -1056,7 +1056,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 [data-vn-root][data-vn-preset="obsidian-reliquary"] [data-vn-dialogue]::after {
   content: '';
   position: absolute;
-  top: 5px;
+  bottom: 6px;
   left: 50%;
   width: 8px;
   height: 8px;
@@ -1082,7 +1082,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 [data-vn-root][data-vn-preset="sumi-scroll"] [data-vn-dialogue]::after {
   content: '印';
   position: absolute;
-  top: 8px;
+  bottom: 8px;
   right: 14px;
   width: 18px;
   height: 18px;
@@ -1121,7 +1121,6 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   background-size: 20px 20px, 20px 20px, auto;
   outline: 1px solid rgba(125, 211, 252, 0.24);
   outline-offset: -5px;
-  clip-path: polygon(0 8px, 8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px));
   box-shadow: 0 18px 44px rgba(2, 10, 24, 0.72), inset 0 0 24px rgba(56, 189, 248, 0.09);
 }
 [data-vn-root][data-vn-preset="cobalt-blueprint"] [data-vn-dialogue]::before {
@@ -1145,6 +1144,10 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   clip-path: polygon(0 6px, 6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%);
   box-shadow: inset 3px 0 0 rgba(56, 189, 248, 0.65) !important;
 }
+[data-vn-root][data-vn-preset="cobalt-blueprint"] [data-vn-choice-list] button:focus-visible {
+  outline: none !important;
+  box-shadow: inset 0 0 0 2px #38bdf8, inset 3px 0 0 #38bdf8 !important;
+}
 
 /* 13. Botanical Herbarium — Pressed Conservatory Leaf-Arch */
 [data-vn-root][data-vn-preset="botanical-herbarium"] [data-vn-dialogue] {
@@ -1161,7 +1164,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 [data-vn-root][data-vn-preset="botanical-herbarium"] [data-vn-dialogue]::after {
   content: '❧';
   position: absolute;
-  top: 6px;
+  bottom: 8px;
   right: 14px;
   font-size: 13px;
   color: rgba(36, 92, 67, 0.65);
@@ -1204,7 +1207,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 [data-vn-root][data-vn-preset="velvet-opera"] [data-vn-dialogue]::after {
   content: '✦';
   position: absolute;
-  top: 5px;
+  bottom: 6px;
   left: 50%;
   transform: translateX(-50%);
   font-size: 10px;
@@ -1245,6 +1248,10 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   clip-path: polygon(0 5px, 5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%);
   box-shadow: inset 3px 0 0 rgba(244, 114, 182, 0.65) !important;
 }
+[data-vn-root][data-vn-preset="neon-rain"] [data-vn-choice-list] button:focus-visible {
+  outline: none !important;
+  box-shadow: inset 0 0 0 2px #f472b6, inset 3px 0 0 #f472b6 !important;
+}
 
 /* Signature Theme Micro-Flourishes & Animations */
 [data-vn-root][data-vn-preset="lumiverse"] [data-vn-dialogue]::before {
@@ -1259,8 +1266,9 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 [data-vn-root][data-vn-preset="paper-novel"] [data-vn-dialogue]::after {
   content: '';
   position: absolute;
-  top: 0;
+  bottom: 0;
   right: 22px;
+  transform: rotate(180deg);
   width: 10px;
   height: 18px;
   background: linear-gradient(180deg, #9d3629, #77241a);
@@ -1287,7 +1295,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 [data-vn-root][data-vn-preset="literature-club"] [data-vn-dialogue]::after {
   content: '✿';
   position: absolute;
-  top: 6px;
+  bottom: 8px;
   right: 12px;
   font-size: 11px;
   color: rgba(199, 50, 98, 0.72);

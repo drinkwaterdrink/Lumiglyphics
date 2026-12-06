@@ -29,6 +29,8 @@ export type QuickDirectorPopoverOptions = {
   onVisibility?: (open: boolean) => void;
   onRehearsalPreset?: (command: RehearsalCommand, finish: (prefs?: ReaderPreferences, error?: string) => void) => void;
   onSwitchToTuner?: () => void;
+  onRescanLore?: () => void;
+  onReplanTurn?: () => void;
 };
 
 const DIRECTOR_CSS = `
@@ -113,7 +115,7 @@ ${REHEARSAL_CSS}
   gap: 4px;
   padding: 4px;
   border-radius: 12px;
-  background: rgba(0, 0, 0, 0.28);
+  background: var(--vn-shell-field, rgba(0, 0, 0, 0.28));
   border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.16));
 }
 .sheet-tab {
@@ -173,6 +175,11 @@ ${REHEARSAL_CSS}
 .dir-empty {
   font-size: 12px;
   color: var(--vn-shell-muted, #9cb5a8);
+}
+.dir-utility-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -361,6 +368,35 @@ export class QuickDirectorPopover {
     });
     this.controls.append(regenRow, shotGroup, relightGroup, outfitWrap, this.direction, this.prepareBtn);
     sheet.append(head, tabs, target, this.controls, this.openArtworkBtn);
+    if (options.onRescanLore || options.onReplanTurn) {
+      const utilityRow = document.createElement("div");
+      utilityRow.className = "dir-utility-row";
+      if (options.onRescanLore) {
+        const rescanBtn = document.createElement("button");
+        rescanBtn.type = "button";
+        rescanBtn.className = "dir-pill";
+        rescanBtn.dataset.dirRescan = "";
+        rescanBtn.textContent = "Rescan lore";
+        rescanBtn.addEventListener("click", () => {
+          this.close();
+          options.onRescanLore?.();
+        });
+        utilityRow.appendChild(rescanBtn);
+      }
+      if (options.onReplanTurn) {
+        const replanBtn = document.createElement("button");
+        replanBtn.type = "button";
+        replanBtn.className = "dir-pill";
+        replanBtn.dataset.dirReplan = "";
+        replanBtn.textContent = "Replan reply";
+        replanBtn.addEventListener("click", () => {
+          this.close();
+          options.onReplanTurn?.();
+        });
+        utilityRow.appendChild(replanBtn);
+      }
+      sheet.appendChild(utilityRow);
+    }
     if (options.onRehearsalPreset) {
       this.rehearsal = new SceneRehearsal(options.onRehearsalPreset);
       sheet.append(this.rehearsal.element);

@@ -31,9 +31,11 @@ import {
   stripUnknownPresetTags,
 } from "./rich-text.js";
 import { applyTextEffects } from "./text-effects.js";
+import { stripTextEffectTags } from "../../shared/text-effects.js";
 import { TypewriterController } from "./typewriter-controller.js";
 import { DialogueSheet } from "./dialogue-sheet.js";
 import { TypewriterAudioSynthesizer } from "./typewriter-audio.js";
+import type { FoleyKind } from "./ambient-synth.js";
 import { normalizeReaderPreferences, type ReaderPreferences } from "../../shared/reader-preferences.js";
 import type { RehearsalScene } from "./scene-rehearsal.js";
 import {
@@ -117,6 +119,7 @@ export interface VnStageCallbacks {
   onReroll?: () => void | Promise<void>;
   onReviewImages?: () => void;
   onSwipe?: () => void | Promise<void>;
+  onFoley?: (kind: FoleyKind, volumeScale?: number) => void;
 }
 
 export interface VnStageOptions extends VnStageCallbacks {
@@ -226,6 +229,8 @@ export class VnStage {
   private scenePostcardEl: HTMLElement | null = null;
   private scenePostcardCleanup: (() => void) | null = null;
   private paragraphArtStates = new Map<number, "ready" | "generating" | "none">();
+  private lastScrubberKey = "";
+  private lastScrubberParagraphs: ReadonlyArray<VnParagraph> | null = null;
   private readonly predecodedUrls = new Set<string>();
   private readonly statusStack: HTMLElement;
   private readonly emptyState: HTMLElement;
@@ -323,6 +328,7 @@ export class VnStage {
   private readonly backlogEntries: Array<{ speaker?: string | undefined; text: string; formatted: string; paragraphIndex?: number | undefined }> = [];
   private readonly typewriter = new TypewriterController();
   private currentRenderedParagraphId = "";
+  private pendingLoreParagraphId: string | null = null;
   private currentRenderedFormatted = "";
   private effectIntensity: VnEffectIntensity = "full";
   private textEffectMode: VisualNovelTextEffectMode = "animated";
@@ -584,6 +590,7 @@ export class VnStage {
     this.dossiers.setStoryDna(storyDna);
   }
   setStoryDnaRequester(fn: StoryDnaRequester): void { this.dossiers.setStoryDnaRequester(fn); }
+  setRescanLoreRequester(fn: () => void): void { this.dossiers.setRescanLoreRequester(fn); }
   setStoryDnaError(error: string): void { this.dossiers.setStoryDnaError(error); }
   setLocationArtLibrary(library: LocationArtLibrary): void { this.dossiers.setLocationArtLibrary(library); }
   setLocationArtRequester(fn: (action: LocationArtAction) => void): void { this.dossiers.setLocationArtRequester(fn); }
@@ -769,6 +776,7 @@ export class VnStage {
   private showBondResonanceBanner(info: BondCelebration): void {
     if (this.destroyed || this.readerPreferences?.confidantCutInsEnabled === false) return;
     this.dismissBondBanner();
+    this.callbacks.onFoley?.("bond_chime", 0.35);
     const el = document.createElement("div");
     el.dataset.vnBondBanner = "";
     el.setAttribute("role", "status");
@@ -1094,6 +1102,7 @@ export class VnStage {
   triggerChapterCard(title: string, subtitle = "", eyebrow = "SCENE"): void {
     if (this.destroyed || this.readerPreferences?.chapterTitleCards === false) return;
     if (!title.trim()) return;
+    this.callbacks.onFoley?.("bell_toll", 0.35);
     const eyebrowEl = this.chapterCard.querySelector<HTMLElement>("[data-vn-chapter-eyebrow]");
     const titleEl = this.chapterCard.querySelector<HTMLElement>("[data-vn-chapter-title]");
     const subEl = this.chapterCard.querySelector<HTMLElement>("[data-vn-chapter-subtitle]");
@@ -1104,7 +1113,7 @@ export class VnStage {
     this.chapterCard.dataset.vnActive = "true";
     if (this.chapterCardTimer !== null) clearTimeout(this.chapterCardTimer);
     this.chapterCardTimer = setTimeout(() => {
-      this.dismissTransientOverlays();
+      this.dismissChapterCard();
     }, 2800);
   }
 
@@ -1252,9 +1261,11 @@ export class VnStage {
     this.lastSkipStop = null;
     this.isSkipping = force !== undefined ? force : !this.isSkipping;
     if (this.isSkipping) {
+      const wasAutoPlay = this.isAutoPlay;
       this.isAutoPlay = false;
       this.clearAutoPlayTimer();
       this.updateControlButtons();
+      if (wasAutoPlay) this.callbacks.onAutoPlayChange?.(false);
       if (this.isTyping) {
         this.completeTypewriter();
       } else {
@@ -1292,6 +1303,7 @@ export class VnStage {
 
   openBacklog(): void {
     if (this.destroyed) return;
+    this.callbacks.onFoley?.("page_turn", 0.32);
     if(this.historyOpener){this.historyOpener(this.logButton);return;}
     this.isBacklogOpen = true;
     this.panelMount.dataset.vnHistoryOpen='true';
@@ -1407,6 +1419,7 @@ export class VnStage {
   }
 
   setSceneImageFit(fit: VisualNovelSceneImageFit): void {
+    this.scene.dataset.vnImageFit = fit;
     for (const img of this.sceneImages) {
       img.dataset.vnSceneImageFit = fit;
     }
@@ -1507,6 +1520,8 @@ export class VnStage {
     this.isSkipping = false;
     this.isTyping = false;
     this.currentRenderedParagraphId = "";
+    this.lastScrubberKey = "";
+    this.lastScrubberParagraphs = null;
 
 
     this.setCleanView(false);
@@ -1518,7 +1533,6 @@ export class VnStage {
     this.updateContinueButton();
 
 
-    this.setCleanView(false);
     renderWorldAtmosphereStrip(this.workspace.worldStrip, null);
     this.backlogEntries.length = 0; this.readParagraphIds.clear(); this.dispatch({ type: "reset" });
   }
@@ -1527,6 +1541,8 @@ export class VnStage {
     this.pendingChoiceId = null;
     // A new reply/branch must not inherit another turn's read flags or backlog.
     this.readParagraphIds.clear();this.backlogEntries.length=0;this.currentRenderedParagraphId="";this.currentRenderedFormatted="";
+    this.lastScrubberKey = "";
+    this.lastScrubberParagraphs = null;
     this.speechReadAlong.setParagraph('',-1);
     this.resetDisplayEvaluation();
     this.sceneLoad?.abort();this.sceneLoad=null;
@@ -1543,15 +1559,10 @@ export class VnStage {
       this.replyCostEl.textContent = "";
     }
     this.turnLocation = turn.location ?? null;
-    if (turn.rpgMode !== undefined) this.rpgMode = turn.rpgMode;
-    this.rpgState = turn.rpgState ?? null;
-    this.rpgHud.update(this.rpgMode, this.rpgState);
     this.preparationPreview.clear();
     this.moveDraftEpoch++;this.closeMoveDraft();
     this.dismissedErrors.clear();
     this.castStage.set(null,0);
-    this.rpgState = null;
-    this.rpgHud.update(this.rpgMode, null);
     this.dossiers.setTurnMedia(null);this.dossiers.setContext(turn.presentation,turn.paragraphs.map(p=>p.text),turn.referenceHistory);
     if(turn.documentAssets)this.dossiers.setDocumentAssets(turn.documentAssets);
     if (turn.rpgMode !== undefined) this.rpgMode = turn.rpgMode;
@@ -1638,11 +1649,25 @@ export class VnStage {
     let currentParagraphChanged = false;
     if (patch.paragraphTexts?.length) {
       let anyChanged = false;
+      const shouldStripMarkdown = this.readerPreferences?.smartProseFilter !== false;
+      const stripUnknown = this.readerPreferences?.smartDialogueExtraction !== false;
       const nextParagraphs = this.state.paragraphs.map((existing, idx) => {
         const entry = patch.paragraphTexts?.find((item) => item.index === idx);
         if (!entry || existing.text === entry.text) return existing;
         anyChanged = true;
         if (idx === this.state.currentParagraphIndex) currentParagraphChanged = true;
+        for (const b of this.backlogEntries) {
+          if (b.paragraphIndex === idx) {
+            b.text = stripTextEffectTags(entry.text);
+            b.formatted = formatDialogueText(entry.text, [], {
+              prepared: true,
+              stripMarkdown: shouldStripMarkdown,
+              forceQuotes: shouldStripMarkdown,
+              hasSpeaker: Boolean(existing.speaker && existing.speaker.trim()),
+              stripUnknownTags: stripUnknown,
+            });
+          }
+        }
         return { ...existing, text: entry.text };
       });
       if (anyChanged) {
@@ -1658,13 +1683,17 @@ export class VnStage {
       sceneSpan.textContent = activePlace.trim();
       sceneSpan.title = sceneSpan.textContent;
     }
-    if (currentParagraphChanged && !this.isTyping && !this.isReadingUserParagraph()) {
-      const rewinding = this.isRewinding;
-      this.isRewinding = true;
-      try {
-        this.renderDialogueContent();
-      } finally {
-        this.isRewinding = rewinding;
+    if (currentParagraphChanged && !this.isReadingUserParagraph()) {
+      if (this.isTyping) {
+        this.pendingLoreParagraphId = this.state.paragraphs[this.state.currentParagraphIndex]?.id ?? null;
+      } else {
+        const rewinding = this.isRewinding;
+        this.isRewinding = true;
+        try {
+          this.renderDialogueContent();
+        } finally {
+          this.isRewinding = rewinding;
+        }
       }
     }
   }
@@ -2075,6 +2104,10 @@ export class VnStage {
       clearTimeout(this.fadeTimer);
       this.fadeTimer = null;
     }
+    if (this.heartbeatTimer !== null) {
+      clearTimeout(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
     this.flashOverlay.classList.remove("vn-flash-white", "vn-flash-red", "vn-fade-to-black", "vn-fade-from-black", "vn-fade-to-white", "vn-lightning");
     delete this.flashOverlay.dataset.vnFlash;
     if (typeof this.flashOverlay.offsetWidth === "number") {
@@ -2167,6 +2200,10 @@ export class VnStage {
       clearTimeout(this.fadeTimer);
       this.fadeTimer = null;
     }
+    if (this.heartbeatTimer !== null) {
+      clearTimeout(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
     if (this.sceneFxTimer !== null) {
       clearTimeout(this.sceneFxTimer);
       this.sceneFxTimer = null;
@@ -2251,6 +2288,10 @@ export class VnStage {
     if (this.fadeTimer !== null) {
       clearTimeout(this.fadeTimer);
       this.fadeTimer = null;
+    }
+    if (this.heartbeatTimer !== null) {
+      clearTimeout(this.heartbeatTimer);
+      this.heartbeatTimer = null;
     }
     this.flashOverlay.classList.remove("vn-flash-white", "vn-flash-red", "vn-fade-to-black");
     delete this.flashOverlay.dataset.vnFlash;
@@ -2695,14 +2736,19 @@ export class VnStage {
 
     this.root.addEventListener("keydown", (event) => {
       if (this.root.dataset.vnPageFocus === "true") return;
-      if (this.dialogueSheet?.isHidden()) {
+      if (this.dialogueSheet?.isHidden() || this.root.dataset.vnHudHidden === "true") {
         if (event.key === "Escape" || event.key === "h" || event.key === "H") {
           event.preventDefault();
-          this.dialogueSheet.setHidden(false);
+          this.toggleHud(false);
         }
         return;
       }
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || this.workspace.isOpen()) return;
+      if (this.speakerPeekEl && event.key === "Escape") {
+        event.preventDefault();
+        this.closeSpeakerPeek();
+        return;
+      }
       if (this.isBacklogOpen) {
         if (event.key === "Escape") {
           event.preventDefault();
@@ -2855,6 +2901,7 @@ export class VnStage {
     // A decoded image from the old cursor must not reappear after this seek.
     this.sceneLoad?.abort();this.sceneLoad=null;
     this.isSkipping = false;
+    const wasAutoPlay = this.isAutoPlay;
     this.isAutoPlay = false;
     this.lastSkipStop = null;
     this.clearAllTimers();
@@ -2862,6 +2909,7 @@ export class VnStage {
     this.isTyping = false;
     this.typewriter.reset();
     this.updateControlButtons();
+    if (wasAutoPlay) this.callbacks.onAutoPlayChange?.(false);
     const previousPhase = this.state.phase;
     this.ambientOverride = this.state.ambient;
     for (const paragraph of this.state.paragraphs.slice(0, targetIndex + 1)) {
@@ -2916,11 +2964,24 @@ export class VnStage {
       picker.disabled = revealedCount < 2;
     }
     this.scrubber.hidden = false;
-    const restoreFocus = this.scrubber.contains(this.themeRoot.activeElement);
     const count = total > 0 ? total : 4;
-    const dots: HTMLButtonElement[] = [];
     const start = Math.max(0, Math.min(current - 20, count - 40));
-    for (let idx = start; idx < Math.min(count, start + 40); idx++) {
+    const end = Math.min(count, start + 40);
+    let artSig = "";
+    for (let idx = start; idx < end; idx++) {
+      const p = this.state.paragraphs[idx];
+      const artState = this.paragraphArtStates.get(idx) ?? "none";
+      const hasCue = Boolean(p && idx <= this.state.highestRevealedIndex && (p.cue || p.effect || p.ambient !== undefined));
+      artSig += `${artState[0]}${hasCue ? 1 : 0}`;
+    }
+    const scrubberKey = `${total}:${current}:${this.state.highestRevealedIndex}:${artSig}`;
+    if (this.lastScrubberParagraphs === this.state.paragraphs && this.lastScrubberKey === scrubberKey) return;
+    this.lastScrubberParagraphs = this.state.paragraphs;
+    this.lastScrubberKey = scrubberKey;
+
+    const restoreFocus = this.scrubber.contains(this.themeRoot.activeElement);
+    const dots: HTMLButtonElement[] = [];
+    for (let idx = start; idx < end; idx++) {
       const p = this.state.paragraphs[idx];
       const btn = document.createElement("button");
       btn.type = "button";
@@ -3002,6 +3063,7 @@ export class VnStage {
     // Cancel before clearing the pending image in the previous-paragraph state.
     this.sceneLoad?.abort();this.sceneLoad=null;
     this.isSkipping = false;
+    const wasAutoPlay = this.isAutoPlay;
     this.isAutoPlay = false;
     this.lastSkipStop = null;
     this.clearAllTimers();
@@ -3009,6 +3071,7 @@ export class VnStage {
     this.isTyping = false;
     this.typewriter.reset();
     this.updateControlButtons();
+    if (wasAutoPlay) this.callbacks.onAutoPlayChange?.(false);
     // Restore persistent atmosphere without replaying a future one-shot effect.
     this.ambientOverride = this.state.ambient;
     for (const paragraph of this.state.paragraphs.slice(0, this.state.currentParagraphIndex)) {
@@ -3018,6 +3081,7 @@ export class VnStage {
     this.isRewinding = true;
     try { this.dispatch({ type: "previous" }); }
     finally { this.isRewinding = false; }
+    this.callbacks.onFoley?.("page_turn", 0.32);
     this.callbacks.onPrevious?.(this.state.currentParagraphIndex);
   }
 
@@ -3041,17 +3105,21 @@ export class VnStage {
     const view = selectVnStageView(before);
     if (!view.canAdvance) return;
 
+    const wasSkipping = this.isSkipping;
     this.dispatch({ type: "advance" });
+    if (!wasSkipping) this.callbacks.onFoley?.("page_turn", 0.32);
     const stillReading = this.state.phase === "revealing" || this.state.phase === "error";
     if (!stillReading && (this.isSkipping || this.isAutoPlay)) {
       // Reading handed over to the reader (Your turn) or to the host: playback
       // stops here and never submits on its own.
       this.isSkipping = false;
+      const wasAutoPlay = this.isAutoPlay;
       this.isAutoPlay = false;
       this.clearAutoPlayTimer();
       this.clearSkipTimer();
-    this.settleSceneCrossfade();
+      this.settleSceneCrossfade();
       this.updateControlButtons();
+      if (wasAutoPlay) this.callbacks.onAutoPlayChange?.(false);
     }
     this.callbacks.onAdvance?.(
       this.state.currentParagraphIndex,
@@ -3205,6 +3273,7 @@ export class VnStage {
         avatarEl.hidden = true;
         avatarEl.replaceChildren();
         delete avatarEl.dataset.resonance;
+        delete avatarEl.dataset.vnAvatarKey;
       } else {
         const avatarUrl = this.dossiers.speakerAvatarUrl(speaker);
         avatarEl.hidden = false;
@@ -3224,18 +3293,22 @@ export class VnStage {
             this.toggleSpeakerPeek();
           }
         };
-        avatarEl.replaceChildren();
-        if (avatarUrl) {
-          const img = document.createElement("img");
-          img.src = avatarUrl;
-          img.alt = "";
-          img.decoding = "async";
-          avatarEl.append(img);
-          avatarEl.classList.remove("is-monogram");
-        } else {
-          const initial = speaker.trim().charAt(0).toUpperCase() || "•";
-          avatarEl.textContent = initial;
-          avatarEl.classList.add("is-monogram");
+        const nextAvatarKey = avatarUrl ? `url:${avatarUrl}` : `mono:${speaker.trim().charAt(0).toUpperCase() || "•"}`;
+        if (avatarEl.dataset.vnAvatarKey !== nextAvatarKey) {
+          avatarEl.dataset.vnAvatarKey = nextAvatarKey;
+          avatarEl.replaceChildren();
+          if (avatarUrl) {
+            const img = document.createElement("img");
+            img.src = avatarUrl;
+            img.alt = "";
+            img.decoding = "async";
+            avatarEl.append(img);
+            avatarEl.classList.remove("is-monogram");
+          } else {
+            const initial = speaker.trim().charAt(0).toUpperCase() || "•";
+            avatarEl.textContent = initial;
+            avatarEl.classList.add("is-monogram");
+          }
         }
       }
     }
@@ -3266,7 +3339,7 @@ export class VnStage {
 
     if (previousPhase !== "awaiting-input" && this.state.phase === "awaiting-input") {
       queueMicrotask(() => {
-        if (this.destroyed) return;
+        if (this.destroyed || this.workspace.isOpen() || this.dossiers.isOpen() || this.isBacklogOpen) return;
         if (this.state.mode === "cyoa") {
           this.choiceList.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
         } else {
@@ -3277,6 +3350,10 @@ export class VnStage {
   }
 
   private clearAllTimers(): void {
+    if (this.activityTimer !== undefined) {
+      clearTimeout(this.activityTimer);
+      this.activityTimer = undefined;
+    }
     if (this.longPressTimer !== null) {
       globalThis.clearTimeout(this.longPressTimer);
       this.longPressTimer = null;
@@ -3404,6 +3481,18 @@ export class VnStage {
     this.typewriter.complete();
     this.isTyping = false;
     this.updateContinueButton();
+    if (this.pendingLoreParagraphId && this.pendingLoreParagraphId === this.currentRenderedParagraphId) {
+      this.pendingLoreParagraphId = null;
+      const rewinding = this.isRewinding;
+      this.isRewinding = true;
+      try {
+        this.renderDialogueContent();
+      } finally {
+        this.isRewinding = rewinding;
+      }
+      return;
+    }
+    this.pendingLoreParagraphId = null;
     this.onTextRenderFinished();
   }
 

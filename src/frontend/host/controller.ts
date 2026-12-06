@@ -658,7 +658,8 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       ? atmosphereForPosition({ worldAtmosphere: [...activeTurn.worldAtmosphere] }, paragraphIndex)
       : null;
     const ambientCue = activeTurn.ambients?.[paragraphIndex] ?? activeTurn.ambients?.[0] ?? null;
-    audioEngine.setAtmosphere(ambientCue ?? atmo?.weather ?? (atmo?.indoor ? "room_tone" : null), { indoor: Boolean(atmo?.indoor) });
+    const sceneLocation = locationForPosition(activeTurn, paragraphIndex);
+    audioEngine.setAtmosphere(ambientCue ?? atmo?.weather ?? sceneLocation ?? (atmo?.indoor ? "room_tone" : null), { indoor: Boolean(atmo?.indoor) });
     const bgmSrc=musicTrackForPosition({turn:activeTurn,index:paragraphIndex,policy:configRef.current?.musicTransitionPolicy??'cue',openingTrack:turnOpeningBgm,openingLocation:turnOpeningLocation,manualTrack:manualMusicTrack});
     if(bgmSrc!==currentBgm){currentBgm=bgmSrc;if(bgmSrc)audioEngine.playBgm(bgmSrc);else audioEngine.stopBgm();}
     const cue=activeTurn.audioCues?.find(c=>c.paragraphIndex===paragraphIndex);
@@ -695,6 +696,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       return kind === "loading" || kind === "playing";
     },
     onExit: () => deactivate(),
+    onFoley: (kind, scale) => audioEngine.playFoley(kind, scale),
     onTooltipPreferencesChange: tooltips => { ctx.sendToBackend({type:"vn_set_config",patch:{tooltips},chatId:chatId()}); },
     onReaderPreferencesChange: readerPreferences => {
       ctx.sendToBackend({ type: "vn_set_config", patch: { readerPreferences }, chatId: chatId() });
@@ -843,6 +845,25 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     ? stage.getDirectorOutfits(directorSubject(source, jobId)) : [];
   quickDirector = new QuickDirectorPopover({
     onSwitchToTuner: () => onQuickTunerEvent(new CustomEvent("lumiglyphics:quick-tuner")),
+    onRescanLore: () => {
+      const owner = chatId();
+      if (!owner) return;
+      ctx.sendToBackend({ type: "vn_cleanup_chat_lore", chatId: owner, requestId: createUiId() });
+      stage.setActivity?.("Rescanning story lore…", "loading");
+    },
+    onReplanTurn: () => {
+      if (!turn) return;
+      ctx.sendToBackend({
+        type: "vn_replan_turn",
+        version: 1,
+        chatId: turn.chatId,
+        messageId: turn.messageId,
+        sourceFingerprint: turn.sourceFingerprint,
+        ...(turn.swipeId !== undefined ? { swipeId: turn.swipeId } : {}),
+        ...(turn.revision !== undefined ? { revision: turn.revision } : {}),
+      });
+      stage.setActivity?.("Replanning reply…", "loading");
+    },
     onRehearsalPreset: (command, finish) => {
       if (rehearsalWrite) { finish(undefined, 'A preset save is still in progress.'); return; }
       const checked = RehearsalRequestSchema.safeParse({
@@ -1201,6 +1222,12 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     stage.workspace.open('character');
   });
   stage.setStoryDnaRequester(sendStoryDna);
+  stage.setRescanLoreRequester(() => {
+    const owner = chatId();
+    if (!owner) return;
+    ctx.sendToBackend({ type: "vn_cleanup_chat_lore", chatId: owner, requestId: createUiId() });
+    stage.setActivity?.("Rescanning story lore…", "loading");
+  });
   stage.setLocationArtRequester((action) => {
     const owner = chatId();
     if (!owner) return;
@@ -1671,7 +1698,6 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     imageLibrary.setContext(next,stage.getState().currentParagraphIndex);
     settingsPanel?.setImagePreviewMetadata(next?.imageRequests?.at(-1)?.imagePromptMetadata);
     imageStudio.setCursor(stage.getState().currentParagraphIndex);
-      imageLibrary.setContext(turn,stage.getState().currentParagraphIndex);
     stage.setAssetProgress(computeAssetProgress(next,retryQueue,localPictureOperations));
     stage.workspace.setAttention(computeReviewAttention(next,localPictureOperations));
     const decision = decideTurnApplication(loadedReadingCursor.turn, next, stage.getState().currentParagraphIndex, active, stage.getState().paragraphs.length > 0);
@@ -2020,7 +2046,8 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
           if (!stage.isReadingUserParagraph()) speech.setCursor(speechCursorFor(refreshed, stage.getState().currentParagraphIndex), { autoplay: false });
         }
       }
-      if (invalidatedReferenceTurn === referenceTurnToken(turn) && message.referenceHistory !== undefined) return;
+      const allowReferenceHistory = invalidatedReferenceTurn !== referenceTurnToken(turn);
+      const nextReferenceHistory = allowReferenceHistory ? message.referenceHistory : undefined;
       const patchedParagraphs = message.paragraphTexts?.length
         ? turn.paragraphs.map((p, idx) => {
             const patch = message.paragraphTexts?.find((entry) => entry.index === idx);
@@ -2031,12 +2058,12 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
         ...turn,
         paragraphs: patchedParagraphs,
         ...(message.presentation !== undefined ? { presentation: message.presentation } : {}),
-        ...(message.referenceHistory !== undefined ? { referenceHistory: message.referenceHistory } : {}),
+        ...(nextReferenceHistory !== undefined ? { referenceHistory: nextReferenceHistory } : {}),
       };
       loadedReadingCursor.load(turn);
       stage.patchTurnLore({
         presentation: message.presentation,
-        referenceHistory: message.referenceHistory,
+        referenceHistory: nextReferenceHistory,
         paragraphTexts: message.paragraphTexts,
       });
       refreshStoryLore();

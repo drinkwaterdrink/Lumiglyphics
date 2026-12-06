@@ -150,10 +150,34 @@ export interface TextEffectAnnotation {
   effect: TextEffectId;
 }
 
+function normalizeQuotesForMatch(text: string): string {
+  return text.replace(/[\u2018\u2019\u2032]/g, "'").replace(/[\u201C\u201D\u2033]/g, '"');
+}
+
+function findQuoteSpan(text: string, quote: string): { start: number; end: number } | null {
+  if (!text || !quote) return null;
+  const normText = normalizeQuotesForMatch(text);
+  const normQuote = normalizeQuotesForMatch(quote);
+  const startsWord = /^\w/.test(normQuote);
+  const endsWord = /\w$/.test(normQuote);
+  let from = 0;
+  while (from <= normText.length - normQuote.length) {
+    const pos = normText.indexOf(normQuote, from);
+    if (pos === -1) return null;
+    const end = pos + normQuote.length;
+    const leftOk = !startsWord || pos === 0 || !/\w/.test(normText[pos - 1]!);
+    const rightOk = !endsWord || end === normText.length || !/\w/.test(normText[end]!);
+    if (leftOk && rightOk) return { start: pos, end };
+    from = pos + 1;
+  }
+  return null;
+}
+
 /**
  * Validate and normalize sidecar-generated inline text effect annotations against
- * the actual turn paragraphs. Guarantees every quote is a verbatim substring so
- * the sidecar can never rewrite or hallucinate dialogue text.
+ * the actual turn paragraphs. Guarantees every quote is a verbatim (or smart-quote
+ * equivalent) substring on clean word boundaries so the sidecar can never rewrite
+ * or hallucinate dialogue text.
  */
 export function normalizeTextEffectAnnotations(
   raw: unknown,
@@ -176,15 +200,17 @@ export function normalizeTextEffectAnnotations(
     if (!paragraphText) continue;
     const effect = typeof rec.effect === "string" ? rec.effect.trim().toLowerCase() : "";
     if (!isTextEffectId(effect)) continue;
-    const quote = typeof rec.quote === "string" ? rec.quote.trim() : "";
-    if (!quote || quote.length > 64 || quote.includes("<") || quote.includes(">")) continue;
-    if (!paragraphText.includes(quote)) continue;
+    const rawQuote = typeof rec.quote === "string" ? rec.quote.trim() : "";
+    if (!rawQuote || rawQuote.length > 64 || rawQuote.includes("<") || rawQuote.includes(">")) continue;
+    const span = findQuoteSpan(paragraphText, rawQuote);
+    if (!span) continue;
+    const verbatim = paragraphText.slice(span.start, span.end);
     if ((perParagraphCount.get(paragraphIndex) ?? 0) >= 2) continue;
-    const dedupeKey = `${paragraphIndex}::${quote.toLowerCase()}`;
+    const dedupeKey = `${paragraphIndex}::${verbatim.toLowerCase()}`;
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
     perParagraphCount.set(paragraphIndex, (perParagraphCount.get(paragraphIndex) ?? 0) + 1);
-    out.push({ paragraphIndex, quote, effect });
+    out.push({ paragraphIndex, quote: verbatim, effect });
   }
   return out;
 }
@@ -203,14 +229,15 @@ export function applyTextEffectAnnotations(
   let result = text;
   for (const ann of annotations) {
     if (!ann.quote || ann.quote.includes("<") || ann.quote.includes(">")) continue;
-    const pos = result.indexOf(ann.quote);
-    if (pos === -1) continue;
+    const span = findQuoteSpan(result, ann.quote);
+    if (!span) continue;
     // Avoid nesting inside a tag we just inserted earlier in this loop.
-    const before = result.slice(0, pos);
+    const before = result.slice(0, span.start);
     const openTags = (before.match(/<[a-z]+>/gi) ?? []).length;
     const closeTags = (before.match(/<\/[a-z]+>/gi) ?? []).length;
     if (openTags > closeTags) continue;
-    result = `${before}<${ann.effect}>${ann.quote}</${ann.effect}>${result.slice(pos + ann.quote.length)}`;
+    const exact = result.slice(span.start, span.end);
+    result = `${before}<${ann.effect}>${exact}</${ann.effect}>${result.slice(span.end)}`;
   }
   return result;
 }

@@ -200,7 +200,6 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
     width: 44px;
   }
   .route-bar .route-actions .menu-key {
-    min-width: 80px;
     padding: 0 7px;
   }
 }
@@ -697,7 +696,7 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   height: var(--vn-scrubber-tick-h, 5px);
   transform: var(--vn-scrubber-tick-transform, translate(-50%, -50%));
   border-radius: var(--vn-scrubber-radius, 999px);
-  background: var(--reader-tick-color, color-mix(in srgb, var(--aperture-text, #fff) 26%, #172136));
+  background: var(--reader-tick-color, color-mix(in srgb, var(--aperture-text, #fff) 34%, transparent));
   pointer-events: none;
 }
 
@@ -708,7 +707,7 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
 }
 .reader-progress [data-vn-scrub-dot]:disabled { cursor: default; opacity: 0.55; }
 .reader-progress [data-vn-scrub-dot][data-read="true"] {
-  --reader-tick-color: color-mix(in srgb, var(--aperture-accent, #c4b5fd) 63%, #172136);
+  --reader-tick-color: color-mix(in srgb, var(--aperture-accent, #c4b5fd) 72%, var(--aperture-text, #fff));
 }
 .reader-progress [data-vn-scrub-dot]:is([data-has-cue="true"], [data-art-state="ready"])::before {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--aperture-accent, #c4b5fd) 65%, transparent);
@@ -771,10 +770,10 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   top: auto !important;
   bottom: auto !important;
   transform: none !important;
-  width: var(--vn-step-hit-size, 32px) !important;
-  height: var(--vn-step-hit-size, 32px) !important;
-  min-width: var(--vn-step-hit-size, 32px) !important;
-  min-height: var(--vn-step-hit-size, 32px) !important;
+  width: var(--vn-step-hit-size, 44px) !important;
+  height: var(--vn-step-hit-size, 44px) !important;
+  min-width: var(--vn-step-hit-size, 44px) !important;
+  min-height: var(--vn-step-hit-size, 44px) !important;
   padding: 0 !important;
   margin: 0 !important;
   display: flex !important;
@@ -791,10 +790,11 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
 }
 
 [data-vn-control="previous"].nav-step-btn::after,
-[data-vn-continue].nav-step-btn::after {
-  content: "";
+[data-vn-continue].nav-step-btn::after,
+[data-vn-root][data-vn-preset] [data-vn-continue].nav-step-btn::after {
+  content: "" !important;
   position: absolute;
-  inset: calc((var(--vn-step-hit-size, 32px) - 44px) / 2);
+  inset: calc((var(--vn-step-hit-size, 44px) - 44px) / 2);
 }
 
 [data-vn-control="previous"].nav-step-btn:hover:not(:disabled),

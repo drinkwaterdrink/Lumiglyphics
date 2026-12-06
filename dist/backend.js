@@ -22845,6 +22845,30 @@ function prepareSpeechText(text) {
   out = out.replace(/(^|[^\w])_([^_\n]+)_([^\w]|$)/g, "$1$2$3");
   return out.replace(/[ \t\r\n]+/g, " ").trim();
 }
+function normalizeQuotesForMatch(text) {
+  return text.replace(/[\u2018\u2019\u2032]/g, "'").replace(/[\u201C\u201D\u2033]/g, '"');
+}
+function findQuoteSpan(text, quote) {
+  if (!text || !quote)
+    return null;
+  const normText = normalizeQuotesForMatch(text);
+  const normQuote = normalizeQuotesForMatch(quote);
+  const startsWord = /^\w/.test(normQuote);
+  const endsWord = /\w$/.test(normQuote);
+  let from = 0;
+  while (from <= normText.length - normQuote.length) {
+    const pos = normText.indexOf(normQuote, from);
+    if (pos === -1)
+      return null;
+    const end = pos + normQuote.length;
+    const leftOk = !startsWord || pos === 0 || !/\w/.test(normText[pos - 1]);
+    const rightOk = !endsWord || end === normText.length || !/\w/.test(normText[end]);
+    if (leftOk && rightOk)
+      return { start: pos, end };
+    from = pos + 1;
+  }
+  return null;
+}
 function normalizeTextEffectAnnotations(raw, paragraphs) {
   if (!Array.isArray(raw) || !paragraphs.length)
     return [];
@@ -22867,19 +22891,21 @@ function normalizeTextEffectAnnotations(raw, paragraphs) {
     const effect = typeof rec.effect === "string" ? rec.effect.trim().toLowerCase() : "";
     if (!isTextEffectId(effect))
       continue;
-    const quote = typeof rec.quote === "string" ? rec.quote.trim() : "";
-    if (!quote || quote.length > 64 || quote.includes("<") || quote.includes(">"))
+    const rawQuote = typeof rec.quote === "string" ? rec.quote.trim() : "";
+    if (!rawQuote || rawQuote.length > 64 || rawQuote.includes("<") || rawQuote.includes(">"))
       continue;
-    if (!paragraphText.includes(quote))
+    const span = findQuoteSpan(paragraphText, rawQuote);
+    if (!span)
       continue;
+    const verbatim = paragraphText.slice(span.start, span.end);
     if ((perParagraphCount.get(paragraphIndex) ?? 0) >= 2)
       continue;
-    const dedupeKey = `${paragraphIndex}::${quote.toLowerCase()}`;
+    const dedupeKey = `${paragraphIndex}::${verbatim.toLowerCase()}`;
     if (seen.has(dedupeKey))
       continue;
     seen.add(dedupeKey);
     perParagraphCount.set(paragraphIndex, (perParagraphCount.get(paragraphIndex) ?? 0) + 1);
-    out.push({ paragraphIndex, quote, effect });
+    out.push({ paragraphIndex, quote: verbatim, effect });
   }
   return out;
 }
@@ -22892,15 +22918,16 @@ function applyTextEffectAnnotations(text, annotations) {
   for (const ann of annotations) {
     if (!ann.quote || ann.quote.includes("<") || ann.quote.includes(">"))
       continue;
-    const pos = result.indexOf(ann.quote);
-    if (pos === -1)
+    const span = findQuoteSpan(result, ann.quote);
+    if (!span)
       continue;
-    const before = result.slice(0, pos);
+    const before = result.slice(0, span.start);
     const openTags = (before.match(/<[a-z]+>/gi) ?? []).length;
     const closeTags = (before.match(/<\/[a-z]+>/gi) ?? []).length;
     if (openTags > closeTags)
       continue;
-    result = `${before}<${ann.effect}>${ann.quote}</${ann.effect}>${result.slice(pos + ann.quote.length)}`;
+    const exact = result.slice(span.start, span.end);
+    result = `${before}<${ann.effect}>${exact}</${ann.effect}>${result.slice(span.end)}`;
   }
   return result;
 }
@@ -25601,7 +25628,9 @@ function deriveWeatherAmbient(weather) {
     return "rain";
   if (/\b(fog|foggy|mist|misty)\b/.test(text))
     return "fog";
-  if (/\b(ash|ashes|embers|cinders|volcanic)\b/.test(text))
+  if (/\b(ash|ashes|ashfall|volcanic)\b/.test(text))
+    return "ash_fall";
+  if (/\b(embers|cinders)\b/.test(text))
     return "embers";
   if (/\b(cherry blossoms?|sakura|petals)\b/.test(text))
     return "sakura";
@@ -41129,7 +41158,17 @@ var init_planner_effects = __esm(() => {
     ice_shatter: "shatter",
     mirror_crack: "shatter",
     fracture: "shatter",
-    crack: "shatter"
+    crack: "shatter",
+    petal_burst: "petal_burst",
+    cherry_blossom_burst: "petal_burst",
+    blossom_burst: "petal_burst",
+    sakura_burst: "petal_burst",
+    flower_burst: "petal_burst",
+    iris_focus: "iris_focus",
+    iris_in: "iris_focus",
+    iris_out: "iris_focus",
+    spotlight_iris: "iris_focus",
+    aperture_focus: "iris_focus"
   };
   AMBIENT_SYNONYMS = {
     raining: "rain",
@@ -41233,7 +41272,21 @@ var init_planner_effects = __esm(() => {
     neon: "neon_haze",
     cyberpunk: "neon_haze",
     neon_glow: "neon_haze",
-    hologram_haze: "neon_haze"
+    hologram_haze: "neon_haze",
+    stars: "starfield",
+    starry: "starfield",
+    starlight: "starfield",
+    night_stars: "starfield",
+    cosmos: "starfield",
+    dandelions: "dandelion",
+    dandelion_seeds: "dandelion",
+    fluff: "dandelion",
+    milkweed: "dandelion",
+    ash: "ash_fall",
+    ashes: "ash_fall",
+    ashfall: "ash_fall",
+    volcanic_ash: "ash_fall",
+    falling_ash: "ash_fall"
   };
 });
 
@@ -42695,9 +42748,9 @@ function plannerInstruction(config2, _visualContext, promptProfile, _paragraphCo
     "environmentChanges: On continuing scenes, use 'environmentChanges' for intentional visual state mutations: {description?, lighting?, timeOfDay?, time?, date?, temperature?, weather?, addElements?, removeElements?, replaceElements?: [{from, to}], clearElements?, clearLighting?, clearWeather?}. Setting lighting, timeOfDay, or weather to null (or using clearLighting/clearWeather) explicitly clears the field. Setting description replaces it (it cannot be cleared; when lighting/time/weather change without a description, the scene description is re-synthesized automatically). Location changes belong only in boundary and environment.location.",
     "cues selects paragraph indexes where illustration updates should occur. For each cue, select an expression from the expression catalogue matching the companion's emotional reaction at that moment: [idle, speak, smile, smirk, laugh, think, sad, angry, surprise, wave, shy, listen, pouting, teary_pouting, nervous, nervous_pouting, blushing_shyly, full_face_blush, lovestruck, aroused, lustful, excited, joyful, giggling, happy_smiling, happy_tears, playful_winking, bored, confused, curious, depressed, determined, disappointed, disgusted, embarrassed, enraged, exhausted, flustered, forced_smiling, guilty, indifferent, jealous, melancholic, relieved, scared, seductive_smiling, serious, shocked, sleepy, smug, suspicious, taunting, thinking, worried, acting_cute, acting_coy, admiring, cozy].",
     config2.maxImagesPerTurn > 0 ? `Distribute distinct cues evenly across key dialogue or action beats up to the user-specified TARGET_CUES count (max budget: ${config2.maxImagesPerTurn}), always including paragraph 0 as the opening cue.` : "Generate cues spread across distinct visual or emotional beats (unlimited). Always include paragraph 0.",
-    `effect: Use sparse one-shot accents for meaningful story beats, usually 1\u20133 when the text calls for them; quiet turns need none. Choose ids from: ${StageEffectSchema.options.join(", ")}. Impact/explosion -> shake_hard; earthquake/collapsing ground -> rumble; energy blast/sonic boom/door blown open -> shockwave; sword/blade/claw strike -> slash_arc; shattered glass/ice/barrier -> shatter; sudden reveal -> zoom_punch; shock -> flash_white; radiant/dramatic reveal -> lens_flare; blackout/scene cut -> fade_to_black; lightning strike -> lightning; fear -> heartbeat; confession/kiss -> hearts_burst; celebration -> confetti; digital glitch -> glitch; widescreen drama -> cinema_bars.`,
+    `effect: Use sparse one-shot accents for meaningful story beats, usually 1\u20133 when the text calls for them; quiet turns need none. Choose ids from: ${StageEffectSchema.options.join(", ")}. Impact/explosion -> shake_hard; earthquake/collapsing ground -> rumble; energy blast/sonic boom/door blown open -> shockwave; sword/blade/claw strike -> slash_arc; shattered glass/ice/barrier -> shatter; sudden reveal -> zoom_punch; shock -> flash_white; radiant/dramatic reveal -> lens_flare; blackout/scene cut -> fade_to_black; lightning strike -> lightning; fear -> heartbeat; confession/kiss -> hearts_burst; celebration -> confetti; digital glitch -> glitch; widescreen drama -> cinema_bars; cherry blossom flurry -> petal_burst; sudden realization/spotlight -> iris_focus.`,
     "Return effects in a separate effects:[{paragraphIndex,effect}] list at ANY paragraph. Effects do not count toward the image cue limit. A cue's effect is also accepted. Do not add illustration cues just to carry effects.",
-    `ambient: Set a persistent atmospheric overlay using: ${AmbientEffectSchema.options.join(", ")}. ENCLOSURE RULE: Never select or keep outdoor weather (rain, heavy_rain, snow, snowstorm, fog, autumn_leaves, sakura, shooting_stars, sandstorm, aurora) inside an enclosed room/building (tavern, bedroom, library, corridor, shop, cabin, office, dungeon) \u2014 even if PREVIOUS SCENE outside was foggy or raining \u2014 unless steam/smoke literally fills the interior (bathhouse, sauna, smoke-filled room) or the roof is open/collapsed! When entering indoors from outdoor weather, set null to clear it or pick an indoor-fit overlay (candlelight_warmth near hearths/candles, sunbeams through sunlit windows, floating_runes near active spellwork, neon_haze in cyber interiors). Guides: rain -> rain; downpour/storm -> heavy_rain; snow -> snow; blizzard -> snowstorm; mist/steam room -> fog; desert gale -> sandstorm; arctic sky -> aurora; glowing flora/caves -> spores; underwater -> underwater_bubbles; hearth/candles -> candlelight_warmth; cyber/neon -> neon_haze; flashback -> sepia_flashback; dream -> dream_haze; dread -> danger_pulse. Keep the current ambient shown in PREVIOUS SCENE only if still physically valid here; omit to keep it; set null only to clear it.`,
+    `ambient: Set a persistent atmospheric overlay using: ${AmbientEffectSchema.options.join(", ")}. ENCLOSURE RULE: Never select or keep outdoor weather (rain, heavy_rain, snow, snowstorm, fog, autumn_leaves, sakura, shooting_stars, sandstorm, aurora, starfield, dandelion, ash_fall) inside an enclosed room/building (tavern, bedroom, library, corridor, shop, cabin, office, dungeon) \u2014 even if PREVIOUS SCENE outside was foggy or raining \u2014 unless steam/smoke literally fills the interior (bathhouse, sauna, smoke-filled room) or the roof is open/collapsed! When entering indoors from outdoor weather, set null to clear it or pick an indoor-fit overlay (candlelight_warmth near hearths/candles, sunbeams through sunlit windows, floating_runes near active spellwork, neon_haze in cyber interiors). Guides: rain -> rain; downpour/storm -> heavy_rain; snow -> snow; blizzard -> snowstorm; mist/steam room -> fog; desert gale -> sandstorm; arctic sky -> aurora; starry night sky -> starfield; drifting dandelion seeds -> dandelion; falling ash/volcanic ash -> ash_fall; glowing flora/caves -> spores; underwater -> underwater_bubbles; hearth/candles -> candlelight_warmth; cyber/neon -> neon_haze; flashback -> sepia_flashback; dream -> dream_haze; dread -> danger_pulse. Keep the current ambient shown in PREVIOUS SCENE only if still physically valid here; omit to keep it; set null only to clear it.`,
     'Effects example: {"effects":[{"paragraphIndex":5,"effect":"shake_hard"}],"scenes":[{"startParagraph":0,"ambient":"heavy_rain"}]}. Keep other required scene fields.',
     config2.mode === "cyoa" && config2.generateChoices ? `choices: If the response does not contain authored Choice tags, return 2 to 4 contextual choices from the user's/persona's perspective. For each choice provide 'label' (a concise button text, e.g. 'Step closer and call her bluff') and 'submission' (a natural, descriptive action or dialogue sentence written in first-person prose from the user's perspective reacting to the scene, e.g. 'I take a slow step toward the desk, meeting her eyes with a quiet smirk. "Are you really in a position to be making demands, Hina?"'). NEVER return an index, number, or option code for submission.` : "Return an empty choices array.",
     "characters: Return name and ONE compact comma-separated line containing physical appearance tags. Capture permanent physical traits including species/race (e.g. elf, demon, catgirl, kitsune, furry, anthro, monster girl) and non-human anatomy (e.g. animal ears, horns, tail, wings, fangs, scales, fur, paws, claws). A description that merely repeats the name is invalid. If a new character enters or is introduced in this turn, include them in 'characters'. Keep stable traits and never invent appearance that contradicts the card or KNOWN CHARACTERS baseline.",
@@ -45037,7 +45090,7 @@ function buildSidecarSystemPrompt(selected, referencePromptOverride) {
     threadUpdates: 'Only meaningful narrative threads anchored to the paragraph where they change. Shape: [{title,action:"open"|"advance"|"resolve",summary?,paragraphIndex}].',
     wardrobeDeltas: "Only visible outfit changes anchored to the exact paragraph where the change appears. Shape: [{character,activeOutfit,paragraphIndex}].",
     speechDirections: "Act as an expressive voice director. Return [{paragraphIndex,anchor,event}], at most one event per passage, whenever the passage has a clear vocal beat, breath, pause, sigh, gasp, laugh, whisper, groan, or emotional shift evidenced by the scene. Copy an exact unique phrase including any adjacent punctuation from the speech transcript. The cue plays immediately after that phrase. Use only " + JSON.stringify(SPEECH_EVENTS) + ". Vocal events must belong to the audible speaker and be clearly evidenced in the scene. Skip character vocalizations on ambiguous speakers, and never rewrite the transcript or invent non-vocal sound effects (like applause or door slams).",
-    textEffectAnnotations: "Act as a visual-novel typographic director. Pick only dramatic or emotionally charged words/short phrases (1-6 words) that deserve an inline text effect. Return [{paragraphIndex,quote,effect}] with at most 1-2 annotations per dramatic paragraph (0 for calm/ordinary prose). Copy quote EXACTLY verbatim from the numbered paragraph; never rewrite text. Use only effect ids from " + JSON.stringify(TEXT_EFFECT_IDS) + "."
+    textEffectAnnotations: 'Act as a visual-novel typographic director. Pick only dramatic or emotionally charged words/short phrases (1-6 words) that deserve an inline text effect. Return [{paragraphIndex,quote,effect}] with at most 1-2 annotations per dramatic paragraph (0 for calm/ordinary prose). Copy quote EXACTLY verbatim from the numbered Visible paragraphs (never from Speech transcript and never alter punctuation or markdown). Example: [{"paragraphIndex":0,"quote":"Get down!","effect":"shake"}]. Use only effect ids from ' + JSON.stringify(TEXT_EFFECT_IDS) + "."
   };
   const selectedKeys = SIDECAR_CHANNELS.filter((key) => selected.has(key));
   const refOverride = referencePromptOverride?.trim();
@@ -51144,17 +51197,19 @@ async function saveCorrectedAppearance(spindle2, chatId, name2, tags, userId) {
       await spindle2.userStorage.setJson(visualPath, { ...current, protagonist: { name: current.protagonist.name, tags: splitTags(tags) }, updatedAt: new Date().toISOString() }, { indent: 2, userId });
     });
   }
-  const registry2 = await loadCharacterRegistry(spindle2, chatId, userId);
-  const entry = Object.values(registry2).find((e) => characterAppearanceKey(e.name) === characterAppearanceKey(name2));
-  if (entry) {
-    entry.tags = tags;
-    const category = subjectCategoryFromTags(tags);
-    if (category !== "unknown")
-      entry.subjectCategory = category;
-  }
-  const report = mergeCharacterDeclarations(registry2, [{ name: name2, tags }]);
   const registryPath = characterRegistryPath(chatId);
-  await serializedWrite(scopedKey(userId, registryPath), () => spindle2.userStorage.setJson(registryPath, { schemaVersion: CHARACTER_REGISTRY_SCHEMA_VERSION, characters: report.registry, updatedAt: new Date().toISOString() }, { indent: 2, userId }));
+  await serializedWrite(scopedKey(userId, registryPath), async () => {
+    const registry2 = await loadCharacterRegistry(spindle2, chatId, userId);
+    const entry = Object.values(registry2).find((e) => characterAppearanceKey(e.name) === characterAppearanceKey(name2));
+    if (entry) {
+      entry.tags = tags;
+      const category = subjectCategoryFromTags(tags);
+      if (category !== "unknown")
+        entry.subjectCategory = category;
+    }
+    const report = mergeCharacterDeclarations(registry2, [{ name: name2, tags }]);
+    await spindle2.userStorage.setJson(registryPath, { schemaVersion: CHARACTER_REGISTRY_SCHEMA_VERSION, characters: report.registry, updatedAt: new Date().toISOString() }, { indent: 2, userId });
+  });
 }
 async function purgeDeletedCharacterFromStorage(spindle2, chatId, name2, aliases = [], userId) {
   const names = [name2, ...aliases].map((n) => n.trim()).filter(Boolean);
@@ -51342,13 +51397,15 @@ async function recordWithRetainedHistory(spindle2, path2, record4, userId) {
   }
   const imageLibrary = mergeImageLibrary(previous ?? undefined, record4);
   if (record4.sidecarState === "pending" && previous?.sidecarState === "settled" && previous.plan?.key && samePresentationTurn(previous.plan.key, record4.plan.key) && previous.plan.createdAt === record4.plan.createdAt) {
-    const { storyReferences, storyDocuments, speechDirections } = previous.plan;
+    const { storyReferences, storyDocuments, speechDirections, paragraphs: prevParagraphs } = previous.plan;
+    const preserveParagraphs = Array.isArray(prevParagraphs) && prevParagraphs.length === record4.plan.paragraphs.length && prevParagraphs.every((p, idx) => stripTextEffectTags(p.text) === stripTextEffectTags(record4.plan.paragraphs[idx]?.text ?? ""));
     return {
       ...record4,
       sidecarState: "settled",
       imageLibrary,
       plan: {
         ...record4.plan,
+        ...preserveParagraphs ? { paragraphs: prevParagraphs } : {},
         ...storyReferences !== undefined ? { storyReferences } : {},
         ...speechDirections !== undefined ? { speechDirections } : {},
         ...storyDocuments !== undefined ? { storyDocuments } : {}
@@ -51410,6 +51467,7 @@ function derivedPresentation(plan) {
 var writeTails, CHARACTER_REGISTRY_SCHEMA_VERSION = 1, VALID_IMAGE_MIMES, presentationCache, presentationCacheSize = 0;
 var init_storage = __esm(() => {
   init_character_dna_store();
+  init_text_effects();
   init_character_dna();
   init_reply_usage();
   init_entity_projection();
@@ -63614,7 +63672,9 @@ function scheduleSplitHorizonLore(spindle2, params) {
       }
       const hasLore = !(lore.storyReferences.length === 0 && lore.storyDocuments.length === 0 && lore.npcBeliefs.length === 0 && lore.threadUpdates.length === 0 && lore.wardrobeDeltas.length === 0 && lore.suppressedDocumentNouns.length === 0);
       if (!hasLore && !lore.speechDirections.length && !lore.textEffectAnnotations.length) {
-        await mutateActiveTurnRecord(spindle2, params.chatId, params.path, params.userId, (current) => compareTurnKeys(current.plan.key, params.turnKey).accepted ? { ...current, sidecarState: "settled" } : null, isCurrent);
+        if (lore.sidecarSucceeded) {
+          await mutateActiveTurnRecord(spindle2, params.chatId, params.path, params.userId, (current) => compareTurnKeys(current.plan.key, params.turnKey).accepted ? { ...current, sidecarState: "settled" } : null, isCurrent);
+        }
         return;
       }
       let previousDocIds = new Set;
@@ -63661,6 +63721,7 @@ function scheduleSplitHorizonLore(spindle2, params) {
         }
         return {
           ...current,
+          ...!hasLore ? { sidecarState: "settled" } : {},
           plan: {
             ...current.plan,
             paragraphs: nextParagraphs,
@@ -64417,7 +64478,7 @@ async function sendState(spindle2, chatId, userId, options3 = {}) {
   await processAssistantMessage(spindle2, chatId, stale.message, stale.message.content, userId, stale.intake ? { precomputedIntake: stale.intake } : {});
 }
 async function persistActiveTurn(spindle2, record5, path3, userId, isCurrent) {
-  if (isCurrent && userId) {
+  if (isCurrent) {
     if (!await saveTurnRecordIfCurrent(spindle2, path3, record5, userId, isCurrent))
       return;
   } else
@@ -65918,7 +65979,7 @@ async function replanCurrentTurn(spindle2, request, userId) {
         const cue = plan.visualCues.find((c) => c.assetJobId === job.jobId);
         const prior = old.jobs.find((j) => j.paragraphIndex === job.paragraphIndex);
         const priorCue = old.plan.visualCues.find((c) => c.assetJobId === prior?.jobId);
-        if (!prior || !cue || !priorCue || cue.character !== priorCue.character || cue.resolvedIdentity !== priorCue.resolvedIdentity || plan.paragraphs[job.paragraphIndex]?.text !== old.plan.paragraphs[prior.paragraphIndex]?.text)
+        if (!prior || !cue || !priorCue || cue.character !== priorCue.character || cue.resolvedIdentity !== priorCue.resolvedIdentity || stripTextEffectTags(plan.paragraphs[job.paragraphIndex]?.text ?? "") !== stripTextEffectTags(old.plan.paragraphs[prior.paragraphIndex]?.text ?? ""))
           continue;
         const image = (prior.status === "generated" || prior.status === "browser_ready") && prior.imageId && prior.imageUrl ? { imageId: prior.imageId, imageUrl: prior.imageUrl } : old.previousImages?.[prior.jobId];
         if (image)
@@ -67017,6 +67078,7 @@ function registerVisualNovelBackend(spindle2) {
           if (key.startsWith(scopePrefix)) {
             const chatId = key.slice(scopePrefix.length);
             planningQueue.cancelChat(userId, chatId, undefined, "Text generation permission was turned off.");
+            cancelSplitHorizonLore(key);
           }
         }
       }
@@ -67037,6 +67099,7 @@ function registerVisualNovelBackend(spindle2) {
     bumpIntakeEpoch(userId, payload.chatId);
     activeTurnKeys.delete(key);
     pendingAssetStarts.delete(key);
+    planningQueue.cancelChat(userId, payload.chatId, undefined, "A new generation started before this turn finished planning.");
     abortAssetBatch(key, "A new generation started before this turn's assets settled.");
     releaseSceneCacheAdmission(spindle2, userId, payload.chatId, "generation_started");
     spindle2.sendToFrontend({ type: "vn_generation", chatId: payload.chatId, active: true }, userId);

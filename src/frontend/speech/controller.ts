@@ -517,7 +517,15 @@ export class SpeechController {
         if (this.disposed || myEpoch !== this.epoch || abort.signal.aborted) return;
         const spoken = prepareSpeechText(nextCursor.text);
         if (!spoken.trim()) return;
-        const { text: outbound } = formatSpeechDelivery(spoken, nextCursor.text, this.settings, snapshot.model, nextCursor.speechDirection, nextCursor.poseExpressionId);
+        const formatted = formatSpeechDelivery(spoken, nextCursor.text, this.settings, snapshot.model, nextCursor.speechDirection, nextCursor.poseExpressionId);
+        const prevTurn = this.cursor ? {
+          chatId: this.cursor.chatId,
+          messageId: this.cursor.messageId,
+          swipeId: this.cursor.swipeId ?? 0,
+          paragraphIndex: this.cursor.paragraphIndex,
+          speaker: this.resolvedSpeakerKey(this.cursor),
+        } : undefined;
+        const { text: outbound } = this.applySpeakerHandoff(nextCursor, snapshot.model, formatted, prevTurn);
         const effectiveVoice = ref.voice || snapshot.voice;
         const key = [
           "v" + DELIVERY_ADAPTER_VERSION,
@@ -619,11 +627,12 @@ export class SpeechController {
     cursor: SpeechCursor,
     model: string,
     formatted: { text: string; tag: string | null },
+    precedingTurn?: { chatId: string; messageId: string; swipeId: number; paragraphIndex: number; speaker: string } | null,
   ): { text: string; tag: string | null } {
-    if (!this.lastSpokenTurn) return formatted;
+    const prev = precedingTurn !== undefined ? precedingTurn : this.lastSpokenTurn;
+    if (!prev) return formatted;
     if (!deliveryTagAllowedForModel(this.settings.deliveryMode, model, this.settings.deliveryAllProviders)) return formatted;
     if (!usesAngleDeliveryTags(this.settings, model)) return formatted;
-    const prev = this.lastSpokenTurn;
     const sameTurn = prev.chatId === cursor.chatId
       && prev.messageId === cursor.messageId
       && prev.swipeId === (cursor.swipeId ?? 0);

@@ -69,8 +69,9 @@ export class TypewriterAudioSynthesizer {
     const ctx = this.initContext();
     if (!ctx) return;
 
-    if (ctx.state === "suspended") {
+    if (ctx.state !== "running") {
       ctx.resume().catch(() => {});
+      return;
     }
 
     try {

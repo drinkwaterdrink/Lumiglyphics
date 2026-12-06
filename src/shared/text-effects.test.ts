@@ -94,4 +94,17 @@ describe("sidecar text effect annotations", () => {
     ]);
     expect(applied).toBe(manual);
   });
+
+  test("matches smart quotes to straight quotes and enforces word boundaries", () => {
+    const paragraphs = [{ index: 0, text: '“I can’t do that,” he said, not flinching.' }];
+    const normalized = normalizeTextEffectAnnotations([
+      { paragraphIndex: 0, quote: "\"I can't do that,\"", effect: "tremble" },
+      { paragraphIndex: 0, quote: "no", effect: "shake" }, // must not match inside "not"
+    ], paragraphs);
+    expect(normalized).toEqual([
+      { paragraphIndex: 0, quote: '“I can’t do that,”', effect: "tremble" },
+    ]);
+    const applied = applyTextEffectAnnotations(paragraphs[0]!.text, normalized);
+    expect(applied).toBe('<tremble>“I can’t do that,”</tremble> he said, not flinching.');
+  });
 });

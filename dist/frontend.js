@@ -27030,7 +27030,7 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
 }
 [data-vn-world-strip]:hover,
 [data-vn-world-strip][aria-expanded="true"] {
-  background: color-mix(in srgb, var(--aperture-accent, #a8d3c8) 12%, rgba(6, 15, 22, 0.48)) !important;
+  background: color-mix(in srgb, var(--aperture-accent, #a8d3c8) 16%, var(--aperture-control-bg, rgba(6, 15, 22, 0.48))) !important;
 }
 [data-vn-world-strip] .vn-world-doc-badge {
   margin-left: 4px !important;
@@ -27038,7 +27038,7 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
   border-radius: 999px !important;
   font-size: 10px !important;
   font-weight: 700 !important;
-  background: color-mix(in srgb, var(--aperture-accent, #a8d3c8) 22%, rgba(0, 0, 0, 0.45)) !important;
+  background: color-mix(in srgb, var(--aperture-accent, #a8d3c8) 22%, var(--aperture-control-bg, rgba(0, 0, 0, 0.45))) !important;
   border: 1px solid color-mix(in srgb, var(--aperture-accent, #a8d3c8) 45%, transparent) !important;
   color: var(--aperture-text, #f4f7f5) !important;
   flex: none !important;
@@ -27082,7 +27082,7 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
   flex: none !important;
   display: grid !important;
   place-items: center !important;
-  background: rgba(255, 255, 255, 0.08) !important;
+  background: var(--vn-shell-field, rgba(255, 255, 255, 0.08)) !important;
   font-size: 18px !important;
 }
 [data-vn-scene-postcard] .vn-postcard-thumb img {
@@ -27109,7 +27109,7 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
   min-width: 44px !important;
   min-height: 44px !important;
   border-radius: 50% !important;
-  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.18)) !important;
   background: transparent !important;
   color: inherit !important;
   cursor: pointer !important;
@@ -27124,8 +27124,8 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
   font-size: 11px !important;
   padding: 4px 8px !important;
   border-radius: 999px !important;
-  background: rgba(255, 255, 255, 0.08) !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  background: var(--vn-shell-field, rgba(255, 255, 255, 0.08)) !important;
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.14)) !important;
   color: inherit !important;
 }
 [data-vn-scene-postcard] button.vn-postcard-pill {
@@ -27546,10 +27546,10 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
 
 [data-vn-reader-header] .round-ghost {
   position: relative !important;
-  width: 32px;
-  height: var(--vn-header-control-height, 32px);
-  min-width: 32px;
-  min-height: var(--vn-header-control-height, 32px);
+  width: 44px;
+  height: var(--vn-header-control-height, 44px);
+  min-width: 44px;
+  min-height: var(--vn-header-control-height, 44px);
   flex-shrink: 0 !important;
   border-color: transparent !important;
   background: transparent !important;
@@ -27566,8 +27566,10 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
 }
 
 @media (pointer: coarse) {
-  [data-vn-reader-header] [data-action="chat-exit"] {
+  [data-vn-reader-header] .round-ghost {
     --vn-header-control-height: 44px;
+    width: 44px;
+    min-width: 44px;
   }
 }
 
@@ -27860,6 +27862,29 @@ var APERTURE_CSS_ROUTE_BAR_READER = `/* ========================================
 .nav-step-btn[aria-disabled="true"] {
   opacity: 0.32 !important;
   pointer-events: none !important;
+}
+
+@media (max-width: 400px) {
+  [data-vn-reader-header] {
+    gap: 4px !important;
+    padding-inline: 6px !important;
+  }
+  .reader-actions,
+  [data-vn-root] .reader-actions {
+    left: 6px !important;
+    right: 6px !important;
+    gap: 6px !important;
+    padding: 0 4px 0 8px !important;
+  }
+  .reader-action-row,
+  [data-vn-controls] {
+    gap: 2px !important;
+  }
+  .reader-inline-composer,
+  [data-vn-inline-composer] {
+    min-width: 96px !important;
+    padding: 3px 4px 3px 10px !important;
+  }
 }
 
 `;
@@ -28280,7 +28305,6 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
     width: 44px;
   }
   .route-bar .route-actions .menu-key {
-    min-width: 80px;
     padding: 0 7px;
   }
 }
@@ -28777,7 +28801,7 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
   height: var(--vn-scrubber-tick-h, 5px);
   transform: var(--vn-scrubber-tick-transform, translate(-50%, -50%));
   border-radius: var(--vn-scrubber-radius, 999px);
-  background: var(--reader-tick-color, color-mix(in srgb, var(--aperture-text, #fff) 26%, #172136));
+  background: var(--reader-tick-color, color-mix(in srgb, var(--aperture-text, #fff) 34%, transparent));
   pointer-events: none;
 }
 
@@ -28788,7 +28812,7 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
 }
 .reader-progress [data-vn-scrub-dot]:disabled { cursor: default; opacity: 0.55; }
 .reader-progress [data-vn-scrub-dot][data-read="true"] {
-  --reader-tick-color: color-mix(in srgb, var(--aperture-accent, #c4b5fd) 63%, #172136);
+  --reader-tick-color: color-mix(in srgb, var(--aperture-accent, #c4b5fd) 72%, var(--aperture-text, #fff));
 }
 .reader-progress [data-vn-scrub-dot]:is([data-has-cue="true"], [data-art-state="ready"])::before {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--aperture-accent, #c4b5fd) 65%, transparent);
@@ -28851,10 +28875,10 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
   top: auto !important;
   bottom: auto !important;
   transform: none !important;
-  width: var(--vn-step-hit-size, 32px) !important;
-  height: var(--vn-step-hit-size, 32px) !important;
-  min-width: var(--vn-step-hit-size, 32px) !important;
-  min-height: var(--vn-step-hit-size, 32px) !important;
+  width: var(--vn-step-hit-size, 44px) !important;
+  height: var(--vn-step-hit-size, 44px) !important;
+  min-width: var(--vn-step-hit-size, 44px) !important;
+  min-height: var(--vn-step-hit-size, 44px) !important;
   padding: 0 !important;
   margin: 0 !important;
   display: flex !important;
@@ -28871,10 +28895,11 @@ var APERTURE_CSS_LENS_FOLIO = `/* ==============================================
 }
 
 [data-vn-control="previous"].nav-step-btn::after,
-[data-vn-continue].nav-step-btn::after {
-  content: "";
+[data-vn-continue].nav-step-btn::after,
+[data-vn-root][data-vn-preset] [data-vn-continue].nav-step-btn::after {
+  content: "" !important;
   position: absolute;
-  inset: calc((var(--vn-step-hit-size, 32px) - 44px) / 2);
+  inset: calc((var(--vn-step-hit-size, 44px) - 44px) / 2);
 }
 
 [data-vn-control="previous"].nav-step-btn:hover:not(:disabled),
@@ -30655,7 +30680,7 @@ section[data-reference-observations] h3 {
   letter-spacing: 0.01em !important;
 }
 [data-vn-root] [data-vn-dialogue-text] {
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8), 0 0 1px rgba(0, 0, 0, 0.9);
+  text-shadow: var(--aperture-text-shadow, 0 1px 3px rgba(0, 0, 0, 0.8), 0 0 1px rgba(0, 0, 0, 0.9));
 }
 
 /* Cinematic Chapter Card Splash */
@@ -30998,7 +31023,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 [data-vn-root][data-vn-preset="vaporwave-plaza"] [data-vn-dialogue]::after {
   content: '';
   position: absolute;
-  top: 7px;
+  bottom: 8px;
   right: 14px;
   width: 14px;
   height: 14px;
@@ -31163,7 +31188,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 [data-vn-root][data-vn-preset="obsidian-reliquary"] [data-vn-dialogue]::after {
   content: '';
   position: absolute;
-  top: 5px;
+  bottom: 6px;
   left: 50%;
   width: 8px;
   height: 8px;
@@ -31189,7 +31214,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 [data-vn-root][data-vn-preset="sumi-scroll"] [data-vn-dialogue]::after {
   content: '印';
   position: absolute;
-  top: 8px;
+  bottom: 8px;
   right: 14px;
   width: 18px;
   height: 18px;
@@ -31228,7 +31253,6 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   background-size: 20px 20px, 20px 20px, auto;
   outline: 1px solid rgba(125, 211, 252, 0.24);
   outline-offset: -5px;
-  clip-path: polygon(0 8px, 8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px));
   box-shadow: 0 18px 44px rgba(2, 10, 24, 0.72), inset 0 0 24px rgba(56, 189, 248, 0.09);
 }
 [data-vn-root][data-vn-preset="cobalt-blueprint"] [data-vn-dialogue]::before {
@@ -31252,6 +31276,10 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   clip-path: polygon(0 6px, 6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%);
   box-shadow: inset 3px 0 0 rgba(56, 189, 248, 0.65) !important;
 }
+[data-vn-root][data-vn-preset="cobalt-blueprint"] [data-vn-choice-list] button:focus-visible {
+  outline: none !important;
+  box-shadow: inset 0 0 0 2px #38bdf8, inset 3px 0 0 #38bdf8 !important;
+}
 
 /* 13. Botanical Herbarium — Pressed Conservatory Leaf-Arch */
 [data-vn-root][data-vn-preset="botanical-herbarium"] [data-vn-dialogue] {
@@ -31268,7 +31296,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 [data-vn-root][data-vn-preset="botanical-herbarium"] [data-vn-dialogue]::after {
   content: '❧';
   position: absolute;
-  top: 6px;
+  bottom: 8px;
   right: 14px;
   font-size: 13px;
   color: rgba(36, 92, 67, 0.65);
@@ -31311,7 +31339,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 [data-vn-root][data-vn-preset="velvet-opera"] [data-vn-dialogue]::after {
   content: '✦';
   position: absolute;
-  top: 5px;
+  bottom: 6px;
   left: 50%;
   transform: translateX(-50%);
   font-size: 10px;
@@ -31352,6 +31380,10 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   clip-path: polygon(0 5px, 5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%);
   box-shadow: inset 3px 0 0 rgba(244, 114, 182, 0.65) !important;
 }
+[data-vn-root][data-vn-preset="neon-rain"] [data-vn-choice-list] button:focus-visible {
+  outline: none !important;
+  box-shadow: inset 0 0 0 2px #f472b6, inset 3px 0 0 #f472b6 !important;
+}
 
 /* Signature Theme Micro-Flourishes & Animations */
 [data-vn-root][data-vn-preset="lumiverse"] [data-vn-dialogue]::before {
@@ -31366,8 +31398,9 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 [data-vn-root][data-vn-preset="paper-novel"] [data-vn-dialogue]::after {
   content: '';
   position: absolute;
-  top: 0;
+  bottom: 0;
   right: 22px;
+  transform: rotate(180deg);
   width: 10px;
   height: 18px;
   background: linear-gradient(180deg, #9d3629, #77241a);
@@ -31394,7 +31427,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 [data-vn-root][data-vn-preset="literature-club"] [data-vn-dialogue]::after {
   content: '✿';
   position: absolute;
-  top: 6px;
+  bottom: 8px;
   right: 12px;
   font-size: 11px;
   color: rgba(199, 50, 98, 0.72);
@@ -35986,6 +36019,21 @@ class DossierCard {
     pageSub.style.cssText = "font-size:11px;opacity:0.75;";
     pageSub.textContent = "Places, items, documents & story threads.";
     titleBlock.append(pageTitle, pageSub);
+    if (this.sceneHubContext?.onRescanLore) {
+      const rescanBtn = document.createElement("button");
+      rescanBtn.type = "button";
+      rescanBtn.className = "pill-btn";
+      rescanBtn.dataset.dossierRescan = "";
+      rescanBtn.style.cssText = "min-height:36px;padding:4px 10px;font-size:11px;font-weight:700;border-radius:999px;border:1px solid var(--vn-shell-border, rgba(255,255,255,0.22));background:var(--vn-shell-button, rgba(255,255,255,0.08));color:var(--vn-shell-text, #f1f5f9);cursor:pointer;";
+      rescanBtn.textContent = "Rescan";
+      rescanBtn.title = "Rescan & clean up dangling lore";
+      rescanBtn.onclick = () => {
+        rescanBtn.textContent = "Rescanning…";
+        rescanBtn.disabled = true;
+        this.sceneHubContext?.onRescanLore?.();
+      };
+      titleBlock.append(rescanBtn);
+    }
     panel.append(titleBlock);
     const tabs = document.createElement("div");
     tabs.dataset.referenceCategories = "";
@@ -37750,6 +37798,7 @@ class StageDossiers {
   history;
   storyDna = { locations: {}, items: {}, revision: 0 };
   storyDnaRequester;
+  rescanLoreRequester;
   locationArtLibrary = { version: 1, locations: [] };
   locationArtRequester;
   characterDnaLibrary = {};
@@ -37971,6 +38020,11 @@ class StageDossiers {
     this.storyDnaRequester = fn;
     this.card.setStoryDnaRequester(fn);
   }
+  setRescanLoreRequester(fn) {
+    this.rescanLoreRequester = fn;
+    if (this.card.isOpen())
+      this.card.setSceneHubContext(this.buildSceneHubContext(this.snapshot()));
+  }
   setStoryDnaError(error61) {
     this.card.setStoryDnaError(error61);
   }
@@ -38156,6 +38210,7 @@ class StageDossiers {
         this.card.setSceneHubContext(this.buildSceneHubContext(this.snapshot()));
       },
       actionsEnabled: Boolean(this.prefs.enabled && this.prefs.actionsEnabled && this.draftTools),
+      ...this.rescanLoreRequester ? { onRescanLore: this.rescanLoreRequester } : {},
       ...this.draftTools ? {
         onDraftAction: (draftText) => {
           const merged = mergeInteractionDraft(this.draftTools.current(), draftText, "insert");
@@ -40115,8 +40170,9 @@ class TypewriterAudioSynthesizer {
     const ctx = this.initContext();
     if (!ctx)
       return;
-    if (ctx.state === "suspended") {
+    if (ctx.state !== "running") {
       ctx.resume().catch(() => {});
+      return;
     }
     try {
       switch (this.mode) {
@@ -49239,6 +49295,8 @@ class VnStage {
   scenePostcardEl = null;
   scenePostcardCleanup = null;
   paragraphArtStates = new Map;
+  lastScrubberKey = "";
+  lastScrubberParagraphs = null;
   predecodedUrls = new Set;
   statusStack;
   emptyState;
@@ -49334,6 +49392,7 @@ class VnStage {
   backlogEntries = [];
   typewriter = new TypewriterController;
   currentRenderedParagraphId = "";
+  pendingLoreParagraphId = null;
   currentRenderedFormatted = "";
   effectIntensity = "full";
   textEffectMode = "animated";
@@ -49617,6 +49676,9 @@ class VnStage {
   setStoryDnaRequester(fn) {
     this.dossiers.setStoryDnaRequester(fn);
   }
+  setRescanLoreRequester(fn) {
+    this.dossiers.setRescanLoreRequester(fn);
+  }
   setStoryDnaError(error61) {
     this.dossiers.setStoryDnaError(error61);
   }
@@ -49811,6 +49873,7 @@ class VnStage {
     if (this.destroyed || this.readerPreferences?.confidantCutInsEnabled === false)
       return;
     this.dismissBondBanner();
+    this.callbacks.onFoley?.("bond_chime", 0.35);
     const el = document.createElement("div");
     el.dataset.vnBondBanner = "";
     el.setAttribute("role", "status");
@@ -50159,6 +50222,7 @@ class VnStage {
       return;
     if (!title.trim())
       return;
+    this.callbacks.onFoley?.("bell_toll", 0.35);
     const eyebrowEl = this.chapterCard.querySelector("[data-vn-chapter-eyebrow]");
     const titleEl = this.chapterCard.querySelector("[data-vn-chapter-title]");
     const subEl = this.chapterCard.querySelector("[data-vn-chapter-subtitle]");
@@ -50173,7 +50237,7 @@ class VnStage {
     if (this.chapterCardTimer !== null)
       clearTimeout(this.chapterCardTimer);
     this.chapterCardTimer = setTimeout(() => {
-      this.dismissTransientOverlays();
+      this.dismissChapterCard();
     }, 2800);
   }
   dismissChapterCard() {
@@ -50298,9 +50362,12 @@ class VnStage {
     this.lastSkipStop = null;
     this.isSkipping = force !== undefined ? force : !this.isSkipping;
     if (this.isSkipping) {
+      const wasAutoPlay = this.isAutoPlay;
       this.isAutoPlay = false;
       this.clearAutoPlayTimer();
       this.updateControlButtons();
+      if (wasAutoPlay)
+        this.callbacks.onAutoPlayChange?.(false);
       if (this.isTyping) {
         this.completeTypewriter();
       } else {
@@ -50341,6 +50408,7 @@ class VnStage {
   openBacklog() {
     if (this.destroyed)
       return;
+    this.callbacks.onFoley?.("page_turn", 0.32);
     if (this.historyOpener) {
       this.historyOpener(this.logButton);
       return;
@@ -50454,6 +50522,7 @@ class VnStage {
     this.continueButton.dataset.vnReady = String(isReady);
   }
   setSceneImageFit(fit) {
+    this.scene.dataset.vnImageFit = fit;
     for (const img of this.sceneImages) {
       img.dataset.vnSceneImageFit = fit;
     }
@@ -50553,6 +50622,8 @@ class VnStage {
     this.isSkipping = false;
     this.isTyping = false;
     this.currentRenderedParagraphId = "";
+    this.lastScrubberKey = "";
+    this.lastScrubberParagraphs = null;
     this.setCleanView(false);
     this.currentRenderedFormatted = "";
     this.errorDetails = null;
@@ -50560,7 +50631,6 @@ class VnStage {
     this.lastSkipStop = null;
     this.updateControlButtons();
     this.updateContinueButton();
-    this.setCleanView(false);
     renderWorldAtmosphereStrip(this.workspace.worldStrip, null);
     this.backlogEntries.length = 0;
     this.readParagraphIds.clear();
@@ -50572,6 +50642,8 @@ class VnStage {
     this.backlogEntries.length = 0;
     this.currentRenderedParagraphId = "";
     this.currentRenderedFormatted = "";
+    this.lastScrubberKey = "";
+    this.lastScrubberParagraphs = null;
     this.speechReadAlong.setParagraph("", -1);
     this.resetDisplayEvaluation();
     this.sceneLoad?.abort();
@@ -50589,17 +50661,11 @@ class VnStage {
       this.replyCostEl.textContent = "";
     }
     this.turnLocation = turn.location ?? null;
-    if (turn.rpgMode !== undefined)
-      this.rpgMode = turn.rpgMode;
-    this.rpgState = turn.rpgState ?? null;
-    this.rpgHud.update(this.rpgMode, this.rpgState);
     this.preparationPreview.clear();
     this.moveDraftEpoch++;
     this.closeMoveDraft();
     this.dismissedErrors.clear();
     this.castStage.set(null, 0);
-    this.rpgState = null;
-    this.rpgHud.update(this.rpgMode, null);
     this.dossiers.setTurnMedia(null);
     this.dossiers.setContext(turn.presentation, turn.paragraphs.map((p) => p.text), turn.referenceHistory);
     if (turn.documentAssets)
@@ -50697,6 +50763,8 @@ class VnStage {
     let currentParagraphChanged = false;
     if (patch.paragraphTexts?.length) {
       let anyChanged = false;
+      const shouldStripMarkdown = this.readerPreferences?.smartProseFilter !== false;
+      const stripUnknown = this.readerPreferences?.smartDialogueExtraction !== false;
       const nextParagraphs = this.state.paragraphs.map((existing, idx) => {
         const entry = patch.paragraphTexts?.find((item) => item.index === idx);
         if (!entry || existing.text === entry.text)
@@ -50704,6 +50772,18 @@ class VnStage {
         anyChanged = true;
         if (idx === this.state.currentParagraphIndex)
           currentParagraphChanged = true;
+        for (const b of this.backlogEntries) {
+          if (b.paragraphIndex === idx) {
+            b.text = stripTextEffectTags(entry.text);
+            b.formatted = formatDialogueText(entry.text, [], {
+              prepared: true,
+              stripMarkdown: shouldStripMarkdown,
+              forceQuotes: shouldStripMarkdown,
+              hasSpeaker: Boolean(existing.speaker && existing.speaker.trim()),
+              stripUnknownTags: stripUnknown
+            });
+          }
+        }
         return { ...existing, text: entry.text };
       });
       if (anyChanged) {
@@ -50719,13 +50799,17 @@ class VnStage {
       sceneSpan.textContent = activePlace.trim();
       sceneSpan.title = sceneSpan.textContent;
     }
-    if (currentParagraphChanged && !this.isTyping && !this.isReadingUserParagraph()) {
-      const rewinding = this.isRewinding;
-      this.isRewinding = true;
-      try {
-        this.renderDialogueContent();
-      } finally {
-        this.isRewinding = rewinding;
+    if (currentParagraphChanged && !this.isReadingUserParagraph()) {
+      if (this.isTyping) {
+        this.pendingLoreParagraphId = this.state.paragraphs[this.state.currentParagraphIndex]?.id ?? null;
+      } else {
+        const rewinding = this.isRewinding;
+        this.isRewinding = true;
+        try {
+          this.renderDialogueContent();
+        } finally {
+          this.isRewinding = rewinding;
+        }
       }
     }
   }
@@ -51123,6 +51207,10 @@ class VnStage {
       clearTimeout(this.fadeTimer);
       this.fadeTimer = null;
     }
+    if (this.heartbeatTimer !== null) {
+      clearTimeout(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
     this.flashOverlay.classList.remove("vn-flash-white", "vn-flash-red", "vn-fade-to-black", "vn-fade-from-black", "vn-fade-to-white", "vn-lightning");
     delete this.flashOverlay.dataset.vnFlash;
     if (typeof this.flashOverlay.offsetWidth === "number") {
@@ -51210,6 +51298,10 @@ class VnStage {
       clearTimeout(this.fadeTimer);
       this.fadeTimer = null;
     }
+    if (this.heartbeatTimer !== null) {
+      clearTimeout(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
     if (this.sceneFxTimer !== null) {
       clearTimeout(this.sceneFxTimer);
       this.sceneFxTimer = null;
@@ -51286,6 +51378,10 @@ class VnStage {
     if (this.fadeTimer !== null) {
       clearTimeout(this.fadeTimer);
       this.fadeTimer = null;
+    }
+    if (this.heartbeatTimer !== null) {
+      clearTimeout(this.heartbeatTimer);
+      this.heartbeatTimer = null;
     }
     this.flashOverlay.classList.remove("vn-flash-white", "vn-flash-red", "vn-fade-to-black");
     delete this.flashOverlay.dataset.vnFlash;
@@ -51757,15 +51853,20 @@ class VnStage {
     this.root.addEventListener("keydown", (event) => {
       if (this.root.dataset.vnPageFocus === "true")
         return;
-      if (this.dialogueSheet?.isHidden()) {
+      if (this.dialogueSheet?.isHidden() || this.root.dataset.vnHudHidden === "true") {
         if (event.key === "Escape" || event.key === "h" || event.key === "H") {
           event.preventDefault();
-          this.dialogueSheet.setHidden(false);
+          this.toggleHud(false);
         }
         return;
       }
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || this.workspace.isOpen())
         return;
+      if (this.speakerPeekEl && event.key === "Escape") {
+        event.preventDefault();
+        this.closeSpeakerPeek();
+        return;
+      }
       if (this.isBacklogOpen) {
         if (event.key === "Escape") {
           event.preventDefault();
@@ -51936,6 +52037,7 @@ class VnStage {
     this.sceneLoad?.abort();
     this.sceneLoad = null;
     this.isSkipping = false;
+    const wasAutoPlay = this.isAutoPlay;
     this.isAutoPlay = false;
     this.lastSkipStop = null;
     this.clearAllTimers();
@@ -51943,6 +52045,8 @@ class VnStage {
     this.isTyping = false;
     this.typewriter.reset();
     this.updateControlButtons();
+    if (wasAutoPlay)
+      this.callbacks.onAutoPlayChange?.(false);
     const previousPhase = this.state.phase;
     this.ambientOverride = this.state.ambient;
     for (const paragraph of this.state.paragraphs.slice(0, targetIndex + 1)) {
@@ -52000,11 +52104,24 @@ class VnStage {
       picker.disabled = revealedCount < 2;
     }
     this.scrubber.hidden = false;
-    const restoreFocus = this.scrubber.contains(this.themeRoot.activeElement);
     const count2 = total > 0 ? total : 4;
-    const dots = [];
     const start = Math.max(0, Math.min(current - 20, count2 - 40));
-    for (let idx = start;idx < Math.min(count2, start + 40); idx++) {
+    const end = Math.min(count2, start + 40);
+    let artSig = "";
+    for (let idx = start;idx < end; idx++) {
+      const p = this.state.paragraphs[idx];
+      const artState = this.paragraphArtStates.get(idx) ?? "none";
+      const hasCue = Boolean(p && idx <= this.state.highestRevealedIndex && (p.cue || p.effect || p.ambient !== undefined));
+      artSig += `${artState[0]}${hasCue ? 1 : 0}`;
+    }
+    const scrubberKey = `${total}:${current}:${this.state.highestRevealedIndex}:${artSig}`;
+    if (this.lastScrubberParagraphs === this.state.paragraphs && this.lastScrubberKey === scrubberKey)
+      return;
+    this.lastScrubberParagraphs = this.state.paragraphs;
+    this.lastScrubberKey = scrubberKey;
+    const restoreFocus = this.scrubber.contains(this.themeRoot.activeElement);
+    const dots = [];
+    for (let idx = start;idx < end; idx++) {
       const p = this.state.paragraphs[idx];
       const btn = document.createElement("button");
       btn.type = "button";
@@ -52089,6 +52206,7 @@ class VnStage {
     this.sceneLoad?.abort();
     this.sceneLoad = null;
     this.isSkipping = false;
+    const wasAutoPlay = this.isAutoPlay;
     this.isAutoPlay = false;
     this.lastSkipStop = null;
     this.clearAllTimers();
@@ -52096,6 +52214,8 @@ class VnStage {
     this.isTyping = false;
     this.typewriter.reset();
     this.updateControlButtons();
+    if (wasAutoPlay)
+      this.callbacks.onAutoPlayChange?.(false);
     this.ambientOverride = this.state.ambient;
     for (const paragraph of this.state.paragraphs.slice(0, this.state.currentParagraphIndex)) {
       const ambient = paragraph.ambient !== undefined ? paragraph.ambient : paragraph.cue?.ambient;
@@ -52108,6 +52228,7 @@ class VnStage {
     } finally {
       this.isRewinding = false;
     }
+    this.callbacks.onFoley?.("page_turn", 0.32);
     this.callbacks.onPrevious?.(this.state.currentParagraphIndex);
   }
   advance() {
@@ -52131,15 +52252,21 @@ class VnStage {
     const view = selectVnStageView(before);
     if (!view.canAdvance)
       return;
+    const wasSkipping = this.isSkipping;
     this.dispatch({ type: "advance" });
+    if (!wasSkipping)
+      this.callbacks.onFoley?.("page_turn", 0.32);
     const stillReading = this.state.phase === "revealing" || this.state.phase === "error";
     if (!stillReading && (this.isSkipping || this.isAutoPlay)) {
       this.isSkipping = false;
+      const wasAutoPlay = this.isAutoPlay;
       this.isAutoPlay = false;
       this.clearAutoPlayTimer();
       this.clearSkipTimer();
       this.settleSceneCrossfade();
       this.updateControlButtons();
+      if (wasAutoPlay)
+        this.callbacks.onAutoPlayChange?.(false);
     }
     this.callbacks.onAdvance?.(this.state.currentParagraphIndex, this.state.phase === "awaiting-input");
   }
@@ -52280,6 +52407,7 @@ class VnStage {
         avatarEl.hidden = true;
         avatarEl.replaceChildren();
         delete avatarEl.dataset.resonance;
+        delete avatarEl.dataset.vnAvatarKey;
       } else {
         const avatarUrl = this.dossiers.speakerAvatarUrl(speaker);
         avatarEl.hidden = false;
@@ -52299,18 +52427,22 @@ class VnStage {
             this.toggleSpeakerPeek();
           }
         };
-        avatarEl.replaceChildren();
-        if (avatarUrl) {
-          const img = document.createElement("img");
-          img.src = avatarUrl;
-          img.alt = "";
-          img.decoding = "async";
-          avatarEl.append(img);
-          avatarEl.classList.remove("is-monogram");
-        } else {
-          const initial = speaker.trim().charAt(0).toUpperCase() || "•";
-          avatarEl.textContent = initial;
-          avatarEl.classList.add("is-monogram");
+        const nextAvatarKey = avatarUrl ? `url:${avatarUrl}` : `mono:${speaker.trim().charAt(0).toUpperCase() || "•"}`;
+        if (avatarEl.dataset.vnAvatarKey !== nextAvatarKey) {
+          avatarEl.dataset.vnAvatarKey = nextAvatarKey;
+          avatarEl.replaceChildren();
+          if (avatarUrl) {
+            const img = document.createElement("img");
+            img.src = avatarUrl;
+            img.alt = "";
+            img.decoding = "async";
+            avatarEl.append(img);
+            avatarEl.classList.remove("is-monogram");
+          } else {
+            const initial = speaker.trim().charAt(0).toUpperCase() || "•";
+            avatarEl.textContent = initial;
+            avatarEl.classList.add("is-monogram");
+          }
         }
       }
     }
@@ -52339,7 +52471,7 @@ class VnStage {
     this.renderInteraction(view.showChoices, view.showStandardInput, view.isBusy);
     if (previousPhase !== "awaiting-input" && this.state.phase === "awaiting-input") {
       queueMicrotask(() => {
-        if (this.destroyed)
+        if (this.destroyed || this.workspace.isOpen() || this.dossiers.isOpen() || this.isBacklogOpen)
           return;
         if (this.state.mode === "cyoa") {
           this.choiceList.querySelector("button:not(:disabled)")?.focus();
@@ -52350,6 +52482,10 @@ class VnStage {
     }
   }
   clearAllTimers() {
+    if (this.activityTimer !== undefined) {
+      clearTimeout(this.activityTimer);
+      this.activityTimer = undefined;
+    }
     if (this.longPressTimer !== null) {
       globalThis.clearTimeout(this.longPressTimer);
       this.longPressTimer = null;
@@ -52463,6 +52599,18 @@ class VnStage {
     this.typewriter.complete();
     this.isTyping = false;
     this.updateContinueButton();
+    if (this.pendingLoreParagraphId && this.pendingLoreParagraphId === this.currentRenderedParagraphId) {
+      this.pendingLoreParagraphId = null;
+      const rewinding = this.isRewinding;
+      this.isRewinding = true;
+      try {
+        this.renderDialogueContent();
+      } finally {
+        this.isRewinding = rewinding;
+      }
+      return;
+    }
+    this.pendingLoreParagraphId = null;
     this.onTextRenderFinished();
   }
   onTextRenderFinished() {
@@ -54208,7 +54356,7 @@ class AudioEngine {
   setInterval;
   clearInterval;
   activeBgm = null;
-  activeSfx = new Set;
+  activeSfx = new Map;
   destroyed = false;
   ambientSynth = new AmbientSynth;
   constructor(options = {}) {
@@ -54330,7 +54478,7 @@ class AudioEngine {
   }
   setSfxVolume(volume) {
     this.sfxVolume = Math.max(0, Math.min(1, volume));
-    for (const sfx of this.activeSfx) {
+    for (const sfx of this.activeSfx.keys()) {
       sfx.volume = this.sfxVolume;
     }
   }
@@ -54396,10 +54544,13 @@ class AudioEngine {
     if (!cleanSrc || this.sfxVolume <= 0)
       return;
     if (this.activeSfx.size >= MAX_ACTIVE_SFX) {
-      const oldest = this.activeSfx.values().next().value;
+      const oldest = this.activeSfx.entries().next().value;
       if (oldest) {
-        oldest.pause();
-        this.activeSfx.delete(oldest);
+        const [oldPlayer, oldCleanup] = oldest;
+        oldPlayer.pause();
+        oldPlayer.removeEventListener("ended", oldCleanup);
+        oldPlayer.removeEventListener("error", oldCleanup);
+        this.activeSfx.delete(oldPlayer);
       }
     }
     const player = this.audioFactory(cleanSrc);
@@ -54413,9 +54564,9 @@ class AudioEngine {
     };
     player.addEventListener("ended", onEnded);
     player.addEventListener("error", onEnded);
-    this.activeSfx.add(player);
+    this.activeSfx.set(player, onEnded);
     player.play().catch(() => {
-      this.activeSfx.delete(player);
+      onEnded();
     });
   }
   stopAll() {
@@ -54427,8 +54578,10 @@ class AudioEngine {
     }
     this.bgmTracks.clear();
     this.activeBgm = null;
-    for (const sfx of this.activeSfx) {
+    for (const [sfx, cleanup] of this.activeSfx.entries()) {
       sfx.pause();
+      sfx.removeEventListener("ended", cleanup);
+      sfx.removeEventListener("error", cleanup);
     }
     this.activeSfx.clear();
     this.ambientSynth.stop();
@@ -54510,6 +54663,22 @@ var PRESET_SHORT_LABELS = {
   "botanical-herbarium": "Herbarium",
   "velvet-opera": "Velvet Opera"
 };
+var PRESET_SWATCH_COLORS = {
+  lumiverse: "#dcebad",
+  "vaporwave-plaza": "#ff5fd2",
+  "boxed-console": "#7dffa1",
+  "paper-novel": "#8a2f23",
+  "midnight-noir": "#d9a441",
+  "yamaku-classic": "#ff7095",
+  "literature-club": "#c73262",
+  "astral-glass": "#8ab4f8",
+  "neon-rain": "#f472b6",
+  "obsidian-reliquary": "#c9a8f8",
+  "sumi-scroll": "#b52b27",
+  "cobalt-blueprint": "#38bdf8",
+  "botanical-herbarium": "#245c43",
+  "velvet-opera": "#e5a982"
+};
 var TUNER_CSS = `
 ${VN_SHELL_PRESET_TOKENS_CSS}
 :host {
@@ -54575,8 +54744,14 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 }
 .tuner-presets {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
   gap: 6px;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+.tuner-presets::-webkit-scrollbar {
+  display: none;
 }
 .sheet-tabs {
   display: grid;
@@ -54584,7 +54759,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   gap: 4px;
   padding: 4px;
   border-radius: 12px;
-  background: rgba(0, 0, 0, 0.28);
+  background: var(--vn-shell-field, rgba(0, 0, 0, 0.28));
   border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.16));
 }
 .sheet-tab {
@@ -54606,6 +54781,10 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
 }
 .tuner-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   min-height: 44px;
   min-width: 44px;
   padding: 0 12px;
@@ -54617,6 +54796,18 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+}
+.tuner-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--vn-shell-accent, #dcebad);
+  outline-offset: 2px;
 }
 .tuner-pill[aria-pressed="true"] {
   background: var(--vn-shell-accent, #dcebad);
@@ -54714,7 +54905,9 @@ class QuickTunerDrawer {
       if (event.key === "Escape") {
         event.preventDefault();
         this.close();
+        return;
       }
+      trapFocusWithin(sheet, event, this.shadow.activeElement);
     });
     const head = document.createElement("div");
     head.className = "tuner-head";
@@ -54758,7 +54951,11 @@ class QuickTunerDrawer {
       btn.type = "button";
       btn.className = "tuner-pill";
       btn.dataset.tunerPreset = id8;
-      btn.textContent = PRESET_SHORT_LABELS[id8];
+      const swatch = document.createElement("span");
+      swatch.className = "tuner-swatch";
+      swatch.setAttribute("aria-hidden", "true");
+      swatch.style.background = PRESET_SWATCH_COLORS[id8];
+      btn.append(swatch, document.createTextNode(PRESET_SHORT_LABELS[id8]));
       btn.setAttribute("aria-pressed", "false");
       btn.addEventListener("click", () => {
         if (!this.config)
@@ -55282,7 +55479,7 @@ ${REHEARSAL_CSS}
   gap: 4px;
   padding: 4px;
   border-radius: 12px;
-  background: rgba(0, 0, 0, 0.28);
+  background: var(--vn-shell-field, rgba(0, 0, 0, 0.28));
   border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.16));
 }
 .sheet-tab {
@@ -55342,6 +55539,11 @@ ${REHEARSAL_CSS}
 .dir-empty {
   font-size: 12px;
   color: var(--vn-shell-muted, #9cb5a8);
+}
+.dir-utility-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -55521,6 +55723,35 @@ class QuickDirectorPopover {
     });
     this.controls.append(regenRow, shotGroup, relightGroup, outfitWrap, this.direction, this.prepareBtn);
     sheet.append(head, tabs, target2, this.controls, this.openArtworkBtn);
+    if (options.onRescanLore || options.onReplanTurn) {
+      const utilityRow = document.createElement("div");
+      utilityRow.className = "dir-utility-row";
+      if (options.onRescanLore) {
+        const rescanBtn = document.createElement("button");
+        rescanBtn.type = "button";
+        rescanBtn.className = "dir-pill";
+        rescanBtn.dataset.dirRescan = "";
+        rescanBtn.textContent = "Rescan lore";
+        rescanBtn.addEventListener("click", () => {
+          this.close();
+          options.onRescanLore?.();
+        });
+        utilityRow.appendChild(rescanBtn);
+      }
+      if (options.onReplanTurn) {
+        const replanBtn = document.createElement("button");
+        replanBtn.type = "button";
+        replanBtn.className = "dir-pill";
+        replanBtn.dataset.dirReplan = "";
+        replanBtn.textContent = "Replan reply";
+        replanBtn.addEventListener("click", () => {
+          this.close();
+          options.onReplanTurn?.();
+        });
+        utilityRow.appendChild(replanBtn);
+      }
+      sheet.appendChild(utilityRow);
+    }
     if (options.onRehearsalPreset) {
       this.rehearsal = new SceneRehearsal(options.onRehearsalPreset);
       sheet.append(this.rehearsal.element);
@@ -60477,7 +60708,7 @@ class VisualNovelSettingsPanel {
               <div class="settings-intro-foot"><span data-aperture-theme-status>LIGHT MODE / ACTIVE</span><span>THE WORLD IS YOURS TO FRAME ✦</span></div>
             </div>
             <label data-check><input type="checkbox" name="enabled"><span>Enable Lumiglyphics<small>All chats</small></span></label>
-            <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;margin:12px 0 16px;background:var(--set-surface-2,rgba(255,255,255,0.05));border:1px solid var(--set-border,rgba(255,255,255,0.12));border-radius:10px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;margin:12px 0 16px;background:var(--set-field,rgba(255,255,255,0.05));border:1px solid var(--set-border,rgba(255,255,255,0.12));border-radius:10px;">
               <div>
                 <div style="font-weight:650;font-size:0.95rem;display:flex;align-items:center;gap:6px;"><span>\uD83C\uDFB2</span> <b>Adventure Time RPG Mode</b></div>
                 <small style="opacity:0.8;display:block;margin-top:2px;">d20 skill checks, party vitals, quest deadlines &amp; node atlas.</small>
@@ -60491,6 +60722,7 @@ class VisualNovelSettingsPanel {
               <button type="button" data-page-link="appearance">\uD83C\uDFA8 Themes &amp; Fonts</button>
               <button type="button" data-page-link="music">\uD83C\uDFB5 Soundscapes</button>
               <button type="button" data-page-link="advanced">\uD83E\uDDF9 Text Filtering</button>
+              <button type="button" data-cleanup-lore-home>\uD83E\uDDF9 Rescan Lore</button>
             </div>
             <div class="section-head" style="margin: 14px 0 11px; font-weight:650; font-size:12px;">Adjust your experience <span class="micro" style="opacity:0.7;">4 GROUPS</span></div>
             <div data-home-categories>${SETTINGS_HOME_GROUPS.map((group2) => `<section data-settings-home-group><h2 style="font-size:1rem;margin:1.2rem 0 .5rem">${escapeHtml2(group2.title)}</h2><div class="settings-menu">${group2.sections.map((id9) => {
@@ -63018,7 +63250,8 @@ ${override || MASTER_LORE_REFERENCE_PROMPT}`;
       npcBeliefs: "Character beliefs",
       threadUpdates: "Story threads",
       wardrobeDeltas: "Outfit changes",
-      speechDirections: "Speech directions"
+      speechDirections: "Speech directions",
+      textEffectAnnotations: "Text effects"
     };
     const statusLabels = {
       pending: "Pending",
@@ -68741,7 +68974,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.45-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.46-beta.185";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;
@@ -79057,11 +79290,24 @@ function formatSpeechDelivery(spoken, original, settings, model, direction, pose
     return text3 === spoken ? plain : { text: text3, tag: text3.slice(0, text3.indexOf("]") + 1) };
   };
   const modern = usesAngleDeliveryTags(settings, model);
+  const legacyToModern = {
+    laughs: "laugh",
+    shouting: "shout",
+    crying: "cry",
+    giggles: "giggle",
+    trembling: "whimper",
+    excited: "cheer",
+    tired: "yawn",
+    panicked: "gasp",
+    sarcastic: "snicker",
+    mischievously: "chuckle"
+  };
   const manual = settings.deliveryTag.trim();
   if (manual) {
     if (!modern)
       return prefix(manual);
-    const event = manual.toLowerCase().replace(/^[\[<]|[\]>]$/g, "").trim();
+    const rawEvent = manual.toLowerCase().replace(/^[\[<]|[\]>]$/g, "").trim();
+    const event = legacyToModern[rawEvent] ?? rawEvent;
     return SPEECH_EVENTS.includes(event) ? { text: `<${event}> ${spoken}`, tag: `<${event}>` } : plain;
   }
   if (sceneSpeechEnabled(settings)) {
@@ -79080,7 +79326,6 @@ function formatSpeechDelivery(spoken, original, settings, model, direction, pose
   const autoHint = inferAutoDeliveryTag(original, pose).toLowerCase();
   if (!autoHint)
     return plain;
-  const legacyToModern = { laughs: "laugh" };
   const mapped = legacyToModern[autoHint] ?? autoHint;
   return SPEECH_EVENTS.includes(mapped) ? { text: `<${mapped}> ${spoken}`, tag: `<${mapped}>` } : plain;
 }
@@ -79574,7 +79819,15 @@ class SpeechController {
         const spoken = prepareSpeechText(nextCursor.text);
         if (!spoken.trim())
           return;
-        const { text: outbound } = formatSpeechDelivery(spoken, nextCursor.text, this.settings, snapshot.model, nextCursor.speechDirection, nextCursor.poseExpressionId);
+        const formatted = formatSpeechDelivery(spoken, nextCursor.text, this.settings, snapshot.model, nextCursor.speechDirection, nextCursor.poseExpressionId);
+        const prevTurn = this.cursor ? {
+          chatId: this.cursor.chatId,
+          messageId: this.cursor.messageId,
+          swipeId: this.cursor.swipeId ?? 0,
+          paragraphIndex: this.cursor.paragraphIndex,
+          speaker: this.resolvedSpeakerKey(this.cursor)
+        } : undefined;
+        const { text: outbound } = this.applySpeakerHandoff(nextCursor, snapshot.model, formatted, prevTurn);
         const effectiveVoice = ref.voice || snapshot.voice;
         const key = [
           "v" + DELIVERY_ADAPTER_VERSION,
@@ -79661,14 +79914,14 @@ class SpeechController {
       speaker: this.resolvedSpeakerKey(cursor)
     };
   }
-  applySpeakerHandoff(cursor, model, formatted) {
-    if (!this.lastSpokenTurn)
+  applySpeakerHandoff(cursor, model, formatted, precedingTurn) {
+    const prev = precedingTurn !== undefined ? precedingTurn : this.lastSpokenTurn;
+    if (!prev)
       return formatted;
     if (!deliveryTagAllowedForModel(this.settings.deliveryMode, model, this.settings.deliveryAllProviders))
       return formatted;
     if (!usesAngleDeliveryTags(this.settings, model))
       return formatted;
-    const prev = this.lastSpokenTurn;
     const sameTurn = prev.chatId === cursor.chatId && prev.messageId === cursor.messageId && prev.swipeId === (cursor.swipeId ?? 0);
     if (!sameTurn || prev.paragraphIndex === cursor.paragraphIndex)
       return formatted;
@@ -81076,7 +81329,8 @@ class SpeechSettingsSection {
     const tagListId = "gemini-tags";
     const tagList = document.createElement("datalist");
     tagList.id = tagListId;
-    for (const tag of GEMINI_AUDIO_TAG_SUGGESTIONS) {
+    const tagChoices = settings.deliveryTagSyntax === "brackets" ? GEMINI_AUDIO_TAG_SUGGESTIONS : Array.from(new Set([...SPEECH_EVENTS, ...GEMINI_AUDIO_TAG_SUGGESTIONS]));
+    for (const tag of tagChoices) {
       const option = document.createElement("option");
       option.value = tag;
       tagList.appendChild(option);
@@ -81127,7 +81381,7 @@ class SpeechSettingsSection {
     const syntaxSelect = document.createElement("select");
     syntaxSelect.setAttribute("data-speech-field", "delivery-tag-syntax");
     for (const [val, label] of [
-      ["auto", "Auto (Gemini 2.5/3.x <tag> · Legacy [tag])"],
+      ["auto", "Auto (Gemini 3.x <tag> · Legacy [tag])"],
       ["angle", "Angle brackets (<sigh>, <short pause>)"],
       ["brackets", "Square brackets ([sighs], [whispers])"]
     ]) {
@@ -81694,7 +81948,8 @@ function setupVisualNovelFrontend(baseContext) {
     audioEngine.setBgmAttenuation(musicAttenuationForParagraph(activeTurn, paragraphIndex));
     const atmo = activeTurn.worldAtmosphere?.length ? atmosphereForPosition({ worldAtmosphere: [...activeTurn.worldAtmosphere] }, paragraphIndex) : null;
     const ambientCue = activeTurn.ambients?.[paragraphIndex] ?? activeTurn.ambients?.[0] ?? null;
-    audioEngine.setAtmosphere(ambientCue ?? atmo?.weather ?? (atmo?.indoor ? "room_tone" : null), { indoor: Boolean(atmo?.indoor) });
+    const sceneLocation = locationForPosition(activeTurn, paragraphIndex);
+    audioEngine.setAtmosphere(ambientCue ?? atmo?.weather ?? sceneLocation ?? (atmo?.indoor ? "room_tone" : null), { indoor: Boolean(atmo?.indoor) });
     const bgmSrc = musicTrackForPosition({ turn: activeTurn, index: paragraphIndex, policy: configRef.current?.musicTransitionPolicy ?? "cue", openingTrack: turnOpeningBgm, openingLocation: turnOpeningLocation, manualTrack: manualMusicTrack });
     if (bgmSrc !== currentBgm) {
       currentBgm = bgmSrc;
@@ -81738,6 +81993,7 @@ function setupVisualNovelFrontend(baseContext) {
       return kind === "loading" || kind === "playing";
     },
     onExit: () => deactivate(),
+    onFoley: (kind, scale) => audioEngine.playFoley(kind, scale),
     onTooltipPreferencesChange: (tooltips) => {
       ctx.sendToBackend({ type: "vn_set_config", patch: { tooltips }, chatId: chatId() });
     },
@@ -81896,6 +82152,27 @@ function setupVisualNovelFrontend(baseContext) {
   const directorOutfits = (source, jobId) => directorDnaChat === source.chatId ? stage.getDirectorOutfits(directorSubject(source, jobId)) : [];
   quickDirector = new QuickDirectorPopover({
     onSwitchToTuner: () => onQuickTunerEvent(new CustomEvent("lumiglyphics:quick-tuner")),
+    onRescanLore: () => {
+      const owner = chatId();
+      if (!owner)
+        return;
+      ctx.sendToBackend({ type: "vn_cleanup_chat_lore", chatId: owner, requestId: createUiId() });
+      stage.setActivity?.("Rescanning story lore…", "loading");
+    },
+    onReplanTurn: () => {
+      if (!turn)
+        return;
+      ctx.sendToBackend({
+        type: "vn_replan_turn",
+        version: 1,
+        chatId: turn.chatId,
+        messageId: turn.messageId,
+        sourceFingerprint: turn.sourceFingerprint,
+        ...turn.swipeId !== undefined ? { swipeId: turn.swipeId } : {},
+        ...turn.revision !== undefined ? { revision: turn.revision } : {}
+      });
+      stage.setActivity?.("Replanning reply…", "loading");
+    },
     onRehearsalPreset: (command, finish) => {
       if (rehearsalWrite) {
         finish(undefined, "A preset save is still in progress.");
@@ -82376,6 +82653,13 @@ function setupVisualNovelFrontend(baseContext) {
     stage.workspace.open("character");
   });
   stage.setStoryDnaRequester(sendStoryDna);
+  stage.setRescanLoreRequester(() => {
+    const owner = chatId();
+    if (!owner)
+      return;
+    ctx.sendToBackend({ type: "vn_cleanup_chat_lore", chatId: owner, requestId: createUiId() });
+    stage.setActivity?.("Rescanning story lore…", "loading");
+  });
   stage.setLocationArtRequester((action2) => {
     const owner = chatId();
     if (!owner)
@@ -82878,7 +83162,6 @@ function setupVisualNovelFrontend(baseContext) {
     imageLibrary.setContext(next, stage.getState().currentParagraphIndex);
     settingsPanel?.setImagePreviewMetadata(next?.imageRequests?.at(-1)?.imagePromptMetadata);
     imageStudio.setCursor(stage.getState().currentParagraphIndex);
-    imageLibrary.setContext(turn, stage.getState().currentParagraphIndex);
     stage.setAssetProgress(computeAssetProgress(next, retryQueue, localPictureOperations));
     stage.workspace.setAttention(computeReviewAttention(next, localPictureOperations));
     const decision = decideTurnApplication(loadedReadingCursor.turn, next, stage.getState().currentParagraphIndex, active, stage.getState().paragraphs.length > 0);
@@ -83371,8 +83654,8 @@ function setupVisualNovelFrontend(baseContext) {
             speech.setCursor(speechCursorFor(refreshed, stage.getState().currentParagraphIndex), { autoplay: false });
         }
       }
-      if (invalidatedReferenceTurn === referenceTurnToken(turn) && message.referenceHistory !== undefined)
-        return;
+      const allowReferenceHistory = invalidatedReferenceTurn !== referenceTurnToken(turn);
+      const nextReferenceHistory = allowReferenceHistory ? message.referenceHistory : undefined;
       const patchedParagraphs = message.paragraphTexts?.length ? turn.paragraphs.map((p, idx) => {
         const patch = message.paragraphTexts?.find((entry) => entry.index === idx);
         return patch ? patch.text : p;
@@ -83381,12 +83664,12 @@ function setupVisualNovelFrontend(baseContext) {
         ...turn,
         paragraphs: patchedParagraphs,
         ...message.presentation !== undefined ? { presentation: message.presentation } : {},
-        ...message.referenceHistory !== undefined ? { referenceHistory: message.referenceHistory } : {}
+        ...nextReferenceHistory !== undefined ? { referenceHistory: nextReferenceHistory } : {}
       };
       loadedReadingCursor.load(turn);
       stage.patchTurnLore({
         presentation: message.presentation,
-        referenceHistory: message.referenceHistory,
+        referenceHistory: nextReferenceHistory,
         paragraphTexts: message.paragraphTexts
       });
       refreshStoryLore();

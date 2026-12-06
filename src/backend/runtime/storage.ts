@@ -1,4 +1,5 @@
 import {loadCharacterDNALibrary} from './character-dna-store.js';
+import { stripTextEffectTags } from '../../shared/text-effects.js';
 import {formatCharacterDNAToPromptClause, isCharacterActiveOnBranch, type CharacterDNA} from '../../shared/character-dna.js';
 import { ReplyUsageSchema, type ReplyUsage } from "../../shared/reply-usage.js";
 import { projectTurnPresentation } from "./entity-projection.js";
@@ -1132,11 +1133,14 @@ export async function saveCorrectedAppearance(spindle:SpindleAPI,chatId:string,n
      await spindle.userStorage.setJson(visualPath,{...current,protagonist:{name:current.protagonist.name,tags:splitTags(tags)},updatedAt:new Date().toISOString()},{indent:2,userId});
    });
  }
- const registry=await loadCharacterRegistry(spindle,chatId,userId);
- const entry=Object.values(registry).find(e=>characterAppearanceKey(e.name)===characterAppearanceKey(name));
- if(entry) {entry.tags=tags; const category=subjectCategoryFromTags(tags); if(category!=="unknown") entry.subjectCategory=category;}
- const report=mergeCharacterDeclarations(registry,[{name,tags}]);
- const registryPath=characterRegistryPath(chatId); await serializedWrite(scopedKey(userId,registryPath),()=>spindle.userStorage.setJson(registryPath,{schemaVersion:CHARACTER_REGISTRY_SCHEMA_VERSION,characters:report.registry,updatedAt:new Date().toISOString()},{indent:2,userId}));
+ const registryPath=characterRegistryPath(chatId);
+ await serializedWrite(scopedKey(userId,registryPath),async()=>{
+  const registry=await loadCharacterRegistry(spindle,chatId,userId);
+  const entry=Object.values(registry).find(e=>characterAppearanceKey(e.name)===characterAppearanceKey(name));
+  if(entry) {entry.tags=tags; const category=subjectCategoryFromTags(tags); if(category!=="unknown") entry.subjectCategory=category;}
+  const report=mergeCharacterDeclarations(registry,[{name,tags}]);
+  await spindle.userStorage.setJson(registryPath,{schemaVersion:CHARACTER_REGISTRY_SCHEMA_VERSION,characters:report.registry,updatedAt:new Date().toISOString()},{indent:2,userId});
+ });
 }
 
 export async function purgeDeletedCharacterFromStorage(
@@ -1336,11 +1340,15 @@ async function recordWithRetainedHistory(spindle:SpindleAPI,path:string,record:S
  if (record.sidecarState === 'pending' && previous?.sidecarState === 'settled' &&
      previous.plan?.key && samePresentationTurn(previous.plan.key, record.plan.key) &&
      previous.plan.createdAt === record.plan.createdAt) {
-   const { storyReferences, storyDocuments, speechDirections } = previous.plan;
+   const { storyReferences, storyDocuments, speechDirections, paragraphs: prevParagraphs } = previous.plan;
+   const preserveParagraphs = Array.isArray(prevParagraphs)
+     && prevParagraphs.length === record.plan.paragraphs.length
+     && prevParagraphs.every((p, idx) => stripTextEffectTags(p.text) === stripTextEffectTags(record.plan.paragraphs[idx]?.text ?? ''));
    return {
      ...record, sidecarState: 'settled', imageLibrary,
      plan: {
        ...record.plan,
+       ...(preserveParagraphs ? { paragraphs: prevParagraphs } : {}),
        ...(storyReferences !== undefined ? { storyReferences } : {}),
        ...(speechDirections !== undefined ? { speechDirections } : {}),
        ...(storyDocuments !== undefined ? { storyDocuments } : {}),

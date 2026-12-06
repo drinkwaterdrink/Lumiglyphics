@@ -290,8 +290,10 @@ export function scheduleSplitHorizonLore(
         && lore.suppressedDocumentNouns.length === 0
       );
       if (!hasLore && !lore.speechDirections.length && !lore.textEffectAnnotations.length) {
-        await mutateActiveTurnRecord(spindle, params.chatId, params.path, params.userId, current =>
-          compareTurnKeys(current.plan.key, params.turnKey).accepted ? { ...current, sidecarState: 'settled' } : null, isCurrent);
+        if (lore.sidecarSucceeded) {
+          await mutateActiveTurnRecord(spindle, params.chatId, params.path, params.userId, current =>
+            compareTurnKeys(current.plan.key, params.turnKey).accepted ? { ...current, sidecarState: 'settled' } : null, isCurrent);
+        }
         return;
       }
       let previousDocIds = new Set<string>();
@@ -338,6 +340,7 @@ export function scheduleSplitHorizonLore(
         }
         return {
           ...current,
+          ...(!hasLore ? { sidecarState: 'settled' as const } : {}),
           plan: {
             ...current.plan,
             paragraphs: nextParagraphs,
@@ -1271,7 +1274,7 @@ async function persistActiveTurn(
   userId?: string,
   isCurrent?: () => boolean
 ): Promise<void> {
-  if (isCurrent && userId) {
+  if (isCurrent) {
     if (!await saveTurnRecordIfCurrent(spindle, path, record, userId, isCurrent)) return;
   } else await saveTurnRecord(spindle, path, record, userId);
   if (isCurrent && !isCurrent()) return;
@@ -2712,7 +2715,7 @@ async function replanCurrentTurn(spindle: SpindleAPI, request: Extract<FrontendR
         const priorCue = old.plan.visualCues.find(c => c.assetJobId === prior?.jobId);
         // Old art is only a labelled fallback for the same prose and person,
         // never a claimed match or a substitute character.
-        if (!prior || !cue || !priorCue || cue.character !== priorCue.character || cue.resolvedIdentity !== priorCue.resolvedIdentity || plan.paragraphs[job.paragraphIndex]?.text !== old.plan.paragraphs[prior.paragraphIndex]?.text) continue;
+        if (!prior || !cue || !priorCue || cue.character !== priorCue.character || cue.resolvedIdentity !== priorCue.resolvedIdentity || stripTextEffectTags(plan.paragraphs[job.paragraphIndex]?.text ?? "") !== stripTextEffectTags(old.plan.paragraphs[prior.paragraphIndex]?.text ?? "")) continue;
         const image = (prior.status === 'generated' || prior.status === 'browser_ready') && prior.imageId && prior.imageUrl ? {imageId:prior.imageId,imageUrl:prior.imageUrl} : old.previousImages?.[prior.jobId];
         if (image) previousImages[job.jobId] = image;
       }
@@ -3726,6 +3729,7 @@ export function registerVisualNovelBackend(spindle: SpindleAPI): void {
           if (key.startsWith(scopePrefix)) {
             const chatId = key.slice(scopePrefix.length);
             planningQueue.cancelChat(userId, chatId, undefined, "Text generation permission was turned off.");
+            cancelSplitHorizonLore(key);
           }
         }
       }
@@ -3750,6 +3754,7 @@ export function registerVisualNovelBackend(spindle: SpindleAPI): void {
     bumpIntakeEpoch(userId, payload.chatId);
     activeTurnKeys.delete(key);
     pendingAssetStarts.delete(key);
+    planningQueue.cancelChat(userId, payload.chatId, undefined, "A new generation started before this turn finished planning.");
     abortAssetBatch(key, "A new generation started before this turn's assets settled.");
     releaseSceneCacheAdmission(spindle, userId, payload.chatId, "generation_started");
     spindle.sendToFrontend({ type: "vn_generation", chatId: payload.chatId, active: true }, userId);

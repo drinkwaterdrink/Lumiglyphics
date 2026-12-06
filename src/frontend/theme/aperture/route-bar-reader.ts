@@ -249,7 +249,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 }
 [data-vn-world-strip]:hover,
 [data-vn-world-strip][aria-expanded="true"] {
-  background: color-mix(in srgb, var(--aperture-accent, #a8d3c8) 12%, rgba(6, 15, 22, 0.48)) !important;
+  background: color-mix(in srgb, var(--aperture-accent, #a8d3c8) 16%, var(--aperture-control-bg, rgba(6, 15, 22, 0.48))) !important;
 }
 [data-vn-world-strip] .vn-world-doc-badge {
   margin-left: 4px !important;
@@ -257,7 +257,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   border-radius: 999px !important;
   font-size: 10px !important;
   font-weight: 700 !important;
-  background: color-mix(in srgb, var(--aperture-accent, #a8d3c8) 22%, rgba(0, 0, 0, 0.45)) !important;
+  background: color-mix(in srgb, var(--aperture-accent, #a8d3c8) 22%, var(--aperture-control-bg, rgba(0, 0, 0, 0.45))) !important;
   border: 1px solid color-mix(in srgb, var(--aperture-accent, #a8d3c8) 45%, transparent) !important;
   color: var(--aperture-text, #f4f7f5) !important;
   flex: none !important;
@@ -301,7 +301,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   flex: none !important;
   display: grid !important;
   place-items: center !important;
-  background: rgba(255, 255, 255, 0.08) !important;
+  background: var(--vn-shell-field, rgba(255, 255, 255, 0.08)) !important;
   font-size: 18px !important;
 }
 [data-vn-scene-postcard] .vn-postcard-thumb img {
@@ -328,7 +328,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   min-width: 44px !important;
   min-height: 44px !important;
   border-radius: 50% !important;
-  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.18)) !important;
   background: transparent !important;
   color: inherit !important;
   cursor: pointer !important;
@@ -343,8 +343,8 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   font-size: 11px !important;
   padding: 4px 8px !important;
   border-radius: 999px !important;
-  background: rgba(255, 255, 255, 0.08) !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  background: var(--vn-shell-field, rgba(255, 255, 255, 0.08)) !important;
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.14)) !important;
   color: inherit !important;
 }
 [data-vn-scene-postcard] button.vn-postcard-pill {
@@ -765,10 +765,10 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 
 [data-vn-reader-header] .round-ghost {
   position: relative !important;
-  width: 32px;
-  height: var(--vn-header-control-height, 32px);
-  min-width: 32px;
-  min-height: var(--vn-header-control-height, 32px);
+  width: 44px;
+  height: var(--vn-header-control-height, 44px);
+  min-width: 44px;
+  min-height: var(--vn-header-control-height, 44px);
   flex-shrink: 0 !important;
   border-color: transparent !important;
   background: transparent !important;
@@ -785,8 +785,10 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 }
 
 @media (pointer: coarse) {
-  [data-vn-reader-header] [data-action="chat-exit"] {
+  [data-vn-reader-header] .round-ghost {
     --vn-header-control-height: 44px;
+    width: 44px;
+    min-width: 44px;
   }
 }
 
@@ -1079,6 +1081,29 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 .nav-step-btn[aria-disabled="true"] {
   opacity: 0.32 !important;
   pointer-events: none !important;
+}
+
+@media (max-width: 400px) {
+  [data-vn-reader-header] {
+    gap: 4px !important;
+    padding-inline: 6px !important;
+  }
+  .reader-actions,
+  [data-vn-root] .reader-actions {
+    left: 6px !important;
+    right: 6px !important;
+    gap: 6px !important;
+    padding: 0 4px 0 8px !important;
+  }
+  .reader-action-row,
+  [data-vn-controls] {
+    gap: 2px !important;
+  }
+  .reader-inline-composer,
+  [data-vn-inline-composer] {
+    min-width: 96px !important;
+    padding: 3px 4px 3px 10px !important;
+  }
 }
 
 `;

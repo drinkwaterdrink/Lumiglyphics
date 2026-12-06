@@ -65,6 +65,7 @@ export interface DossierSceneHubContext {
   onDraftAction?: ((text: string) => void) | undefined;
   onJumpToMessage?: ((messageId: string) => void) | undefined;
   onJumpToParagraph?: ((paragraphIndex: number) => void) | undefined;
+  onRescanLore?: (() => void) | undefined;
   changesSinceLastVisit?: ReadonlyArray<import('../../shared/world-lens-changes.js').WorldLensChangeEvent> | undefined;
 }
 
@@ -1122,6 +1123,21 @@ export class DossierCard {
     pageSub.style.cssText = 'font-size:11px;opacity:0.75;';
     pageSub.textContent = 'Places, items, documents & story threads.';
     titleBlock.append(pageTitle, pageSub);
+    if (this.sceneHubContext?.onRescanLore) {
+      const rescanBtn = document.createElement('button');
+      rescanBtn.type = 'button';
+      rescanBtn.className = 'pill-btn';
+      rescanBtn.dataset.dossierRescan = '';
+      rescanBtn.style.cssText = 'min-height:36px;padding:4px 10px;font-size:11px;font-weight:700;border-radius:999px;border:1px solid var(--vn-shell-border, rgba(255,255,255,0.22));background:var(--vn-shell-button, rgba(255,255,255,0.08));color:var(--vn-shell-text, #f1f5f9);cursor:pointer;';
+      rescanBtn.textContent = 'Rescan';
+      rescanBtn.title = 'Rescan & clean up dangling lore';
+      rescanBtn.onclick = () => {
+        rescanBtn.textContent = 'Rescanning…';
+        rescanBtn.disabled = true;
+        this.sceneHubContext?.onRescanLore?.();
+      };
+      titleBlock.append(rescanBtn);
+    }
     panel.append(titleBlock);
 
     // Filter Chips (.chip-row) — compact single scrollable bar

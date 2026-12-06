@@ -113,6 +113,16 @@ const STAGE_SYNONYMS: Readonly<Record<string, StageEffect>> = {
   mirror_crack: "shatter",
   fracture: "shatter",
   crack: "shatter",
+  petal_burst: "petal_burst",
+  cherry_blossom_burst: "petal_burst",
+  blossom_burst: "petal_burst",
+  sakura_burst: "petal_burst",
+  flower_burst: "petal_burst",
+  iris_focus: "iris_focus",
+  iris_in: "iris_focus",
+  iris_out: "iris_focus",
+  spotlight_iris: "iris_focus",
+  aperture_focus: "iris_focus",
 };
 
 const AMBIENT_SYNONYMS: Readonly<Record<string, AmbientEffect>> = {
@@ -218,6 +228,20 @@ const AMBIENT_SYNONYMS: Readonly<Record<string, AmbientEffect>> = {
   cyberpunk: "neon_haze",
   neon_glow: "neon_haze",
   hologram_haze: "neon_haze",
+  stars: "starfield",
+  starry: "starfield",
+  starlight: "starfield",
+  night_stars: "starfield",
+  cosmos: "starfield",
+  dandelions: "dandelion",
+  dandelion_seeds: "dandelion",
+  fluff: "dandelion",
+  milkweed: "dandelion",
+  ash: "ash_fall",
+  ashes: "ash_fall",
+  ashfall: "ash_fall",
+  volcanic_ash: "ash_fall",
+  falling_ash: "ash_fall",
 };
 
 export function normalizeStageEffect(value: unknown): StageEffect | null {

@@ -797,7 +797,7 @@ export class VisualNovelSettingsPanel {
               <div class="settings-intro-foot"><span data-aperture-theme-status>LIGHT MODE / ACTIVE</span><span>THE WORLD IS YOURS TO FRAME ✦</span></div>
             </div>
             <label data-check><input type="checkbox" name="enabled"><span>Enable Lumiglyphics<small>All chats</small></span></label>
-            <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;margin:12px 0 16px;background:var(--set-surface-2,rgba(255,255,255,0.05));border:1px solid var(--set-border,rgba(255,255,255,0.12));border-radius:10px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;margin:12px 0 16px;background:var(--set-field,rgba(255,255,255,0.05));border:1px solid var(--set-border,rgba(255,255,255,0.12));border-radius:10px;">
               <div>
                 <div style="font-weight:650;font-size:0.95rem;display:flex;align-items:center;gap:6px;"><span>🎲</span> <b>Adventure Time RPG Mode</b></div>
                 <small style="opacity:0.8;display:block;margin-top:2px;">d20 skill checks, party vitals, quest deadlines &amp; node atlas.</small>
@@ -811,6 +811,7 @@ export class VisualNovelSettingsPanel {
               <button type="button" data-page-link="appearance">🎨 Themes &amp; Fonts</button>
               <button type="button" data-page-link="music">🎵 Soundscapes</button>
               <button type="button" data-page-link="advanced">🧹 Text Filtering</button>
+              <button type="button" data-cleanup-lore-home>🧹 Rescan Lore</button>
             </div>
             <div class="section-head" style="margin: 14px 0 11px; font-weight:650; font-size:12px;">Adjust your experience <span class="micro" style="opacity:0.7;">4 GROUPS</span></div>
             <div data-home-categories>${SETTINGS_HOME_GROUPS.map(group=>`<section data-settings-home-group><h2 style="font-size:1rem;margin:1.2rem 0 .5rem">${esc(group.title)}</h2><div class="settings-menu">${group.sections.map(id=>{const section=SETTINGS_SECTIONS.find(s=>s.id===id)!;return `<button type="button" data-page-link="${id==='sound'?'audio':id}">${icon(ICONS[id])}<span><b>${esc(section.label)}</b><small>${esc(section.blurb)}</small></span><span aria-hidden="true">›</span></button>`;}).join('')}</div></section>`).join('')}</div>
@@ -3081,6 +3082,7 @@ export class VisualNovelSettingsPanel {
       threadUpdates: "Story threads",
       wardrobeDeltas: "Outfit changes",
       speechDirections: "Speech directions",
+      textEffectAnnotations: "Text effects",
     };
     const statusLabels: Record<string, string> = {
       pending: "Pending",

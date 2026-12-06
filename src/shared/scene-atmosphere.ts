@@ -51,7 +51,8 @@ export function deriveWeatherAmbient(weather:unknown):AmbientEffect|null {
  if(/\b(aurora(?: borealis)?|northern lights)\b/.test(text))return 'aurora';
  if(/\b(rain|rainfall|raining|rainy|drizzle|drizzling|showers)\b/.test(text))return 'rain';
  if(/\b(fog|foggy|mist|misty)\b/.test(text))return 'fog';
- if(/\b(ash|ashes|embers|cinders|volcanic)\b/.test(text))return 'embers';
+ if(/\b(ash|ashes|ashfall|volcanic)\b/.test(text))return 'ash_fall';
+ if(/\b(embers|cinders)\b/.test(text))return 'embers';
  if(/\b(cherry blossoms?|sakura|petals)\b/.test(text))return 'sakura';
  if(/\b(falling leaves|autumn leaves)\b/.test(text))return 'autumn_leaves';
  if(/\b(sunbeams?|god rays|dappled sunlight|crepuscular)\b/.test(text))return 'sunbeams';

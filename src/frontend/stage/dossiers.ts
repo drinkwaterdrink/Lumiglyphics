@@ -32,6 +32,7 @@ export class StageDossiers {
  private history:ReferenceHistory|undefined;
  private storyDna:StoryDNASet={locations:{},items:{},revision:0};
  private storyDnaRequester?:StoryDnaRequester;
+ private rescanLoreRequester?:()=>void;
  private locationArtLibrary:LocationArtLibrary={version:1,locations:[]};
  private locationArtRequester?:(action:LocationArtAction)=>void;
  private characterDnaLibrary:Record<string,CharacterDNA>={};
@@ -206,6 +207,10 @@ export class StageDossiers {
   this.storyDnaRequester=fn;
   this.card.setStoryDnaRequester(fn);
  }
+ setRescanLoreRequester(fn:()=>void):void {
+  this.rescanLoreRequester=fn;
+  if(this.card.isOpen())this.card.setSceneHubContext(this.buildSceneHubContext(this.snapshot()));
+ }
  setStoryDnaError(error:string):void {
   this.card.setStoryDnaError(error);
  }
@@ -373,6 +378,7 @@ export class StageDossiers {
     this.card.setSceneHubContext(this.buildSceneHubContext(this.snapshot()));
    },
    actionsEnabled:Boolean(this.prefs.enabled&&this.prefs.actionsEnabled&&this.draftTools),
+   ...(this.rescanLoreRequester?{onRescanLore:this.rescanLoreRequester}:{}),
    ...(this.draftTools?{
     onDraftAction:(draftText:string)=>{
      const merged=mergeInteractionDraft(this.draftTools!.current(),draftText,'insert');

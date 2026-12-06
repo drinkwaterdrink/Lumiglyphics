@@ -1,5 +1,6 @@
 import { THEME_PRESET_IDS, type VisualNovelConfig, type VisualNovelThemePreset } from "../../config.js";
 import { normalizeReaderPreferences } from "../../shared/reader-preferences.js";
+import { trapFocusWithin } from "../image-review/focus-trap.js";
 import { VN_SHELL_PRESET_TOKENS_CSS } from "../theme/palette-tokens.js";
 
 export type QuickTunerDrawerOptions = {
@@ -24,6 +25,23 @@ const PRESET_SHORT_LABELS: Record<VisualNovelThemePreset, string> = {
   "cobalt-blueprint": "Blueprint",
   "botanical-herbarium": "Herbarium",
   "velvet-opera": "Velvet Opera",
+};
+
+const PRESET_SWATCH_COLORS: Record<VisualNovelThemePreset, string> = {
+  lumiverse: "#dcebad",
+  "vaporwave-plaza": "#ff5fd2",
+  "boxed-console": "#7dffa1",
+  "paper-novel": "#8a2f23",
+  "midnight-noir": "#d9a441",
+  "yamaku-classic": "#ff7095",
+  "literature-club": "#c73262",
+  "astral-glass": "#8ab4f8",
+  "neon-rain": "#f472b6",
+  "obsidian-reliquary": "#c9a8f8",
+  "sumi-scroll": "#b52b27",
+  "cobalt-blueprint": "#38bdf8",
+  "botanical-herbarium": "#245c43",
+  "velvet-opera": "#e5a982",
 };
 
 const TUNER_CSS = `
@@ -91,8 +109,14 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
 }
 .tuner-presets {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
   gap: 6px;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+.tuner-presets::-webkit-scrollbar {
+  display: none;
 }
 .sheet-tabs {
   display: grid;
@@ -100,7 +124,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   gap: 4px;
   padding: 4px;
   border-radius: 12px;
-  background: rgba(0, 0, 0, 0.28);
+  background: var(--vn-shell-field, rgba(0, 0, 0, 0.28));
   border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.16));
 }
 .sheet-tab {
@@ -122,6 +146,10 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
 }
 .tuner-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   min-height: 44px;
   min-width: 44px;
   padding: 0 12px;
@@ -133,6 +161,18 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+}
+.tuner-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--vn-shell-accent, #dcebad);
+  outline-offset: 2px;
 }
 .tuner-pill[aria-pressed="true"] {
   background: var(--vn-shell-accent, #dcebad);
@@ -236,7 +276,9 @@ export class QuickTunerDrawer {
       if (event.key === "Escape") {
         event.preventDefault();
         this.close();
+        return;
       }
+      trapFocusWithin(sheet, event, this.shadow.activeElement);
     });
 
     const head = document.createElement("div");
@@ -283,7 +325,11 @@ export class QuickTunerDrawer {
       btn.type = "button";
       btn.className = "tuner-pill";
       btn.dataset.tunerPreset = id;
-      btn.textContent = PRESET_SHORT_LABELS[id];
+      const swatch = document.createElement("span");
+      swatch.className = "tuner-swatch";
+      swatch.setAttribute("aria-hidden", "true");
+      swatch.style.background = PRESET_SWATCH_COLORS[id];
+      btn.append(swatch, document.createTextNode(PRESET_SHORT_LABELS[id]));
       btn.setAttribute("aria-pressed", "false");
       btn.addEventListener("click", () => {
         if (!this.config) return;

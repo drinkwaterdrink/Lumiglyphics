@@ -124,7 +124,7 @@ export class AudioEngine {
   private readonly setInterval: (handler: () => void, timeout?: number) => TimerHandle;
   private readonly clearInterval: (handle: TimerHandle) => void;
   private activeBgm: ActiveBgm | null = null;
-  private activeSfx = new Set<AudioPlayerElement>();
+  private activeSfx = new Map<AudioPlayerElement, () => void>();
   private destroyed = false;
   private readonly ambientSynth = new AmbientSynth();
 
@@ -238,7 +238,7 @@ export class AudioEngine {
 
   setSfxVolume(volume: number): void {
     this.sfxVolume = Math.max(0, Math.min(1, volume));
-    for (const sfx of this.activeSfx) {
+    for (const sfx of this.activeSfx.keys()) {
       sfx.volume = this.sfxVolume;
     }
   }
@@ -331,10 +331,16 @@ export class AudioEngine {
     if (!cleanSrc || this.sfxVolume <= 0) return;
 
     // Enforce the cap before creating/wiring a new element. An evicted player
-    // no longer retains ended/error closures that can keep its listener graph alive.
+    // detaches ended/error listeners so its closure graph never leaks.
     if (this.activeSfx.size >= MAX_ACTIVE_SFX) {
-      const oldest = this.activeSfx.values().next().value;
-      if (oldest) { oldest.pause(); this.activeSfx.delete(oldest); }
+      const oldest = this.activeSfx.entries().next().value;
+      if (oldest) {
+        const [oldPlayer, oldCleanup] = oldest;
+        oldPlayer.pause();
+        oldPlayer.removeEventListener("ended", oldCleanup);
+        oldPlayer.removeEventListener("error", oldCleanup);
+        this.activeSfx.delete(oldPlayer);
+      }
     }
     const player = this.audioFactory(cleanSrc);
     player.loop = false;
@@ -349,12 +355,10 @@ export class AudioEngine {
 
     player.addEventListener("ended", onEnded);
     player.addEventListener("error", onEnded);
-    this.activeSfx.add(player);
-
-
+    this.activeSfx.set(player, onEnded);
 
     player.play().catch(() => {
-      this.activeSfx.delete(player);
+      onEnded();
     });
   }
 
@@ -365,8 +369,10 @@ export class AudioEngine {
     for(const item of this.bgmTracks){this.clearFade(item);this.clearAtten(item);this.clearSpeech(item);item.player.pause();}
     this.bgmTracks.clear();
     this.activeBgm = null;
-    for (const sfx of this.activeSfx) {
+    for (const [sfx, cleanup] of this.activeSfx.entries()) {
       sfx.pause();
+      sfx.removeEventListener("ended", cleanup);
+      sfx.removeEventListener("error", cleanup);
     }
     this.activeSfx.clear();
     this.ambientSynth.stop();
