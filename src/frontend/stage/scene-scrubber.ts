@@ -7,6 +7,7 @@ export const historySourceLabel=(key:TurnKey)=>`Turn · Swipe ${typeof key.swipe
 export class SceneScrubber {
  readonly element=document.createElement('div');
  private model:SceneHistory|null=null;
+ private bookmarks:ReadonlySet<number>=new Set();
  private page=0;
  private token='';
 
@@ -15,11 +16,12 @@ export class SceneScrubber {
   this.element.setAttribute('aria-label','Revealed scene history');
  }
 
- setModel(model:SceneHistory|null,current:number):void{
+ setModel(model:SceneHistory|null,current:number,bookmarks?:ReadonlySet<number>):void{
   const token=model?JSON.stringify(model.key):'';
   if(token!==this.token)this.page=0;
   this.token=token;
   this.model=model;
+  this.bookmarks=bookmarks??new Set();
   this.render(current);
  }
 
@@ -78,6 +80,20 @@ export class SceneScrubber {
   note.textContent=model?.unavailable?'Scene and presence metadata are not established. Revealed passage navigation is still available.':model?.truncated?'Showing a bounded selection of recorded markers; the range still covers every revealed passage.':'Markers show recorded locations and presence, not inferred relationships.';
 
   eventsContainer.replaceChildren();
+  if(model&&this.bookmarks.size>0){
+    const bmRow=document.createElement('div');
+    bmRow.dataset.sceneBookmarks='';
+    bmRow.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px';
+    for(const idx of [...this.bookmarks].filter(i=>i>=0&&i<=model.through).sort((a,b)=>a-b)){
+      const bmBtn=document.createElement('button');
+      bmBtn.type='button';
+      bmBtn.style.cssText='min-height:44px;min-width:44px;padding:6px 10px;font-size:12px;border-radius:999px;border:1px solid var(--vn-shell-accent,#86dbb2);background:transparent;color:inherit;cursor:pointer';
+      bmBtn.textContent=`🔖 Passage ${idx+1}`;
+      bmBtn.onclick=()=>read(model.key,idx);
+      bmRow.append(bmBtn);
+    }
+    if(bmRow.childElementCount>0)eventsContainer.append(bmRow);
+  }
   const events=model?.events??[];
   this.page=Math.min(this.page,Math.max(0,Math.ceil(events.length/25)-1));
   for(const event of events.slice(this.page*25,(this.page+1)*25)){

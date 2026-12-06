@@ -31296,22 +31296,25 @@ class PreparationPreview {
 var PREVIEW_CSS = `
 [data-vn-preparation-preview]:not([hidden]){position:absolute;inset:auto 15px calc(96px + env(safe-area-inset-bottom, 0px));z-index:25;max-width:44rem;margin-inline:auto;color:var(--vn-shell-text, #f5f9f2);font-family:var(--vn-shell-family, inherit)}
 [data-vn-preparation-preview][hidden]{display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important}
-[data-preview-sheet]{border:1px solid var(--vn-shell-border, rgba(224, 238, 217, 0.32));border-radius:16px;background:var(--vn-shell-panel, rgba(4, 13, 17, 0.88));box-shadow:0 16px 48px rgba(0,0,0,0.45),inset 0 1px 0 rgba(255,255,255,0.1);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);padding:1rem 1.15rem}
+[data-preview-sheet]{position:relative;overflow:hidden;border:1px solid var(--vn-shell-border-strong, var(--vn-shell-border, rgba(224, 238, 217, 0.32)));border-radius:var(--vn-shell-radius, 16px);background:var(--vn-shell-surface-gradient, var(--vn-shell-panel, rgba(4, 13, 17, 0.88)));box-shadow:var(--vn-shell-shadow, 0 16px 48px rgba(0,0,0,0.45));backdrop-filter:blur(var(--vn-shell-blur, 16px));-webkit-backdrop-filter:blur(var(--vn-shell-blur, 16px));padding:1rem 1.15rem}
+[data-preview-sheet]::before{content:"";position:absolute;inset:0;pointer-events:none;background-image:var(--vn-shell-card-pattern, none);opacity:.45;z-index:0}
+[data-preview-sheet]>*{position:relative;z-index:1}
 [data-preview-sheet] header,[data-preview-sheet] footer{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
 [data-preview-sheet] header{padding-bottom:.6rem;border-bottom:1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.12))}
-[data-preview-sheet] small{display:block;color:var(--vn-shell-muted, #94a3b8);font-size:.78rem;margin-top:.2rem;line-height:1.4;font-family:system-ui,-apple-system,sans-serif}
+[data-preview-sheet] header strong{font-family:var(--vn-shell-display-font, inherit)}
+[data-preview-sheet] small{display:block;color:var(--vn-shell-muted, #94a3b8);font-size:.78rem;margin-top:.2rem;line-height:1.4;font-family:var(--vn-shell-family, system-ui,-apple-system,sans-serif)}
 [data-preview-timer]{font-weight:500;font-size:.82rem;color:var(--vn-shell-accent,#85d9fa);margin-left:.35rem;font-variant-numeric:tabular-nums}
-[data-preview-reasoning]{margin-top:.55rem;padding:.45rem .6rem;border:1px solid var(--vn-shell-border, rgba(255,255,255,0.14));border-radius:10px;background:rgba(255,255,255,0.03);font-size:.8rem}
+[data-preview-reasoning]{margin-top:.55rem;padding:.45rem .6rem;border:1px solid var(--vn-shell-border, rgba(255,255,255,0.14));border-radius:min(var(--vn-shell-radius, 10px), 12px);background:var(--vn-shell-field, rgba(255,255,255,0.03));font-size:.8rem}
 [data-preview-reasoning] summary{cursor:pointer;color:var(--vn-shell-accent,#85d9fa);font-weight:600}
 [data-preview-stages]{display:grid;gap:3px;margin:.45rem 0;color:var(--vn-shell-muted,#cbd5e1)}
 [data-preview-stage=active]{color:var(--vn-shell-text,#f9faf6);font-weight:600}
 [data-preview-reasoning-body]{margin:.35rem 0 0;max-height:18dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--vn-shell-text,#e2e8f0)}
-[data-preview-text]{font-size:15px;line-height:1.65;max-height:35dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:.8rem 0;color:var(--vn-shell-text, #f9faf6)}
-[data-vn-preparation-preview] button{min-width:44px;min-height:44px;border:1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.14));border-radius:10px;background:rgba(255,255,255,0.06);color:var(--vn-shell-text, #eaf1e3);cursor:pointer;font:inherit;touch-action:manipulation;transition:background .15s ease,border-color .15s ease}
-[data-vn-preparation-preview] button:hover:not(:disabled){background:rgba(255,255,255,0.12);border-color:var(--accent, #6366f1)}
-[data-preview-sheet] nav{display:flex;gap:.5rem}[data-preview-progress]{font-size:.82rem;color:var(--vn-shell-muted, #94a3b8);font-family:system-ui,-apple-system,sans-serif}
-[data-vn-preparation-preview] button:disabled{opacity:.35;cursor:default}[data-vn-preparation-preview] :focus-visible{outline:2px solid var(--accent, #6366f1);outline-offset:2px}
-[data-preview-restore]{background:var(--vn-shell-panel, rgba(4,13,17,0.92))!important;border:1px solid var(--vn-shell-border, rgba(224,238,217,0.3))!important;border-radius:999px!important;padding:.5rem 1rem;font-size:12px;color:var(--vn-shell-text, #dcebad);backdrop-filter:blur(8px);box-shadow:0 8px 24px rgba(0,0,0,0.35)}[data-vn-preparation-preview] [hidden]{display:none!important}
+[data-preview-text]{font-family:var(--vn-reader-font, var(--vn-shell-family, inherit));font-size:calc(15px * var(--vn-text-scale, 1));line-height:1.65;max-height:35dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:.8rem 0;color:var(--vn-shell-text, #f9faf6)}
+[data-vn-preparation-preview] button{min-width:44px;min-height:44px;border:1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.14));border-radius:min(var(--vn-shell-radius, 10px), 12px);background:var(--vn-shell-button, rgba(255,255,255,0.06));color:var(--vn-shell-text, #eaf1e3);cursor:pointer;font:inherit;touch-action:manipulation;transition:background .15s ease,border-color .15s ease}
+[data-vn-preparation-preview] button:hover:not(:disabled){background:var(--vn-shell-bg-hover, rgba(255,255,255,0.12));border-color:var(--vn-shell-accent, #85d9fa)}
+[data-preview-sheet] nav{display:flex;gap:.5rem}[data-preview-progress]{font-size:.82rem;color:var(--vn-shell-muted, #94a3b8);font-family:var(--vn-shell-family, system-ui,-apple-system,sans-serif)}
+[data-vn-preparation-preview] button:disabled{opacity:.35;cursor:default}[data-vn-preparation-preview] :focus-visible{outline:2px solid var(--vn-shell-accent, #85d9fa);outline-offset:2px}
+[data-preview-restore]{background:var(--vn-shell-surface-gradient, var(--vn-shell-panel, rgba(4,13,17,0.92)))!important;border:1px solid var(--vn-shell-border-strong, var(--vn-shell-border, rgba(224,238,217,0.3)))!important;border-radius:var(--vn-shell-radius, 999px)!important;padding:.5rem 1rem;font-size:12px;color:var(--vn-shell-text, #dcebad);backdrop-filter:blur(var(--vn-shell-blur, 8px));box-shadow:var(--vn-shell-shadow, 0 8px 24px rgba(0,0,0,0.35))}[data-vn-preparation-preview] [hidden]{display:none!important}
 @media(max-width:480px){[data-vn-preparation-preview]{inset-inline:.65rem}[data-preview-sheet]{padding:.8rem}}
 `;
 
@@ -32497,25 +32500,55 @@ function renderKeepsakeCardSvg(input2) {
   <text x="48" y="492" font-family="system-ui, sans-serif" font-size="12" fill="${ink}" fill-opacity="0.58">${subtitle || "LUMIGLYPHICS KEEPSAKE"}</text>
 </svg>`;
 }
+function triggerDownload(url2, filename) {
+  const a = document.createElement("a");
+  a.href = url2;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
 async function downloadSceneKeepsake(input2) {
   if (typeof document === "undefined")
     return false;
   const svg = renderKeepsakeCardSvg(input2);
+  const slug = (input2.title ?? "scene-keepsake").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "scene-keepsake";
   const svgBlob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
-  const url2 = URL.createObjectURL(svgBlob);
+  const svgUrl = URL.createObjectURL(svgBlob);
   try {
-    const a = document.createElement("a");
-    const slug = (input2.title ?? "scene-keepsake").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "scene-keepsake";
-    a.href = url2;
-    a.download = `${slug}-keepsake.svg`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    if (typeof Image !== "undefined") {
+      const canvas = document.createElement("canvas");
+      canvas.width = 960;
+      canvas.height = 540;
+      const ctx = canvas.getContext?.("2d");
+      if (ctx) {
+        const pngBlob = await new Promise((resolve) => {
+          const img = new Image;
+          img.onload = () => {
+            try {
+              ctx.drawImage(img, 0, 0, 960, 540);
+              canvas.toBlob((blob) => resolve(blob), "image/png");
+            } catch {
+              resolve(null);
+            }
+          };
+          img.onerror = () => resolve(null);
+          img.src = svgUrl;
+        });
+        if (pngBlob) {
+          const pngUrl = URL.createObjectURL(pngBlob);
+          triggerDownload(pngUrl, `${slug}-keepsake.png`);
+          setTimeout(() => URL.revokeObjectURL(pngUrl), 1000);
+          return true;
+        }
+      }
+    }
+    triggerDownload(svgUrl, `${slug}-keepsake.svg`);
     return true;
   } catch {
     return false;
   } finally {
-    setTimeout(() => URL.revokeObjectURL(url2), 1000);
+    setTimeout(() => URL.revokeObjectURL(svgUrl), 1000);
   }
 }
 
@@ -48204,6 +48237,7 @@ class VnStage {
   chapterCard;
   chapterCardTimer = null;
   typewriterAudio = new TypewriterAudioSynthesizer;
+  bookmarkedIndices = new Set;
   readerPreferences = null;
   currentAmbient = null;
   turnLocation = null;
@@ -49156,6 +49190,12 @@ class VnStage {
       this.dialogueSheet.setAutoPlayActive(this.isAutoPlay);
     }
     this.dialogueSheet?.setPreferences(preferences);
+  }
+  setSharedAudioContext(ctx) {
+    this.typewriterAudio.setSharedContext(ctx);
+  }
+  getBookmarkedParagraphs() {
+    return this.bookmarkedIndices;
   }
   triggerChapterCard(title, subtitle = "", eyebrow = "SCENE") {
     if (this.destroyed || this.readerPreferences?.chapterTitleCards === false)
@@ -50193,12 +50233,26 @@ class VnStage {
     if (effect === this.currentAmbient)
       return;
     this.currentAmbient = effect;
+    const sealParent = this.speaker.parentElement;
+    let seal = sealParent?.querySelector("[data-vn-tone-seal]") ?? null;
     if (this.currentAmbient === null) {
+      if (seal)
+        seal.hidden = true;
       delete this.scene.dataset.vnSceneAmbient;
       delete this.ambientOverlay.dataset.vnAmbient;
       this.ambientOverlay.className = "";
       this.ambientOverlay.innerHTML = "";
       return;
+    }
+    if (sealParent) {
+      if (!seal) {
+        seal = document.createElement("span");
+        seal.dataset.vnToneSeal = "";
+        seal.style.cssText = "font-size:10px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;padding:2px 8px;border-radius:999px;border:1px solid var(--vn-shell-border,rgba(255,255,255,0.22));color:var(--vn-shell-accent,#85d9fa);margin-left:8px;vertical-align:middle;";
+        this.speaker.after(seal);
+      }
+      seal.textContent = `✦ ${String(effect).replace(/_/g, " ")}`;
+      seal.hidden = false;
     }
     this.scene.dataset.vnSceneAmbient = effect;
     this.ambientOverlay.dataset.vnAmbient = effect;
@@ -50849,11 +50903,15 @@ class VnStage {
       }
       if (event.key === "b" || event.key === "B") {
         event.preventDefault();
+        const idx = this.state.currentParagraphIndex;
         const cur = this.narrative.dataset.bookmarked === "true";
         const next = !cur;
         this.narrative.dataset.bookmarked = String(next);
+        if (next)
+          this.bookmarkedIndices.add(idx);
+        else
+          this.bookmarkedIndices.delete(idx);
         try {
-          const idx = this.state.currentParagraphIndex;
           const key = `lumiglyphics.bookmark.${this.currentRenderedParagraphId || "default"}.${idx}`;
           if (next)
             globalThis.localStorage?.setItem(key, "1");
@@ -53582,6 +53640,9 @@ class AudioEngine {
     this.activeSfx.clear();
     this.ambientSynth.setUserTrackActive(false);
     this.ambientSynth.stop();
+  }
+  getSharedAudioContext() {
+    return this.ambientSynth.getContext();
   }
   destroy() {
     this.destroyed = true;
@@ -58625,7 +58686,7 @@ class VisualNovelSettingsPanel {
               <div class="settings-intro-foot"><span>THEMES ACTIVE</span><span>THE WORLD IS YOURS TO FRAME ✦</span></div>
             </div>
             <label data-check><input type="checkbox" name="enabled"><span>Enable Lumiglyphics<small>All chats</small></span></label>
-            <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;margin:12px 0 16px;background:var(--set-field,rgba(255,255,255,0.05));border:1px solid var(--set-border,rgba(255,255,255,0.12));border-radius:10px;">
+            <div data-rpg-home-banner hidden style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;margin:12px 0 16px;background:var(--set-field,rgba(255,255,255,0.05));border:1px solid var(--set-border,rgba(255,255,255,0.12));border-radius:10px;">
               <div>
                 <div style="font-weight:650;font-size:0.95rem;display:flex;align-items:center;gap:6px;"><span>\uD83C\uDFB2</span> <b>Adventure Time RPG Mode</b></div>
                 <small style="opacity:0.8;display:block;margin-top:2px;">d20 skill checks, party vitals, quest deadlines &amp; node atlas.</small>
@@ -58638,7 +58699,7 @@ class VisualNovelSettingsPanel {
               <button type="button" data-page-link="speech">\uD83D\uDD0A Voice &amp; Speech</button>
               <button type="button" data-page-link="appearance">\uD83C\uDFA8 Themes &amp; Fonts</button>
               <button type="button" data-page-link="music">\uD83C\uDFB5 Soundscapes</button>
-              <button type="button" data-page-link="advanced">\uD83E\uDDF9 Text Filtering</button>
+              <button type="button" data-page-link="filtering">\uD83E\uDDF9 Text Filtering</button>
               <button type="button" data-cleanup-lore-home>\uD83E\uDDF9 Rescan Lore</button>
             </div>
             <div class="section-head" style="margin: 14px 0 11px; font-weight:650; font-size:12px;">Adjust your experience <span class="micro" style="opacity:0.7;">4 GROUPS</span></div>
@@ -58870,8 +58931,11 @@ class VisualNovelSettingsPanel {
                 </label>
               </div>
               <label data-check><input name="automaticImagePromptSettings" type="checkbox"><span>Automatic model settings<small>Uses model-specific wording guidance and published prompt limits. Existing size controls still apply.</small></span></label>
-              <label data-check ${find("3+N spatial frustum & OTS framing", "spatial frustum layout boxes over the shoulder dorsal ots ensemble")}><input name="spatialFrustumEnabled" type="checkbox" /><span>3+N spatial frustum &amp; OTS framing<small>Bound 1–3 primary subjects in 2D layout boxes, group extras into background silhouettes, and enforce dorsal over-the-shoulder framing</small></span></label>
-              <label data-check ${find("Chromatic lighting LUT & affirmative rewriter", "chromatic lighting lut color temperature affirmative anti drift negation")}><input name="chromaticLutEnabled" type="checkbox" /><span>Chromatic lighting LUT &amp; affirmative rewriter<small>Inject cinematic color-temperature tokens per atmosphere and rewrite literary negations into affirmative visual phrasing</small></span></label>
+              <details data-advanced-generation style="margin:8px 0;">
+                <summary style="cursor:pointer;font-weight:600;padding:6px 0;">Advanced generation</summary>
+                <label data-check ${find("3+N spatial frustum & OTS framing", "spatial frustum layout boxes over the shoulder dorsal ots ensemble")}><input name="spatialFrustumEnabled" type="checkbox" /><span>3+N spatial frustum &amp; OTS framing<small>Bound 1–3 primary subjects in 2D layout boxes, group extras into background silhouettes, and enforce dorsal over-the-shoulder framing</small></span></label>
+                <label data-check ${find("Chromatic lighting LUT & affirmative rewriter", "chromatic lighting lut color temperature affirmative anti drift negation")}><input name="chromaticLutEnabled" type="checkbox" /><span>Chromatic lighting LUT &amp; affirmative rewriter<small>Inject cinematic color-temperature tokens per atmosphere and rewrite literary negations into affirmative visual phrasing</small></span></label>
+              </details>
               <label data-check><input name="imagePromptBudgetOverride" type="checkbox"><span>Set a manual prompt budget<small>Combined positive + negative characters. Verified provider ceilings still apply.</small></span></label>
               <label data-field data-prompt-budget-field><span>Character budget</span><input name="imagePromptBudget" type="number" min="256" max="50000" step="1" inputmode="numeric"><small>256–50,000. A ceiling, not a minimum; useful detail matters more than filling it.</small></label>
               <p data-prompt-profile-status role="status"></p><small>Settings summary uses the bundled catalogue. Prepared pictures show live metadata when available. Unknown limits use a 3,000-character fallback. Held pictures keep their prepared budget. Counts use conservative UTF-16 characters, not tokens.</small>
@@ -60926,6 +60990,9 @@ More invalid rows follow.` : ""}` : result.rules.length ? `${result.rules.length
     this.root.querySelector("[data-prompt-budget-field]").hidden = !config2.imagePromptBudgetOverride;
     this.control("mode").value = config2.mode;
     this.control("rpgMode").value = config2.rpgMode;
+    const rpgBanner = this.root.querySelector("[data-rpg-home-banner]");
+    if (rpgBanner)
+      rpgBanner.hidden = config2.rpgMode === "off";
     this.control("imageGenerationTrigger").value = config2.imageGenerationTrigger;
     this.control("fillImageTarget").checked = config2.fillImageTarget;
     this.root.querySelector("[data-fill-image-target]").hidden = config2.imageGenerationTrigger !== "per-beat" || config2.maxImagesPerTurn === 0;
@@ -61618,6 +61685,7 @@ class SceneScrubber {
   seek;
   element = document.createElement("div");
   model = null;
+  bookmarks = new Set;
   page = 0;
   token = "";
   constructor(seek) {
@@ -61625,12 +61693,13 @@ class SceneScrubber {
     this.element.dataset.sceneScrubber = "";
     this.element.setAttribute("aria-label", "Revealed scene history");
   }
-  setModel(model, current) {
+  setModel(model, current, bookmarks) {
     const token = model ? JSON.stringify(model.key) : "";
     if (token !== this.token)
       this.page = 0;
     this.token = token;
     this.model = model;
+    this.bookmarks = bookmarks ?? new Set;
     this.render(current);
   }
   ensureStructure() {
@@ -61687,6 +61756,21 @@ class SceneScrubber {
     };
     note.textContent = model?.unavailable ? "Scene and presence metadata are not established. Revealed passage navigation is still available." : model?.truncated ? "Showing a bounded selection of recorded markers; the range still covers every revealed passage." : "Markers show recorded locations and presence, not inferred relationships.";
     eventsContainer.replaceChildren();
+    if (model && this.bookmarks.size > 0) {
+      const bmRow = document.createElement("div");
+      bmRow.dataset.sceneBookmarks = "";
+      bmRow.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px";
+      for (const idx of [...this.bookmarks].filter((i) => i >= 0 && i <= model.through).sort((a, b) => a - b)) {
+        const bmBtn = document.createElement("button");
+        bmBtn.type = "button";
+        bmBtn.style.cssText = "min-height:44px;min-width:44px;padding:6px 10px;font-size:12px;border-radius:999px;border:1px solid var(--vn-shell-accent,#86dbb2);background:transparent;color:inherit;cursor:pointer";
+        bmBtn.textContent = `\uD83D\uDD16 Passage ${idx + 1}`;
+        bmBtn.onclick = () => read(model.key, idx);
+        bmRow.append(bmBtn);
+      }
+      if (bmRow.childElementCount > 0)
+        eventsContainer.append(bmRow);
+    }
     const events = model?.events ?? [];
     this.page = Math.min(this.page, Math.max(0, Math.ceil(events.length / 25) - 1));
     for (const event of events.slice(this.page * 25, (this.page + 1) * 25)) {
@@ -64378,7 +64462,7 @@ class PreparedBriefView {
 }
 
 // src/shared/build-info.ts
-var LUMIGLYPHICS_VERSION = "0.2.47-beta.185";
+var LUMIGLYPHICS_VERSION = "0.2.47-beta.186";
 
 // src/shared/prompt-length.ts
 var IMAGE_PROMPT_MAX_CHARS = 3000;

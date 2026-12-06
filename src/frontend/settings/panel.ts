@@ -797,7 +797,7 @@ export class VisualNovelSettingsPanel {
               <div class="settings-intro-foot"><span>THEMES ACTIVE</span><span>THE WORLD IS YOURS TO FRAME ✦</span></div>
             </div>
             <label data-check><input type="checkbox" name="enabled"><span>Enable Lumiglyphics<small>All chats</small></span></label>
-            <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;margin:12px 0 16px;background:var(--set-field,rgba(255,255,255,0.05));border:1px solid var(--set-border,rgba(255,255,255,0.12));border-radius:10px;">
+            <div data-rpg-home-banner hidden style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;margin:12px 0 16px;background:var(--set-field,rgba(255,255,255,0.05));border:1px solid var(--set-border,rgba(255,255,255,0.12));border-radius:10px;">
               <div>
                 <div style="font-weight:650;font-size:0.95rem;display:flex;align-items:center;gap:6px;"><span>🎲</span> <b>Adventure Time RPG Mode</b></div>
                 <small style="opacity:0.8;display:block;margin-top:2px;">d20 skill checks, party vitals, quest deadlines &amp; node atlas.</small>
@@ -810,7 +810,7 @@ export class VisualNovelSettingsPanel {
               <button type="button" data-page-link="speech">🔊 Voice &amp; Speech</button>
               <button type="button" data-page-link="appearance">🎨 Themes &amp; Fonts</button>
               <button type="button" data-page-link="music">🎵 Soundscapes</button>
-              <button type="button" data-page-link="advanced">🧹 Text Filtering</button>
+              <button type="button" data-page-link="filtering">🧹 Text Filtering</button>
               <button type="button" data-cleanup-lore-home>🧹 Rescan Lore</button>
             </div>
             <div class="section-head" style="margin: 14px 0 11px; font-weight:650; font-size:12px;">Adjust your experience <span class="micro" style="opacity:0.7;">4 GROUPS</span></div>
@@ -1039,8 +1039,11 @@ export class VisualNovelSettingsPanel {
                 </label>
               </div>
               <label data-check><input name="automaticImagePromptSettings" type="checkbox"><span>Automatic model settings<small>Uses model-specific wording guidance and published prompt limits. Existing size controls still apply.</small></span></label>
-              <label data-check ${find("3+N spatial frustum & OTS framing", "spatial frustum layout boxes over the shoulder dorsal ots ensemble") }><input name="spatialFrustumEnabled" type="checkbox" /><span>3+N spatial frustum &amp; OTS framing<small>Bound 1–3 primary subjects in 2D layout boxes, group extras into background silhouettes, and enforce dorsal over-the-shoulder framing</small></span></label>
-              <label data-check ${find("Chromatic lighting LUT & affirmative rewriter", "chromatic lighting lut color temperature affirmative anti drift negation") }><input name="chromaticLutEnabled" type="checkbox" /><span>Chromatic lighting LUT &amp; affirmative rewriter<small>Inject cinematic color-temperature tokens per atmosphere and rewrite literary negations into affirmative visual phrasing</small></span></label>
+              <details data-advanced-generation style="margin:8px 0;">
+                <summary style="cursor:pointer;font-weight:600;padding:6px 0;">Advanced generation</summary>
+                <label data-check ${find("3+N spatial frustum & OTS framing", "spatial frustum layout boxes over the shoulder dorsal ots ensemble") }><input name="spatialFrustumEnabled" type="checkbox" /><span>3+N spatial frustum &amp; OTS framing<small>Bound 1–3 primary subjects in 2D layout boxes, group extras into background silhouettes, and enforce dorsal over-the-shoulder framing</small></span></label>
+                <label data-check ${find("Chromatic lighting LUT & affirmative rewriter", "chromatic lighting lut color temperature affirmative anti drift negation") }><input name="chromaticLutEnabled" type="checkbox" /><span>Chromatic lighting LUT &amp; affirmative rewriter<small>Inject cinematic color-temperature tokens per atmosphere and rewrite literary negations into affirmative visual phrasing</small></span></label>
+              </details>
               <label data-check><input name="imagePromptBudgetOverride" type="checkbox"><span>Set a manual prompt budget<small>Combined positive + negative characters. Verified provider ceilings still apply.</small></span></label>
               <label data-field data-prompt-budget-field><span>Character budget</span><input name="imagePromptBudget" type="number" min="256" max="50000" step="1" inputmode="numeric"><small>256–50,000. A ceiling, not a minimum; useful detail matters more than filling it.</small></label>
               <p data-prompt-profile-status role="status"></p><small>Settings summary uses the bundled catalogue. Prepared pictures show live metadata when available. Unknown limits use a 3,000-character fallback. Held pictures keep their prepared budget. Counts use conservative UTF-16 characters, not tokens.</small>
@@ -2828,6 +2831,8 @@ export class VisualNovelSettingsPanel {
 
     this.control<HTMLSelectElement>("mode").value = config.mode;
     this.control<HTMLSelectElement>("rpgMode").value = config.rpgMode;
+    const rpgBanner = this.root.querySelector<HTMLElement>("[data-rpg-home-banner]");
+    if (rpgBanner) rpgBanner.hidden = config.rpgMode === "off";
     this.control<HTMLSelectElement>("imageGenerationTrigger").value = config.imageGenerationTrigger;
     this.control<HTMLInputElement>("fillImageTarget").checked = config.fillImageTarget;
     this.root.querySelector<HTMLElement>("[data-fill-image-target]")!.hidden = config.imageGenerationTrigger !== "per-beat" || config.maxImagesPerTurn === 0;

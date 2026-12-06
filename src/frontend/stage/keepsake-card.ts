@@ -42,23 +42,54 @@ export function renderKeepsakeCardSvg(input: KeepsakeCardInput): string {
 </svg>`;
 }
 
+function triggerDownload(url: string, filename: string): void {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
 export async function downloadSceneKeepsake(input: KeepsakeCardInput): Promise<boolean> {
   if (typeof document === "undefined") return false;
   const svg = renderKeepsakeCardSvg(input);
+  const slug = (input.title ?? "scene-keepsake").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "scene-keepsake";
   const svgBlob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
-  const url = URL.createObjectURL(svgBlob);
+  const svgUrl = URL.createObjectURL(svgBlob);
   try {
-    const a = document.createElement("a");
-    const slug = (input.title ?? "scene-keepsake").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "scene-keepsake";
-    a.href = url;
-    a.download = `${slug}-keepsake.svg`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    if (typeof Image !== "undefined") {
+      const canvas = document.createElement("canvas");
+      canvas.width = 960;
+      canvas.height = 540;
+      const ctx = canvas.getContext?.("2d");
+      if (ctx) {
+        const pngBlob = await new Promise<Blob | null>((resolve) => {
+          const img = new Image();
+          img.onload = () => {
+            try {
+              ctx.drawImage(img, 0, 0, 960, 540);
+              canvas.toBlob((blob) => resolve(blob), "image/png");
+            } catch {
+              resolve(null);
+            }
+          };
+          img.onerror = () => resolve(null);
+          img.src = svgUrl;
+        });
+        if (pngBlob) {
+          const pngUrl = URL.createObjectURL(pngBlob);
+          triggerDownload(pngUrl, `${slug}-keepsake.png`);
+          setTimeout(() => URL.revokeObjectURL(pngUrl), 1000);
+          return true;
+        }
+      }
+    }
+    triggerDownload(svgUrl, `${slug}-keepsake.svg`);
     return true;
   } catch {
     return false;
   } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTimeout(() => URL.revokeObjectURL(svgUrl), 1000);
   }
 }

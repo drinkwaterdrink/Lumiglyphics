@@ -379,6 +379,10 @@ export class AudioEngine {
     this.ambientSynth.stop();
   }
 
+  getSharedAudioContext(): AudioContext | null {
+    return this.ambientSynth.getContext();
+  }
+
   destroy(): void {
     this.destroyed = true;
     this.stopAll();

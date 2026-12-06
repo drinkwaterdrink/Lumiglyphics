@@ -209,6 +209,7 @@ export class VnStage {
   private readonly chapterCard: HTMLElement;
   private chapterCardTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly typewriterAudio = new TypewriterAudioSynthesizer();
+  private readonly bookmarkedIndices = new Set<number>();
   private readerPreferences: ReaderPreferences | null = null;
   private currentAmbient: AmbientEffect | null = null;
   private turnLocation: string | null = null;
@@ -1109,6 +1110,14 @@ export class VnStage {
       this.dialogueSheet.setAutoPlayActive(this.isAutoPlay);
     }
     this.dialogueSheet?.setPreferences(preferences);
+  }
+
+  setSharedAudioContext(ctx: AudioContext | null): void {
+    this.typewriterAudio.setSharedContext(ctx);
+  }
+
+  getBookmarkedParagraphs(): ReadonlySet<number> {
+    return this.bookmarkedIndices;
   }
 
   triggerChapterCard(title: string, subtitle = "", eyebrow = "SCENE"): void {
@@ -2162,12 +2171,25 @@ export class VnStage {
 
     if (effect === this.currentAmbient) return;
     this.currentAmbient = effect;
+    const sealParent = this.speaker.parentElement;
+    let seal = sealParent?.querySelector<HTMLElement>("[data-vn-tone-seal]") ?? null;
     if (this.currentAmbient === null) {
+      if (seal) seal.hidden = true;
       delete this.scene.dataset.vnSceneAmbient;
       delete this.ambientOverlay.dataset.vnAmbient;
       this.ambientOverlay.className = "";
       this.ambientOverlay.innerHTML = "";
       return;
+    }
+    if (sealParent) {
+      if (!seal) {
+        seal = document.createElement("span");
+        seal.dataset.vnToneSeal = "";
+        seal.style.cssText = "font-size:10px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;padding:2px 8px;border-radius:999px;border:1px solid var(--vn-shell-border,rgba(255,255,255,0.22));color:var(--vn-shell-accent,#85d9fa);margin-left:8px;vertical-align:middle;";
+        this.speaker.after(seal);
+      }
+      seal.textContent = `✦ ${String(effect).replace(/_/g, " ")}`;
+      seal.hidden = false;
     }
     this.scene.dataset.vnSceneAmbient = effect as string;
     this.ambientOverlay.dataset.vnAmbient = effect as string;
@@ -2786,11 +2808,13 @@ export class VnStage {
       if (event.key === "w" || event.key === "W") { if (this.dossiers.openTrayFromStage()) event.preventDefault(); return; }
       if (event.key === "b" || event.key === "B") {
         event.preventDefault();
+        const idx = this.state.currentParagraphIndex;
         const cur = this.narrative.dataset.bookmarked === "true";
         const next = !cur;
         this.narrative.dataset.bookmarked = String(next);
+        if (next) this.bookmarkedIndices.add(idx);
+        else this.bookmarkedIndices.delete(idx);
         try {
-          const idx = this.state.currentParagraphIndex;
           const key = `lumiglyphics.bookmark.${this.currentRenderedParagraphId || "default"}.${idx}`;
           if (next) globalThis.localStorage?.setItem(key, "1");
           else globalThis.localStorage?.removeItem(key);
