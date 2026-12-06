@@ -2,7 +2,7 @@ import {speechPlaybackProgress,type SpeechPlaybackProgress} from './read-along.j
 import type { SpeechSettings } from "../../speech-config.js";
 import { DEFAULT_SPEECH_SETTINGS } from "../../speech-config.js";
 import { DELIVERY_ADAPTER_VERSION, deliveryTagAllowedForModel, formatSpeechDelivery, usesAngleDeliveryTags } from "./delivery.js";
-import { sceneSpeechEnabled, type SpeechDirection } from "../../shared/speech-direction.js";
+import { effectiveCuePosition, sceneSpeechEnabled, type SpeechDirection } from "../../shared/speech-direction.js";
 import { resolveVoiceForParagraph } from "./voice-resolution.js";
 import { prepareSpeechText } from "../../shared/text-effects.js";
 import { SpeechTransportError, type TtsProfileSnapshot, type TtsTransport } from "./transport.js";
@@ -95,7 +95,7 @@ export type SpeechDeliveryReadout = {
     lastMode?: "plain" | "directed";
   };
 };
-export type SpeechTagMarker = { paragraphId: string; tag: string; after?: string };
+export type SpeechTagMarker = { paragraphId: string; tag: string; before?: string; after?: string };
 
 const DEFAULT_MAX_CACHE_ITEMS = 16;
 const DEFAULT_MAX_CACHE_BYTES = 32 * 1024 * 1024;
@@ -427,10 +427,14 @@ export class SpeechController {
       script: outbound,
       mode: options.deliveryOverride ?? (tag ? "directed" : "plain"),
     };
+    const firstCue = cursor.speechDirections?.[0] ?? cursor.speechDirection;
+    const firstPos = firstCue ? effectiveCuePosition(firstCue) : "after";
     this.lastTagMarker = tag ? {
       paragraphId: `${cursor.sourceFingerprint}:${cursor.paragraphIndex}`,
       tag,
-      ...(!outbound.startsWith(tag) && cursor.speechDirection ? { after: cursor.speechDirection.anchor } : {}),
+      ...(!outbound.startsWith(tag) && firstCue
+        ? (firstPos === "before" ? { before: firstCue.anchor } : { after: firstCue.anchor })
+        : {}),
     } : undefined;
     this.publishDelivery();
     if (cached) {
@@ -691,10 +695,14 @@ export class SpeechController {
       );
       const directed = this.applySpeakerHandoff(this.cursor, snapshot?.model ?? "", baseDirected);
       if (directed.tag) {
+        const firstCue = this.cursor.speechDirections?.[0] ?? this.cursor.speechDirection;
+        const firstPos = firstCue ? effectiveCuePosition(firstCue) : "after";
         previewMarker = {
           paragraphId: `${this.cursor.sourceFingerprint}:${this.cursor.paragraphIndex}`,
           tag: directed.tag,
-          ...(!directed.text.startsWith(directed.tag) && this.cursor.speechDirection ? { after: this.cursor.speechDirection.anchor } : {}),
+          ...(!directed.text.startsWith(directed.tag) && firstCue
+            ? (firstPos === "before" ? { before: firstCue.anchor } : { after: firstCue.anchor })
+            : {}),
         };
       }
       const hasCached = (script: string): boolean => {

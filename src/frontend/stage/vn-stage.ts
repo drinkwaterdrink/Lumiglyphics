@@ -980,17 +980,18 @@ export class VnStage {
     badge.dataset.vnSpeechTag=marker.tag;
     badge.setAttribute('role','img');
     badge.setAttribute('aria-label',`Speech tag ${marker.tag}`);
-    if(!marker.after){
+    const anchor = marker.before ?? marker.after;
+    if(!anchor){
       this.dialogueText.prepend(badge);
     }else{
       const text=this.dialogueText.textContent??'';
-      const start=text.indexOf(marker.after);
-      if(start<0 || text.indexOf(marker.after,start+1)>=0){
-        badge.dataset.vnSpeechTag=`${marker.tag} · after “${marker.after}” in speech`;
+      const start=text.indexOf(anchor);
+      if(start<0 || text.indexOf(anchor,start+1)>=0){
+        badge.dataset.vnSpeechTag=`${marker.tag} · ${marker.before ? 'before' : 'after'} “${anchor}” in speech`;
         badge.setAttribute('aria-label',badge.dataset.vnSpeechTag);
         this.dialogueText.append(badge);
       }else{
-        let remaining=start+marker.after.length;
+        let remaining=marker.before ? start : start+anchor.length;
         const walker=document.createTreeWalker(this.dialogueText,NodeFilter.SHOW_TEXT);
         for(let node=walker.nextNode();node;node=walker.nextNode()){
           const length=node.textContent?.length??0;

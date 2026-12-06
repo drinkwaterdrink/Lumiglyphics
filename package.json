@@ -1,6 +1,6 @@
 {
   "name": "lumiglyphics",
-  "version": "0.2.47-beta.189",
+  "version": "0.2.47-beta.190",
   "private": true,
   "type": "module",
   "packageManager": "bun@1.4.0",

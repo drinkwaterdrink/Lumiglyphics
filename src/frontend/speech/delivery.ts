@@ -1,5 +1,5 @@
 import type { SpeechDeliveryMode, SpeechSettings } from "../../speech-config.js";
-import { applySpeechDirections, sceneSpeechEnabled, SPEECH_EVENTS, SpeechDirectionSchema, type SpeechDirection } from "../../shared/speech-direction.js";
+import { applySpeechDirections, GEMINI_ANGLE_VOCAL_EVENTS, sceneSpeechEnabled, SPEECH_EVENTS, SpeechDirectionSchema, type SpeechDirection } from "../../shared/speech-direction.js";
 
 /**
  * Outbound speech-text decoration.
@@ -7,7 +7,7 @@ import { applySpeechDirections, sceneSpeechEnabled, SPEECH_EVENTS, SpeechDirecti
  * Bumped whenever formatting changes so cache keys never serve audio produced
  * by an older formatter for the same prose.
  */
-export const DELIVERY_ADAPTER_VERSION = 5;
+export const DELIVERY_ADAPTER_VERSION = 6;
 
 /**
  * The "commonly used" inline audio tags from the official Gemini
@@ -89,12 +89,12 @@ export function inferAutoDeliveryTag(text: string, poseExpressionId?: string | n
   return "";
 }
 
-/** Whether angle-bracket Gemini 3.x delivery tags should be emitted for this model. */
+/** Whether angle-bracket Gemini 3.5+/3.8+ delivery tags should be emitted for this model. */
 export function usesAngleDeliveryTags(settings: SpeechSettings, model: string): boolean {
   const syntax = settings.deliveryTagSyntax ?? "auto";
   if (syntax === "angle") return true;
   if (syntax === "brackets") return false;
-  return /(?:^|[/:])gemini-3\.\d+[\w.-]*tts/i.test(model.trim());
+  return /(?:^|[/:])gemini-(?:3\.[5-9]|[4-9]\.\d+)[\w.-]*tts/i.test(model.trim());
 }
 
 export function formatSpeechDelivery(
@@ -117,22 +117,21 @@ export function formatSpeechDelivery(
     shouting: "shout",
     crying: "cry",
     giggles: "giggle",
-    trembling: "trembling",
-    excited: "excited",
-    tired: "tired",
-    panicked: "panicked",
-    sarcastic: "sarcastic",
-    mischievously: "mischievously",
-    amazed: "amazed",
-    curious: "curious",
-    serious: "serious",
+    trembling: "whimper",
+    excited: "cheer",
+    tired: "yawn",
+    panicked: "gasp",
+    sarcastic: "snicker",
+    mischievously: "chuckle",
+    amazed: "gasp",
+    serious: "sigh",
   };
   const manual = settings.deliveryTag.trim();
   if (manual) {
     if (!modern) return prefix(manual);
     const rawEvent = manual.toLowerCase().replace(/^[\[<]+|[\]>]+$/g, "").trim();
     const event = legacyToModern[rawEvent] ?? rawEvent;
-    return (SPEECH_EVENTS as readonly string[]).includes(event) ? { text: `<${event}> ${spoken}`, tag: `<${event}>` } : plain;
+    return GEMINI_ANGLE_VOCAL_EVENTS.has(event) ? { text: `<${event}> ${spoken}`, tag: `<${event}>` } : plain;
   }
   if (sceneSpeechEnabled(settings)) {
     const rawCues = Array.isArray(direction) ? direction : (direction ? [direction] : []);
@@ -144,8 +143,12 @@ export function formatSpeechDelivery(
     if (validCues.length > 0) {
       const legacyEvent: Record<string, string> = { laugh: "laughs", chuckle: "laughs", sigh: "sighs", cry: "crying", shout: "shouting", giggle: "giggles" };
       const { text, tags } = applySpeechDirections(spoken, validCues, (cue) => {
-        const event = modern ? cue.event : (legacyEvent[cue.event] ?? cue.event);
-        return modern ? `<${event}>` : `[${event}]`;
+        if (modern) {
+          const event = legacyToModern[cue.event] ?? cue.event;
+          return GEMINI_ANGLE_VOCAL_EVENTS.has(event) ? `<${event}>` : null;
+        }
+        const event = legacyEvent[cue.event] ?? cue.event;
+        return `[${event}]`;
       });
       return text === spoken || !tags.length ? plain : { text, tag: tags.join(" ") };
     }
@@ -154,7 +157,7 @@ export function formatSpeechDelivery(
   const autoHint = inferAutoDeliveryTag(original, pose).toLowerCase();
   if (!autoHint) return plain;
   const mapped = legacyToModern[autoHint] ?? autoHint;
-  return (SPEECH_EVENTS as readonly string[]).includes(mapped)
+  return GEMINI_ANGLE_VOCAL_EVENTS.has(mapped)
     ? { text: `<${mapped}> ${spoken}`, tag: `<${mapped}>` }
     : plain;
 }

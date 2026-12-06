@@ -97,8 +97,10 @@ describe("Gemini TTS Tagging Deep Playtest Suite", () => {
       { paragraphIndex: 0, anchor: "No.", event: "panicked", position: "before" },
     ], [{ index: 0, text }]);
     expect(cues).toHaveLength(1);
-    const res = formatSpeechDelivery(text, text, makeSettings(), "gemini-3.8-flash-tts", cues);
-    expect(res.text).toBe("<panicked> No. You cannot go down there alone.");
+    const res38 = formatSpeechDelivery(text, text, makeSettings(), "gemini-3.8-flash-tts", cues);
+    expect(res38.text).toBe("<gasp> No. You cannot go down there alone.");
+    const res31 = formatSpeechDelivery(text, text, makeSettings(), "gemini-3.1-flash-tts", cues);
+    expect(res31.text).toBe("[panicked] No. You cannot go down there alone.");
   });
 
   test("4. Rejects overlapping cues on the same span and caps at 2 cues per paragraph", () => {
@@ -177,8 +179,17 @@ describe("Gemini TTS Tagging Deep Playtest Suite", () => {
       paragraphSpeaker: "Mira", turnSpeaker: "Mira", speechDirection: cues[0], speechDirections: cues,
     });
     await rig38.controller.playCurrent();
-    expect(rig38.requests[0]!.text).toBe("<softly> Don't move a muscle. <trembling> It's right behind you.");
+    expect(rig38.requests[0]!.text).toBe("Don't move a muscle. <whimper> It's right behind you.");
     rig38.controller.dispose();
+
+    const rig31 = fakeControllerRig("gemini-3.1-flash-tts");
+    rig31.controller.setCursor({
+      chatId: "c1", messageId: "m2", sourceFingerprint: "fp2", paragraphIndex: 0, text,
+      paragraphSpeaker: "Mira", turnSpeaker: "Mira", speechDirection: cues[0], speechDirections: cues,
+    });
+    await rig31.controller.playCurrent();
+    expect(rig31.requests[0]!.text).toBe("[softly] Don't move a muscle. [trembling] It's right behind you.");
+    rig31.controller.dispose();
   });
 
   test("9. Plain audition override strips all Gemini tags and keeps separate cache key", async () => {
@@ -220,5 +231,61 @@ describe("Gemini TTS Tagging Deep Playtest Suite", () => {
       (cue) => `[${cue.event}]`,
     );
     expect(out).toBe("[sarcastic] You actually believed that? Well done. [chuckle]");
+  });
+
+  test("12. Enforces BEFORE placement even if sidecar emitted position: 'after' for a tone modifier like sarcastic", () => {
+    const text = 'She rolled her eyes. "Oh, you\'re so funny."';
+    const cues = normalizeSpeechDirections([
+      { paragraphIndex: 0, anchor: '"Oh, you\'re so funny."', event: "sarcastic", position: "after" },
+    ], [{ index: 0, text }]);
+    expect(cues).toHaveLength(1);
+    const gemini31 = formatSpeechDelivery(text, text, makeSettings(), "gemini-3.1-flash-tts", cues);
+    expect(gemini31.text).toBe('She rolled her eyes. [sarcastic] "Oh, you\'re so funny."');
+    const gemini38 = formatSpeechDelivery(text, text, makeSettings(), "gemini-3.8-flash-tts", cues);
+    expect(gemini38.text).toBe('She rolled her eyes. <snicker> "Oh, you\'re so funny."');
+  });
+
+  test("13. Visual SpeechTagMarker uses before for mid-paragraph tone modifiers and after for vocal reactions", async () => {
+    const text = 'He sighed quietly. "Never mind."';
+    const cues = normalizeSpeechDirections([
+      { paragraphIndex: 0, anchor: '"Never mind."', event: "whispers", position: "after" },
+    ], [{ index: 0, text }]);
+    const { controller } = fakeControllerRig("gemini-3.1-flash-tts");
+    const markers: Array<unknown> = [];
+    const customRig = new SpeechController({
+      transport: {
+        async listProfiles() { return []; },
+        async listVoices() { return []; },
+        async getProfile() {
+          return {
+            id: "conn-1", name: "conn-1", provider: "openrouter_tts", model: "gemini-3.1-flash-tts",
+            voice: "Aoede", isDefault: true, updatedAt: "rev-1", parametersFingerprint: "fp-1",
+          };
+        },
+        async synthesize() { return new Blob([new Uint8Array([1, 2])], { type: "audio/mpeg" }); },
+      },
+      onDelivery: (d) => { if (d.marker) markers.push(d.marker); },
+      createAudio: () => ({
+        src: "", volume: 1, currentTime: 0, duration: 5, paused: true, ended: false,
+        async play() {}, pause() {}, addEventListener() {}, removeEventListener() {},
+      }),
+      createObjectUrl: () => "blob:mock",
+      revokeObjectUrl: () => {},
+    });
+    customRig.setActive(true);
+    customRig.setVisible(true);
+    customRig.setSettings(makeSettings());
+    customRig.setCursor({
+      chatId: "c1", messageId: "m4", sourceFingerprint: "fp4", paragraphIndex: 0, text,
+      paragraphSpeaker: "Mira", turnSpeaker: "Mira", speechDirection: cues[0], speechDirections: cues,
+    });
+    await customRig.playCurrent();
+    expect(markers.at(-1)).toEqual({
+      paragraphId: "fp4:0",
+      tag: "[whispers]",
+      before: '"Never mind."',
+    });
+    customRig.dispose();
+    controller.dispose();
   });
 });

@@ -22,6 +22,22 @@ export const BEFORE_BY_DEFAULT_EVENTS: ReadonlySet<string> = new Set([
   "hesitantly", "bitterly", "warmly", "coldly", "urgent",
 ]);
 
+/** Official point-in-time non-speech vocal events supported in Gemini 3.8+ `<angle>` syntax. */
+export const GEMINI_ANGLE_VOCAL_EVENTS: ReadonlySet<string> = new Set([
+  "short pause", "long pause",
+  "breath", "heavy breath", "exhales", "pant", "phew", "pff",
+  "laugh", "laughter", "chuckle", "chuckles", "giggle", "snicker", "cackle",
+  "sigh", "sighs", "gasp", "groan", "tsk", "snort", "argh", "grr", "growl", "grunt", "hiss",
+  "whispers", "whispering", "shout", "scream", "shriek", "cheer",
+  "cough", "sneeze", "yawn", "throat-clearing",
+  "cry", "sob", "whimper", "moan",
+]);
+
+export function effectiveCuePosition(cue: Pick<SpeechDirection, "event" | "position">): "before" | "after" {
+  if (BEFORE_BY_DEFAULT_EVENTS.has(cue.event)) return "before";
+  return cue.position ?? "after";
+}
+
 export const SpeechDirectionSchema = z.object({
   paragraphIndex: z.number().int().nonnegative(),
   anchor: z.string().trim().min(2).max(160),
@@ -125,7 +141,8 @@ export function normalizeSpeechDirections(raw: unknown, paragraphs: readonly { i
 export function insertSpeechEvent(text: string, cue: SpeechDirection, tag: string): string {
   const bounds = anchorBounds(text, cue.anchor);
   if (!bounds) return text;
-  const parts = cue.position === "before"
+  const side = effectiveCuePosition(cue);
+  const parts = side === "before"
     ? [text.slice(0, bounds.start).trimEnd(), tag, text.slice(bounds.start).trimStart()]
     : [text.slice(0, bounds.end).trimEnd(), tag, text.slice(bounds.end).trimStart()];
   return parts.filter(Boolean).join(" ");
@@ -142,7 +159,7 @@ export function applySpeechDirections(
     if (!bounds) continue;
     const tag = formatTag(cue);
     if (!tag) continue;
-    const side = cue.position ?? (BEFORE_BY_DEFAULT_EVENTS.has(cue.event) ? "before" : "after");
+    const side = effectiveCuePosition(cue);
     const pos = side === "before" ? bounds.start : bounds.end;
     if (resolved.some(r => Math.abs(r.pos - pos) < 2)) continue;
     resolved.push({ pos, tag, side });
