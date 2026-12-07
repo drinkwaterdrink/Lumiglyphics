@@ -80,7 +80,8 @@ try {
   await page.locator('[data-vn-continue]').click();
   await text.getByRole('button',{name:'About the black key',exact:true}).click();
   await page.getByRole('dialog',{name:'the black key quick summary',exact:true}).getByRole('button',{name:/Inspect & Edit DNA/}).click();
-  await page.getByRole('dialog',{name:'About the black key',exact:true}).getByRole('button',{name:'Hide from World Lens',exact:true}).click();
+  await page.getByRole('dialog',{name:'About the black key',exact:true}).getByRole('button',{name:'🗑 Delete from World Lens',exact:true}).click();
+  await page.getByRole('dialog',{name:'About the black key',exact:true}).getByRole('button',{name:'Confirm delete',exact:true}).click();
   assert.equal(await text.getByRole('button',{name:'About the black key',exact:true}).count(),0);
   assert.equal(await page.evaluate(()=>(window as any).readingFixture.counters.tooltipPreferences.overrides[0].suppressed),true);
   await page.getByRole('button',{name:'Previous paragraph',exact:true}).click();

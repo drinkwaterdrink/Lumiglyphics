@@ -3043,7 +3043,7 @@ export function buildSidecarSystemPrompt(
 ): string {
   const outputs: Record<SidecarChannel, string> = {
     storyReferences: "Salient story references only. Resolve aliases and omit incidental details.",
-    storyDocuments: "Up to 12 explicitly read or inspected documents. Anchor names, aliases, observations and sections to numbered paragraphs. Copy section wording verbatim. Shape: [{name,kind:"
+    storyDocuments: "Up to 12 important, specifically named/titled, or explicitly read/inspected documents with visible text. Skip casual background mentions (e.g. 'his phone', 'a sign on the wall', 'a book on the shelf', 'a note'). Anchor names, aliases, observations and sections to numbered paragraphs. Copy section wording verbatim. Shape: [{name,kind:"
       + JSON.stringify(STORY_DOCUMENT_KINDS) + ",paragraphIndex,aliases?,visualDetails?,observations?:[{paragraphIndex,summary?,material?,condition?,visualDetails?,evidence}],sections:[{paragraphIndex,text,evidence}]}].",
     suppressedDocumentNouns: "A list of document-like nouns used figuratively or casually rather than as readable artifacts.",
     npcBeliefs: 'Only explicitly stated knowledge anchored to the paragraph where it is revealed. Shape: [{npc,topic,belief,status:"knows"|"suspects"|"unaware",paragraphIndex}].',

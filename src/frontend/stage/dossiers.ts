@@ -778,20 +778,36 @@ export class StageDossiers {
   const makeRefBtn=(label:string,attr:string,onClick:()=>void):HTMLButtonElement=>{
    const b=document.createElement('button');b.type='button';b.className='vn-inline-tooltip-micro';b.textContent=label;b.setAttribute(attr,'');b.onclick=e=>{e.stopPropagation();onClick();};return b;
   };
+  const deleteBtn = makeRefBtn('Delete from World Lens','data-ref-delete-entity',()=>{
+   deleteBtn.hidden=true;
+   confirmWrap.hidden=false;
+  });
+  const confirmWrap=document.createElement('span');
+  confirmWrap.hidden=true;
+  confirmWrap.style.cssText='display:inline-flex;gap:4px;align-items:center;';
+  const confirmDel=makeRefBtn('Confirm delete','data-ref-delete-confirm',()=>{
+   this.updateOverride(entity,{suppressed:true});
+   this.occurrenceCorrections.set(occurrenceCorrectionKey(anchor),{anchor,kind:'hide',source:'user',updatedAt:new Date().toISOString()});
+   this.saveOccurrenceCorrections(snapshot.at.key.chatId);
+   this.dismissTooltipPopover();
+   this.refresh(this.index);
+  });
+  confirmDel.style.cssText='background:rgba(220,38,38,0.22);border-color:rgba(248,113,113,0.65);color:#fecaca;';
+  const cancelDel=makeRefBtn('Cancel','data-ref-delete-cancel',()=>{
+   confirmWrap.hidden=true;
+   deleteBtn.hidden=false;
+  });
+  confirmWrap.append(confirmDel,cancelDel);
   refActions.append(
    makeRefBtn('Show source','data-ref-show-source',()=>{this.dismissTooltipPopover();this.open(id,trigger,true);}),
-   makeRefBtn('Hide this mention','data-ref-hide-mention',()=>{
+   makeRefBtn('Unhighlight once','data-ref-hide-mention',()=>{
     this.occurrenceCorrections.set(occurrenceCorrectionKey(anchor),{anchor,kind:'hide',source:'user',updatedAt:new Date().toISOString()});
     this.saveOccurrenceCorrections(snapshot.at.key.chatId);
     this.dismissTooltipPopover();
     this.refresh(this.index);
    }),
-   makeRefBtn('Wrong entity','data-ref-wrong-entity',()=>{
-    this.occurrenceCorrections.set(occurrenceCorrectionKey(anchor),{anchor,kind:'wrong_entity',source:'user',updatedAt:new Date().toISOString()});
-    this.saveOccurrenceCorrections(snapshot.at.key.chatId);
-    this.dismissTooltipPopover();
-    this.refresh(this.index);
-   }),
+   deleteBtn,
+   confirmWrap,
   );
   pop.append(refActions);
    if(entity.kind==='npc'&&this.folioOpener){

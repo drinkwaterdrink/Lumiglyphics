@@ -623,22 +623,25 @@ export function senseDocumentsDeterministically(paragraphs: readonly { text: str
 
       const conditionMatch = phrase.match(CONDITION_MODIFIER_RE);
       const displayTitle = formatDocumentDisplayTitle(phrase);
+      const hasObsContent = visualMatches.length > 0 || Boolean(conditionMatch);
       const doc: StoryDocument = {
         id: stableDocumentId(kind, phrase, usedIds),
         name: displayTitle,
         kind,
         paragraphIndex: i,
         aliases: [...new Set([rawNoun, phrase, displayTitle].filter((s) => s.length >= 2))].slice(0, 8),
-        ...(visualMatches.length || conditionMatch ? {
+        ...(hasObsContent ? {
           visualDetails: [...new Set([conditionMatch?.[0], ...visualMatches])].filter(Boolean).join(', ').slice(0, 380),
         } : {}),
         sections: [],
-        observations: [{
-          paragraphIndex: i,
-          ...(visualMatches.length ? { summary: visualMatches.join('; ').slice(0, 480), visualDetails: visualMatches.slice(0, 6).map((v) => v.slice(0, 150)) } : {}),
-          ...(conditionMatch ? { condition: conditionMatch[0].toLowerCase() } : {}),
-          evidence: text.slice(0, 1100),
-        }],
+        ...(hasObsContent ? {
+          observations: [{
+            paragraphIndex: i,
+            ...(visualMatches.length ? { summary: visualMatches.join('; ').slice(0, 480), visualDetails: visualMatches.slice(0, 6).map((v) => v.slice(0, 150)) } : {}),
+            ...(conditionMatch ? { condition: conditionMatch[0].toLowerCase() } : {}),
+            evidence: text.slice(0, 1100),
+          }],
+        } : {}),
       };
       captureDocumentQuotes(text, i, doc, getClaimed(i));
       detected.push({
@@ -799,11 +802,45 @@ const GENERIC_BARE_DOCUMENT_NOUNS = new Set([
   'word', 'words', 'text', 'sign', 'signs', 'label', 'labels',
   'form', 'forms', 'report', 'reports', 'script', 'scripts',
   'post', 'posts', 'mail', 'draft', 'drafts', 'copy', 'copies',
+  'phone', 'phones', 'smartphone', 'cellphone', 'handset', 'tablet', 'email',
+  'menu', 'ticket', 'receipt', 'folder', 'notebook', 'journal', 'diary',
+  'map', 'poster', 'flyer', 'flier', 'pamphlet', 'brochure', 'newspaper',
+  'article', 'notice', 'plaque', 'clipboard', 'whiteboard', 'terminal',
+  'datapad', 'envelope', 'postcard', 'ledger', 'dossier', 'roster',
+  'schedule', 'timetable', 'invoice', 'voucher', 'permit', 'passport',
+  'contract', 'warrant',
 ]);
+
+const GENERIC_MODIFIER_WORDS = new Set([
+  'small', 'large', 'big', 'little', 'old', 'new', 'thin', 'thick', 'single',
+  'black', 'white', 'red', 'blue', 'green', 'yellow', 'brown', 'gray', 'grey',
+  'dark', 'light', 'plain', 'simple', 'other', 'another', 'first', 'last',
+  'next', 'same', 'own', 'blank', 'empty', 'open', 'closed', 'wooden', 'metal',
+  'plastic', 'glass', 'digital', 'printed', 'handwritten', 'nearby', 'local',
+]);
+
+function hasMeaningfulObservation(doc: StoryDocument): boolean {
+  return Boolean(doc.observations?.some((o) => Boolean(o.summary || o.visualDetails?.length || o.material)));
+}
+
+function isDistinctiveDocumentTitle(name: string): boolean {
+  const bare = name.trim().replace(/^(?:the|a|an|this|that|my|his|her|their|some|another)\s+/i, '').trim();
+  const lower = bare.toLowerCase();
+  if (!lower || GENERIC_BARE_DOCUMENT_NOUNS.has(lower)) return false;
+  if (/[#'0-9]|'s\b/.test(bare)) return true;
+  const words = bare.split(/\s+/);
+  if (words.length >= 2 && words.every((w) => {
+    const wl = w.toLowerCase();
+    return GENERIC_MODIFIER_WORDS.has(wl) || GENERIC_BARE_DOCUMENT_NOUNS.has(wl);
+  })) {
+    return false;
+  }
+  return true;
+}
 
 /**
  * Filter StoryDocuments for strict readable/inspected quality, removing suppressed nouns
- * and bare generic regex false positives while enforcing schema array bounds.
+ * and bare/casual generic regex false positives while enforcing schema array bounds.
  */
 export function filterStrictStoryDocuments(
   docs: readonly StoryDocument[],
@@ -825,8 +862,7 @@ export function filterStrictStoryDocuments(
     if (result.length >= 12) break;
     const lowerName = doc.name.trim().toLowerCase();
     if (!lowerName) continue;
-    if (!doc.sections.length && !doc.observations?.some(o => o.summary || o.visualDetails?.length || o.material || o.condition)
-      && (suppressed.has(lowerName) || doc.aliases?.some((a) => suppressed.has(a.trim().toLowerCase())))) {
+    if (!doc.sections.length && (suppressed.has(lowerName) || doc.aliases?.some((a) => suppressed.has(a.trim().toLowerCase())))) {
       continue;
     }
 
@@ -843,12 +879,16 @@ export function filterStrictStoryDocuments(
 
     const bareName = lowerName.replace(/^(?:the|a|an|this|that|my|his|her|their)\s+/i, '').trim();
     const isKnown = known.has(lowerName) || known.has(bareName) || Boolean(doc.aliases?.some((a) => known.has(a.trim().toLowerCase())));
-    if (isKnown || normalized.sections.length > 0 || (normalized.observations?.length ?? 0) > 0) {
+    if (isKnown || normalized.sections.length > 0) {
       result.push(normalized);
       continue;
     }
 
     if (GENERIC_BARE_DOCUMENT_NOUNS.has(bareName)) {
+      continue;
+    }
+
+    if (!hasMeaningfulObservation(normalized) && !isDistinctiveDocumentTitle(doc.name)) {
       continue;
     }
 

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { DEFAULT_CONFIG } from "../../config.js";
 import { DEFAULT_SPEECH_SETTINGS, type SpeechSettings } from "../../speech-config.js";
+import { extractTurnLoreAsync } from "../../backend/runtime/planner.js";
 import { normalizeSpeechDirections, applySpeechDirections, anchorBounds } from "../../shared/speech-direction.js";
 import { formatSpeechDelivery } from "./delivery.js";
 import { SpeechController, type SpeechAudioElement, type SpeechCursor } from "./controller.js";
@@ -287,5 +289,73 @@ describe("Gemini TTS Tagging Deep Playtest Suite", () => {
     });
     customRig.dispose();
     controller.dispose();
+  });
+
+  test("14. Backend-to-frontend integration: extractTurnLoreAsync -> normalizeSpeechDirections -> SpeechController across Gemini 2.5, 3.1, 3.8 & syntax overrides", async () => {
+    const paragraphs = [
+      { index: 0, text: 'She rolled her eyes. "Oh, you\'re so funny."' },
+      { index: 1, text: "Stay quiet, they're right outside the door." },
+    ];
+    const mockSpindle = {
+      connections: {
+        get: async () => ({ id: "conn-llm", name: "Sidecar", provider: "openrouter", model: "google/gemini-2.5-flash", is_default: true }),
+        list: async () => [],
+      },
+      generate: {
+        raw: async () => ({
+          content: JSON.stringify({
+            speechDirections: [
+              // Deliberately wrong position: "after" on a tone modifier — must be corrected to BEFORE!
+              { paragraphIndex: 0, anchor: '"Oh, you\'re so funny."', event: "sarcastic", position: "after" },
+              { paragraphIndex: 1, anchor: "Stay quiet,", event: "whispers", position: "before" },
+              { paragraphIndex: 1, anchor: "outside the door.", event: "gasp", position: "after" },
+              { paragraphIndex: 1, anchor: "right outside", event: "nonexistent_fx", position: "after" },
+            ],
+          }),
+        }),
+      },
+    } as unknown as Parameters<typeof extractTurnLoreAsync>[0];
+
+    const lore = await extractTurnLoreAsync(mockSpindle, {
+      config: {
+        ...DEFAULT_CONFIG,
+        collectEntityReferences: false,
+        tooltips: { ...DEFAULT_CONFIG.tooltips, enabled: false },
+        speech: makeSettings(),
+      },
+      paragraphs,
+    });
+    expect(lore.speechDirections).toHaveLength(3);
+
+    const p0Cues = lore.speechDirections.filter((c) => c.paragraphIndex === 0);
+    const p1Cues = lore.speechDirections.filter((c) => c.paragraphIndex === 1);
+
+    for (const [model, expected0, expected1] of [
+      ["google/gemini-2.5-flash-preview-tts", 'She rolled her eyes. [sarcastic] "Oh, you\'re so funny."', "[whispers] Stay quiet, they're right outside the door. [gasp]"],
+      ["gemini-3.1-flash-tts", 'She rolled her eyes. [sarcastic] "Oh, you\'re so funny."', "[whispers] Stay quiet, they're right outside the door. [gasp]"],
+      ["gemini-3.8-flash-tts", 'She rolled her eyes. <snicker> "Oh, you\'re so funny."', "<whispers> Stay quiet, they're right outside the door. <gasp>"],
+    ] as const) {
+      const rig = fakeControllerRig(model);
+      rig.controller.setCursor({
+        chatId: "c1", messageId: "m-int", sourceFingerprint: "fp-int", paragraphIndex: 0,
+        text: paragraphs[0]!.text, paragraphSpeaker: "Mira", turnSpeaker: "Mira",
+        speechDirection: p0Cues[0], speechDirections: p0Cues,
+      });
+      await rig.controller.playCurrent();
+      rig.controller.setCursor({
+        chatId: "c1", messageId: "m-int", sourceFingerprint: "fp-int", paragraphIndex: 1,
+        text: paragraphs[1]!.text, paragraphSpeaker: "Mira", turnSpeaker: "Mira",
+        speechDirection: p1Cues[0], speechDirections: p1Cues,
+      });
+      await rig.controller.playCurrent();
+      expect(rig.requests.map((r) => r.text)).toEqual([expected0, expected1]);
+      rig.controller.dispose();
+    }
+
+    // Explicit syntax overrides still work on any Gemini model
+    expect(formatSpeechDelivery(paragraphs[0]!.text, paragraphs[0]!.text, makeSettings({ deliveryTagSyntax: "brackets" }), "gemini-3.8-flash-tts", p0Cues).text)
+      .toBe('She rolled her eyes. [sarcastic] "Oh, you\'re so funny."');
+    expect(formatSpeechDelivery(paragraphs[0]!.text, paragraphs[0]!.text, makeSettings({ deliveryTagSyntax: "angle" }), "gemini-3.1-flash-tts", p0Cues).text)
+      .toBe('She rolled her eyes. <snicker> "Oh, you\'re so funny."');
   });
 });

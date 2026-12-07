@@ -922,7 +922,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   height: var(--vn-reader-tool-size, 30px) !important;
   width: var(--vn-reader-tool-size, 30px) !important;
   min-width: var(--vn-reader-tool-size, 30px) !important;
-  max-width: var(--vn-reader-tool-size, 32px) !important;
+  max-width: var(--vn-reader-tool-size, 44px) !important;
   display: grid !important;
   place-items: center !important;
   border-radius: var(--vn-control-radius, 50%) !important;
@@ -962,6 +962,13 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   inset: var(--vn-reader-tool-hit-padding, -7px -5px);
 }
 
+@media (pointer: coarse) {
+  .reader-action-row {
+    --vn-reader-tool-size: 44px;
+    --vn-reader-tool-hit-padding: 0px;
+  }
+}
+
 .reader-action-row > .action:not(.nav-step-btn):hover {
   background: color-mix(in srgb, var(--aperture-accent, #c4b5fd) 14%, transparent) !important;
   border-color: color-mix(in srgb, var(--aperture-accent, #c4b5fd) 32%, transparent) !important;
@@ -981,6 +988,13 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 .reader-action-row > .action:not(.nav-step-btn) [data-vn-control-icon] svg {
   width: 15px !important;
   height: 15px !important;
+}
+
+@media (pointer: coarse) {
+  .reader-action-row > .action:not(.nav-step-btn) [data-vn-control-icon] svg {
+    width: 18px !important;
+    height: 18px !important;
+  }
 }
 
 /* Right permanent inline Message pill */

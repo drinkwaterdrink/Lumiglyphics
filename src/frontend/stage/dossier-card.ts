@@ -981,9 +981,12 @@ export class DossierCard {
 
     const localActions = document.createElement('div');
     const pin = document.createElement('button');
+    const editNoteBtn = document.createElement('button');
     const suppress = document.createElement('button');
+    const confirmDelete = document.createElement('button');
+    const cancelDelete = document.createElement('button');
     localActions.dataset.referenceActions = '';
-    pin.type = suppress.type = 'button';
+    pin.type = editNoteBtn.type = suppress.type = confirmDelete.type = cancelDelete.type = 'button';
     pin.textContent = currentPinned ? 'Unpin' : 'Pin reference';
     pin.setAttribute('aria-pressed', String(currentPinned));
     pin.onclick = () => {
@@ -996,11 +999,31 @@ export class DossierCard {
         status.hidden = false;
       }
     };
-    suppress.textContent = 'Hide from World Lens';
+    editNoteBtn.dataset.referenceEditNote = '';
+    editNoteBtn.textContent = '✏️ Edit note';
+    suppress.dataset.referenceDelete = '';
+    suppress.textContent = '🗑 Delete from World Lens';
+    confirmDelete.dataset.referenceDeleteConfirm = '';
+    confirmDelete.textContent = 'Confirm delete';
+    confirmDelete.hidden = true;
+    confirmDelete.style.cssText = 'background:rgba(220,38,38,0.22);border-color:rgba(248,113,113,0.65);color:#fecaca;';
+    cancelDelete.dataset.referenceDeleteCancel = '';
+    cancelDelete.textContent = 'Cancel';
+    cancelDelete.hidden = true;
     suppress.onclick = () => {
+      suppress.hidden = true;
+      confirmDelete.hidden = false;
+      cancelDelete.hidden = false;
+    };
+    cancelDelete.onclick = () => {
+      confirmDelete.hidden = true;
+      cancelDelete.hidden = true;
+      suppress.hidden = false;
+    };
+    confirmDelete.onclick = () => {
       commit({ suppressed: true }, true);
     };
-    localActions.append(pin, suppress);
+    localActions.append(pin, editNoteBtn, suppress, confirmDelete, cancelDelete);
     panel.append(localActions);
 
     const noteDraftKey = `${chatId}:${dossier.entity.kind}:${dossier.entity.id}`;
@@ -1012,6 +1035,10 @@ export class DossierCard {
     const noteLabel = document.createElement('label');
     noteLabel.textContent = 'Your note (does not change the story)';
     const input = document.createElement('textarea');
+    editNoteBtn.onclick = () => {
+      notes.open = true;
+      input.focus?.({ preventScroll: true });
+    };
     input.maxLength = 600;
     const pendingDraft = this.unsavedNoteDrafts.get(noteDraftKey);
     input.value = pendingDraft ?? savedNote;
@@ -2150,13 +2177,48 @@ export class DossierCard {
           open(activeEntry.entity.id, trigger);
         };
 
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'world-lens-cta';
+        editBtn.dataset.worldLensEdit = '';
+        editBtn.textContent = '✏️ Edit';
+        editBtn.title = 'Edit details and notes in World Lens';
+        editBtn.onclick = () => {
+          open(activeEntry.entity.id, trigger);
+        };
+
         const hideBtn = document.createElement('button');
         hideBtn.type = 'button';
         hideBtn.dataset.worldLensHide = '';
-        hideBtn.style.cssText = 'display:inline-block;margin-top:6px!important;margin-left:6px!important;min-height:44px!important;min-width:44px!important;padding:6px 12px!important;font-size:11px!important;font-weight:600!important;border-radius:8px!important;background:rgba(255,255,255,0.08)!important;color:var(--vn-muted-text,#d1dfd5)!important;border:1px solid rgba(255,255,255,0.18)!important;cursor:pointer;';
-        hideBtn.textContent = '✕ Hide from Lens';
-        hideBtn.title = 'Hide this reference from World Lens';
+        hideBtn.style.cssText = 'display:inline-block;margin-top:0;margin-left:0;min-height:44px!important;min-width:44px!important;padding:6px 12px!important;font-size:11px!important;font-weight:600!important;border-radius:8px!important;background:rgba(255,255,255,0.08)!important;color:var(--vn-muted-text,#d1dfd5)!important;border:1px solid rgba(255,255,255,0.18)!important;cursor:pointer;';
+        hideBtn.textContent = '🗑 Delete';
+        hideBtn.title = 'Delete this reference from World Lens';
+
+        const confirmDelBtn = document.createElement('button');
+        confirmDelBtn.type = 'button';
+        confirmDelBtn.dataset.worldLensDeleteConfirm = '';
+        confirmDelBtn.hidden = true;
+        confirmDelBtn.style.cssText = 'display:inline-block;min-height:44px!important;min-width:44px!important;padding:6px 12px!important;font-size:11px!important;font-weight:700!important;border-radius:8px!important;background:rgba(220,38,38,0.24)!important;color:#fecaca!important;border:1px solid rgba(248,113,113,0.65)!important;cursor:pointer;';
+        confirmDelBtn.textContent = 'Confirm delete';
+
+        const cancelDelBtn = document.createElement('button');
+        cancelDelBtn.type = 'button';
+        cancelDelBtn.dataset.worldLensDeleteCancel = '';
+        cancelDelBtn.hidden = true;
+        cancelDelBtn.style.cssText = 'display:inline-block;min-height:44px!important;min-width:44px!important;padding:6px 10px!important;font-size:11px!important;font-weight:600!important;border-radius:8px!important;background:rgba(255,255,255,0.08)!important;color:var(--vn-muted-text,#d1dfd5)!important;border:1px solid rgba(255,255,255,0.18)!important;cursor:pointer;';
+        cancelDelBtn.textContent = 'Cancel';
+
         hideBtn.onclick = () => {
+          hideBtn.hidden = true;
+          confirmDelBtn.hidden = false;
+          cancelDelBtn.hidden = false;
+        };
+        cancelDelBtn.onclick = () => {
+          confirmDelBtn.hidden = true;
+          cancelDelBtn.hidden = true;
+          hideBtn.hidden = false;
+        };
+        confirmDelBtn.onclick = () => {
           if (this.update(activeEntry.entity, { suppressed: true })) {
             const idx = entries.findIndex(e => e.entity.id === activeEntry.entity.id);
             if (idx >= 0) entries.splice(idx, 1);
@@ -2166,7 +2228,7 @@ export class DossierCard {
         };
         const actionsRow = document.createElement('div');
         actionsRow.className = 'world-lens-preview-actions';
-        actionsRow.append(ctaBtn);
+        actionsRow.append(ctaBtn, editBtn);
         if (activeEntry.entity.kind === 'place' && !vis?.isActiveLocation && this.sceneHubContext?.actionsEnabled && this.sceneHubContext.onDraftAction) {
           const goBtn = document.createElement('button');
           goBtn.type = 'button';
@@ -2179,9 +2241,7 @@ export class DossierCard {
           };
           actionsRow.append(goBtn);
         }
-        hideBtn.style.marginLeft = '0';
-        hideBtn.style.marginTop = '0';
-        actionsRow.append(hideBtn);
+        actionsRow.append(hideBtn, confirmDelBtn, cancelDelBtn);
         lensCard.append(lensTitle, lensDesc, actionsRow);
       } else {
         lensCard.innerHTML = isDocumentMode

@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {isIdiomaticDocumentMention,normalizeStoryDocuments,senseDocumentsDeterministically,validateStoryDocuments,visibleStoryDocuments} from './story-documents.js';
+import {filterStrictStoryDocuments,isIdiomaticDocumentMention,normalizeStoryDocuments,senseDocumentsDeterministically,validateStoryDocuments,visibleStoryDocuments} from './story-documents.js';
 const paragraphs=[{text:'The sealed letter lies on the desk.'},{text:'The sealed letter reads: Meet me at dawn.'},{text:'The sealed letter continues: Bring the blue key.'}];
 const proposal={name:'sealed letter',kind:'letter',paragraphIndex:0,sections:[{paragraphIndex:1,text:'Meet me at dawn.',evidence:paragraphs[1]!.text},{paragraphIndex:2,text:'Bring the blue key.',evidence:paragraphs[2]!.text}]};
 test('literal document passages preserve exact text and reveal incrementally',()=>{
@@ -111,4 +111,16 @@ test('Wave 1: normalizeStoryDocuments handles continuation quotes, curly quotes,
   }], ps);
   expect(docs).toHaveLength(1);
   expect(docs[0]!.sections[0]!.text).toBe('Do not open Room 47 until the boiler settles.');
+});
+
+test('Strict document filter drops casual background props while keeping quoted and distinctive documents', () => {
+  const casualParagraphs = [
+    { text: 'He checked his phone, glanced at the old sign on the wall, and set a small book beside the note.' },
+    { text: 'On the desk sat a letter. The letter reads: "Meet me at the boathouse at midnight."' },
+  ];
+  const sensed = senseDocumentsDeterministically(casualParagraphs);
+  const filtered = filterStrictStoryDocuments(sensed);
+  const names = filtered.map((d) => d.name.toLowerCase());
+  expect(names.some((n) => n.includes('phone') || n.includes('sign') || n.includes('book') || n.includes('note'))).toBe(false);
+  expect(names.some((n) => n.includes('letter'))).toBe(true);
 });
