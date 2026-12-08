@@ -113,6 +113,9 @@ export class ReaderWorkspace {
           <button type="button" data-aperture-route="settings" class="aperture-link"><span class="number">06</span><span>Settings</span>${APERTURE_ICONS.settings}</button>
           <button type="button" data-action="cast-toggle" class="aperture-link" style="min-height:44px"><span class="number">07</span><span>Toggle cast portraits</span>${APERTURE_ICONS.cast}</button>
           <button type="button" data-action="quick-tuner" class="aperture-link" style="min-height:44px"><span class="number">08</span><span>Scene &amp; Look</span>${APERTURE_ICONS.settings}</button>
+          <button type="button" data-action="quick-director" class="aperture-link" style="min-height:44px"><span class="number">09</span><span>Quick Director</span>${APERTURE_ICONS.image}</button>
+          <button type="button" data-action="bookmark-toggle" class="aperture-link" style="min-height:44px"><span class="number">10</span><span>Bookmark passage</span>${APERTURE_ICONS.book}</button>
+          <button type="button" data-action="skip-toggle" class="aperture-link" style="min-height:44px"><span class="number">11</span><span>Fast-forward / Skip</span>${APERTURE_ICONS.history}</button>
           <button type="button" data-aperture-route="chat" class="aperture-link"><span class="number">→</span><span>Back to Lumiverse chat</span>${APERTURE_ICONS.chat}</button>
         </div>
         <div class="aperture-foot"><span data-aperture-chapter>CURRENT SCENE</span><span>EVERY DETAIL HAS A PLACE</span></div>
@@ -237,6 +240,24 @@ export class ReaderWorkspace {
       if (tunerBtn) {
         this.toggleAperture(false);
         this.shell.dispatchEvent(new CustomEvent('lumiglyphics:quick-tuner', { bubbles: true, detail: { opener: openMenuBtn } }));
+        return;
+      }
+      const directorBtn = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('[data-action="quick-director"]') : null;
+      if (directorBtn) {
+        this.toggleAperture(false);
+        this.shell.dispatchEvent(new CustomEvent('lumiglyphics:quick-director', { bubbles: true, detail: { opener: openMenuBtn } }));
+        return;
+      }
+      const bookmarkBtn = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('[data-action="bookmark-toggle"]') : null;
+      if (bookmarkBtn) {
+        this.toggleAperture(false);
+        this.shell.dispatchEvent(new CustomEvent('lumiglyphics:bookmark-toggle', { bubbles: true }));
+        return;
+      }
+      const skipBtn = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('[data-action="skip-toggle"]') : null;
+      if (skipBtn) {
+        this.toggleAperture(false);
+        this.shell.dispatchEvent(new CustomEvent('lumiglyphics:skip-toggle', { bubbles: true }));
         return;
       }
       const link = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('[data-aperture-route]') : null;

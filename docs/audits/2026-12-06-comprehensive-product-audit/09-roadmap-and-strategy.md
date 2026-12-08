@@ -51,22 +51,24 @@
   - Playwright suites: `test:speech` **PASS**, `test:speech:stage` **PASS**, `test:text-effects` **PASS**, `test:music-policies` **PASS**, `test:image-workflow` **PASS**, `test:image-review` **PASS**, `test:artwork-corrections` **PASS**, `test:mobile-reader` **PASS**, `test:reader-first` **PASS**.
 - **Acceptance Criteria:** Golden prompt evals pass across all 17 V2 dialects; 0 Blob/Audio leaks in 20-turn speech/chat-switch stress test.
 
-### Phase 4: UI/UX, Mobile-First & Experiential Polish *(PARTIAL — Phase 4A, 4B & 4C Completed `2026-12-07`)*
+### Phase 4: UI/UX, Mobile-First & Experiential Polish *(PARTIAL — Phase 4A, 4B, 4C & 4D Completed `2026-12-07`)*
 - **Completed (`2026-12-07`):**
   - **DONE (`DialogueSheet` Touch & ARIA `%`):** Added `touchcancel` drag cleanup and replaced raw pixel `aria-valuenow` with `0–100%` `aria-valuenow`/`aria-valuetext` (`src/frontend/stage/dialogue-sheet.ts`).
   - **DONE (Unified Opacity & Adaptive Contrast Halo):** Unified `QuickTunerDrawer` Glass Opacity & Toolbar Opacity bounds to `[0, 1]` (`src/frontend/stage/quick-tuner.ts`), added `data-vn-low-opacity-sheet` / `data-vn-low-opacity-toolbar` below `0.6` (`src/frontend/stage/vn-stage.ts`), added dark `text-shadow` contrast halos and light-theme `rgba(255,255,255,0.92)` halo overrides for all 4 light presets (`paper-novel`, `literature-club`, `sumi-scroll`, `botanical-herbarium`) in `src/frontend/theme/aperture/route-bar-reader.ts`.
   - **DONE (Light-Host `"lumiverse"` Adaptation):** Replaced hardcoded dark `ghostBg` with `color-mix(in srgb, var(--lumiverse-bg-elevated, #0e1e18) 72%, transparent)` (`src/frontend/theme/palette-tokens.ts`) and updated `lumiverse` dialogue card `background` to `color-mix` with `--lumiverse-card-bg` and `--caption-opacity` (`src/frontend/theme/aperture/sheets-stage-palettes.ts`).
   - **DONE (Mobile Hit-Targets, Folio Overflow & Landscape Compaction):** Narrowed `[data-vn-inline-send]::after` left inset to `-9px -9px -9px -4px`, added `@media (max-height: 460px) and (orientation: landscape)` compaction (`max-height: 38dvh !important;` on `[data-vn-dialogue]`, compact header & action bar) in `src/frontend/theme/aperture/route-bar-reader.ts`, and updated `.observations-grid` / `.observation-cell` in `src/frontend/theme/aperture/lens-folio.ts` to `repeat(2, minmax(0, 1fr))` with `min-width: 0`.
   - **DONE (Settings JSON Export/Import):** Added validated `serializeSettingsExport` / `parseSettingsImport` (`256 KB` cap, `schemaVersion: 1`, `normalizeConfig` clamping, API keys excluded) in `src/frontend/settings/transfer.ts` and wired Export/Import controls in `src/frontend/settings/advanced-routes.ts` & `src/frontend/settings/panel.ts`.
+  - **DONE (Shared `adoptedStyleSheets` & 1-Tap Touch Director / Bookmark / Skip):** Added shared `CSSStyleSheet` caching (`adoptedStyleSheets` in `base -> preset -> user` order for outer & theme Shadow DOMs with `<style>` fallback) and extracted `VnStage.toggleBookmark()` + `lumiglyphics:bookmark-toggle`/`lumiglyphics:skip-toggle` listeners in `src/frontend/stage/vn-stage.ts`, and added `44px` touch buttons for `Quick Director`, `Bookmark passage`, and `Fast-forward / Skip` in `src/frontend/stage/reader-workspace.ts` APERTURE nav (notes: `@layer` remains paired with stripping Aperture `!important` rules since CSS Cascade Level 5 reverses `!important` layer precedence).
 - **Verification Evidence (`2026-12-07`):**
   - `src/frontend/settings/transfer.test.ts`: **3/3 pass**
   - `src/frontend/stage/phase4a-ui-a11y-regressions.test.ts`: **4/4 pass**
-  - `bun run verify` (`status:check` + `bun run test` [**2,511/2,511 pass**, 251 files, 14,635 assertions] + `typecheck` + `build` + `verify:bundle`): **PASS** (exit `0`)
+  - `src/frontend/stage/phase4d-layers-touch.test.ts`: **3/3 pass**
+  - `bun run verify` (`status:check` + `bun run test` [**2,531/2,531 pass**, 256 files, 392,982 assertions] + `typecheck` + `build` + `verify:bundle`): **PASS** (exit `0`)
   - `bun run test:validation-sandbox`: **126/126 pass** (3 files, 459 assertions)
   - Playwright suites: `test:dossiers` **PASS**, `test:settings` **PASS**, `test:settings-workspace` **PASS**, `test:mobile-reader` **PASS**, `test:reply-layout` **PASS**, `test:speech:stage` **PASS**, `test:reader-first` **PASS**.
 - **Remaining Scope:** Elevate remaining visual craft, CSS layering, and Settings UX:
-  - Replace 1,399 `!important` rules with `@layer base, aperture, preset;` (wrapping `LEGACY_BASE_CSS` + `RPG_HUD_CSS` in `@layer base`, keeping user `customCss` unlayered) + shared `adoptedStyleSheets`; defer hidden workspace mount until reader activation (`< 1,200` initial DOM nodes, `< 450 ms` load).
-  - Fix remaining mobile topbar/bottom-bar overlaps, `world-lens`/`art-studio` horizontal overflow, touch Skip & Bookmarks, remaining WCAG 2.2 AA gaps (Shadow DOM focus traps, `aria-hidden-focus`), Auto-Save vs Apply unification, first-run onboarding, and Quick Director 1-tap access.
+  - Replace 1,399 `!important` rules with `@layer base, aperture, preset;` (only after stripping `!important` from Aperture rules); defer hidden workspace mount until reader activation (`< 1,200` initial DOM nodes, `< 450 ms` load).
+  - Fix remaining mobile topbar/bottom-bar overlaps, `world-lens`/`art-studio` horizontal overflow, remaining WCAG 2.2 AA gaps (Shadow DOM focus traps, `aria-hidden-focus`), Auto-Save vs Apply unification, and first-run onboarding.
 - **Acceptance Criteria:** Impeccable Audit Health Score improves from `11/20` → `≥18/20` across all 5 dimensions on `360×800`, `390×844`, `844×390`, and `1440×900`.
 
 ### Phase 5: Cross-System Integration & Intelligence *(PARTIAL — Phase 5A, 5B & 5C Completed `2026-12-07`)*

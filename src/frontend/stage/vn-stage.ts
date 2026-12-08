@@ -178,6 +178,21 @@ const SCENE_LIGHTS: Record<string, { glow: string; tint: string }> = {
   neon_violet: { glow: "rgba(217, 70, 239, 0.45)", tint: "rgba(168, 85, 247, 0.14)" },
 };
 
+const sharedStyleSheets = new Map<string, CSSStyleSheet>();
+function sharedStyleSheet(key: string, css: string): CSSStyleSheet | null {
+  const existing = sharedStyleSheets.get(key);
+  if (existing) return existing;
+  if (typeof CSSStyleSheet !== "function" || typeof CSSStyleSheet.prototype.replaceSync !== "function") return null;
+  try {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    sharedStyleSheets.set(key, sheet);
+    return sheet;
+  } catch {
+    return null;
+  }
+}
+
 export class VnStage {
   readonly panelMount: HTMLElement;
   historyOpener?: (opener: HTMLElement) => void;
@@ -193,6 +208,9 @@ export class VnStage {
   private readonly outerRoot: ShadowRoot;
   private readonly themeRoot: ShadowRoot;
   private readonly userStyle: HTMLStyleElement;
+  private readonly baseSheet: CSSStyleSheet | null;
+  private presetSheet: CSSStyleSheet | null = null;
+  private readonly userSheet: CSSStyleSheet | null;
   private readonly root: HTMLElement;
   private readonly preparationPreview:PreparationPreview;
   private readonly scene: HTMLElement;
@@ -363,7 +381,13 @@ export class VnStage {
     this.outerRoot = this.shadow;
 
     const outerStyle = document.createElement("style");
-    outerStyle.textContent = VN_OUTER_CSS;
+    const outerSheet = "adoptedStyleSheets" in this.outerRoot ? sharedStyleSheet("outer", VN_OUTER_CSS) : null;
+    if (outerSheet) {
+      this.outerRoot.adoptedStyleSheets = [outerSheet];
+      outerStyle.textContent = "";
+    } else {
+      outerStyle.textContent = VN_OUTER_CSS;
+    }
     const shell = document.createElement("div");
     this.panelMount = shell;
     shell.setAttribute("data-vn-shell", "");
@@ -372,16 +396,24 @@ export class VnStage {
     themeHost.setAttribute("data-vn-theme-host", "");
     this.themeRoot = themeHost.attachShadow({ mode: "open" });
 
+    const baseCss = VN_BASE_CSS + "\n" + RPG_HUD_CSS;
     const baseStyle = document.createElement("style");
     baseStyle.setAttribute(THEME_STYLE_LAYER_ATTRIBUTE.base, "");
-    baseStyle.textContent = VN_BASE_CSS + "\n" + RPG_HUD_CSS;
+    this.baseSheet = "adoptedStyleSheets" in this.themeRoot ? sharedStyleSheet("base", baseCss) : null;
+    if (this.baseSheet) {
+      baseStyle.textContent = "";
+      this.userSheet = new CSSStyleSheet();
+    } else {
+      baseStyle.textContent = baseCss;
+      this.userSheet = null;
+    }
 
     this.presetStyle = document.createElement("style");
     this.presetStyle.setAttribute(THEME_STYLE_LAYER_ATTRIBUTE.preset, "");
 
     this.userStyle = document.createElement("style");
     this.userStyle.setAttribute(THEME_STYLE_LAYER_ATTRIBUTE.user, "");
-    applyVnUserCss(this.userStyle, options.userCss);
+    this.syncUserCss(options.userCss);
 
     /**
      * The theme shadow root layers its styles in the reference order from
@@ -415,6 +447,8 @@ export class VnStage {
     this.root = queryRequired(this.themeRoot, "[data-vn-root]");
     this.root.dataset.vnReaderFirst = "true";
     this.workspace = new ReaderWorkspace(shell, themeHost, () => { this.toggleSkip(false); this.toggleAutoPlay(false); }, () => this.focus(), () => this.callbacks.onExit?.());
+    shell.addEventListener("lumiglyphics:bookmark-toggle", () => { this.toggleBookmark(); });
+    shell.addEventListener("lumiglyphics:skip-toggle", () => { this.toggleSkip(); });
     this.preparationPreview=new PreparationPreview(this.root);
     this.applyThemePreset(options.themePreset ?? "lumiverse");
     this.scene = queryRequired(this.themeRoot, "[data-vn-scene]");
@@ -1048,8 +1082,25 @@ export class VnStage {
     this.root.focus({ preventScroll: true });
   }
 
-  setUserCss(css: string): void {
+  private syncAdoptedSheets(): void {
+    if (!this.baseSheet || !("adoptedStyleSheets" in this.themeRoot)) return;
+    const sheets: CSSStyleSheet[] = [this.baseSheet];
+    if (this.presetSheet) sheets.push(this.presetSheet);
+    if (this.userSheet) sheets.push(this.userSheet);
+    this.themeRoot.adoptedStyleSheets = sheets;
+  }
+
+  private syncUserCss(css?: string): void {
     applyVnUserCss(this.userStyle, css);
+    if (this.userSheet) {
+      this.userSheet.replaceSync(this.userStyle.textContent ?? "");
+      this.userStyle.textContent = "";
+      this.syncAdoptedSheets();
+    }
+  }
+
+  setUserCss(css: string): void {
+    this.syncUserCss(css);
   }
 
   private resetDisplayEvaluation():void{
@@ -1150,6 +1201,21 @@ export class VnStage {
 
   getBookmarkedParagraphs(): ReadonlySet<number> {
     return this.bookmarkedIndices;
+  }
+
+  toggleBookmark(): boolean {
+    const idx = this.state.currentParagraphIndex;
+    const cur = this.narrative.dataset.bookmarked === "true";
+    const next = !cur;
+    this.narrative.dataset.bookmarked = String(next);
+    if (next) this.bookmarkedIndices.add(idx);
+    else this.bookmarkedIndices.delete(idx);
+    try {
+      const key = `lumiglyphics.bookmark.${this.currentRenderedParagraphId || "default"}.${idx}`;
+      if (next) globalThis.localStorage?.setItem(key, "1");
+      else globalThis.localStorage?.removeItem(key);
+    } catch {}
+    return next;
   }
 
   triggerChapterCard(title: string, subtitle = "", eyebrow = "SCENE"): void {
@@ -1448,7 +1514,14 @@ export class VnStage {
   }
 
   private applyThemePreset(preset: VisualNovelThemePreset): void {
-    this.presetStyle.textContent = (THEME_PRESET_CSS[preset] ?? "") + "\n" + APERTURE_STAGE_PRESET_PALETTES;
+    const presetCss = (THEME_PRESET_CSS[preset] ?? "") + "\n" + APERTURE_STAGE_PRESET_PALETTES;
+    if (this.baseSheet) {
+      this.presetSheet = sharedStyleSheet(`preset:${preset}`, presetCss);
+      this.presetStyle.textContent = "";
+      this.syncAdoptedSheets();
+    } else {
+      this.presetStyle.textContent = presetCss;
+    }
     this.root.dataset.vnPreset = preset;
     // Mirror the preset on the outer shell and every mounted tool/panel host so
     // menus, settings, studio, library, dossiers, and dock stay visually cohesive.
@@ -2819,17 +2892,7 @@ export class VnStage {
       if (event.key === "w" || event.key === "W") { if (this.dossiers.openTrayFromStage()) event.preventDefault(); return; }
       if (event.key === "b" || event.key === "B") {
         event.preventDefault();
-        const idx = this.state.currentParagraphIndex;
-        const cur = this.narrative.dataset.bookmarked === "true";
-        const next = !cur;
-        this.narrative.dataset.bookmarked = String(next);
-        if (next) this.bookmarkedIndices.add(idx);
-        else this.bookmarkedIndices.delete(idx);
-        try {
-          const key = `lumiglyphics.bookmark.${this.currentRenderedParagraphId || "default"}.${idx}`;
-          if (next) globalThis.localStorage?.setItem(key, "1");
-          else globalThis.localStorage?.removeItem(key);
-        } catch {}
+        this.toggleBookmark();
         return;
       }
       if (this.state.mode === "cyoa" && (event.key === "1" || event.key === "2" || event.key === "3" || event.key === "4")) {
