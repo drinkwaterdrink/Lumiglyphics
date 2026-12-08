@@ -69,17 +69,33 @@
   - Fix remaining mobile topbar/bottom-bar overlaps, `world-lens`/`art-studio` horizontal overflow, touch Skip & Bookmarks, remaining WCAG 2.2 AA gaps (Shadow DOM focus traps, `aria-hidden-focus`), Auto-Save vs Apply unification, first-run onboarding, and Quick Director 1-tap access.
 - **Acceptance Criteria:** Impeccable Audit Health Score improves from `11/20` → `≥18/20` across all 5 dimensions on `360×800`, `390×844`, `844×390`, and `1440×900`.
 
-### Phase 5: Cross-System Integration & Intelligence
-- **Scope:** Connect siloed systems (0 extra LLM calls):
+### Phase 5: Cross-System Integration & Intelligence *(PARTIAL — Phase 5A & 5B Completed `2026-12-07`)*
+- **Completed (`2026-12-07`):**
+  - **DONE (Cross-Modal Dramatic Beat Synchronizer):** Added `summarizeDramaticBeatsForSidecar(stored.plan)` (`ambient`, `environment.weather`, `poseExpressionId`, `effectCues`, `audioCues` capped at 12 entries) in `src/backend/runtime/planner.ts` & `src/backend/runtime/controller.ts`, forwarding scene dramatic beats into `extractTurnLoreAsync` when `speechDirections` or `textEffectAnnotations` are active (0 extra LLM calls).
+  - **DONE (Dynamic Single-Category Sidecar Role Scoping):** Updated `buildSidecarSystemPrompt` in `src/backend/runtime/planner.ts` so `unified` mode automatically selects `MASTER_SIDECAR_PERFORMANCE_PROMPT`, `MASTER_SIDECAR_LORE_PROMPT`, or `MASTER_SIDECAR_MIND_PROMPT` when only a single channel category is active (updating `src/backend/runtime/controller.test.ts` Sidecar mock matching).
+  - **DONE (`RECENT CHAT` Deduplication & Character Budgeting):** Exported and updated `recentContext()` in `src/backend/runtime/planner.ts` to deduplicate the target reply (`excludeText`), truncate oversized messages (`1,200` chars), and cap total `RECENT CHAT` context (`6,000` chars) preserving newest messages.
+  - **DONE (`WorldClocks` -> Dramatic Brief & `customLexicon` -> Sidecar):** Wired active non-paused incomplete `worldClocks` (sorted by urgency/deadline) into `buildOutboundDramaticBrief` (`src/backend/runtime/planner.ts`) and wired branch-scoped `customLexiconTerms` into `extractTurnLoreAsync` (`storyReferences` watch-terms) via `scheduleSplitHorizonLore` (`src/backend/runtime/controller.ts`).
+- **Verification Evidence (`2026-12-07`):**
+  - `src/backend/runtime/phase5a-synergy.test.ts`: **5/5 pass**
+  - `bun run verify` (`status:check` + `bun run test` [**2,516/2,516 pass**, 252 files, 14,652 assertions] + `typecheck` + `build` + `verify:bundle`): **PASS** (exit `0`)
+  - `bun run test:validation-sandbox`: **126/126 pass** (3 files, 459 assertions)
+- **Remaining Scope:** Connect remaining siloed systems (0 extra LLM calls):
   - Ship **Opt-In Narrative Director** (`spindle.registerInterceptor`) for RPG/Clocks/public beliefs (requires explicit user approval for new `"interceptor"` permission in `spindle.json`); remove prose directives from post-hoc `planner.ts`.
-  - Ship **Cross-Modal Dramatic Beat Synchronizer** (Planner `poseExpressionId`/`effectCues`/`bgm` → Sidecar `speechDirections`/`textEffectAnnotations` → `AmbientSynth`).
-  - Wire `LumiBooks`/`LumiScript` (`companionProposals`) into `projectTurnPresentation` & `loadVisualContext`, `customLexicon` into extraction, and `WorldClocks` into CYOA choices.
+  - Wire `LumiBooks`/`LumiScript` (`companionProposals`) into `projectTurnPresentation` & `loadVisualContext`.
 - **Acceptance Criteria:** Zero duplicate RPG/Dramatic Brief blocks in `planner.ts`; LumiBooks/Clocks measurably surface in reader & choices.
 
-### Phase 6: New Features & Advanced Mechanics
-- **Scope:** Deliver high-impact storytelling differentiators:
+### Phase 6: New Features & Advanced Mechanics *(PARTIAL — Phase 6A Completed `2026-12-07`)*
+- **Completed (`2026-12-07`):**
+  - **DONE (`CastStage` Tap-to-Open Folio & Reduced-Motion-Safe `rAF` Parallax):** Updated `src/frontend/stage/cast-stage.ts` & `src/frontend/stage/vn-stage.ts` (`folioOpenCallback`) so portrait nameplates (`figcaption[data-vn-cast-inspect="true"]`, `role="button"`, `tabIndex=0`) open Character Folio via tap/click or `Enter`/`Space` without advancing reading, added `rAF`-throttled mouse-only parallax (`--vn-cast-px`/`--vn-cast-py`, `±6px` X / `±3px` Y, auto-disabled on `prefers-reduced-motion: reduce`, `[data-vn-effect-intensity="off"]`, and coarse pointers), and collapsed `CastStage` in cramped phone landscape (`height <= 460 && width > height`) to keep dialogue clear.
+- **Verification Evidence (`2026-12-07`):**
+  - `src/frontend/stage/phase6a-cast-stage.test.ts`: **2/2 pass**
+  - `bun run verify` (`status:check` + `bun run test` [**2,518/2,518 pass**, 253 files, 14,664 assertions] + `typecheck` + `build` + `verify:bundle`): **PASS** (exit `0`)
+  - `bun run test:validation-sandbox`: **126/126 pass** (3 files, 459 assertions)
+  - `bun run test:cast`: **PASS** (`cast browser checks passed`, including `844×390` cramped landscape)
+  - `bun run test:cast-transitions`: **PASS** (`390/1200`)
+- **Remaining Scope:** Deliver high-impact storytelling differentiators:
   - **Configurable Delta Reuse in `SceneImageCache`** (`scene-image-cache.ts` + `sceneImageIdentityFor`, 30–50% fewer redundant image calls).
-  - **Extended `CastStage` & Cast Allocation** (`cast-stage.ts` + `cast-allocation.ts` — tap-to-open Folio, `rAF` parallax, relaxed partial-match rendering).
+  - **Relaxed partial-match cast rendering** (`cast-allocation.ts`).
   - **Diegetic Story Artifacts & Context-Grounded World Interactions** + **Zero-Cost Deterministic Fast Mode** + **Context-Aware Dynamic Steering Chips**.
 - **Acceptance Criteria:** Playwright + deterministic unit evals verify reuse accuracy, parallax `rAF` budget, and reduced-motion compliance.
 

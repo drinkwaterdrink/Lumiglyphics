@@ -625,7 +625,7 @@ test("scene-aware speech uses a single background pass with lore disabled", asyn
   });
   let scans = 0;
   f.spindle.generate.raw = (async (request: any) => {
-    if (!request.messages[0]?.content?.includes("Master Narrative Sidecar Curator")) return { content: JSON.stringify(generationPayload([])) };
+    if (!(request.messages[0]?.content ?? "").includes("Sidecar")) return { content: JSON.stringify(generationPayload([])) };
     scans++;
     expect(request.messages[0].content).toContain("speechDirections");
     expect(request.messages[0].content).not.toContain("storyReferences:");

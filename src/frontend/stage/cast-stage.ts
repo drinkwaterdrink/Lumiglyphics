@@ -7,12 +7,16 @@ const CSS=`
 [data-vn-cast]{position:absolute;z-index:28;inset:var(--vn-cast-top,5rem) 1rem auto;pointer-events:none;display:grid;gap:.6rem;justify-items:center}
 [data-vn-cast][hidden]{display:none}
 [data-vn-cast][data-collapsed=true]{position:absolute;inset:var(--vn-cast-top,5rem) calc(16px + env(safe-area-inset-right, 0px)) auto auto;z-index:36;pointer-events:auto;display:block}
-[data-vn-cast-portraits]{position:relative;display:flex;gap:.75rem;justify-content:center;max-width:100%;width:min(100%,700px)}
+[data-vn-cast-portraits]{position:relative;display:flex;gap:.75rem;justify-content:center;max-width:100%;width:min(100%,700px);transform:translate3d(var(--vn-cast-px,0px),var(--vn-cast-py,0px),0);will-change:transform}
 [data-vn-cast-card]{position:relative;margin:0;flex:1 1 0;min-width:0;max-width:320px;overflow:visible;border:none;background:transparent;box-shadow:none;transition:transform 220ms cubic-bezier(.2,.8,.2,1),opacity 220ms ease,filter 220ms ease}
 [data-vn-cast-card][data-active=true]{transform:translateY(-6px);filter:drop-shadow(0 0 16px color-mix(in srgb,var(--vn-accent,#dcebad) 42%,transparent))}
 [data-vn-cast-portraits]:has([data-vn-cast-card][data-active=true]) [data-vn-cast-card][data-active=false]{opacity:.84;filter:brightness(.86) saturate(.84)}
 [data-vn-cast-card][data-attire-mismatch=true] figcaption{border-color:rgba(246,196,83,0.55);color:#f9e7b2}
-@media(prefers-reduced-motion:reduce){[data-vn-cast-card]{transition:none}[data-vn-cast-card][data-active=true]{transform:none}}
+[data-vn-cast-card] figcaption[data-vn-cast-inspect=true]{pointer-events:auto;cursor:pointer;transition:background 160ms ease,border-color 160ms ease,transform 160ms ease}
+[data-vn-cast-card] figcaption[data-vn-cast-inspect=true]:hover{border-color:var(--vn-accent,#dcebad);transform:translateY(-1px)}
+[data-vn-cast-card] figcaption[data-vn-cast-inspect=true]:focus-visible{outline:2px solid var(--vn-accent,#dcebad);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){[data-vn-cast-portraits]{transform:none}[data-vn-cast-card]{transition:none}[data-vn-cast-card][data-active=true]{transform:none}}
+[data-vn-effect-intensity=off] [data-vn-cast-portraits]{transform:none}
 [data-vn-effect-intensity=off] [data-vn-cast-card]{transition:none;transform:none}
 [data-vn-cast-media]{display:grid;align-items:start}
 [data-vn-cast-media]>*{grid-area:1/1;min-width:0}
@@ -43,8 +47,39 @@ const CSS=`
 export class CastStage {
  private host=document.createElement('section');private style=document.createElement('style');private enabled=false;private collapsed=false;
  private absenceDisplay:'hide'|'dim'='hide';private motionEnabled=true;
- private turn:TurnView|null=null;private index=0;private selected='';private scope='';private epoch=0;private signature='';private structureSignature='';private fitFrame=0;private disposed=false;private observer:ResizeObserver|null=null;private loadAbort=new AbortController();
- constructor(private root:HTMLElement,private createImage?:VnImageFactory){this.style.textContent=CSS;this.host.dataset.vnCast='';this.host.hidden=true;this.host.setAttribute('aria-label','Scene cast');root.append(this.style,this.host);}
+ private turn:TurnView|null=null;private index=0;private selected='';private scope='';private epoch=0;private signature='';private structureSignature='';private fitFrame=0;private parallaxFrame=0;private pendingPx=0;private pendingPy=0;private disposed=false;private observer:ResizeObserver|null=null;private loadAbort=new AbortController();private readonly parallaxAbort=new AbortController();private onOpenCharacter?:((name:string)=>void)|undefined;
+ constructor(private root:HTMLElement,private createImage?:VnImageFactory){
+  this.style.textContent=CSS;this.host.dataset.vnCast='';this.host.hidden=true;this.host.setAttribute('aria-label','Scene cast');root.append(this.style,this.host);
+  this.bindParallax();
+ }
+ setOpenCharacterHandler(handler?:(name:string)=>void):void{this.onOpenCharacter=handler;}
+ private bindParallax():void{
+  const signal=this.parallaxAbort.signal;
+  this.root.addEventListener('pointermove',event=>{
+   if(this.disposed||!this.enabled||!this.motionEnabled||this.collapsed||this.host.hidden||event.pointerType!=='mouse')return;
+   if(typeof window!=='undefined'&&typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+   const rect=this.root.getBoundingClientRect();
+   if(!rect.width||!rect.height)return;
+   const nx=Math.max(-1,Math.min(1,((event.clientX-rect.left)/rect.width)*2-1));
+   const ny=Math.max(-1,Math.min(1,((event.clientY-rect.top)/rect.height)*2-1));
+   this.pendingPx=Number((nx*6).toFixed(2));
+   this.pendingPy=Number((ny*3).toFixed(2));
+   if(this.parallaxFrame||typeof requestAnimationFrame!=='function')return;
+   this.parallaxFrame=requestAnimationFrame(()=>{
+    this.parallaxFrame=0;
+    const portraits=this.host.querySelector<HTMLElement>('[data-vn-cast-portraits]');
+    if(!portraits)return;
+    portraits.style.setProperty('--vn-cast-px',`${this.pendingPx}px`);
+    portraits.style.setProperty('--vn-cast-py',`${this.pendingPy}px`);
+   });
+  },{signal,passive:true});
+  this.root.addEventListener('pointerleave',()=>this.resetParallax(),{signal,passive:true});
+ }
+ private resetParallax():void{
+  if(this.parallaxFrame&&typeof cancelAnimationFrame==='function'){cancelAnimationFrame(this.parallaxFrame);this.parallaxFrame=0;}
+  const portraits=this.host.querySelector<HTMLElement>('[data-vn-cast-portraits]');
+  if(portraits){portraits.style.setProperty('--vn-cast-px','0px');portraits.style.setProperty('--vn-cast-py','0px');}
+ }
  setEnabled(enabled:boolean):void{
   if(enabled&&!this.enabled)this.collapsed=false;
   this.enabled=enabled;
@@ -55,7 +90,7 @@ export class CastStage {
   }else if(!enabled){this.observer?.disconnect();this.observer=null;}
   this.refresh();
  }
- setMotionEnabled(enabled:boolean):void{this.motionEnabled=enabled;if(!enabled)for(const animation of this.host.getAnimations?.({subtree:true})??[])animation.cancel();}
+ setMotionEnabled(enabled:boolean):void{this.motionEnabled=enabled;if(!enabled){this.resetParallax();for(const animation of this.host.getAnimations?.({subtree:true})??[])animation.cancel();}}
  setAbsenceDisplay(value:'hide'|'dim'):void{this.absenceDisplay=value;this.refresh();}
  toggle():void{this.collapsed=!this.collapsed;this.refresh();}
  set(turn:TurnView|null,index:number):AssetView|null{this.turn=turn;this.index=index;return this.refresh();}
@@ -105,6 +140,7 @@ export class CastStage {
    if(label){
     const toggle=label.querySelector('[data-vn-cast-toggle]'),error=label.querySelector('[data-vn-cast-error]');
     label.textContent=portrait.name+(portrait.active?' · speaking':'');
+    this.configureInspectLabel(label,portrait.name);
     if(error)label.append(error);if(toggle)label.append(toggle);
    }
   }
@@ -128,7 +164,7 @@ export class CastStage {
   const card=document.createElement('figure');card.dataset.vnCastCard='';card.dataset.vnCastParagraph=String(portrait.asset?.paragraphIndex??-1);card.dataset.vnCastCharacter=portrait.name;card.dataset.vnCastIdentity=JSON.stringify([portrait.name,portrait.asset?.stageAsset?.attire??null]);card.dataset.active=String(portrait.active);if(portrait.attireMismatch)card.dataset.attireMismatch='true';
   const placeholder=document.createElement('div');placeholder.dataset.vnCastPlaceholder='';placeholder.textContent=portrait.asset?'Loading portrait…':'Portrait unavailable';
   const media=document.createElement('div');media.dataset.vnCastMedia='';media.append(prior&&portrait.asset?prior.cloneNode(true):placeholder);
-  const label=document.createElement('figcaption');label.textContent=portrait.name+(portrait.active?' · speaking':'');card.append(media,label);parent.append(card);
+  const label=document.createElement('figcaption');label.textContent=portrait.name+(portrait.active?' · speaking':'');this.configureInspectLabel(label,portrait.name);card.append(media,label);parent.append(card);
   const candidates=portrait.asset?sceneImageCandidatesFor(portrait.asset):[];
   if(!candidates.length){placeholder.textContent='Portrait unavailable';media.replaceChildren(placeholder);return;}
   // Reuse an already-ready reference when another cast member changes, without another decode/load.
@@ -155,10 +191,28 @@ export class CastStage {
   }
   const tray=this.host.querySelector<HTMLElement>('[data-vn-cast-tray]');
   const remembered=this.host.querySelector<HTMLElement>('[data-vn-cast-off-scene]');
+  const rootHeight=root.height/scale;
+  const crampedLandscape=rootHeight>0&&rootHeight<=460&&(root.width/scale)>rootHeight;
   const room=(bottom-host.top)/scale-64-(tray?.getBoundingClientRect().height??0)/scale-(remembered?.getBoundingClientRect().height??0)/scale;
-  this.host.hidden=room<32;
+  this.host.hidden=crampedLandscape||room<32;
   this.host.style.setProperty('--vn-cast-height',`${Math.max(32,room)}px`);
  }
- private clearDisplay():void{this.loadAbort.abort();this.epoch++;this.signature='';this.structureSignature='';this.scope='';this.selected='';this.host.hidden=true;this.host.replaceChildren();}
- destroy():void{this.disposed=true;if(this.fitFrame&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(this.fitFrame);this.observer?.disconnect();this.clearDisplay();this.host.remove();this.style.remove();}
+ private configureInspectLabel(label:HTMLElement,characterName:string):void{
+  label.dataset.vnCastInspect='true';
+  label.setAttribute('role','button');
+  label.tabIndex=0;
+  label.title=`Inspect ${characterName} in Character Folio`;
+  label.setAttribute('aria-label',label.title);
+  label.onclick=e=>{
+   if(e.target instanceof Element&&e.target.closest('[data-vn-cast-toggle]'))return;
+   e.stopPropagation();e.preventDefault();this.onOpenCharacter?.(characterName);
+  };
+  label.onkeydown=e=>{
+   if(e.key==='Enter'||e.key===' '){
+    e.stopPropagation();e.preventDefault();this.onOpenCharacter?.(characterName);
+   }
+  };
+ }
+ private clearDisplay():void{this.resetParallax();this.loadAbort.abort();this.epoch++;this.signature='';this.structureSignature='';this.scope='';this.selected='';this.host.hidden=true;this.host.replaceChildren();}
+ destroy():void{this.disposed=true;this.parallaxAbort.abort();this.resetParallax();if(this.fitFrame&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(this.fitFrame);this.observer?.disconnect();this.clearDisplay();this.host.remove();this.style.remove();}
 }

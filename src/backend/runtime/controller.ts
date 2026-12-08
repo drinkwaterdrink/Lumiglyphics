@@ -10,7 +10,7 @@ import { createEmptyCharacterDNA, findCharacterDNA, formatCharacterDNAForImagePr
 import { scrubStoryDNASwipes } from '../../shared/story-dna.js';
 import { purgeDeletedCharacterFromStorage } from './storage.js';
 import { resolvePlannerConnection } from './connections.js';
-import { structuredJsonParametersFor } from './planner.js';
+import { structuredJsonParametersFor, summarizeDramaticBeatsForSidecar } from './planner.js';
 import { jsonObject } from './planner/json-repair.js';
 import { filterStrictStoryDocuments, mergeStoryDocuments, validateStoryDocuments } from '../../shared/story-documents.js';
 import { applyTextEffectAnnotations, stripTextEffectTags } from '../../shared/text-effects.js';
@@ -228,6 +228,7 @@ export function scheduleSplitHorizonLore(
       const stored = await loadTurnRecord(spindle, params.path, params.userId);
       if (!stored || (!params.forceRescan && stored.sidecarState !== 'pending') || !compareTurnKeys(stored.plan.key, params.turnKey).accepted || !isCurrent()) return;
       let openDocumentTitles: string[] | undefined;
+      let customLexiconTerms: string[] | undefined;
       if (spindle.userStorage) {
         try {
           const existingDna = await loadStoryDNASet(spindle, params.chatId, params.userId);
@@ -236,9 +237,14 @@ export function scheduleSplitHorizonLore(
           });
           const titles = Object.values(scopedDna.documents ?? {}).map((d) => (d as { name?: string }).name ?? '').filter(Boolean);
           if (titles.length > 0) openDocumentTitles = titles.slice(-16);
+          const lexicon = (scopedDna.customLexicon ?? [])
+            .map((item) => item.term ? (item.kind ? `${item.term} (${item.kind})` : item.term) : "")
+            .filter(Boolean);
+          if (lexicon.length > 0) customLexiconTerms = lexicon.slice(-24);
         } catch {}
       }
       if (!isCurrent()) return;
+      const dramaticBeats = summarizeDramaticBeatsForSidecar(stored.plan);
       const strippedParagraphs = paragraphs.map((p) => ({
         index: p.index,
         ...(p.sourceIndex !== undefined ? { sourceIndex: p.sourceIndex } : {}),
@@ -253,8 +259,10 @@ export function scheduleSplitHorizonLore(
         ...(params.knownCast?.length ? { knownCast: params.knownCast } : {}),
         ...(params.structuredHints ? { structuredHints: params.structuredHints } : {}),
         ...(openDocumentTitles?.length ? { openDocumentTitles } : {}),
+        ...(customLexiconTerms?.length ? { customLexiconTerms } : {}),
         ...(params.paragraphSpeakers ? { paragraphSpeakers: params.paragraphSpeakers } : {}),
         ...(params.paragraphs.some((p) => p.sourceIndex !== undefined) ? { sourceIndexes: params.paragraphs.map((p, idx) => p.sourceIndex ?? idx) } : {}),
+        ...(dramaticBeats.length ? { dramaticBeats } : {}),
         ...(params.userId ? { userId: params.userId } : {}),
         signal: controller.signal,
       });

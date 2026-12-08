@@ -1,5 +1,6 @@
 import {jsonObject,type JsonParseTrace} from './planner/json-repair.js';
 export {repairJsonString,type JsonParseTrace} from './planner/json-repair.js';
+import { visibleClockProgress } from '../../shared/world-clocks.js';
 import {isEnclosedInterior,resolveSceneAmbient} from '../../shared/scene-atmosphere.js';
 import {plannerImagePromptProfile} from "./image-prompt-profile.js";
 import type {ImagePromptProfile} from "../../shared/image-prompt-profile.js";
@@ -267,12 +268,33 @@ function plannerInstruction(
 
 
 
-function recentContext(messages: PlanTurnInput["recentMessages"], maximum: number): string {
+export function recentContext(
+  messages: PlanTurnInput["recentMessages"],
+  maximum: number,
+  options?: { excludeText?: string; maxPerMessage?: number; maxTotalChars?: number },
+): string {
   if (maximum <= 0) return "";
-  return messages.slice(-maximum).map((message) => {
+  const maxPerMessage = Math.max(80, options?.maxPerMessage ?? 1200);
+  const maxTotalChars = Math.max(maxPerMessage, options?.maxTotalChars ?? 6000);
+  const normalize = (value: string): string => stripTextEffectTags(value).replace(/\s+/g, " ").trim();
+  const excluded = options?.excludeText ? normalize(options.excludeText) : "";
+  const candidates = messages.slice(-maximum);
+  const kept: string[] = [];
+  let total = 0;
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    const message = candidates[i]!;
+    const stripped = stripTextEffectTags(message.content).trim();
+    if (!stripped) continue;
+    if (excluded && normalize(stripped) === excluded) continue;
     const role = message.is_user ? "User" : sanitizeDisplayCharacterName(message.name) || "Assistant";
-    return `${role}: ${stripTextEffectTags(message.content)}`;
-  }).join("\n\n");
+    const body = stripped.length > maxPerMessage ? `${stripped.slice(0, maxPerMessage - 1).trimEnd()}…` : stripped;
+    const entry = `${role}: ${body}`;
+    const sep = kept.length > 0 ? 2 : 0;
+    if (kept.length > 0 && total + sep + entry.length > maxTotalChars) break;
+    kept.unshift(entry);
+    total += sep + entry.length;
+  }
+  return kept.join("\n\n");
 }
 
 function previousSceneContext(scene: SceneState | null): string {
@@ -964,6 +986,26 @@ export function buildOutboundDramaticBrief(params: {
     if (beliefLines.length > 0) {
       parts.push(`Public NPC Beliefs: ${beliefLines.join(" | ")}`);
     }
+
+    const ledger = params.storyDNASet.worldClocks;
+    if (ledger?.clocks.length) {
+      const activeClocks = ledger.clocks
+        .filter((clock) => !clock.paused)
+        .map((clock) => ({ clock, progress: visibleClockProgress(ledger, clock.id) }))
+        .filter(({ clock, progress }) => progress < clock.steps)
+        .sort((a, b) => {
+          const ratioDiff = (b.progress / b.clock.steps) - (a.progress / a.clock.steps);
+          if (Math.abs(ratioDiff) > 1e-6) return ratioDiff;
+          if (a.clock.kind === "deadline" && b.clock.kind !== "deadline") return -1;
+          if (b.clock.kind === "deadline" && a.clock.kind !== "deadline") return 1;
+          return 0;
+        })
+        .slice(0, 4)
+        .map(({ clock, progress }) => `[${clock.kind}] ${clock.title} (${progress}/${clock.steps})`);
+      if (activeClocks.length > 0) {
+        parts.push(`Active World Clocks: ${activeClocks.join(" | ")}`);
+      }
+    }
   }
 
   if (parts.length === 0) return "";
@@ -1080,7 +1122,7 @@ async function requestPlannerOutput(
             return rpgSnapshot ? ["TURN RPG STATE", rpgSnapshot] : [];
           })(),
           "RECENT CHAT",
-          recentContext(input.recentMessages, input.config.includeRecentMessages),
+          recentContext(input.recentMessages, input.config.includeRecentMessages, { excludeText: input.content }),
           ...(input.externalScene
             ? ["EXTERNAL SCENE SUBJECT (select this character by name; resolve appearance from Cue's identity memory, card and lore. Cue still chooses the pose and composition.)", JSON.stringify(input.externalScene)]
             : []),
@@ -3041,6 +3083,52 @@ function parseSidecarWardrobeDeltas(raw: unknown): SidecarWardrobeDelta[] {
   return out;
 }
 
+export function summarizeDramaticBeatsForSidecar(
+  plan: Pick<TurnPlan, "scenes" | "visualCues" | "effectCues" | "audioCues">,
+): string[] {
+  const sceneByStart = new Map<number, (typeof plan.scenes)[number]>();
+  for (const scene of plan.scenes) sceneByStart.set(scene.startParagraph, scene);
+  const cueByPara = new Map<number, (typeof plan.visualCues)[number]>();
+  for (const cue of plan.visualCues) {
+    if (!cueByPara.has(cue.paragraphIndex)) cueByPara.set(cue.paragraphIndex, cue);
+  }
+  const effectByPara = new Map<number, string>();
+  for (const eff of plan.effectCues ?? []) {
+    if (eff.effect && !effectByPara.has(eff.paragraphIndex)) effectByPara.set(eff.paragraphIndex, eff.effect);
+  }
+  const audioByPara = new Map<number, { bgm?: string | null; sfx?: string | null }>();
+  for (const audio of plan.audioCues ?? []) {
+    if (!audioByPara.has(audio.paragraphIndex)) audioByPara.set(audio.paragraphIndex, audio);
+  }
+
+  const indices = Array.from(new Set([
+    ...sceneByStart.keys(),
+    ...cueByPara.keys(),
+    ...effectByPara.keys(),
+    ...audioByPara.keys(),
+  ])).sort((a, b) => a - b);
+
+  const beats: string[] = [];
+  for (const idx of indices) {
+    if (beats.length >= 12) break;
+    const parts: string[] = [];
+    const scene = sceneByStart.get(idx);
+    if (scene?.ambient) parts.push(`ambient=${scene.ambient}`);
+    if (scene?.environment?.weather) parts.push(`weather=${scene.environment.weather}`);
+    const cue = cueByPara.get(idx);
+    if (cue?.poseExpressionId) parts.push(`pose=${cue.poseExpressionId}`);
+    const effect = effectByPara.get(idx);
+    if (effect) parts.push(`effect=${effect}`);
+    const audio = audioByPara.get(idx);
+    if (audio?.sfx) parts.push(`sfx=${audio.sfx}`);
+    if (audio?.bgm) parts.push(`bgm=${audio.bgm}`);
+    if (parts.length > 0) {
+      beats.push(`p${idx}: ${parts.join(", ")}`.slice(0, 160));
+    }
+  }
+  return beats;
+}
+
 export function buildSidecarSystemPrompt(
   selected: ReadonlySet<SidecarChannel>,
   referencePromptOverride?: string,
@@ -3059,11 +3147,20 @@ export function buildSidecarSystemPrompt(
   };
   const selectedKeys = SIDECAR_CHANNELS.filter((key) => selected.has(key));
   const refOverride = referencePromptOverride?.trim();
-  const roleLead = specialistRole === "lore"
+  let effectiveRole = specialistRole;
+  if (effectiveRole === "unified" && selectedKeys.length > 0) {
+    const hasLore = selectedKeys.some((k) => k === "storyReferences" || k === "storyDocuments" || k === "suppressedDocumentNouns");
+    const hasMind = selectedKeys.some((k) => k === "npcBeliefs" || k === "threadUpdates" || k === "wardrobeDeltas");
+    const hasPerf = selectedKeys.some((k) => k === "speechDirections" || k === "textEffectAnnotations");
+    if (hasPerf && !hasLore && !hasMind) effectiveRole = "performance";
+    else if (hasLore && !hasMind && !hasPerf) effectiveRole = "lore";
+    else if (hasMind && !hasLore && !hasPerf) effectiveRole = "mind";
+  }
+  const roleLead = effectiveRole === "lore"
     ? MASTER_SIDECAR_LORE_PROMPT
-    : specialistRole === "mind"
+    : effectiveRole === "mind"
       ? MASTER_SIDECAR_MIND_PROMPT
-      : specialistRole === "performance"
+      : effectiveRole === "performance"
         ? MASTER_SIDECAR_PERFORMANCE_PROMPT
         : MASTER_SIDECAR_CURATOR_PROMPT;
   return [
@@ -3096,6 +3193,8 @@ export async function extractTurnLoreAsync(
     sourceIndexes?: readonly number[];
     onlyChannels?: readonly SidecarChannel[];
     specialistRole?: "unified" | "lore" | "mind" | "performance";
+    dramaticBeats?: readonly string[];
+    customLexiconTerms?: readonly string[];
     userId?: string;
     signal?: AbortSignal;
   },
@@ -3207,6 +3306,12 @@ export async function extractTurnLoreAsync(
   }
   if (params.openDocumentTitles?.length) {
     contextLines.push(`- Previously opened story documents: ${params.openDocumentTitles.slice(0, 12).join(", ")}`);
+  }
+  if (selected.has("storyReferences") && params.customLexiconTerms?.length) {
+    contextLines.push(`- Custom lexicon watch-terms (extract when mentioned in the numbered paragraphs): ${params.customLexiconTerms.slice(0, 24).join(", ")}`);
+  }
+  if ((selected.has("speechDirections") || selected.has("textEffectAnnotations")) && params.dramaticBeats?.length) {
+    contextLines.push(`- Scene dramatic beats (align voice delivery and text effects with these beats): ${params.dramaticBeats.slice(0, 12).join(" | ")}`);
   }
   const speechTranscript = selected.has("speechDirections") ? "\n\nSpeech transcript (the exact audible copy, for speechDirections only):\n" + params.paragraphs.map((p, position) =>
     JSON.stringify({ paragraphIndex: p.index, speaker: params.paragraphSpeakers?.[position] ?? null, text: prepareSpeechText(p.text) })).join("\n") : "";
