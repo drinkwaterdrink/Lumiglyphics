@@ -187,7 +187,8 @@ export function projectTurnPresentation(plan:TurnPlan, options?: ProjectPresenta
 }
 
 /** Unsupported versions remain saved but unavailable. Old turns derive locally. */
-export function readerPresentationFor(plan:TurnPlan,saved?:unknown):ReaderPresentation|undefined {
+export function readerPresentationFor(plan:TurnPlan,saved?:unknown,options?:ProjectPresentationOptions):ReaderPresentation|undefined {
+  if(options?.companionProposals?.length)return projectTurnPresentation(plan,options);
   if(saved===undefined)return projectTurnPresentation(plan);
   const parsed=parseReaderPresentation(saved,plan.key,plan.paragraphs.length);
   if(!parsed)return undefined;

@@ -69,19 +69,20 @@
   - Fix remaining mobile topbar/bottom-bar overlaps, `world-lens`/`art-studio` horizontal overflow, touch Skip & Bookmarks, remaining WCAG 2.2 AA gaps (Shadow DOM focus traps, `aria-hidden-focus`), Auto-Save vs Apply unification, first-run onboarding, and Quick Director 1-tap access.
 - **Acceptance Criteria:** Impeccable Audit Health Score improves from `11/20` → `≥18/20` across all 5 dimensions on `360×800`, `390×844`, `844×390`, and `1440×900`.
 
-### Phase 5: Cross-System Integration & Intelligence *(PARTIAL — Phase 5A & 5B Completed `2026-12-07`)*
+### Phase 5: Cross-System Integration & Intelligence *(PARTIAL — Phase 5A, 5B & 5C Completed `2026-12-07`)*
 - **Completed (`2026-12-07`):**
   - **DONE (Cross-Modal Dramatic Beat Synchronizer):** Added `summarizeDramaticBeatsForSidecar(stored.plan)` (`ambient`, `environment.weather`, `poseExpressionId`, `effectCues`, `audioCues` capped at 12 entries) in `src/backend/runtime/planner.ts` & `src/backend/runtime/controller.ts`, forwarding scene dramatic beats into `extractTurnLoreAsync` when `speechDirections` or `textEffectAnnotations` are active (0 extra LLM calls).
   - **DONE (Dynamic Single-Category Sidecar Role Scoping):** Updated `buildSidecarSystemPrompt` in `src/backend/runtime/planner.ts` so `unified` mode automatically selects `MASTER_SIDECAR_PERFORMANCE_PROMPT`, `MASTER_SIDECAR_LORE_PROMPT`, or `MASTER_SIDECAR_MIND_PROMPT` when only a single channel category is active (updating `src/backend/runtime/controller.test.ts` Sidecar mock matching).
   - **DONE (`RECENT CHAT` Deduplication & Character Budgeting):** Exported and updated `recentContext()` in `src/backend/runtime/planner.ts` to deduplicate the target reply (`excludeText`), truncate oversized messages (`1,200` chars), and cap total `RECENT CHAT` context (`6,000` chars) preserving newest messages.
   - **DONE (`WorldClocks` -> Dramatic Brief & `customLexicon` -> Sidecar):** Wired active non-paused incomplete `worldClocks` (sorted by urgency/deadline) into `buildOutboundDramaticBrief` (`src/backend/runtime/planner.ts`) and wired branch-scoped `customLexiconTerms` into `extractTurnLoreAsync` (`storyReferences` watch-terms) via `scheduleSplitHorizonLore` (`src/backend/runtime/controller.ts`).
+  - **DONE (`LumiBooks`/`LumiScript` `companionProposals` Wiring & Macro-Resolved Lore Target):** Wired `collectContextSources` into `loadVisualContext` (`src/backend/runtime/context.ts`, injecting bounded public/observed facts into `plannerContext` while filtering `private` facts and skipping duplicate RPCs in `src/backend/runtime/character-dna-autofill.ts`), fixed `planner.ts` to pass macro-resolved text (`resolvedContent`) to `loadVisualContext`, added ephemeral per-user/chat proposal caching to `ContextSourceSession` (`src/backend/runtime/context-providers/session.ts`), and wired `companionProposals` into `readerPresentationFor` (`src/backend/runtime/entity-projection.ts`) and `turnView`/`vn_turn_lore_patch` (`src/backend/runtime/controller.ts`).
 - **Verification Evidence (`2026-12-07`):**
   - `src/backend/runtime/phase5a-synergy.test.ts`: **5/5 pass**
-  - `bun run verify` (`status:check` + `bun run test` [**2,516/2,516 pass**, 252 files, 14,652 assertions] + `typecheck` + `build` + `verify:bundle`): **PASS** (exit `0`)
+  - `src/backend/runtime/phase5c-companion-proposals.test.ts`: **4/4 pass**
+  - `bun run verify` (`status:check` + `bun run test` [**2,528/2,528 pass**, 255 files, 14,711 assertions] + `typecheck` + `build` + `verify:bundle`): **PASS** (exit `0`)
   - `bun run test:validation-sandbox`: **126/126 pass** (3 files, 459 assertions)
 - **Remaining Scope:** Connect remaining siloed systems (0 extra LLM calls):
   - Ship **Opt-In Narrative Director** (`spindle.registerInterceptor`) for RPG/Clocks/public beliefs (requires explicit user approval for new `"interceptor"` permission in `spindle.json`); remove prose directives from post-hoc `planner.ts`.
-  - Wire `LumiBooks`/`LumiScript` (`companionProposals`) into `projectTurnPresentation` & `loadVisualContext`.
 - **Acceptance Criteria:** Zero duplicate RPG/Dramatic Brief blocks in `planner.ts`; LumiBooks/Clocks measurably surface in reader & choices.
 
 ### Phase 6: New Features & Advanced Mechanics *(PARTIAL — Phase 6A & 6B Completed `2026-12-07`)*

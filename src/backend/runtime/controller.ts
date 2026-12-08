@@ -36,6 +36,7 @@ import {CastGalleryRequestSchema,CastArtRequestSchema} from '../../shared/cast-a
 import {castArtToken,findCastDisplayArt,findSetupDisplayArt,listCastGallery,manageCastArt} from './cast-art.js';
 import {LocationArtRequestSchema} from '../../shared/stage-assets.js';
 import {manageLocationArt} from './location-art.js';
+import type { ContextProposal } from '../../shared/context-sources.js';
 import { ContextSourceSession } from './context-providers/session.js';
 import type { VisualNovelConfig } from '../../config.js';
 import { ContextSourcesRequestSchema, GenerateDocumentImageRequestSchema } from '../../protocol.js';
@@ -387,7 +388,12 @@ export function scheduleSplitHorizonLore(
           compareTurnKeys(current.plan.key, params.turnKey).accepted ? { ...current, sidecarState: 'settled' } : null, isCurrent);
       }
       if (!isCurrent()) return;
-      const presentation = readerPresentationFor(updated.plan, updated.presentation);
+      const companionProposals = activeCompanionProposals(params.userId, params.chatId, config);
+      const presentation = readerPresentationFor(
+        updated.plan,
+        updated.presentation,
+        companionProposals.length ? { companionProposals } : undefined,
+      );
       let referenceHistory;
       try {
         if (config.tooltips.enabled && config.tooltips.rememberReferences) {
@@ -893,9 +899,10 @@ export async function turnViewWithAudio(spindle: SpindleAPI, record: StoredTurnR
   } catch {
     // Audio is best-effort: a failed preload only mutes the cue.
   }
-  const view=turnView(record);
+  const effectiveConfig=await loadConfig(spindle,userId).catch(()=>null);
+  const companionProposals=activeCompanionProposals(userId,record.plan.key.chatId,effectiveConfig??undefined);
+  const view=turnView(record,companionProposals);
   const config=await decorateCastAssets(spindle,record,view.assets,userId);
-  const effectiveConfig=config??await loadConfig(spindle,userId).catch(()=>null);
   if(effectiveConfig?.showReplyCost&&record.plan.replyUsage){
     const imagesGenerated=record.jobs.filter(j=>(j.status==='generated'||j.status==='browser_ready')&&j.provider!=='cache').length;
     view.replyCost={usage:record.plan.replyUsage,imagesGenerated};
@@ -993,7 +1000,18 @@ async function assetViewWithCastArt(spindle:SpindleAPI,record:StoredTurnRecord,j
  const asset=assetView(record,job);await decorateCastAssets(spindle,record,[asset],userId);return asset;
 }
 
-export function turnView(record: StoredTurnRecord): TurnView {
+function activeCompanionProposals(
+  userId: string | undefined,
+  chatId: string,
+  config?: Pick<VisualNovelConfig, "contextSources">,
+): ContextProposal[] {
+  if (config && !config.contextSources?.lumibooks && !config.contextSources?.lumiscriptEndpoint) {
+    return [];
+  }
+  return contextSourceSession.getProposals(userId ?? "owner", chatId);
+}
+
+export function turnView(record: StoredTurnRecord, companionProposals?: readonly ContextProposal[]): TurnView {
   const swipe = record.plan.key.swipeId;
   // Prefer the dedicated audio cue list (added so audio survives the image-cue
   // limit); fall back to bgm/sfx on visual cues for turns planned before this
@@ -1008,7 +1026,7 @@ export function turnView(record: StoredTurnRecord): TurnView {
     : record.plan.visualCues.filter((cue) => Boolean(cue.bgm || cue.sfx))
   ).map(toAudioView);
 
-  const presentation=readerPresentationFor(record.plan,record.presentation);
+  const presentation=readerPresentationFor(record.plan,record.presentation,companionProposals?.length?{companionProposals:[...companionProposals]}:undefined);
   return {
     ...(presentation ? {presentation} : {}),
     sceneLocations: record.plan.scenes.filter(scene=>scene.startParagraph>=0&&scene.startParagraph<record.plan.paragraphs.length).map(scene=>({paragraphIndex:scene.startParagraph,location:scene.environment.location.slice(0,1000)})),
@@ -1889,6 +1907,9 @@ async function processAssistantMessage(
       ...(userId ? { userId } : {})
     });
     if (operation.controller.signal.aborted || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch) return;
+    if (result.companionProposals?.length) {
+      contextSourceSession.setProposals(userId ?? "owner", chatId, result.companionProposals);
+    }
     dbg(spindle, userId, [
       `planned chat=${chatId} message=${message.id} in ${Date.now() - planningStartedAt}ms`,
       `fallback=${result.usedFallback ? "yes" : "no"}`,
@@ -2006,8 +2027,14 @@ async function processAssistantMessage(
     activeTurnKeys.set(key, record.plan.key);
     await persistActiveTurn(spindle, record, path, userId, () => !operation.controller.signal.aborted);
     if (operation.controller.signal.aborted || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch) return;
+    if (result.companionProposals?.length) {
+      contextSourceSession.setProposals(userId ?? "owner", chatId, result.companionProposals);
+    }
     const view = await turnViewWithAudio(spindle, record,userId);
     if (operation.controller.signal.aborted || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch) return;
+    if (result.companionProposals?.length) {
+      contextSourceSession.setProposals(userId ?? "owner", chatId, result.companionProposals);
+    }
     const prevLocationName = replacesGreeting
       ? null
       : isReswipeOrReplan
@@ -2038,6 +2065,9 @@ async function processAssistantMessage(
       void (async () => {
         for (const doc of autoDocs) {
           if (operation.controller.signal.aborted || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch) return;
+    if (result.companionProposals?.length) {
+      contextSourceSession.setProposals(userId ?? "owner", chatId, result.companionProposals);
+    }
           try {
             const art = await generateDocumentPropArtwork({
               spindle,
@@ -2048,6 +2078,9 @@ async function processAssistantMessage(
               ...(userId ? { userId } : {}),
             });
             if (operation.controller.signal.aborted || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch) return;
+    if (result.companionProposals?.length) {
+      contextSourceSession.setProposals(userId ?? "owner", chatId, result.companionProposals);
+    }
             spindle.sendToFrontend({
               type: "vn_document_image",
               chatId,
@@ -2708,6 +2741,9 @@ async function replanCurrentTurn(spindle: SpindleAPI, request: Extract<FrontendR
         gameHints:gameHintsForTurn(messages,latest.id),
         ...(config.includeSimTrackerContext ? {simTrackerEvidence:extractSimTracker(messages,latest.id,config.simTrackerMappings)} : {})});
       if (!current()) return;
+      if (result.companionProposals?.length) {
+        contextSourceSession.setProposals(userId ?? "owner", action.chatId, result.companionProposals);
+      }
       const plan = {...result.plan,key:{...result.plan.key,revision:old.plan.key.revision + 1}};
       let jobs: StoredTurnRecord['jobs'] = [];
       if (config.useNativeCardImages) jobs = await resolveNativeCardJobs({spindle,chatId:action.chatId,plan,content:intake.text,speakerName:latest.name,userId});

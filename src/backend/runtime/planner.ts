@@ -2141,6 +2141,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
   personaName?: string;
   structuredHints?: StructuredTurnHints;
   contextDiagnostics: VisualContextDiagnostics;
+  companionProposals?: import("../../shared/context-sources.js").ContextProposal[];
   singleCharacter: SingleCharacterState;
   extractedCharacters?: Array<{ name: string; description: string }>;
   /** The registry after this turn's explicit declarations were merged (persist it). */
@@ -2167,10 +2168,11 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
   const [visualContext, storyDNAResult] = await Promise.all([
     loadVisualContext(spindle, {
       chatId: input.chatId,
-      target: [recentContext(input.recentMessages, input.config.includeRecentMessages), stripTextEffectTags(input.content)].filter(Boolean).join("\n\n"),
+      target: [recentContext(input.recentMessages, input.config.includeRecentMessages), stripTextEffectTags(resolvedContent)].filter(Boolean).join("\n\n"),
       config: input.config,
       ...(input.simTrackerEvidence ? { trackerEvidence: input.simTrackerEvidence } : {}),
-      ...(input.userId ? { userId: input.userId } : {})
+      ...(input.userId ? { userId: input.userId } : {}),
+      ...(input.signal ? { signal: input.signal } : {})
     }),
     loadStoryDNASet(spindle, input.chatId, input.userId).catch(() => null),
   ]);
@@ -2969,7 +2971,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
     }
   }
   return {
-    plan, usedFallback, cardRole, ...(visualContext.cardId ? {cardId:visualContext.cardId} : {}), ...(personaName ? { personaName } : {}), ...(narrative.structuredHints ? { structuredHints: narrative.structuredHints } : {}), contextDiagnostics: visualContext.diagnostics, singleCharacter,
+    plan, usedFallback, cardRole, ...(visualContext.cardId ? {cardId:visualContext.cardId} : {}), ...(personaName ? { personaName } : {}), ...(narrative.structuredHints ? { structuredHints: narrative.structuredHints } : {}), contextDiagnostics: visualContext.diagnostics, ...(visualContext.companionProposals?.length ? { companionProposals: visualContext.companionProposals } : {}), singleCharacter,
     extractedCharacters: planner.characters.map((character) => ({ name: character.name, description: character.description })),
     characterRegistry: registry,
     rejectedAliases: registryReport.rejectedAliases,

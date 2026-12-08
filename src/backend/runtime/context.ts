@@ -7,6 +7,8 @@ import type {
   WorldBookSourceDTO
 } from "lumiverse-spindle-types";
 import type { VisualNovelConfig } from "../../config.js";
+import type { ContextProposal } from "../../shared/context-sources.js";
+import { collectContextSources, optionalRpcReader } from "./context-providers/index.js";
 import { trackerContext, type SimTrackerEvidence } from "./simtracker.js";
 
 const MAX_ACTIVATED_ENTRIES = 16;
@@ -33,6 +35,7 @@ export type VisualContextDiagnostics = {
   errors: string[];
   trackerStatus?: SimTrackerEvidence["status"] | "disabled";
   trackerSourceMessageId?: string;
+  companionSources?: number;
 };
 
 export type StructuredCharacterIdentity = {
@@ -53,6 +56,7 @@ export type VisualContextSnapshot = {
   characterIdentity: StructuredCharacterIdentity | null;
   /** Structured user persona identity (name + title + description). */
   personaIdentity?: { name: string; title: string; description: string } | null;
+  companionProposals?: Array<ContextProposal & { provider?: "lumibooks" | "lumiscript" }>;
   diagnostics: VisualContextDiagnostics;
 };
 
@@ -303,14 +307,39 @@ async function settled<T>(loader: () => Promise<T>, label: string, diagnostics: 
   }
 }
 
+function formatCompanionContext(proposals: readonly (ContextProposal & { provider?: "lumibooks" | "lumiscript" })[]): string {
+  if (!proposals.length) return "";
+  const lines: string[] = [];
+  let totalChars = 0;
+  for (const proposal of proposals) {
+    const provider = proposal.provider ?? "lumibooks";
+    for (const entity of proposal.entities) {
+      if (lines.length >= 8 || totalChars >= 2400) break;
+      const publicFacts = entity.facts
+        .filter((f) => f.visibility === "observed" || (provider === "lumibooks" && f.visibility !== "private"))
+        .slice(0, 4)
+        .map((f) => `${f.field}=${clean(f.value).slice(0, 180)}`)
+        .filter((s) => !s.endsWith("="));
+      if (!publicFacts.length) continue;
+      const line = `- [${entity.kind}] ${clean(entity.name)}: ${publicFacts.join("; ")}`;
+      lines.push(line);
+      totalChars += line.length;
+    }
+  }
+  return lines.length > 0
+    ? `Companion codex context (LumiBooks/LumiScript — reference only):\n${lines.join("\n")}`.slice(0, 2400)
+    : "";
+}
+
 export async function loadVisualContext(
   spindle: SpindleAPI,
   input: {
     chatId: string;
     target: string;
-    config: Pick<VisualNovelConfig, "includeCharacterContext" | "includePersonaContext" | "includeLorebookContext"> & Partial<Pick<VisualNovelConfig, "includeSimTrackerContext">>;
+    config: Pick<VisualNovelConfig, "includeCharacterContext" | "includePersonaContext" | "includeLorebookContext"> & Partial<Pick<VisualNovelConfig, "includeSimTrackerContext" | "contextSources">>;
     trackerEvidence?: SimTrackerEvidence;
     userId?: string;
+    signal?: AbortSignal;
   }
 ): Promise<VisualContextSnapshot> {
   const diagnostics: VisualContextDiagnostics = {
@@ -328,15 +357,35 @@ export async function loadVisualContext(
     if (tracker?.sourceMessageId) diagnostics.trackerSourceMessageId = tracker.sourceMessageId;
     diagnostics.errors.push(...(tracker?.warnings ?? []));
   }
-  const [chat, persona, lore] = await Promise.all([
+  const hasCompanionSources = Boolean(input.config.contextSources?.lumibooks || input.config.contextSources?.lumiscriptEndpoint);
+  const [chat, persona, lore, companionEvidence] = await Promise.all([
     needsChat ? settled(() => spindle.chats.get(input.chatId, input.userId), "chat", diagnostics) : Promise.resolve(null),
     input.config.includePersonaContext
       ? settled(() => spindle.personas.getActive(input.userId), "persona", diagnostics)
       : Promise.resolve(null),
     input.config.includeLorebookContext
       ? loreContext(spindle, input.chatId, input.target, input.userId, diagnostics)
-      : Promise.resolve("")
+      : Promise.resolve(""),
+    hasCompanionSources
+      ? settled(
+          () =>
+            collectContextSources(
+              optionalRpcReader(spindle),
+              input.config.contextSources!,
+              { userId: input.userId ?? "owner", chatId: input.chatId },
+              input.signal ?? new AbortController().signal,
+              { deadlineMs: 1500 }
+            ),
+          "companionSources",
+          diagnostics
+        )
+      : Promise.resolve(null)
   ]);
+  const companionProposals = (companionEvidence ?? []).flatMap((item) =>
+    item.proposal ? [{ ...item.proposal, provider: item.status.provider }] : []
+  );
+  if (companionProposals.length > 0) diagnostics.companionSources = companionProposals.length;
+  const companionBlock = formatCompanionContext(companionProposals);
   diagnostics.chatLoaded = chat !== null;
   diagnostics.personaLoaded = persona !== null;
   const character = input.config.includeCharacterContext && chat?.character_id
@@ -357,11 +406,12 @@ export async function loadVisualContext(
     description: clean(persona.description)
   } : null;
   return {
-    plannerContext: [characterBlock, personaBlock, lore, tracker ? trackerContext(tracker) : ""].filter(Boolean).join("\n\n"),
+    plannerContext: [characterBlock, personaBlock, lore, tracker ? trackerContext(tracker) : "", companionBlock].filter(Boolean).join("\n\n"),
     identityPrompt: visualIdentity(character, persona),
     characterIdentity,
     ...(chat?.character_id ? {cardId:chat.character_id} : {}),
     personaIdentity,
+    ...(companionProposals.length > 0 ? { companionProposals } : {}),
     diagnostics
   };
 }

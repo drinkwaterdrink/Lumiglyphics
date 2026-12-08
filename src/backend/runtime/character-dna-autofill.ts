@@ -98,7 +98,7 @@ export async function collectCharacterDnaEvidence(spindle:SpindleAPI,input:Input
   }else statuses.push({source:'SimTracker',status:'no match'});
  }else statuses.push({source:'SimTracker',status:'disabled'});
  try{
-  const context=await bounded(loadVisualContext(spindle,{chatId,userId,config,target:target.name}),signal);
+  const context=await bounded(loadVisualContext(spindle,{chatId,userId,config:{...config,contextSources:{lumibooks:false,lumiscriptEndpoint:''}},target:target.name}),signal);
   for(const block of context.plannerContext.split(/\n(?=## )/))add(block.split('\n')[0]?.replace(/^## /,'')||'Card / scenario / lore',block,'reference');
   statuses.push({source:'Card / scenario',status:!config.includeCharacterContext?'disabled':context.diagnostics.characterLoaded?'available':'unavailable'},
    {source:'Activated lorebooks',status:!config.includeLorebookContext?'disabled':context.diagnostics.errors.some(e=>e.startsWith('lore'))?'unavailable':context.diagnostics.loreIncluded?'available':'no match'});
