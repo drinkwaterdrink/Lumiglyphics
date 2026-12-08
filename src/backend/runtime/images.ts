@@ -830,8 +830,8 @@ export async function resolveCacheCues(
         reference = captured ? { source: "captured", imageId: captured.imageId } : { source: "none" };
       }
       const cacheIdentity = sceneImageIdentityFor(config, scene, cue, characterAppearance, provider, reference, profile.cacheProfile, characterDNALibrary, storyDNASet);
-      key = sceneImageCacheKey(cacheIdentity);
-      keyDigest = sceneIdentityDigest(cacheIdentity);
+      key = sceneImageCacheKey(cacheIdentity, config.imageReusePolicy);
+      keyDigest = sceneIdentityDigest(cacheIdentity, config.imageReusePolicy);
     } catch {
       continue;
     }
@@ -1167,7 +1167,7 @@ export async function prepareAssetJobs(
     const cue = plan.visualCues.find((cue) => cue.assetJobId === job.jobId)!;
     const scene = sceneForCue(plan, cue);
     const key = cacheEligibleCue(cue)
-      ? `${sceneEpisodeOf(scene, cache.generation(scope))}:${sceneImageCacheKey(sceneImageIdentityFor(config, scene, cue, characterAppearance, provider, undefined, profile.cacheProfile))}`
+      ? `${sceneEpisodeOf(scene, cache.generation(scope))}:${sceneImageCacheKey(sceneImageIdentityFor(config, scene, cue, characterAppearance, provider, undefined, profile.cacheProfile), config.imageReusePolicy)}`
       : job.jobId;
     if (missingKeys.has(key) || missingKeys.size >= limit) continue;
     missingKeys.add(key);
@@ -1687,8 +1687,8 @@ export async function generateAssets(
               characterDNALibrary,
               storyDNASet
             );
-            cacheKey = sceneImageCacheKey(cacheIdentity);
-            cacheDigest = sceneIdentityDigest(cacheIdentity);
+            cacheKey = sceneImageCacheKey(cacheIdentity, config.imageReusePolicy);
+            cacheDigest = sceneIdentityDigest(cacheIdentity, config.imageReusePolicy);
             episode = sceneEpisodeOf(scene, cache.generation(scope));
             if (bypass.has(scheduledJob.jobId)) {
               cache.recordMiss("bypass");

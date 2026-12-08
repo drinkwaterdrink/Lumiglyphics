@@ -24,6 +24,7 @@
  */
 
 export type SceneImageScope = string;
+export type SceneImageReusePolicy = "exact" | "smart-delta" | "scene-only";
 
 /**
  * Structured exact-compatibility identity. Every field participates in the
@@ -240,9 +241,73 @@ export function sceneEpisodeOf(scene: { priorSceneId?: string | null | undefined
   return scene.priorSceneId?.trim() || `initial:${scopeGeneration}`;
 }
 
-/** Full-identity content digest over the canonical JSON. */
-export function sceneIdentityDigest(identity: SceneImageIdentity): string {
-  return cyrb53(canonicalJson(identity));
+/**
+ * Project a full `SceneImageIdentity` according to the configured reuse policy:
+ * - `"exact"`: full identity unchanged (default, 100% backward compatible).
+ * - `"smart-delta"`: retains character/appearance, normalized environment, style/template/output/reference
+ *   digests, relight/reframe revisions, and provider/model/parameters, while ignoring minor pose, action,
+ *   framing, `shotSpecDigest`, and prompt text jitter within the same physical episode.
+ * - `"scene-only"`: retains normalized environment, template role/id, style/output digests,
+ *   relight/reframe revisions, and provider/model/parameters, reusing across character/pose/prompt changes
+ *   until location, lighting, time/weather, model, or style changes.
+ */
+export function projectSceneImageIdentity(identity: SceneImageIdentity, policy: SceneImageReusePolicy = "exact"): unknown {
+  if (policy === "exact") return identity;
+  const environment = {
+    location: identity.environment.location.trim().toLowerCase(),
+    timeWeather: identity.environment.timeWeather.trim().toLowerCase(),
+    lighting: identity.environment.lighting?.trim().toLowerCase() ?? null,
+    description: identity.environment.description?.trim().toLowerCase() ?? null,
+    persistentElements: identity.environment.persistentElements,
+  };
+  const template = identity.imageTemplate
+    ? { id: identity.imageTemplate.id, category: identity.imageTemplate.category, subjectMode: identity.imageTemplate.subjectMode }
+    : undefined;
+  const baseRequest = {
+    provider: identity.request.provider,
+    connectionId: identity.request.connectionId,
+    model: identity.request.model,
+    parameters: identity.request.parameters,
+    promptSyntax: identity.request.promptSyntax,
+    ...(identity.request.profileRevision !== undefined ? { profileRevision: identity.request.profileRevision } : {}),
+  };
+  const sharedMeta = {
+    ...(identity.promptEngineVersion !== undefined ? { promptEngineVersion: identity.promptEngineVersion } : {}),
+    ...(identity.serializerRevision !== undefined ? { serializerRevision: identity.serializerRevision } : {}),
+    ...(identity.styleDnaDigest !== undefined ? { styleDnaDigest: identity.styleDnaDigest } : {}),
+    ...(identity.outputPlanDigest !== undefined ? { outputPlanDigest: identity.outputPlanDigest } : {}),
+    ...(identity.relightRevision !== undefined ? { relightRevision: identity.relightRevision } : {}),
+    ...(identity.reframeRevision !== undefined ? { reframeRevision: identity.reframeRevision } : {}),
+    ...(template ? { imageTemplate: template } : {}),
+  };
+  if (policy === "scene-only") {
+    return {
+      policy: "scene-only",
+      ...sharedMeta,
+      environment,
+      request: baseRequest,
+    };
+  }
+  return {
+    policy: "smart-delta",
+    ...sharedMeta,
+    ...(identity.referencePlanDigest !== undefined ? { referencePlanDigest: identity.referencePlanDigest } : {}),
+    ...(identity.continuityDigest !== undefined ? { continuityDigest: identity.continuityDigest } : {}),
+    subject: identity.subject,
+    appearance: identity.appearance,
+    environment,
+    request: {
+      ...baseRequest,
+      referenceAnchoring: identity.request.referenceAnchoring,
+      ...(identity.request.referenceSource !== undefined ? { referenceSource: identity.request.referenceSource } : {}),
+      ...(identity.request.reference !== undefined ? { reference: identity.request.reference } : {}),
+    },
+  };
+}
+
+/** Full-identity content digest over the canonical JSON for the given reuse policy. */
+export function sceneIdentityDigest(identity: SceneImageIdentity, policy: SceneImageReusePolicy = "exact"): string {
+  return cyrb53(canonicalJson(projectSceneImageIdentity(identity, policy)));
 }
 
 /**
@@ -283,10 +348,11 @@ export function beatDigestOf(identity: SceneImageIdentity): string {
  * identity's image for another. The version tag lets a future key layout
  * change invalidate old entries.
  */
-export function sceneImageCacheKey(identity: SceneImageIdentity): string {
-  const canonical = canonicalJson(identity);
+export function sceneImageCacheKey(identity: SceneImageIdentity, policy: SceneImageReusePolicy = "exact"): string {
+  const canonical = canonicalJson(projectSceneImageIdentity(identity, policy));
   const fnvPair = `${fnv1a(canonical)}${fnv1aReverse(canonical)}`;
-  return `${SCENE_CACHE_KEY_VERSION}:${fnvPair}:${canonical.length.toString(16)}:${cyrb53(canonical)}`;
+  const prefix = policy === "exact" ? SCENE_CACHE_KEY_VERSION : `${SCENE_CACHE_KEY_VERSION}-${policy}`;
+  return `${prefix}:${fnvPair}:${canonical.length.toString(16)}:${cyrb53(canonical)}`;
 }
 
 function entryBytes(scope: string, key: string, episode: string, imageId: string, imageUrl: string, provenance: SceneImageProvenance): number {
@@ -648,6 +714,15 @@ export class SceneImageCache {
       this.drop(composite, entry, "invalidated");
       this.counters.invalidations[reason] += 1;
       count += 1;
+    }
+    const scopePrefix = `${scope}\u0000`;
+    for (const [composite, flight] of this.inFlight) {
+      if (!composite.startsWith(scopePrefix)) continue;
+      this.inFlight.delete(composite);
+      if (!flight.settled) {
+        flight.settled = true;
+        flight.resolve({ kind: "released" });
+      }
     }
     this.bumpEpoch(scope, reason);
     return count;

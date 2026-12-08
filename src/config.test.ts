@@ -337,3 +337,5 @@ test('relationship tracker defaults off and only explicit booleans enable it',()
 test('data saver defaults off and normalizes only explicit booleans',()=>{assert.equal(normalizeConfig({}).dataSaverMode,false);assert.equal(normalizeConfig({dataSaverMode:true}).dataSaverMode,true);assert.equal(normalizeConfig({dataSaverMode:'true'}).dataSaverMode,false);});
 
 test('plannerReasoning defaults to off and preserves valid effort tiers',()=>{assert.equal(normalizeConfig({}).plannerReasoning,'off');for(const mode of ['off','inherit','auto','low','medium','high'] as const){assert.equal(normalizeConfig({plannerReasoning:mode}).plannerReasoning,mode);}assert.equal(normalizeConfig({plannerReasoning:'invalid'}).plannerReasoning,'off');});
+
+test('imageReusePolicy defaults to exact and normalizes supported policies',()=>{assert.equal(normalizeConfig({}).imageReusePolicy,'exact');for(const policy of ['exact','smart-delta','scene-only'] as const){assert.equal(normalizeConfig({imageReusePolicy:policy}).imageReusePolicy,policy);}assert.equal(normalizeConfig({imageReusePolicy:'invalid'}).imageReusePolicy,'exact');});

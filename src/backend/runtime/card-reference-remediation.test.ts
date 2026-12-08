@@ -303,7 +303,7 @@ describe("R9: card-mode cache keys carry the chosen reference", () => {
     const none = sceneImageIdentityFor(cardConfig, sceneState, visualCue, undefined, "comfyui", {
       source: "none"
     });
-    const keys = new Set([spriteA, spriteB, fallback, none].map(sceneImageCacheKey));
+    const keys = new Set([spriteA, spriteB, fallback, none].map((item) => sceneImageCacheKey(item)));
     expect(keys.size).toBe(4);
 
     const captured = sceneImageIdentityFor(capturedConfig, sceneState, visualCue, undefined, "comfyui");

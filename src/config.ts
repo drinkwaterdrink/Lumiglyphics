@@ -45,6 +45,9 @@ export type Flux3KleinPromptMode = (typeof FLUX3_KLEIN_PROMPT_MODES)[number];
 export const IMAGE_GENERATION_TRIGGERS = ["per-beat", "scene-change"] as const;
 export type ImageGenerationTrigger = (typeof IMAGE_GENERATION_TRIGGERS)[number];
 
+export const IMAGE_REUSE_POLICIES = ["exact", "smart-delta", "scene-only"] as const;
+export type VisualNovelImageReusePolicy = (typeof IMAGE_REUSE_POLICIES)[number];
+
 export const REFERENCE_SOURCES = ["captured", "card"] as const;
 export type VisualNovelReferenceSource = (typeof REFERENCE_SOURCES)[number];
 
@@ -82,6 +85,7 @@ export type VisualNovelConfig = {
   mode: VisualNovelMode;
   rpgMode: RpgMode;
   sceneImageFit: VisualNovelSceneImageFit;
+  imageReusePolicy: VisualNovelImageReusePolicy;
   castMode: boolean;
   dataSaverMode:boolean;
   relationshipTrackerEnabled:boolean;
@@ -201,6 +205,7 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   mode: "standard",
   rpgMode: "off",
   sceneImageFit: "cover",
+  imageReusePolicy: "exact",
   castMode: false,
   dataSaverMode:false,
   relationshipTrackerEnabled:false,
@@ -389,6 +394,12 @@ function sceneImageFit(value: unknown): VisualNovelSceneImageFit {
     : DEFAULT_CONFIG.sceneImageFit;
 }
 
+function imageReusePolicy(value: unknown): VisualNovelImageReusePolicy {
+  return typeof value === "string" && (IMAGE_REUSE_POLICIES as readonly string[]).includes(value)
+    ? value as VisualNovelImageReusePolicy
+    : DEFAULT_CONFIG.imageReusePolicy;
+}
+
 
 /**
  * The pre-1.0 default prompt suffix duplicated camera framing as prose. The
@@ -461,6 +472,7 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     mode: input.mode === "cyoa" ? "cyoa" : "standard",
     rpgMode: normalizeRpgMode(input.rpgMode),
     sceneImageFit: sceneImageFit(input.sceneImageFit),
+    imageReusePolicy: imageReusePolicy(input.imageReusePolicy),
     castMode: bool(input.castMode, false),
     dataSaverMode:bool(input.dataSaverMode,false),
     relationshipTrackerEnabled:bool(input.relationshipTrackerEnabled,false),

@@ -84,17 +84,19 @@
   - Wire `LumiBooks`/`LumiScript` (`companionProposals`) into `projectTurnPresentation` & `loadVisualContext`.
 - **Acceptance Criteria:** Zero duplicate RPG/Dramatic Brief blocks in `planner.ts`; LumiBooks/Clocks measurably surface in reader & choices.
 
-### Phase 6: New Features & Advanced Mechanics *(PARTIAL — Phase 6A Completed `2026-12-07`)*
+### Phase 6: New Features & Advanced Mechanics *(PARTIAL — Phase 6A & 6B Completed `2026-12-07`)*
 - **Completed (`2026-12-07`):**
   - **DONE (`CastStage` Tap-to-Open Folio & Reduced-Motion-Safe `rAF` Parallax):** Updated `src/frontend/stage/cast-stage.ts` & `src/frontend/stage/vn-stage.ts` (`folioOpenCallback`) so portrait nameplates (`figcaption[data-vn-cast-inspect="true"]`, `role="button"`, `tabIndex=0`) open Character Folio via tap/click or `Enter`/`Space` without advancing reading, added `rAF`-throttled mouse-only parallax (`--vn-cast-px`/`--vn-cast-py`, `±6px` X / `±3px` Y, auto-disabled on `prefers-reduced-motion: reduce`, `[data-vn-effect-intensity="off"]`, and coarse pointers), and collapsed `CastStage` in cramped phone landscape (`height <= 460 && width > height`) to keep dialogue clear.
+  - **DONE (Configurable Delta Reuse in `SceneImageCache` & `invalidateScope` In-Flight Cleanup):** Added `imageReusePolicy` (`"exact" | "smart-delta" | "scene-only"`, default `"exact"`) in `src/config.ts`, implemented `projectSceneImageIdentity` & policy-aware `sceneIdentityDigest`/`sceneImageCacheKey` + `invalidateScope` in-flight waiter release (`{ kind: "released" }`) in `src/backend/core/scene-image-cache.ts`, wired `config.imageReusePolicy` into `src/backend/runtime/images.ts` (`resolveCacheCues`, `prepareAssetJobs`, `generateAssets`), and exposed the `Scene image reuse` control in `src/frontend/settings/panel.ts` & `src/frontend/settings/routes.ts`.
 - **Verification Evidence (`2026-12-07`):**
   - `src/frontend/stage/phase6a-cast-stage.test.ts`: **2/2 pass**
-  - `bun run verify` (`status:check` + `bun run test` [**2,518/2,518 pass**, 253 files, 14,664 assertions] + `typecheck` + `build` + `verify:bundle`): **PASS** (exit `0`)
+  - `src/backend/core/phase6b-delta-reuse.test.ts`: **5/5 pass**
+  - `bun run verify` (`status:check` + `bun run test` [**2,524/2,524 pass**, 254 files, 14,690 assertions] + `typecheck` + `build` + `verify:bundle`): **PASS** (exit `0`)
   - `bun run test:validation-sandbox`: **126/126 pass** (3 files, 459 assertions)
   - `bun run test:cast`: **PASS** (`cast browser checks passed`, including `844×390` cramped landscape)
   - `bun run test:cast-transitions`: **PASS** (`390/1200`)
+  - `bun run test:settings`: **PASS** (`settings browser checks passed`)
 - **Remaining Scope:** Deliver high-impact storytelling differentiators:
-  - **Configurable Delta Reuse in `SceneImageCache`** (`scene-image-cache.ts` + `sceneImageIdentityFor`, 30–50% fewer redundant image calls).
   - **Relaxed partial-match cast rendering** (`cast-allocation.ts`).
   - **Diegetic Story Artifacts & Context-Grounded World Interactions** + **Zero-Cost Deterministic Fast Mode** + **Context-Aware Dynamic Steering Chips**.
 - **Acceptance Criteria:** Playwright + deterministic unit evals verify reuse accuracy, parallax `rAF` budget, and reduced-motion compliance.
