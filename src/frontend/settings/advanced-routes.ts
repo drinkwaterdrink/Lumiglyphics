@@ -31,11 +31,15 @@ export function renderAdvancedRoutes({group,find,more,pageLink}:AdvancedRouteMar
             <section data-workspace-page="reset">${group("Reset and setup", `
               <div data-actions>
                 <button type="button" data-cleanup-lore>Rescan &amp; clean up dangling lore</button>
+                <button type="button" data-export-settings>Export settings JSON</button>
+                <button type="button" data-import-settings>Import settings JSON</button>
+                <input type="file" accept="application/json,.json" data-import-settings-file hidden />
                 <button type="button" data-reset>Reset defaults</button>
                 <button type="button" data-quiet data-show-setup>Show setup guide</button>
               </div>
               <small data-cleanup-lore-status role="status"></small>
-              <small>Rescan removes auto-discovered characters, locations, items, and documents that no longer appear on the active chat branch (for example after deleting messages or swiping), while keeping locked/manual entries. Reset returns every setting to its default and saves at once. Your saved prompt presets and music folder are kept.</small>
-            `, { id: "maintenance", find: find("Reset defaults", "reset defaults setup guide onboarding start over") })}</section>
+              <small data-settings-transfer-status role="status"></small>
+              <small>Rescan removes auto-discovered characters, locations, items, and documents that no longer appear on the active chat branch (for example after deleting messages or swiping), while keeping locked/manual entries. Export/import transfers portable reader settings (API keys are never included). Reset returns every setting to its default and saves at once. Your saved prompt presets and music folder are kept.</small>
+            `, { id: "maintenance", find: find("Reset defaults", "reset defaults setup guide onboarding start over export import backup json") })}</section>
           `;
 }

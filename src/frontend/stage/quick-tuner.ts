@@ -362,7 +362,7 @@ export class QuickTunerDrawer {
       return { wrap, input, val };
     };
 
-    const op = makeRange("Glass Opacity", 0.25, 1, 0.05, "opacity");
+    const op = makeRange("Glass Opacity", 0, 1, 0.05, "opacity");
     this.opacityInput = op.input;
     this.opacityVal = op.val;
     this.opacityInput.addEventListener("input", () => {
@@ -374,7 +374,7 @@ export class QuickTunerDrawer {
       this.options.onPatch({ readerPreferences: nextPrefs });
     });
 
-    const top = makeRange("Toolbar Opacity", 0.15, 1, 0.05, "toolbarOpacity");
+    const top = makeRange("Toolbar Opacity", 0, 1, 0.05, "toolbarOpacity");
     this.toolbarOpacityInput = top.input;
     this.toolbarOpacityVal = top.val;
     this.toolbarOpacityInput.addEventListener("input", () => {

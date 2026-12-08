@@ -121,7 +121,7 @@ export function filterStoryDnaForActiveBranch(
       const npcKey = Object.keys(npcBeliefs).find(name => name.toLowerCase() === npc.toLowerCase()) ?? npc;
       const previous = (npcBeliefs[npcKey] ?? []).filter(item => item.topic.toLowerCase() !== topic.toLowerCase());
       npcBeliefs[npcKey] = [...previous, {
-        topic, belief, ...(status !== undefined ? { knowledgeStatus: status } : {}), knowsSecret: status === 'knows', updatedAt: 0,
+        topic, belief, ...(status !== undefined ? { knowledgeStatus: status } : {}), knowsSecret: false, updatedAt: 0,
         seenInSwipes: [sourceSwipeTag(event.key)],
       }].slice(-12);
     }

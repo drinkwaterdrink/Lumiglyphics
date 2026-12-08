@@ -10,7 +10,7 @@ import { createEmptyCharacterDNA, findCharacterDNA, formatCharacterDNAForImagePr
 import { scrubStoryDNASwipes } from '../../shared/story-dna.js';
 import { purgeDeletedCharacterFromStorage } from './storage.js';
 import { resolvePlannerConnection } from './connections.js';
-import { autoTextEffectsSidecarEnabled, structuredJsonParametersFor } from './planner.js';
+import { structuredJsonParametersFor } from './planner.js';
 import { jsonObject } from './planner/json-repair.js';
 import { filterStrictStoryDocuments, mergeStoryDocuments, validateStoryDocuments } from '../../shared/story-documents.js';
 import { applyTextEffectAnnotations, stripTextEffectTags } from '../../shared/text-effects.js';
@@ -177,7 +177,6 @@ const pendingLoreJobs = new Map<string, { timer?: ReturnType<typeof setTimeout>;
 
 function sidecarEnabled(config: VisualNovelConfig): boolean {
   return config.enabled && (sceneSpeechEnabled(config.speech)
-    || autoTextEffectsSidecarEnabled(config)
     || ((config.collectEntityReferences || config.tooltips.enabled) && config.sidecarCollection.selected.length > 0));
 }
 
@@ -207,12 +206,13 @@ export function scheduleSplitHorizonLore(
     paragraphSpeakers?: readonly (string | null)[];
     messages: readonly ChatMessageDTO[];
     delayMs?: number;
+    forceRescan?: boolean;
   }
 ): void {
   const { config, paragraphs } = params;
   if (!paragraphs.length || !sidecarEnabled(config)) return;
   const key = runtimeKey(params.userId, params.chatId);
-  const scheduled = JSON.stringify([params.turnKey, params.intakeEpoch]);
+  const scheduled = JSON.stringify([params.turnKey, params.intakeEpoch, Boolean(params.forceRescan)]);
   if (pendingLoreJobs.get(key)?.scheduled === scheduled) return;
   cancelSplitHorizonLore(key);
   const controller = new AbortController();
@@ -226,7 +226,7 @@ export function scheduleSplitHorizonLore(
     try {
       if (!isCurrent()) return;
       const stored = await loadTurnRecord(spindle, params.path, params.userId);
-      if (!stored || stored.sidecarState !== 'pending' || !compareTurnKeys(stored.plan.key, params.turnKey).accepted || !isCurrent()) return;
+      if (!stored || (!params.forceRescan && stored.sidecarState !== 'pending') || !compareTurnKeys(stored.plan.key, params.turnKey).accepted || !isCurrent()) return;
       let openDocumentTitles: string[] | undefined;
       if (spindle.userStorage) {
         try {

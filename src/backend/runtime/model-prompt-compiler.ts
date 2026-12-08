@@ -266,7 +266,7 @@ export function compileModelPrompt(input: ModelPromptCompilerInput): ModelPrompt
 
   const activeTemplate = input.template ?? cue?.imageTemplate;
   const templateDirective = extractTemplateDirective(activeTemplate);
-  if (templateDirective.positiveDirective) {
+  if (templateDirective.positiveDirective && !isIdeogramJson) {
     const directiveText = isTagDialect
       ? templateDirective.positiveDirective.replace(/[,;:\s]+$/, '')
       : formatProseSentence(templateDirective.positiveDirective, true);
@@ -285,7 +285,7 @@ export function compileModelPrompt(input: ModelPromptCompilerInput): ModelPrompt
     }
   }
 
-  if (originalReference) {
+  if (originalReference && !isIdeogramJson) {
     const cleanOrig = originalCreationName?.trim();
     const origText = isTagDialect
       ? (cleanOrig ? `original, ${cleanOrig}` : 'original')
@@ -335,7 +335,9 @@ export function compileModelPrompt(input: ModelPromptCompilerInput): ModelPrompt
   };
 
   // 3c. Merge custom negative prompt and template negative when supported
-  let effectiveNegativePrompt = serialized.negativePrompt;
+  let effectiveNegativePrompt = profile.negativePolicy === 'positive-only'
+    ? (serialized.negativePrompt === undefined ? undefined : '')
+    : serialized.negativePrompt;
   if (profile.negativePolicy !== 'positive-only') {
     const customNeg = styleDNA.negative?.trim();
     if (customNeg) {

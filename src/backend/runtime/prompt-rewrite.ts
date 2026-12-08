@@ -117,7 +117,8 @@ function ensureFluxKleinTags(promptText: string, brief?: VisualBrief): string {
     const tag = lines.length > 1 || names.length > 1
       ? `<character_${name.toLowerCase().replace(/[^a-z0-9]/g, '_')}>`
       : `<subject_${name.toLowerCase().replace(/[^a-z0-9]/g, '_')}>`;
-    const regex = new RegExp(`(?<!<[^>]*)\\b(${name})\\b`, 'i');
+    const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`(?<!<[^>]*)\\b(${escapedName})\\b`, 'i');
     if (regex.test(result) && !result.includes(tag)) {
       result = result.replace(regex, `${tag} $1`);
     }
@@ -127,7 +128,7 @@ function ensureFluxKleinTags(promptText: string, brief?: VisualBrief): string {
 
 /** Check profile escape hatches too: the host can replace the reviewed prompt. */
 export function assertEffectivePromptBudget(request:ImageGenerationRequest):void{
- assertPromptLengths(request.prompt,request.negativePrompt,request.promptProfile);
+ assertPromptLengths(request.prompt,request.negativePrompt,request.promptProfileV2??request.promptProfile);
  assertRawPromptOverride(request);
 }
 function assertRawPromptOverride(request:ImageGenerationRequest):void{
@@ -161,7 +162,7 @@ export async function rewriteImagePrompt(spindle:SpindleAPI,request:ImageGenerat
  const dialect=profileV2.dialect;
  const isIdeogram=dialect==='ideogram-v4';
  const isFluxKlein=dialect==='flux3-klein';
- request={...request,promptProfile:profile,promptProfileV2:profileV2};
+ request={...request,promptProfile:profile};
  const maximum=profile.maxCharacters;
 
  const baseTargets=promptBudgetTargets(profile);

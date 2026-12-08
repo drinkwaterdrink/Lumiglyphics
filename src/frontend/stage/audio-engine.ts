@@ -116,6 +116,7 @@ export class AudioEngine {
   private bgmAttenuation=1;
   private speechDucking=1;
   private readonly bgmTracks=new Set<ActiveBgm>();
+  private unlockCleanup: (() => void) | null = null;
   private sfxVolume: number;
   private readonly crossfadeDuration: number;
   private readonly attenuationRampMs: number;
@@ -266,7 +267,9 @@ export class AudioEngine {
     // Already playing the exact same track?
     if (this.activeBgm && this.activeBgm.src === cleanSrc) {
       if (this.activeBgm.player.paused) {
-        this.activeBgm.player.play().catch(() => {});
+        this.activeBgm.player.play().catch(() => {
+          this.scheduleAutoplayUnlock();
+        });
       }
       this.fadeVolume(this.activeBgm, 1, duration);
       return;
@@ -282,7 +285,9 @@ export class AudioEngine {
       this.clearFade(rescue);
       this.activeBgm = rescue;
       if (rescue.player.paused) {
-        rescue.player.play().catch(() => {});
+        rescue.player.play().catch(() => {
+          this.scheduleAutoplayUnlock();
+        });
       }
       this.fadeVolume(rescue, 1, duration);
       return;
@@ -304,7 +309,8 @@ export class AudioEngine {
     this.activeBgm = bgm;
 
     player.play().catch(() => {
-      // Browser autoplay policy or headless stub error
+      // Browser autoplay policy blocked initial playback; unlock on next user gesture.
+      this.scheduleAutoplayUnlock();
     });
 
     this.fadeVolume(bgm, 1, duration);
@@ -314,6 +320,7 @@ export class AudioEngine {
    * Stop current BGM with a smooth fade-out.
    */
   stopBgm(options: { fadeDuration?: number; crossfadeDuration?: number } = {}): void {
+    this.clearAutoplayUnlock();
     const duration = options.fadeDuration ?? options.crossfadeDuration ?? this.crossfadeDuration;
     for (const item of [...this.bgmTracks]) {
       this.fadeOutAndCleanup(item, duration);
@@ -385,8 +392,38 @@ export class AudioEngine {
 
   destroy(): void {
     this.destroyed = true;
+    this.clearAutoplayUnlock();
     this.stopAll();
     this.ambientSynth.dispose();
+  }
+
+  private scheduleAutoplayUnlock(): void {
+    if (this.destroyed || this.unlockCleanup || typeof window === "undefined" || typeof window.addEventListener !== "function") {
+      return;
+    }
+    const onGesture = (): void => {
+      this.clearAutoplayUnlock();
+      if (this.destroyed) return;
+      const ctx = this.ambientSynth.getContext();
+      if (ctx && ctx.state === "suspended") {
+        void ctx.resume().catch(() => {});
+      }
+      if (this.activeBgm?.player.paused) {
+        this.activeBgm.player.play().catch(() => {});
+      }
+    };
+    window.addEventListener("pointerdown", onGesture, { once: true, passive: true });
+    window.addEventListener("keydown", onGesture, { once: true, passive: true });
+    this.unlockCleanup = () => {
+      window.removeEventListener("pointerdown", onGesture);
+      window.removeEventListener("keydown", onGesture);
+    };
+  }
+
+  private clearAutoplayUnlock(): void {
+    if (!this.unlockCleanup) return;
+    this.unlockCleanup();
+    this.unlockCleanup = null;
   }
 
   private clearFade(item: ActiveBgm): void {

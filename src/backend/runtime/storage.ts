@@ -104,8 +104,10 @@ export type StoredChatState = {
 
 const writeTails = new Map<string, Promise<void>>();
 
-function safeSegment(value: string): string {
-  return encodeURIComponent(value).replaceAll("%", "_");
+export function safeSegment(value: string): string {
+  const encoded = encodeURIComponent(value).replaceAll("%", "_");
+  if (encoded === "." || encoded === "..") return `_dot_${encoded.length}`;
+  return encoded;
 }
 
 function scopedKey(userId: string | undefined, path: string): string {
@@ -706,8 +708,7 @@ export async function migrateCharacterAppearanceStates(
     if (candidate.tags.length) next[candidate.name] = candidate.tags.join(", ");
   }
   for (const [name, tags] of Object.entries(base)) {
-    const key = characterAppearanceKey(name);
-    if (!next[key]) next[name] = tags;
+    if (!appearanceMapKeyFor(next, name)) next[name] = tags;
   }
 
   // Repair poisoned chat states with the richest usable baseline per name.
@@ -1119,7 +1120,9 @@ export async function saveCardRole(spindle:SpindleAPI,chatId:string,cardId:strin
 export async function saveCorrectedAppearance(spindle:SpindleAPI,chatId:string,name:string,tags:string,userId:string):Promise<void> {
  const path=chatRosterPath(chatId);
  await serializedWrite(scopedKey(userId,path),async()=>{
-  const map=await loadCharacterAppearance(spindle,userId,chatId);
+  // Read raw learned roster so reversible CastArt/CharacterDNA setups are never baked into storage.
+  const raw=await spindle.userStorage.getJson<unknown>(path,{fallback:{},userId});
+  const map=normalizeAppearanceMap(raw);
   const old=appearanceMapKeyFor(map,name); if(old) delete map[old]; map[name]=tags;
   await spindle.userStorage.setJson(path,map,{indent:2,userId});
  });
@@ -1135,7 +1138,7 @@ export async function saveCorrectedAppearance(spindle:SpindleAPI,chatId:string,n
  }
  const registryPath=characterRegistryPath(chatId);
  await serializedWrite(scopedKey(userId,registryPath),async()=>{
-  const registry=await loadCharacterRegistry(spindle,chatId,userId);
+  const registry=await loadLearnedCharacterRegistry(spindle,chatId,userId);
   const entry=Object.values(registry).find(e=>characterAppearanceKey(e.name)===characterAppearanceKey(name));
   if(entry) {entry.tags=tags; const category=subjectCategoryFromTags(tags); if(category!=="unknown") entry.subjectCategory=category;}
   const report=mergeCharacterDeclarations(registry,[{name,tags}]);
@@ -1220,13 +1223,17 @@ export async function purgeDeletedCharacterFromStorage(
   } catch {}
 
   try {
-    const rawPrefs = await spindle.userStorage.getJson<any>("settings/tooltips.json", { fallback: null, ...(userOptions(userId) ?? {}) });
-    if (rawPrefs && Array.isArray(rawPrefs.overrides)) {
-      if (!rawPrefs.overrides.some((o: any) => o.chatId === chatId && isMatch(o.name))) {
-        rawPrefs.overrides.unshift({ chatId, kind: "npc", name, suppressed: true });
-        await spindle.userStorage.setJson("settings/tooltips.json", rawPrefs, { indent: 2, ...(userOptions(userId) ?? {}) });
+    await updateConfig(spindle, (current) => {
+      const overrides = current.tooltips.overrides;
+      if (overrides.some((o) => o.chatId === chatId && o.kind === "npc" && isMatch(o.name) && o.suppressed)) {
+        return {};
       }
-    }
+      const nextOverrides = [
+        { chatId, kind: "npc" as const, name, suppressed: true, pinned: false, note: "" },
+        ...overrides.filter((o) => !(o.chatId === chatId && o.kind === "npc" && isMatch(o.name))),
+      ].slice(0, 64);
+      return { tooltips: { ...current.tooltips, overrides: nextOverrides } };
+    }, userId);
   } catch {}
 }
 

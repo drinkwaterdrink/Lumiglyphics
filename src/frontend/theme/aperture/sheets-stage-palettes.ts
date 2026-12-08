@@ -804,7 +804,7 @@ export const APERTURE_STAGE_PRESET_PALETTES = `
 [data-vn-root][data-vn-preset="lumiverse"] [data-vn-dialogue] {
   border-radius: 16px;
   border-color: var(--lumiverse-border, rgba(224, 238, 217, 0.32));
-  background: var(--lumiverse-card-bg, rgba(6, 15, 18, var(--caption-opacity, 0.8)));
+  background: color-mix(in srgb, var(--lumiverse-card-bg, #060f12) calc(var(--caption-opacity, 0.8) * 100%), transparent);
   box-shadow: 0 16px 44px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 [data-vn-root][data-vn-preset="lumiverse"] [data-vn-dialogue-text] {

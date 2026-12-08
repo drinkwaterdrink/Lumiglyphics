@@ -159,6 +159,8 @@ export class AmbientSynth {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private enclosureFilter: BiquadFilterNode | null = null;
+  private foleyEnclosureFilter: BiquadFilterNode | null = null;
+  private foleyBus: GainNode | null = null;
   private indoorBus: GainNode | null = null;
   private duckGain: GainNode | null = null;
   private readonly noiseCache = new Map<string, AudioBuffer>();
@@ -237,7 +239,7 @@ export class AmbientSynth {
     const vol = Math.max(0, Math.min(1, sfxVolume)) * 0.25;
     const now = ctx.currentTime;
 
-    const foleyOut: AudioNode = (kind === "thunder_crack" ? this.enclosureFilter : null) ?? this.duckGain ?? ctx.destination;
+    const foleyOut: AudioNode = (kind === "thunder_crack" ? this.foleyEnclosureFilter : this.foleyBus) ?? this.duckGain ?? ctx.destination;
     if (kind === "bond_chime") {
       // Warm crystalline harmonic triad (C5 - E5 - G5)
       for (const [idx, freq] of [523.25, 659.25, 783.99].entries()) {
@@ -286,7 +288,7 @@ export class AmbientSynth {
         gain.gain.exponentialRampToValueAtTime(vol * 0.32, t + 0.02);
         gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(foleyOut);
         osc.start(t);
         osc.stop(t + 0.52);
       }
@@ -305,7 +307,7 @@ export class AmbientSynth {
         gain.gain.exponentialRampToValueAtTime(vol * peak, t + 0.02);
         gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(foleyOut);
         osc.start(t);
         osc.stop(t + 0.19);
       }
@@ -327,7 +329,7 @@ export class AmbientSynth {
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
       src.connect(bp);
       bp.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(foleyOut);
       src.start(now);
       src.stop(now + 0.28);
       const ring = ctx.createOscillator();
@@ -338,7 +340,7 @@ export class AmbientSynth {
       rg.gain.exponentialRampToValueAtTime(vol * 0.22, now + 0.08);
       rg.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
       ring.connect(rg);
-      rg.connect(ctx.destination);
+      rg.connect(foleyOut);
       ring.start(now + 0.05);
       ring.stop(now + 0.44);
       return;
@@ -360,7 +362,7 @@ export class AmbientSynth {
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
       osc.connect(bp);
       bp.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(foleyOut);
       osc.start(now);
       osc.stop(now + 0.38);
       return;
@@ -376,7 +378,7 @@ export class AmbientSynth {
         gain.gain.exponentialRampToValueAtTime(vol * 0.28, now + 0.008);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(foleyOut);
         osc.start(now);
         osc.stop(now + 0.28);
       }
@@ -396,7 +398,7 @@ export class AmbientSynth {
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
       src.connect(lp);
       lp.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(foleyOut);
       src.start(now);
       src.stop(now + 0.15);
       return;
@@ -416,7 +418,7 @@ export class AmbientSynth {
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.82);
       src.connect(lp);
       lp.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(foleyOut);
       src.start(now);
       src.stop(now + 0.85);
       return;
@@ -434,7 +436,7 @@ export class AmbientSynth {
         gain.gain.exponentialRampToValueAtTime(vol * 0.28, t + 0.025);
         gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(foleyOut);
         osc.start(t);
         osc.stop(t + 0.38);
       }
@@ -452,7 +454,7 @@ export class AmbientSynth {
         gain.gain.setValueAtTime(vol * 0.42, t);
         gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.022);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(foleyOut);
         osc.start(t);
         osc.stop(t + 0.026);
       }
@@ -470,7 +472,7 @@ export class AmbientSynth {
         gain.gain.exponentialRampToValueAtTime(vol * 0.28, t + 0.006);
         gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(foleyOut);
         osc.start(t);
         osc.stop(t + 0.24);
       }
@@ -487,7 +489,7 @@ export class AmbientSynth {
         gain.gain.exponentialRampToValueAtTime(vol * amp, now + 0.015);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.15);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(foleyOut);
         osc.start(now);
         osc.stop(now + 1.2);
       }
@@ -509,7 +511,7 @@ export class AmbientSynth {
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
       src.connect(bp);
       bp.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(foleyOut);
       src.start(now);
       src.stop(now + 0.24);
       return;
@@ -530,7 +532,7 @@ export class AmbientSynth {
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(foleyOut);
     src.start(now);
     src.stop(now + duration + 0.02);
   }
@@ -550,6 +552,8 @@ export class AmbientSynth {
     }
     this.masterGain = null;
     this.enclosureFilter = null;
+    this.foleyEnclosureFilter = null;
+    this.foleyBus = null;
     this.indoorBus = null;
     this.duckGain = null;
     this.noiseCache.clear();
@@ -574,20 +578,31 @@ export class AmbientSynth {
       const filter = ctx.createBiquadFilter();
       filter.type = "lowpass";
       filter.frequency.value = this.indoor ? 650 : 18000;
+      const foleyFilter = ctx.createBiquadFilter();
+      foleyFilter.type = "lowpass";
+      foleyFilter.frequency.value = this.indoor ? 650 : 18000;
       const indoorBus = ctx.createGain();
       indoorBus.gain.value = 1;
+      const foleyBus = ctx.createGain();
+      foleyBus.gain.value = 1;
       const duck = ctx.createGain();
       duck.gain.value = this.duckFactor;
       const master = ctx.createGain();
       master.gain.value = 0;
 
-      filter.connect(duck);
-      indoorBus.connect(duck);
-      duck.connect(master);
-      master.connect(ctx.destination);
+      // Beds route through masterGain (0 when no bed/userTrackActive) -> duck -> destination.
+      filter.connect(master);
+      indoorBus.connect(master);
+      master.connect(duck);
+      // Foley bypasses masterGain so UI/cue foley still plays without an active ambient bed, while still ducking under speech.
+      foleyFilter.connect(foleyBus);
+      foleyBus.connect(duck);
+      duck.connect(ctx.destination);
 
       this.ctx = ctx;
       this.enclosureFilter = filter;
+      this.foleyEnclosureFilter = foleyFilter;
+      this.foleyBus = foleyBus;
       this.indoorBus = indoorBus;
       this.duckGain = duck;
       this.masterGain = master;
@@ -602,8 +617,10 @@ export class AmbientSynth {
     const targetFreq = this.indoor ? 650 : 18000;
     try {
       this.enclosureFilter.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.25);
+      this.foleyEnclosureFilter?.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.25);
     } catch {
       this.enclosureFilter.frequency.value = targetFreq;
+      if (this.foleyEnclosureFilter) this.foleyEnclosureFilter.frequency.value = targetFreq;
     }
   }
 

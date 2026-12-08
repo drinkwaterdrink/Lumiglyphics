@@ -41,5 +41,7 @@ const evidence = {
   limitation: "Local text checks only; not the host install-time scanner or a live Lumiverse runtime test.",
   reference: "https://docs.lumiverse.chat/getting-started/capabilities/"
 };
-writeFileSync("docs/review-evidence/build-verification.json", `${JSON.stringify(evidence, null, 2)}\n`);
+if (process.argv.includes("--write-evidence")) {
+  writeFileSync("docs/review-evidence/build-verification.json", `${JSON.stringify(evidence, null, 2)}\n`);
+}
 console.log("Manifest entries/version and local backend static-pattern checks passed.");

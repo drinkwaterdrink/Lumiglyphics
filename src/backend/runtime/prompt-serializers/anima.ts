@@ -181,13 +181,15 @@ export function serializeAnima(input: SerializerInput): SerializerResult {
   }
 
   // Anima negative prompt
-  negativeSections.push({
-    id: 'negative-tags',
-    priority: 1,
-    required: false,
-    compressible: true,
-    text: 'worst quality, low quality, deformed anatomy, bad hands, missing limbs'
-  });
+  if (profile.negativePolicy !== 'positive-only') {
+    negativeSections.push({
+      id: 'negative-tags',
+      priority: 1,
+      required: false,
+      compressible: true,
+      text: 'worst quality, low quality, deformed anatomy, bad hands, missing limbs'
+    });
+  }
 
   const prompt = sections.map(s => s.text.trim()).filter(Boolean).join(', ');
   const negativePrompt = negativeSections.map(s => s.text.trim()).join(', ');

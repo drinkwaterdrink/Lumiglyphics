@@ -548,11 +548,13 @@ export class SpeechController {
         ].join("\u0000");
         if (this.cache.has(key)) return;
         const blobs = await this.synthesizePossiblyChunked(ref, outbound, abort.signal);
-        const blob = blobs.length === 1 ? blobs[0]! : new Blob(blobs, { type: blobs[0]?.type || "audio/mpeg" });
-        if (this.disposed || myEpoch !== this.epoch || abort.signal.aborted || blob.size === 0) return;
-        const url = this.createObjectUrl(blob);
-        this.cache.set(key, { url, bytes: blob.size });
-        this.cacheBytes += blob.size;
+        const totalBytes = blobs.reduce((sum, p) => sum + p.size, 0);
+        if (this.disposed || myEpoch !== this.epoch || abort.signal.aborted || totalBytes === 0) return;
+        const urls = blobs.map((p) => this.createObjectUrl(p));
+        const url = urls[0]!;
+        const extraUrls = urls.length > 1 ? urls.slice(1) : undefined;
+        this.cache.set(key, { url, ...(extraUrls ? { extraUrls } : {}), bytes: totalBytes });
+        this.cacheBytes += totalBytes;
         this.evictOverflow(key);
       } catch {
         // Prefetch failures are silently ignored; never affect active playback or cache.
@@ -874,18 +876,23 @@ export class SpeechController {
         this.cache.delete(victim);
         this.cacheBytes -= entry.bytes;
         this.pendingRevoke.push(entry.url);
+        for (const extraUrl of entry.extraUrls ?? []) this.pendingRevoke.push(extraUrl);
         continue;
       }
       this.cache.delete(victim);
       this.cacheBytes -= entry.bytes;
       this.revokeObjectUrl(entry.url);
+      for (const extraUrl of entry.extraUrls ?? []) this.revokeObjectUrl(extraUrl);
     }
   }
 
   private pendingRevoke: string[] = [];
 
   private clearCache(): void {
-    for (const entry of this.cache.values()) this.revokeObjectUrl(entry.url);
+    for (const entry of this.cache.values()) {
+      this.revokeObjectUrl(entry.url);
+      for (const extraUrl of entry.extraUrls ?? []) this.revokeObjectUrl(extraUrl);
+    }
     this.cache.clear();
     this.cacheBytes = 0;
     for (const url of this.pendingRevoke.splice(0)) this.revokeObjectUrl(url);

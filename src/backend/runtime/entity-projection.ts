@@ -124,7 +124,7 @@ export function projectTurnPresentation(plan:TurnPlan, options?: ProjectPresenta
         }
         const obsNote=document.observations?.find(o=>o.paragraphIndex===at)?.summary||document.visualDetails;
         if(obsNote)fact(docEntity,at,'appearance',obsNote.slice(0,320));
-        const preview=document.sections.map(s=>s.text.trim()).filter(Boolean).join(' ').slice(0,320);
+        const preview=document.sections.filter(s=>s.paragraphIndex<=at).map(s=>s.text.trim()).filter(Boolean).join(' ').slice(0,320);
         fact(docEntity,at,'significance',preview||obsNote||`${document.kind} noticed in scene`);
       }
     }

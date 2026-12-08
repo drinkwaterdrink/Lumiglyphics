@@ -124,11 +124,18 @@ export class PlanningQueue {
   }
 
   cancelChat(userId: string | undefined, chatId: string, operationId?: string, reason = "Planning cancelled."): string[] {
+    return this.cancelMatching((operation) => {
+      if (operation.userId !== userId || operation.chatId !== chatId) return false;
+      if (operationId && operation.id !== operationId) return false;
+      return true;
+    }, reason);
+  }
+
+  cancelMatching(predicate: (operation: PlanningOperation) => boolean, reason = "Planning cancelled."): string[] {
     const cancelled: string[] = [];
     for (const scheduled of this.operations.values()) {
       const operation = scheduled.operation;
-      if (operation.userId !== userId || operation.chatId !== chatId) continue;
-      if (operationId && operation.id !== operationId) continue;
+      if (!predicate(operation)) continue;
       if (!operation.controller.signal.aborted) {
         operation.controller.abort(reason);
         operation.stage = "cancelled";

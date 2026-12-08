@@ -11,7 +11,7 @@ import {
   type SkillCheckOutcome,
 } from "../../shared/rpg-state.js";
 import type { VnChoice } from "../store/vn-store.js";
-import { trapFocusWithin } from "../image-review/focus-trap.js";
+import { trapFocusWithin, deepActiveElement } from "../image-review/focus-trap.js";
 import { escapeHtml as esc } from "../../shared/html-escape.js";
 
 export const RPG_HUD_CSS = `
@@ -541,7 +541,8 @@ export class RpgStageController {
       return;
     }
     if (event.key === "Tab") {
-      trapFocusWithin(this.drawerEl, event, (document as unknown as { activeElement?: Element | null }).activeElement ?? null);
+      const root = this.drawerEl.getRootNode() as Document | ShadowRoot;
+      trapFocusWithin(this.drawerEl, event, deepActiveElement(root));
     }
   };
 

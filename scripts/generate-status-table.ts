@@ -36,7 +36,7 @@ const tsFiles = files.filter(f => f.endsWith('.ts') && !f.endsWith('.d.ts'));
 const testFiles = tsFiles.filter(f => /\.test\.ts$/.test(f) && f.startsWith('src'));
 const sourceFiles = tsFiles.filter(f => f.startsWith('src') && !/\.test\.ts$/.test(f));
 const sourceLines = sourceFiles.reduce((total, f) => total + read(f).split('\n').length, 0);
-const browserSuites = Object.keys(pkg.scripts).filter(name => name.startsWith('test:'));
+const browserSuites = Object.keys(pkg.scripts).filter(name => name.startsWith('test:') && name !== 'test:validation-sandbox');
 const presets = arrayLiterals(read('src/shared/theme-preset-ids.ts'), 'THEME_PRESET_IDS');
 const imageFamilies = enumLiterals(read('src/shared/image-prompt-profile.ts'), 'family');
 const spindle = JSON.parse(read('spindle.json')) as {version?: string; permissions?: unknown[]};

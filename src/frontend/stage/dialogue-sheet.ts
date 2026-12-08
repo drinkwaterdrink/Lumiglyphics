@@ -24,9 +24,10 @@ export class DialogueSheet {
     this.handle.setAttribute("role", "separator");
     this.handle.setAttribute("aria-label", "Drag to resize dialogue panel");
     this.handle.setAttribute("aria-orientation", "horizontal");
-    this.handle.setAttribute("aria-valuemin", "48");
+    this.handle.setAttribute("aria-valuemin", "0");
     this.handle.setAttribute("aria-valuemax", "100");
-    this.handle.setAttribute("aria-valuenow", "50");
+    this.handle.setAttribute("aria-valuenow", "35");
+    this.handle.setAttribute("aria-valuetext", "35% height");
     this.handle.tabIndex = 0;
     this.handle.innerHTML = "<span></span>";
 
@@ -78,7 +79,7 @@ export class DialogueSheet {
       if (Math.abs(clientY - this.drag.y) > 3) (this.drag as { moved?: boolean }).moved = true;
       const height = Math.min(this.usableHeight(), Math.max(this.minHeightFloor(), this.drag.height + (this.drag.y - clientY) * this.coordinateScale()));
       this.applyOccupiedMetrics(height);
-      this.handle.setAttribute("aria-valuenow", String(Math.round(height)));
+      this.updateHandleAria(height);
     };
     const onUp = (_clientY: number) => {
       if (!this.drag) return;
@@ -152,6 +153,12 @@ export class DialogueSheet {
         onUp(event.changedTouches[0].clientY);
       }
     }, { signal });
+    window.addEventListener("touchcancel", () => {
+      if (this.drag && (this.drag as { kind?: string }).kind === "touch") {
+        this.cancelDrag();
+        this.resize();
+      }
+    }, { signal });
     this.handle.addEventListener("keydown", event => {
       if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
       event.preventDefault();
@@ -195,6 +202,11 @@ export class DialogueSheet {
     const width = (typeof window !== "undefined" && window.innerWidth > 0) ? window.innerWidth : this.root.clientWidth;
     return width > 0 && width <= 768;
   }
+  private updateHandleAria(heightPx: number): void {
+    const pct = Math.round(Math.max(0, Math.min(100, (heightPx / Math.max(1, this.usableHeight())) * 100)));
+    this.handle.setAttribute("aria-valuenow", String(pct));
+    this.handle.setAttribute("aria-valuetext", `${pct}% height`);
+  }
   private minHeightFloor(): number {
     return this.isMobileViewport() ? MOBILE_SHEET_DETENTS.compact : 120;
   }
@@ -214,6 +226,7 @@ export class DialogueSheet {
     this.root.style.setProperty("--vn-sheet-height", `${heightPx}px`);
     this.root.style.setProperty("--caption-height", `${heightPx}px`);
     this.dialogue.style.setProperty("--caption-height", `${heightPx}px`);
+    this.updateHandleAria(this.hidden ? 0 : heightPx);
     const autoFitReading =
       !this.hidden &&
       !this.drag &&

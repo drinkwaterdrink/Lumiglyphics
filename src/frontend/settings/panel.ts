@@ -6,6 +6,7 @@ import {
   MASTER_PROMPT_ENGINEER_PROMPT
 } from '../../shared/master-system-prompts.js';
 import {renderAdvancedRoutes} from './advanced-routes.js';
+import { MAX_SETTINGS_IMPORT_BYTES, parseSettingsImport, serializeSettingsExport } from "./transfer.js";
 import {resolveImagePromptProfile,promptProfileSummary} from "../../shared/image-prompt-profile.js";
 import { compileDisplayRules } from '../../shared/display-rules.js';
 import { escapeHtml as esc } from '../../shared/html-escape.js';
@@ -1892,6 +1893,61 @@ export class VisualNovelSettingsPanel {
       this.save(patch, "Defaults restored.");
       this.syncFromConfig(patch);
     });
+
+    const transferStatus = this.root.querySelector<HTMLElement>("[data-settings-transfer-status]");
+    const exportSettingsButton = this.root.querySelector<HTMLButtonElement>("[data-export-settings]");
+    const importSettingsButton = this.root.querySelector<HTMLButtonElement>("[data-import-settings]");
+    const importSettingsInput = this.root.querySelector<HTMLInputElement>("[data-import-settings-file]");
+    if (exportSettingsButton) {
+      exportSettingsButton.addEventListener("click", () => {
+        const json = serializeSettingsExport(this.config);
+        const blob = new Blob([json], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = "lumiglyphics-settings.json";
+        anchor.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        if (transferStatus) transferStatus.textContent = "Settings exported as JSON (API keys are never included).";
+      });
+    }
+    if (importSettingsButton && importSettingsInput) {
+      importSettingsButton.addEventListener("click", () => {
+        importSettingsInput.click();
+      });
+      importSettingsInput.addEventListener("change", () => {
+        const file = importSettingsInput.files?.[0];
+        importSettingsInput.value = "";
+        if (!file) return;
+        if (file.size > MAX_SETTINGS_IMPORT_BYTES) {
+          const msg = "Settings file exceeds the 256 KB import limit.";
+          if (transferStatus) transferStatus.textContent = msg;
+          this.setStatus(msg, "error");
+          return;
+        }
+        void file.text().then((raw) => {
+          const parsed = parseSettingsImport(raw);
+          if (!parsed.ok) {
+            if (transferStatus) transferStatus.textContent = parsed.error;
+            this.setStatus(parsed.error, "error");
+            return;
+          }
+          this.pendingEverydayFields = {};
+          this.pendingAdvanced.clear();
+          this.advancedSaveRequestId = undefined;
+          this.advancedSaveUnconfirmed = false;
+          this.drafts.clear();
+          this.refreshStatus();
+          this.save(parsed.config, "Imported settings saved.");
+          this.syncFromConfig(parsed.config);
+          if (transferStatus) transferStatus.textContent = "Imported settings applied and saved.";
+        }).catch(() => {
+          const msg = "Unable to read the selected settings file.";
+          if (transferStatus) transferStatus.textContent = msg;
+          this.setStatus(msg, "error");
+        });
+      });
+    }
 
     
     const profileSelect = this.control<HTMLSelectElement>("activeSystemPromptProfileId");

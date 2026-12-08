@@ -72,7 +72,7 @@ export const THEME_PALETTE_SPECS: Record<VisualNovelThemePreset, ThemePaletteSpe
     cardPattern: "radial-gradient(ellipse at 100% 0%, color-mix(in srgb, var(--vn-shell-accent) 7%, transparent), transparent 55%)",
     ringColor: "color-mix(in srgb, var(--lumiverse-primary, #dcebad) 10%, transparent)",
     accentSurface: "var(--lumiverse-fill-medium, #183628)",
-    ghostBg: "rgba(14, 30, 24, 0.65)",
+    ghostBg: "color-mix(in srgb, var(--lumiverse-bg-elevated, #0e1e18) 72%, transparent)",
     accent: "var(--lumiverse-primary, #dcebad)",
     accentHover: "color-mix(in srgb, var(--lumiverse-primary, #dcebad) 84%, #ffffff)",
     accentContrast: "var(--lumiverse-primary-contrast, #11241c)",

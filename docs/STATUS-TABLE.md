@@ -8,10 +8,10 @@ Test counts here are file counts. The live test count appears in the `bun test` 
 | Extension version | 0.2.47-beta.191 |
 | Theme presets | 14 |
 | Image prompt families | 14 |
-| Source files (non-test, src/) | 320 |
-| Source lines (non-test, src/) | 102,687 |
-| Unit test files (src/) | 246 |
-| Browser suite scripts (test:*) | 51 |
+| Source files (non-test, src/) | 321 |
+| Source lines (non-test, src/) | 102,980 |
+| Unit test files (src/) | 251 |
+| Browser suite scripts (test:*) | 50 |
 | Declared Spindle permissions | 10 |
 
 Theme presets: `lumiverse`, `vaporwave-plaza`, `boxed-console`, `paper-novel`, `midnight-noir`, `yamaku-classic`, `literature-club`, `astral-glass`, `neon-rain`, `obsidian-reliquary`, `sumi-scroll`, `cobalt-blueprint`, `botanical-herbarium`, `velvet-opera`.

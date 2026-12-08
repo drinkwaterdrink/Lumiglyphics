@@ -151,7 +151,7 @@ export async function decidePresentation(
   const endpoint = systemOneEndpoint(input.config.systemOneApiUrl);
 
   const names = [...new Set(["Narrator", ...(input.personaName ? [input.personaName] : []), ...input.names].filter(Boolean))].slice(0, 32);
-  const audio = getAudioCatalog();
+  const audio = getAudioCatalog(input.userId);
   const poseById = new Map(POSE_EXPRESSION_CATALOGUE.map((pose) => [pose.id, pose]));
   const poseCandidates = POSE_EXPRESSION_CATALOGUE.map((pose) => ({ id: pose.id, name: pose.id.replace(/_/g, " "), tags: pose.suffix.split(/,\s*/) }));
   // Candidates per paragraph: ranked by relevance to that paragraph's text.

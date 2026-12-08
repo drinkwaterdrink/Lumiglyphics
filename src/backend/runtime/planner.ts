@@ -976,6 +976,7 @@ export function structuredJsonParametersFor(
   connection: ResolvedPlannerConnection | null | undefined,
   maxTokens: number,
   parserParameters?: Record<string, unknown>,
+  reasoningMode: VisualNovelConfig["plannerReasoning"] = "off",
 ): Record<string, unknown> {
   const defaultParameters: Record<string, unknown> = {
     max_tokens: maxTokens,
@@ -987,15 +988,19 @@ export function structuredJsonParametersFor(
     // The host's reasoning off-switch has no Google branch: it only deletes
     // thinkingConfig, which leaves Gemini on DEFAULT dynamic thinking. Thought
     // tokens count against maxOutputTokens, so a long scene can exhaust the
-    // whole budget and return empty text (finishReason MAX_TOKENS). Pin the
-    // lightest supported thinking explicitly; parserParameters can override.
-    if (/gemini-3\.8/i.test(model)) {
-      // Gemini 3.8 Flash rejects "minimal"; "low" is its lightest level.
-      defaultParameters.thinkingConfig = { thinkingLevel: "low" };
-    } else if (/gemini-3/i.test(model)) {
-      defaultParameters.thinkingConfig = { thinkingLevel: "minimal" };
-    } else if (/gemini-2\.5/i.test(model)) {
-      defaultParameters.thinkingConfig = { thinkingBudget: 0 };
+    // whole budget and return empty text (finishReason MAX_TOKENS). Only pin
+    // minimal/0 thinking when reasoningMode === "off" so explicit user
+    // reasoning settings are never clobbered by parameters.thinkingConfig, and
+    // never set thinkingBudget: 0 on Gemini 2.5 Pro (which rejects 0 with 400).
+    if (reasoningMode === "off") {
+      if (/gemini-3\.8/i.test(model)) {
+        // Gemini 3.8 Flash rejects "minimal"; "low" is its lightest level.
+        defaultParameters.thinkingConfig = { thinkingLevel: "low" };
+      } else if (/gemini-3/i.test(model)) {
+        defaultParameters.thinkingConfig = { thinkingLevel: "minimal" };
+      } else if (/gemini-2\.5-(?:flash|lite)/i.test(model)) {
+        defaultParameters.thinkingConfig = { thinkingBudget: 0 };
+      }
     }
   } else if (
     provider === "openai" ||

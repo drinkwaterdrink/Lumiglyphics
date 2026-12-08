@@ -350,7 +350,7 @@ describe("P0 storyDocuments.sections <= 16 & Sidecar Curator Engine", () => {
     });
 
     const projected = filterStoryDnaForActiveBranch(dnaSet, new Set([swipeTurnTag(plan.key.assistantMessageId, Number(plan.key.swipeId ?? 0))]));
-    expect(projected.npcBeliefs?.["Vane"]?.[0]).toMatchObject({ knowsSecret: true, knowledgeStatus: "knows" });
+    expect(projected.npcBeliefs?.["Vane"]?.[0]).toMatchObject({ knowsSecret: false, knowledgeStatus: "knows" });
     expect(projected.thoughtCabinet?.some((t) => t.title === "The Sealed Vaults")).toBe(true);
   });
 });

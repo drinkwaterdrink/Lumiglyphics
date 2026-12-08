@@ -110,10 +110,10 @@ export function autoCastVoicesForCast(input: {
     return { nextOverrides, assignedCount: 0, assignments };
   }
 
-  const chatPrefix = `${input.chatId}\u0000`;
+  const chatPrefix = `chat::${input.chatId}::`;
   const usedVoiceKeys = new Set(
     Object.entries(input.existingOverrides)
-      .filter(([key]) => key.startsWith(chatPrefix) || !key.includes("\u0000"))
+      .filter(([key]) => key.startsWith(chatPrefix) || !key.startsWith("chat::"))
       .map(([, ref]) => `${ref.connectionId}\u0000${ref.voice}`),
   );
   for (const ref of input.excludeVoiceRefs ?? []) {

@@ -76,7 +76,7 @@ export function applyImageEdits(request: ImageGenerationRequest, edits: ImageReq
   };
   const prompt = edits.prompt === undefined ? request.prompt : text(edits.prompt, true);
   const negativePrompt = edits.negativePrompt === undefined ? request.negativePrompt : text(edits.negativePrompt, false);
-  if (edits.prompt !== undefined || edits.negativePrompt !== undefined) assertPromptLengths(prompt, negativePrompt,request.promptProfile);
+  if (edits.prompt !== undefined || edits.negativePrompt !== undefined) assertPromptLengths(prompt, negativePrompt, request.promptProfileV2 ?? request.promptProfile);
   const patch = edits.parameters ?? {};
   if (!patch || typeof patch !== "object" || Array.isArray(patch) || JSON.stringify(patch).length > 16000) throw new Error("Image parameters must be a JSON object under 16 KB.");
   const check = (value: unknown, depth: number): void => {
@@ -123,6 +123,7 @@ export type RebuildOptions = {
   correctedCue?: import("../../shared/contracts.js").VisualCue | undefined;
   strictProtection?: boolean | undefined;
   manualLighting?: {
+    mood?: string | undefined;
     lightingMood?: string | undefined;
     keyLightDirection?: string | undefined;
     timeOfDay?: string | undefined;
@@ -172,6 +173,7 @@ function reviewRecord(jobId: string, paragraphIndex: number, request: ImageGener
     canRegeneratePrompt: Boolean(metadata.regeneratePrompt),
     ...(metadata.promptAdaptationError?{promptAdaptationError:metadata.promptAdaptationError.slice(0,1000)}:{}),
     ...(request.promptProfile?{promptProfile:request.promptProfile}:{}),
+    ...(request.promptProfileV2?{promptProfileV2:request.promptProfileV2}:{}),
     requestId: generateBackendUuidSync(), jobId, paragraphIndex, state: review ? "review" : "prepared",
     prompt: request.prompt, negativePrompt: request.negativePrompt ?? "", model: request.model ?? "Host default",
     provider: metadata.provider, connectionId: request.connection_id ?? "Host default",
@@ -193,7 +195,7 @@ export class ImageReviewGate {
     if (signal.aborted) throw aborted("Image request cancelled.");
     const request = compactImageRequest(structuredClone(input));
     try {
-      assertPromptLengths(request.prompt,request.negativePrompt,request.promptProfile);
+      assertPromptLengths(request.prompt,request.negativePrompt,request.promptProfileV2??request.promptProfile);
       assertEnsembleAppearance(request.ensembleCast, request.prompt, request.parameters?.characterTags);
     } catch { review = true; }
     const record = reviewRecord(jobId, paragraphIndex, request, metadata, review);
@@ -232,7 +234,7 @@ export class ImageReviewGate {
       if (item.signal.aborted) throw aborted("Image request cancelled during template preparation.");
       const request = options?.strictProtection ? structuredClone(rebuilt.request) : compactImageRequest(structuredClone(rebuilt.request));
       if (options?.strictProtection) {
-        assertPromptLengths(request.prompt, request.negativePrompt, request.promptProfile);
+        assertPromptLengths(request.prompt, request.negativePrompt, request.promptProfileV2 ?? request.promptProfile);
         assertEnsembleAppearance(request.ensembleCast, request.prompt, request.parameters?.characterTags);
       }
       const record = reviewRecord(item.record.jobId, item.record.paragraphIndex, request, rebuilt.metadata, true);
@@ -287,7 +289,7 @@ export class ImageReviewGate {
         : ((guidance && item.metadata.enrichPrompt) ? item.metadata.enrichPrompt : (item.metadata.regeneratePrompt ?? item.metadata.enrichPrompt!));
       const request = await runner(structuredClone(draft), guidance, pinnedClauses);
       if (item.signal.aborted) throw aborted('Prompt rewrite cancelled.');
-      assertPromptLengths(request.prompt, request.negativePrompt, request.promptProfile);
+      assertPromptLengths(request.prompt, request.negativePrompt, request.promptProfileV2 ?? request.promptProfile);
       const { promptAdaptationError: _previousAdaptationError, ...metadata } = item.metadata;
       const record = reviewRecord(item.record.jobId, item.record.paragraphIndex, request, metadata, true);
       retired = true;
@@ -311,7 +313,7 @@ export class ImageReviewGate {
 
   private validateEdit(item: Pending, edits: ImageRequestEdits): ImageGenerationRequest {
     const edited = applyImageEdits(item.request, edits);
-    assertPromptLengths(edited.prompt,edited.negativePrompt,edited.promptProfile);
+    assertPromptLengths(edited.prompt,edited.negativePrompt,edited.promptProfileV2??edited.promptProfile);
     assertEnsembleAppearance(edited.ensembleCast, edited.prompt, edited.parameters?.characterTags);
     if(edited.promptProfile?.output)assertCapabilityOutput(edited.promptProfile.output,edited.parameters??{});
     return edited;

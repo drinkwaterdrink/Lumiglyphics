@@ -1654,6 +1654,9 @@ export async function generateAssets(
         }
 
         const identityFingerprint = portraitIdentityFingerprint(characterName, visualState.baseIdentity, config, provider);
+        let captureCharacterName = characterName;
+        let captureCharacterKey = characterKey;
+        let captureIdentityFingerprint = identityFingerprint;
         let portrait = cardPortrait ?? (canAnchor && characterKey ? compatiblePortrait(portraits[characterKey], identityFingerprint) : undefined);
         let isCaptureOwner = false;
         let captureResolve: ((val: StoredPortrait | null) => void) | undefined;
@@ -1952,10 +1955,10 @@ export async function generateAssets(
                     environment: {
                       ...scene.environment,
                       ...(options.manualLighting?.timeOfDay ? { timeOfDay: options.manualLighting.timeOfDay } : {}),
-                      ...(options.manualLighting?.lightingMood || options.manualLighting?.keyLightDirection
+                      ...(options.manualLighting?.lightingMood || options.manualLighting?.mood || options.manualLighting?.keyLightDirection
                         ? {
                             lighting: [
-                              options.manualLighting?.lightingMood ?? scene.environment.lighting,
+                              options.manualLighting?.lightingMood ?? options.manualLighting?.mood ?? scene.environment.lighting,
                               options.manualLighting?.keyLightDirection ? `${options.manualLighting.keyLightDirection} key light` : '',
                             ]
                               .filter(Boolean)
@@ -1980,10 +1983,13 @@ export async function generateAssets(
                 ? await spindle.imageGen.getConnection(effectiveConnectionId, userId)
                 : selected;
               const effectiveProvider = effectiveSelected?.provider?.trim().toLowerCase() ?? selected?.provider ?? provider;
-              const effectiveCharacterName = options?.correctedCue ? (nextCue.character ?? "") : characterName;
-              const effectiveCharacterKey = options?.correctedCue ? characterAppearanceKey(effectiveCharacterName) : characterKey;
-              const effectiveIdentityFingerprint = options?.correctedCue
-                ? portraitIdentityFingerprint(effectiveCharacterName, effectiveCharacterName, latestConfig, effectiveProvider)
+              const nextVisualState = options?.correctedCue
+                ? resolveCueCharacterVisualState(relightScene, nextCue, characterAppearance)
+                : null;
+              const effectiveCharacterName = nextVisualState ? nextVisualState.characterName : characterName;
+              const effectiveCharacterKey = nextVisualState ? nextVisualState.characterKey : characterKey;
+              const effectiveIdentityFingerprint = nextVisualState
+                ? portraitIdentityFingerprint(nextVisualState.characterName, nextVisualState.baseIdentity, latestConfig, effectiveProvider)
                 : identityFingerprint;
               const rebuildProfileV2 = resolveImagePromptProfileV2(effectiveProvider, options?.model || latestConfig.imageModel || effectiveSelected?.model);
               const usesReference = referenceAnchoringEnabled(latestConfig) && cueUsesCharacterReference(nextCue) && effectiveProvider !== null && (REFERENCE_PROVIDERS.has(effectiveProvider) || Boolean(rebuildProfileV2?.features.references));
@@ -2003,6 +2009,9 @@ export async function generateAssets(
               }
               if (signal.aborted || jobSignal.aborted) throw abortError(jobSignal);
               portrait = nextPortrait;
+              captureCharacterName = effectiveCharacterName;
+              captureCharacterKey = effectiveCharacterKey;
+              captureIdentityFingerprint = effectiveIdentityFingerprint;
               wantsCapture = usesReference && Boolean(effectiveCharacterKey) && Boolean(effectiveIdentityFingerprint) && !nextPortrait;
               const nextPortraitsForCue = compatiblePortraitsFor(effectiveCharacterKey, nextPortrait);
               const nextDnaForRefs = !referenceAnchoringEnabled(latestConfig) || !cueUsesCharacterReference(nextCue) || wantsCapture
@@ -2110,7 +2119,7 @@ export async function generateAssets(
                 if (adapted.error) {
                   throw new Error(`${adapted.error} Your previous draft is retained.`);
                 }
-                assertPromptLengths(adapted.request.prompt, adapted.request.negativePrompt, adapted.request.promptProfile);
+                assertPromptLengths(adapted.request.prompt, adapted.request.negativePrompt, adapted.request.promptProfileV2 ?? adapted.request.promptProfile);
                 assertEffectivePromptBudget(adapted.request);
                 assertEnsembleAppearance(adapted.request.ensembleCast, adapted.request.prompt, adapted.request.parameters?.characterTags);
               }
@@ -2129,8 +2138,15 @@ export async function generateAssets(
           // A locally edited request cannot populate the compiler's original cache key.
           if (cacheOptions.disableCacheStore || JSON.stringify(approved) !== JSON.stringify(frozen)) { cacheKey = null; settle?.({ kind: "released" }); settle = null; }
           // Review callbacks cannot replace the frozen budget used to prepare this request.
-          if (approved.model === frozen.model && (approved.connection_id || selected?.id) === (frozen.connection_id || selected?.id)) { if(frozen.promptProfile)approved.promptProfile=frozen.promptProfile;else delete approved.promptProfile; } else { approved.promptProfile = await loadImagePromptProfile(spindle, config, (approved.connection_id && approved.connection_id !== selected?.id && typeof spindle.imageGen?.getConnection === 'function' ? (await spindle.imageGen.getConnection(approved.connection_id, userId))?.provider?.trim().toLowerCase() : undefined) ?? selected?.provider ?? provider, approved.model); }
-          assertPromptLengths(approved.prompt,approved.negativePrompt,approved.promptProfile);
+          if (approved.model === frozen.model && (approved.connection_id || selected?.id) === (frozen.connection_id || selected?.id)) {
+            if (frozen.promptProfile) approved.promptProfile = frozen.promptProfile; else delete approved.promptProfile;
+            if (frozen.promptProfileV2) approved.promptProfileV2 = frozen.promptProfileV2; else delete approved.promptProfileV2;
+          } else {
+            const resolvedProvider = (approved.connection_id && approved.connection_id !== selected?.id && typeof spindle.imageGen?.getConnection === 'function' ? (await spindle.imageGen.getConnection(approved.connection_id, userId))?.provider?.trim().toLowerCase() : undefined) ?? selected?.provider ?? provider;
+            approved.promptProfile = await loadImagePromptProfile(spindle, config, resolvedProvider, approved.model);
+            approved.promptProfileV2 = resolveImagePromptProfileV2(resolvedProvider, approved.model);
+          }
+          assertPromptLengths(approved.prompt, approved.negativePrompt, approved.promptProfileV2 ?? approved.promptProfile);
           assertEffectivePromptBudget(approved);
           const activeConnectionId = approved.connection_id || selected?.id;
           const activeSelected = (activeConnectionId && activeConnectionId !== selected?.id && typeof spindle.imageGen?.getConnection === 'function')
@@ -2171,22 +2187,22 @@ export async function generateAssets(
             const parsed = parseDataUrl(result.imageDataUrl);
             if (parsed) {
               const stored: StoredPortrait = {
-                name: characterName,
+                name: captureCharacterName,
                 imageId: result.imageId,
                 data: parsed.data,
                 mimeType: parsed.mimeType,
                 createdAt: new Date().toISOString(),
                 prompt: approved.prompt,
-                identityFingerprint
+                identityFingerprint: captureIdentityFingerprint
               };
               try {
-                if (await savePortrait(spindle, plan.key.chatId, stored, userId, { replace: !compatiblePortrait(portraits[characterKey], identityFingerprint) })) {
-                  portraits[characterKey] = stored;
-                  if (config.debugLogging) spindle.log.info(`[VN] portrait captured for "${characterName}" -> ${stored.imageId} (${stored.mimeType}, ${stored.data.length} base64 chars)`);
+                if (await savePortrait(spindle, plan.key.chatId, stored, userId, { replace: !compatiblePortrait(portraits[captureCharacterKey], captureIdentityFingerprint) })) {
+                  portraits[captureCharacterKey] = stored;
+                  if (config.debugLogging) spindle.log.info(`[VN] portrait captured for "${captureCharacterName}" -> ${stored.imageId} (${stored.mimeType}, ${stored.data.length} base64 chars)`);
                 } else {
                   const refreshed = await loadPortraits(spindle, plan.key.chatId, userId);
-                  const winner = refreshed[characterKey];
-                  if (winner) portraits[characterKey] = winner;
+                  const winner = refreshed[captureCharacterKey];
+                  if (winner) portraits[captureCharacterKey] = winner;
                 }
               } catch {
                 // Non-fatal: anchoring simply resumes on a later turn.

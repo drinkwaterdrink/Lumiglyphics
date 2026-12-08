@@ -120,13 +120,14 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
 /* 2-Column Verified Observations Grid */
 .observations-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0;
   border-top: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.2));
   margin-top: 10px;
 }
 
 .observation-cell {
+  min-width: 0;
   padding: 10px 6px 10px 0;
   border-bottom: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.18));
   min-height: 56px;
@@ -533,10 +534,10 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
 [data-vn-root][data-vn-adjustable-sheet="true"][data-vn-reader-layout] [data-vn-sheet-tools] button,
 [data-vn-root][data-vn-adjustable-sheet="true"][data-vn-reader-layout] [data-vn-hide-text] {
   position: relative !important;
-  width: var(--vn-caption-tool-size, 26px);
-  height: var(--vn-caption-tool-height, 22px);
-  min-width: var(--vn-caption-tool-size, 26px);
-  min-height: var(--vn-caption-tool-height, 22px);
+  width: var(--vn-caption-tool-size, 44px);
+  height: var(--vn-caption-tool-height, 44px);
+  min-width: var(--vn-caption-tool-size, 44px);
+  min-height: var(--vn-caption-tool-height, 44px);
   border-radius: 999px !important;
   border: 0 !important;
   background: transparent !important;

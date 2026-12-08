@@ -2,6 +2,7 @@ import { renderStageBacklogContent } from "./stage-backlog.js";
 import type { QuickDirectorOutfitOption } from "./quick-director.js";
 import {ParagraphReadAlong,type SpeechPlaybackProgress} from '../speech/read-along.js';
 import type {SpeechTagMarker} from '../speech/controller.js';
+import { anchorBounds } from '../../shared/speech-direction.js';
 import type {ChoiceEcho} from '../../shared/choice-echoes.js';
 import { createUiId } from '../request-id.js';
 import {DisplayRuleExecutor,type DisplayEvaluation} from './display-rule-executor.js';
@@ -985,13 +986,13 @@ export class VnStage {
       this.dialogueText.prepend(badge);
     }else{
       const text=this.dialogueText.textContent??'';
-      const start=text.indexOf(anchor);
-      if(start<0 || text.indexOf(anchor,start+1)>=0){
+      const bounds=anchorBounds(text,anchor);
+      if(!bounds){
         badge.dataset.vnSpeechTag=`${marker.tag} · ${marker.before ? 'before' : 'after'} “${anchor}” in speech`;
         badge.setAttribute('aria-label',badge.dataset.vnSpeechTag);
         this.dialogueText.append(badge);
       }else{
-        let remaining=marker.before ? start : start+anchor.length;
+        let remaining=marker.before ? bounds.start : bounds.end;
         const walker=document.createTreeWalker(this.dialogueText,NodeFilter.SHOW_TEXT);
         for(let node=walker.nextNode();node;node=walker.nextNode()){
           const length=node.textContent?.length??0;
@@ -1118,10 +1119,20 @@ export class VnStage {
       this.root.style.setProperty("--caption-opacity", String(preferences.backgroundOpacity));
       this.panelMount.style.setProperty("--vn-sheet-opacity", String(preferences.backgroundOpacity));
       this.panelMount.style.setProperty("--caption-opacity", String(preferences.backgroundOpacity));
+      if (preferences.backgroundOpacity < 0.6) {
+        this.root.dataset.vnLowOpacitySheet = "true";
+      } else {
+        delete this.root.dataset.vnLowOpacitySheet;
+      }
     }
     const toolbarOpacity = typeof preferences.toolbarOpacity === "number" ? preferences.toolbarOpacity : 0.86;
     this.root.style.setProperty("--vn-toolbar-opacity", String(toolbarOpacity));
     this.panelMount.style.setProperty("--vn-toolbar-opacity", String(toolbarOpacity));
+    if (toolbarOpacity < 0.6) {
+      this.root.dataset.vnLowOpacityToolbar = "true";
+    } else {
+      delete this.root.dataset.vnLowOpacityToolbar;
+    }
     if (!this.dialogueSheet) {
       this.dialogueSheet = new DialogueSheet(this.root, queryRequired(this.themeRoot, "[data-vn-dialogue]"), () => {
         this.toggleAutoPlay(false);

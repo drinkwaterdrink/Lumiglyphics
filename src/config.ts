@@ -439,12 +439,12 @@ export function normalizeConfig(value: unknown): VisualNovelConfig {
     if (cached) {
       configMemo.delete(signature);
       configMemo.set(signature, cached); // LRU touch
-      return { ...cached };
+      return structuredClone(cached);
     }
     const built = normalizeConfigUncached(input);
     if (configMemo.size >= CONFIG_MEMO_LIMIT) configMemo.delete(configMemo.keys().next().value!);
     configMemo.set(signature, built);
-    return { ...built };
+    return structuredClone(built);
   }
   return normalizeConfigUncached(input);
 }

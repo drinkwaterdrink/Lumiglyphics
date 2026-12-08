@@ -41,6 +41,7 @@ export function trapFocusWithin(
   event: KeyboardEvent,
   active: Element | null
 ): void {
+  if (event.key !== "Tab") return;
   const focusable = [...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter((el) =>
     !el.hidden
     && !el.closest("[hidden]")

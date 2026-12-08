@@ -154,21 +154,17 @@ const entryEpochs = new WeakMap<AudioCatalogEntry, { scopeKey: string; epoch: nu
 const storageIds = new WeakMap<object, number>();
 let nextStorageId = 0;
 
-function audioStorageFor(spindle: SpindleAPI, userId?: string): {
+export function audioStorageFor(spindle: SpindleAPI, userId?: string): {
   ref: object;
   list: (prefix: string) => Promise<string[]>;
   readBinary: (path: string) => Promise<Uint8Array>;
 } {
-  const userStore = spindle.userStorage as unknown as {
-    list?: (prefix: string, opts?: { userId?: string }) => Promise<string[]>;
-    readBinary?: (path: string, opts?: { userId?: string }) => Promise<Uint8Array>;
-  } | undefined;
+  const userStore = spindle.userStorage;
   if (userStore && typeof userStore.list === "function" && typeof userStore.readBinary === "function") {
-    const opts = userId ? { userId } : undefined;
     return {
       ref: userStore,
-      list: (prefix) => userStore.list!(prefix, opts),
-      readBinary: (path) => userStore.readBinary!(path, opts),
+      list: (prefix) => userStore.list(prefix, userId),
+      readBinary: (path) => userStore.readBinary(path, userId),
     };
   }
   return {

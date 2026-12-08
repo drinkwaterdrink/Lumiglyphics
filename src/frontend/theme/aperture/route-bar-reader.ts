@@ -768,9 +768,9 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 [data-vn-reader-header] .round-ghost {
   position: relative !important;
   width: 32px;
-  height: var(--vn-header-control-height, 30px);
+  height: var(--vn-header-control-height, 32px);
   min-width: 32px;
-  min-height: var(--vn-header-control-height, 30px);
+  min-height: var(--vn-header-control-height, 32px);
   flex-shrink: 0 !important;
   border-color: transparent !important;
   background: transparent !important;
@@ -783,7 +783,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 [data-vn-reader-header] .round-ghost::after {
   content: "";
   position: absolute;
-  inset: calc((var(--vn-header-control-height, 30px) - 44px) / 2) -6px;
+  inset: calc((var(--vn-header-control-height, 32px) - 44px) / 2) -2px;
 }
 
 [data-vn-reader-header] .round-ghost svg {
@@ -1070,7 +1070,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 [data-vn-inline-send]::after {
   content: "";
   position: absolute;
-  inset: -9px;
+  inset: -9px -9px -9px -4px;
 }
 
 [data-vn-inline-send] svg {
@@ -1118,6 +1118,39 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   [data-vn-inline-composer] {
     min-width: 96px !important;
     padding: 3px 4px 3px 10px !important;
+  }
+}
+
+[data-vn-root][data-vn-low-opacity-sheet="true"] [data-vn-dialogue-text],
+[data-vn-root][data-vn-low-opacity-sheet="true"] [data-vn-speaker] {
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.88), 0 0 10px rgba(0, 0, 0, 0.58);
+}
+
+[data-vn-root][data-vn-low-opacity-toolbar="true"] [data-vn-reader-header],
+[data-vn-root][data-vn-low-opacity-toolbar="true"] .reader-actions {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.82);
+}
+
+[data-vn-root][data-vn-low-opacity-sheet="true"]:is([data-vn-preset="paper-novel"], [data-vn-preset="literature-club"], [data-vn-preset="sumi-scroll"], [data-vn-preset="botanical-herbarium"]) :is([data-vn-dialogue-text], [data-vn-speaker]) {
+  text-shadow: 0 1px 3px rgba(255, 255, 255, 0.92), 0 0 10px rgba(255, 255, 255, 0.72) !important;
+}
+
+[data-vn-root][data-vn-low-opacity-toolbar="true"]:is([data-vn-preset="paper-novel"], [data-vn-preset="literature-club"], [data-vn-preset="sumi-scroll"], [data-vn-preset="botanical-herbarium"]) :is([data-vn-reader-header], .reader-actions) {
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.88);
+}
+
+@media (max-height: 460px) and (orientation: landscape) {
+  [data-vn-reader-header] {
+    min-height: 36px !important;
+    padding-block: 4px !important;
+  }
+  .reader-actions,
+  [data-vn-root] .reader-actions {
+    height: 42px !important;
+    bottom: calc(6px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  [data-vn-root] [data-vn-dialogue] {
+    max-height: 38dvh !important;
   }
 }
 

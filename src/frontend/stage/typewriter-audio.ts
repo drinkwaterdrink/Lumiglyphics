@@ -7,6 +7,7 @@ export type { TypewriterAudioMode };
  */
 export class TypewriterAudioSynthesizer {
   private ctx: AudioContext | null = null;
+  private ownsContext = false;
   private clickNoiseBuffer: AudioBuffer | null = null;
   private mode: TypewriterAudioMode = "blip";
   private speakerName = "";
@@ -40,7 +41,12 @@ export class TypewriterAudioSynthesizer {
   }
 
   setSharedContext(ctx: AudioContext | null): void {
-    if (ctx) this.ctx = ctx;
+    if (!ctx) return;
+    if (this.ctx && this.ctx !== ctx && this.ownsContext && this.ctx.state !== "closed") {
+      this.ctx.close().catch(() => {});
+    }
+    this.ctx = ctx;
+    this.ownsContext = false;
   }
 
   private initContext(): AudioContext | null {
@@ -50,8 +56,10 @@ export class TypewriterAudioSynthesizer {
     if (!AudioContextClass) return null;
     try {
       this.ctx = new AudioContextClass();
+      this.ownsContext = true;
     } catch {
       this.ctx = null;
+      this.ownsContext = false;
     }
     return this.ctx;
   }
@@ -314,9 +322,10 @@ export class TypewriterAudioSynthesizer {
 
   destroy(): void {
     this.clickNoiseBuffer = null;
-    if (this.ctx && this.ctx.state !== "closed") {
+    if (this.ctx && this.ownsContext && this.ctx.state !== "closed") {
       this.ctx.close().catch(() => {});
-      this.ctx = null;
     }
+    this.ctx = null;
+    this.ownsContext = false;
   }
 }

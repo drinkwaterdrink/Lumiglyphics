@@ -622,8 +622,8 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     speech?.setCursor(nextCursor);
     if (nextCursor && configRef.current?.speech.enabled && (stage?.isAutoPlaying() || configRef.current.speech.autoplay)) {
       const kind = speech?.getStatus().kind;
-      if (kind === "idle" || kind === "paused") {
-        void speech?.playCurrent();
+      if (kind === "idle") {
+        void speech?.playCurrent({ auto: true });
       }
     }
   };
@@ -707,9 +707,8 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       if (autoActive) {
         if (configRef.current?.speech.enabled) {
           syncSpeechCursor(turn, stage.getState().currentParagraphIndex);
-          const kind = speech.getStatus().kind;
-          if (kind === "idle" || kind === "paused") {
-            void speech.playCurrent();
+          if (speech.getStatus().kind === "paused") {
+            void speech.playCurrent({ auto: true });
           }
         }
       } else {
@@ -864,11 +863,11 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       ctx.sendToBackend({
         type: "vn_replan_turn",
         version: 1,
+        requestId: createUiId(),
         chatId: turn.chatId,
         messageId: turn.messageId,
         sourceFingerprint: turn.sourceFingerprint,
-        ...(turn.swipeId !== undefined ? { swipeId: turn.swipeId } : {}),
-        ...(turn.revision !== undefined ? { revision: turn.revision } : {}),
+        swipeId: turn.swipeId ?? 0,
       });
       stage.setActivity?.("Replanning reply…", "loading");
     },
@@ -2214,6 +2213,19 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   const unsubAction = action.onClick(toggleVisualNovel);
   const resetChatState = (ensureLauncher = false): void => {
     clearPendingChoice("The active chat changed.");
+    if (speechDuckReleaseTimer !== null) {
+      clearTimeout(speechDuckReleaseTimer);
+      speechDuckReleaseTimer = null;
+    }
+    audioEngine.setSpeechDucking(false);
+    audioEngine.stopBgm();
+    audioEngine.setAtmosphere(null);
+    currentBgm = null;
+    turnOpeningBgm = null;
+    turnOpeningLocation = null;
+    manualMusicTrack = null;
+    musicScope = "";
+    retryQueue = null;
     directorScope = null;
     directorDnaChat = null;
     quickDirector.close(false);
@@ -2279,6 +2291,10 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     if (readingPositionTimer) {
       clearTimeout(readingPositionTimer);
       readingPositionTimer = null;
+    }
+    if (speechDuckReleaseTimer !== null) {
+      clearTimeout(speechDuckReleaseTimer);
+      speechDuckReleaseTimer = null;
     }
     characterFolio.setContext(null);dnaRequests.clear();dnaTurnToken='';dnaChangedThisTurn=false;documentArtRequests.clear();
     deactivate();
