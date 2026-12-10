@@ -947,7 +947,7 @@ export class VisualNovelSettingsPanel {
             <div data-generated-only>
               <label data-check ${find('Data saver','pause automatic images metered network calls activity')}><input name="dataSaverMode" type="checkbox"><span>Data saver<small>Off by default. Pause unsent automatic image calls. Saved artwork and prompt previews remain available. Approve individual pictures to generate them. Calls already sent may finish and bill.</small></span></label>
               <label data-field ${find("Image generation trigger", "image generation trigger per beat scene change only save tokens calls")}><span>When pictures generate</span><select name="imageGenerationTrigger"><option value="per-beat">Every visual beat (Default)</option><option value="scene-change">Scene change only (Reuse backdrop &amp; skip dialogue-only beats)</option></select><small>Every visual beat draws cues as planned. Scene change only generates once per new room or setting jump and reuses saved backdrops when revisiting.</small></label>
-              <label data-field ${find("Scene cache reuse", "image reuse policy exact smart delta scene only cache save calls")}><span>Scene image reuse</span><select name="imageReusePolicy"><option value="exact">Exact match (Default)</option><option value="smart-delta">Smart delta (Reuse same character &amp; room across minor pose/action shifts)</option><option value="scene-only">Scene only (Reuse until location, lighting, or weather changes)</option></select><small>Controls how strictly in-episode scene cache entries must match before reusing a generated picture.</small></label>
+              <label data-field ${find("Scene cache reuse", "image reuse policy off exact smart delta scene only cache save calls")}><span>Scene image reuse</span><select name="imageReusePolicy"><option value="off">Off (Always generate fresh)</option><option value="exact">Exact match (Default)</option><option value="smart-delta">Smart delta (Reuse same character &amp; room across minor pose/action shifts)</option><option value="scene-only">Scene only (Reuse until location, lighting, or weather changes)</option></select><small>Controls whether and how strictly in-episode scene cache entries are reused before generating a new picture.</small></label>
               ${group("Prompt review", `<label data-check><input name="reviewImages" type="checkbox" /><span>Review before generating<small data-image-review-state></small></span></label>`, { find: find("Prompt review", "inspect approve preview prompts automatic") })}
               ${group("Pictures per reply", `
                 <fieldset aria-label="Pictures per reply">
@@ -2198,7 +2198,7 @@ export class VisualNovelSettingsPanel {
       case "mode": return { mode: target.value === "cyoa" ? "cyoa" : "standard" };
       case "rpgMode": return { rpgMode: normalizeRpgMode(target.value) };
       case "imageGenerationTrigger": return { imageGenerationTrigger: target.value === "scene-change" ? "scene-change" : "per-beat" };
-      case "imageReusePolicy": return { imageReusePolicy: target.value === "smart-delta" || target.value === "scene-only" ? target.value : "exact" };
+      case "imageReusePolicy": return { imageReusePolicy: target.value === "off" || target.value === "smart-delta" || target.value === "scene-only" ? target.value : "exact" };
       case "fillImageTarget": return { fillImageTarget: checked };
       case "skipMode": return { skipMode: target.value === "all" ? "all" : "read" };
       case "generateChoices": return { generateChoices: checked };

@@ -45,7 +45,7 @@ export type Flux3KleinPromptMode = (typeof FLUX3_KLEIN_PROMPT_MODES)[number];
 export const IMAGE_GENERATION_TRIGGERS = ["per-beat", "scene-change"] as const;
 export type ImageGenerationTrigger = (typeof IMAGE_GENERATION_TRIGGERS)[number];
 
-export const IMAGE_REUSE_POLICIES = ["exact", "smart-delta", "scene-only"] as const;
+export const IMAGE_REUSE_POLICIES = ["off", "exact", "smart-delta", "scene-only"] as const;
 export type VisualNovelImageReusePolicy = (typeof IMAGE_REUSE_POLICIES)[number];
 
 export const REFERENCE_SOURCES = ["captured", "card"] as const;

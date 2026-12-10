@@ -740,6 +740,7 @@ export async function resolveCacheCues(
   userId?: string,
   options: { resolvedSourceText?: string; provider?: string | null; verifyImage?: SceneImageVerifier; log?: (line: string) => void; includeBudgeted?: boolean; characterDNALibrary?: CharacterDNALibrary | Record<string, CharacterDNA>; storyDNASet?: StoryDNASet } = {}
 ): Promise<AssetJob[]> {
+  if (config.imageReusePolicy === "off") return [];
   const candidates = options.includeBudgeted || (plan.classifierVisuals && config.systemOneMode === "on")
     ? [...plan.visualCues, ...(plan.cacheCues ?? [])]
     : plan.cacheCues ?? [];
@@ -830,8 +831,9 @@ export async function resolveCacheCues(
         reference = captured ? { source: "captured", imageId: captured.imageId } : { source: "none" };
       }
       const cacheIdentity = sceneImageIdentityFor(config, scene, cue, characterAppearance, provider, reference, profile.cacheProfile, characterDNALibrary, storyDNASet);
-      key = sceneImageCacheKey(cacheIdentity, config.imageReusePolicy);
-      keyDigest = sceneIdentityDigest(cacheIdentity, config.imageReusePolicy);
+      const reusePolicy = config.imageReusePolicy === "off" ? "exact" : config.imageReusePolicy;
+      key = sceneImageCacheKey(cacheIdentity, reusePolicy);
+      keyDigest = sceneIdentityDigest(cacheIdentity, reusePolicy);
     } catch {
       continue;
     }
@@ -1166,8 +1168,9 @@ export async function prepareAssetJobs(
     if (hit) { selected.push(hit); continue; }
     const cue = plan.visualCues.find((cue) => cue.assetJobId === job.jobId)!;
     const scene = sceneForCue(plan, cue);
+    const reusePolicy = config.imageReusePolicy === "off" ? "exact" : config.imageReusePolicy;
     const key = cacheEligibleCue(cue)
-      ? `${sceneEpisodeOf(scene, cache.generation(scope))}:${sceneImageCacheKey(sceneImageIdentityFor(config, scene, cue, characterAppearance, provider, undefined, profile.cacheProfile), config.imageReusePolicy)}`
+      ? `${sceneEpisodeOf(scene, cache.generation(scope))}:${sceneImageCacheKey(sceneImageIdentityFor(config, scene, cue, characterAppearance, provider, undefined, profile.cacheProfile), reusePolicy)}`
       : job.jobId;
     if (missingKeys.has(key) || missingKeys.size >= limit) continue;
     missingKeys.add(key);
@@ -1675,7 +1678,9 @@ export async function generateAssets(
         let cacheDigest: string | null = null;
         let episode = "";
         let settle: ((outcome: SceneImageOutcome) => void) | null = null;
-        if (cache && admission) {
+        if (cache && admission && config.imageReusePolicy === "off") {
+          cache.recordMiss("disabled");
+        } else if (cache && admission) {
           if (!cacheEligibleCue(cue)) {
             cache.recordMiss("identity_unresolved");
             cacheLog(`scene-cache p${cue.paragraphIndex} miss reason=identity_unresolved (planner did not persist a durable identity) -> generating`);
@@ -1687,8 +1692,9 @@ export async function generateAssets(
               characterDNALibrary,
               storyDNASet
             );
-            cacheKey = sceneImageCacheKey(cacheIdentity, config.imageReusePolicy);
-            cacheDigest = sceneIdentityDigest(cacheIdentity, config.imageReusePolicy);
+            const reusePolicy = config.imageReusePolicy === "off" ? "exact" : config.imageReusePolicy;
+            cacheKey = sceneImageCacheKey(cacheIdentity, reusePolicy);
+            cacheDigest = sceneIdentityDigest(cacheIdentity, reusePolicy);
             episode = sceneEpisodeOf(scene, cache.generation(scope));
             if (bypass.has(scheduledJob.jobId)) {
               cache.recordMiss("bypass");

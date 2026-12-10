@@ -312,5 +312,20 @@ describe("Phase 6B configurable delta reuse", () => {
     expect(resolved).toHaveLength(1);
     expect(resolved[0]?.status).toBe("generated");
     expect(resolved[0]?.imageId).toBe("img-cached-1");
+
+    const disabledResolved = await resolveCacheCues(
+      spindle,
+      plan,
+      { ...config, imageReusePolicy: "off" },
+      undefined,
+      [],
+      cache,
+      undefined,
+      {
+        provider: "comfyui",
+        verifyImage: async () => true,
+      },
+    );
+    expect(disabledResolved).toEqual([]);
   });
 });
