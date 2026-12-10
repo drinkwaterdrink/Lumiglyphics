@@ -2027,14 +2027,8 @@ async function processAssistantMessage(
     activeTurnKeys.set(key, record.plan.key);
     await persistActiveTurn(spindle, record, path, userId, () => !operation.controller.signal.aborted);
     if (operation.controller.signal.aborted || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch) return;
-    if (result.companionProposals?.length) {
-      contextSourceSession.setProposals(userId ?? "owner", chatId, result.companionProposals);
-    }
     const view = await turnViewWithAudio(spindle, record,userId);
     if (operation.controller.signal.aborted || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch) return;
-    if (result.companionProposals?.length) {
-      contextSourceSession.setProposals(userId ?? "owner", chatId, result.companionProposals);
-    }
     const prevLocationName = replacesGreeting
       ? null
       : isReswipeOrReplan
@@ -2065,9 +2059,6 @@ async function processAssistantMessage(
       void (async () => {
         for (const doc of autoDocs) {
           if (operation.controller.signal.aborted || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch) return;
-    if (result.companionProposals?.length) {
-      contextSourceSession.setProposals(userId ?? "owner", chatId, result.companionProposals);
-    }
           try {
             const art = await generateDocumentPropArtwork({
               spindle,
@@ -2078,9 +2069,6 @@ async function processAssistantMessage(
               ...(userId ? { userId } : {}),
             });
             if (operation.controller.signal.aborted || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch) return;
-    if (result.companionProposals?.length) {
-      contextSourceSession.setProposals(userId ?? "owner", chatId, result.companionProposals);
-    }
             spindle.sendToFrontend({
               type: "vn_document_image",
               chatId,

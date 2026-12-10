@@ -987,24 +987,30 @@ export function buildOutboundDramaticBrief(params: {
       parts.push(`Public NPC Beliefs: ${beliefLines.join(" | ")}`);
     }
 
-    const ledger = params.storyDNASet.worldClocks;
-    if (ledger?.clocks.length) {
-      const activeClocks = ledger.clocks
-        .filter((clock) => !clock.paused)
-        .map((clock) => ({ clock, progress: visibleClockProgress(ledger, clock.id) }))
-        .filter(({ clock, progress }) => progress < clock.steps)
-        .sort((a, b) => {
-          const ratioDiff = (b.progress / b.clock.steps) - (a.progress / a.clock.steps);
-          if (Math.abs(ratioDiff) > 1e-6) return ratioDiff;
-          if (a.clock.kind === "deadline" && b.clock.kind !== "deadline") return -1;
-          if (b.clock.kind === "deadline" && a.clock.kind !== "deadline") return 1;
-          return 0;
-        })
-        .slice(0, 4)
-        .map(({ clock, progress }) => `[${clock.kind}] ${clock.title} (${progress}/${clock.steps})`);
-      if (activeClocks.length > 0) {
-        parts.push(`Active World Clocks: ${activeClocks.join(" | ")}`);
+    // Optional enrichment: a malformed or legacy clock ledger must never fail
+    // the planner request (which would downgrade the whole turn to the cast-less fallback).
+    try {
+      const ledger = params.storyDNASet.worldClocks;
+      if (ledger && Array.isArray(ledger.clocks) && ledger.clocks.length && Array.isArray(ledger.events)) {
+        const activeClocks = ledger.clocks
+          .filter((clock) => !clock.paused)
+          .map((clock) => ({ clock, progress: visibleClockProgress(ledger, clock.id) }))
+          .filter(({ clock, progress }) => progress < clock.steps)
+          .sort((a, b) => {
+            const ratioDiff = (b.progress / b.clock.steps) - (a.progress / a.clock.steps);
+            if (Math.abs(ratioDiff) > 1e-6) return ratioDiff;
+            if (a.clock.kind === "deadline" && b.clock.kind !== "deadline") return -1;
+            if (b.clock.kind === "deadline" && a.clock.kind !== "deadline") return 1;
+            return 0;
+          })
+          .slice(0, 4)
+          .map(({ clock, progress }) => `[${clock.kind}] ${clock.title} (${progress}/${clock.steps})`);
+        if (activeClocks.length > 0) {
+          parts.push(`Active World Clocks: ${activeClocks.join(" | ")}`);
+        }
       }
+    } catch {
+      /* clocks are optional prompt context */
     }
   }
 
