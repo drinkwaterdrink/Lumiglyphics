@@ -1,4 +1,3 @@
-import { compactCss } from "./css-minify.js";
 import { READER_SHELL_CSS } from "./reader-shell-css.js";
 import { APERTURE_OUTER_CSS } from "./aperture-theme.js";
 /**
@@ -256,4 +255,4 @@ const LEGACY_OUTER_CSS = `
 }
 `;
 
-export const VN_OUTER_CSS = compactCss(LEGACY_OUTER_CSS + READER_SHELL_CSS) + APERTURE_OUTER_CSS;
+export const VN_OUTER_CSS = LEGACY_OUTER_CSS + READER_SHELL_CSS + APERTURE_OUTER_CSS;

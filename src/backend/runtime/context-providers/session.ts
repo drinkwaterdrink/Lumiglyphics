@@ -7,6 +7,11 @@ import { collectContextSources, optionalRpcReader } from './index.js';
 export class ContextSourceSession {
   private pending = new Map<string, AbortController>();
   private proposals = new Map<string, { chatId: string; items: ContextProposal[] }>();
+  dispose(): void {
+    for (const userId of this.pending.keys()) this.cancel(userId);
+    this.proposals.clear();
+  }
+
   cancel(userId: string): void {
     this.pending.get(userId)?.abort();
     this.pending.delete(userId);

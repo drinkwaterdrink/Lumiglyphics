@@ -1,6 +1,6 @@
+import { StorageMutex, safeStorageSegment } from "./storage-mutex.js";
 import type { SpindleAPI } from "lumiverse-spindle-types";
 import { z } from "zod";
-import { canonicalJson } from "../core/scene-image-cache.js";
 
 const MAX_SCENE_ART_ENTRIES = 64;
 
@@ -23,42 +23,19 @@ const SceneArtIndexSchema = z.object({
 export type SceneArtEntry = z.infer<typeof SceneArtEntrySchema>;
 export type SceneArtIndex = z.infer<typeof SceneArtIndexSchema>;
 
-const runtimes = new WeakMap<object, { tails: Map<string, Promise<void>> }>();
-function runtimeFor(api: SpindleAPI): { tails: Map<string, Promise<void>> } {
-  let entry = runtimes.get(api);
-  if (!entry) {
-    entry = { tails: new Map() };
-    runtimes.set(api, entry);
-  }
-  return entry;
-}
+const writes = new StorageMutex();
 
 function indexPath(chatId: string): string {
-  return `chats/${encodeURIComponent(chatId).replaceAll("%", "_")}/scene-art-index.json`;
-}
-
-function scopeKey(chatId: string, userId?: string): string {
-  return canonicalJson([userId ?? null, chatId]);
+  return `chats/${safeStorageSegment(chatId)}/scene-art-index.json`;
 }
 
 function storageOpts(userId?: string): { userId: string } | undefined {
   return userId ? { userId } : undefined;
 }
 
-async function runLocked<T>(api: SpindleAPI, chatId: string, userId: string | undefined, work: () => Promise<T>): Promise<T> {
-  const rt = runtimeFor(api);
-  const key = scopeKey(chatId, userId);
-  const previous = rt.tails.get(key) ?? Promise.resolve();
-  const current = previous.then(work, work);
-  const tail = current.then(() => undefined, () => undefined);
-  rt.tails.set(key, tail);
-  try {
-    return await current;
-  } finally {
-    if (rt.tails.get(key) === tail) rt.tails.delete(key);
-  }
+function runLocked<T>(api: SpindleAPI, chatId: string, userId: string | undefined, work: () => Promise<T>): Promise<T> {
+  return writes.runFor(api, userId, indexPath(chatId), work);
 }
-
 export async function loadSceneArtIndex(api: SpindleAPI, chatId: string, userId?: string): Promise<SceneArtIndex> {
   try {
     const raw = await api.userStorage.getJson<unknown>(indexPath(chatId), { fallback: null, ...storageOpts(userId) });

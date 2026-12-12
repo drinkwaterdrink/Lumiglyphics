@@ -30,9 +30,12 @@
   - **DONE:** `scripts/generate-status-table.ts` excludes `test:validation-sandbox` from `browserSuites` count (`docs/STATUS-TABLE.md` regenerated).
   - **DONE:** `scripts/build.ts` + `package.json` strips 57 non-English Zod locales via `stripZodNonEnglishLocales` Bun plugin (`dist/backend.js`: `2.44 MB` -> `2.33 MB`; `dist/frontend.js`: `2.61 MB` -> `2.49 MB`).
 - **Remaining Scope:** Consolidate duplicated infrastructure and stop remaining bundle/module leaks:
-  - Build `StorageMutex` + `safeStorageSegment` shared by all 7 storage modules; extract `BackendSession` (`dispose()`) & split `backend/runtime/controller.ts` and `frontend/host/controller.ts`.
+  - **DONE:** Share `StorageMutex` and `safeStorageSegment` across the seven storage modules. Keep the established encoding for saved files.
+  - **DONE:** Extract `BackendSession` with `dispose()` for backend listeners and cancellable runtime work.
+  - Further split `backend/runtime/controller.ts` and `frontend/host/controller.ts`.
   - Add `test:validation-sandbox` & `typecheck:scripts` to CI.
-  - Minify CSS at build time, evaluate backend `--minify` without triggering `verify-extension-build.ts`'s `dynamicCode` static check, replace `yaml` in `simtracker.ts` (keep `base64_decode` for `atob` audio import), prune dead `inlay-prompt` & `da57fbc` leftover files.
+  - **DONE:** Compact the base, outer, and Aperture Shadow DOM styles during browser and demo builds.
+  - Evaluate backend `--minify` without triggering `verify-extension-build.ts`'s `dynamicCode` static check, replace `yaml` in `simtracker.ts` (keep `base64_decode` for `atob` audio import), prune dead `inlay-prompt` & `da57fbc` leftover files.
 - **Acceptance Criteria:** `dist/backend.js < 1.5 MB`, `dist/frontend.js < 1.6 MB`, `test:validation-sandbox` green in CI, zero `.cache/browser-fixtures` growth.
 
 ### Phase 3: Existing Feature & System Improvements *(PARTIAL — Image/Audio/Speech Fixes Completed `2026-12-07`)*

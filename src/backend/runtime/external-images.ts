@@ -1,3 +1,4 @@
+import { StorageMutex } from "./storage-mutex.js";
 import {ImageDispatchPolicy} from './image-dispatch-policy.js';
 import type {ImageActivityInput} from '../../shared/image-usage.js';
 // External scene requests use Cue's planner and asset pipeline without creating
@@ -22,8 +23,9 @@ export type ExternalImageReviewAction = { chatId: string; requestId: string; rev
 export function createExternalImages(spindle: SpindleAPI, deps = pipeline, timeoutMs = 300_000,activityOptions:{policy?:ImageDispatchPolicy;onActivity?:(event:ImageActivityInput,userId?:string)=>void}={}) {
   const dispatch=activityOptions.policy??new ImageDispatchPolicy();
   const cache = new SceneImageCache();
-  const active = new Map<string, { request: CueImageRequest; controller: AbortController; gate?: ImageReviewGate }>();
-  const historyWrites = new Map<string, Promise<void>>();
+  let disposed = false;
+  const active = new Map<string, { request: CueImageRequest; controller: AbortController; gate?: ImageReviewGate; timer?: ReturnType<typeof setTimeout> }>();
+  const historyWrites = new StorageMutex();
   const completed = new Map<string, { result: CueImageResult; at: number }>();
   const scenes = new Map<string, SceneState>();
   const key = (chatId: string, userId?: string) => JSON.stringify([userId ?? "owner", chatId]);
@@ -43,6 +45,7 @@ export function createExternalImages(spindle: SpindleAPI, deps = pipeline, timeo
     return op.gate?.decide(action.reviewRequestId, action.action, action.edits ?? {}) ?? false;
   }
   async function request(value: unknown, userId?: string): Promise<void> {
+    if (disposed) return;
     const r = parseImageRequest(value);
     if (!r) {
       if (imageIdentity(value)) emit({ ...value, status: "error", error: "Invalid scene image request; appearance and pose overrides are not supported." }, userId);
@@ -55,7 +58,7 @@ export function createExternalImages(spindle: SpindleAPI, deps = pipeline, timeo
     const existing = active.get(scope);
     if (existing?.request.requestId === r.requestId) { emit({ ...identity(r), status: "accepted" }, userId); return; }
     existing?.controller.abort("Replaced by a newer date image.");
-    const controller = new AbortController(), op: { request: CueImageRequest; controller: AbortController; gate?: ImageReviewGate } = { request: r, controller };
+    const controller = new AbortController(), op: { request: CueImageRequest; controller: AbortController; gate?: ImageReviewGate; timer?: ReturnType<typeof setTimeout> } = { request: r, controller };
     active.set(scope, op);
     const current = () => active.get(scope) === op && !controller.signal.aborted;
     const finish = (result: CueImageResult) => {
@@ -66,7 +69,7 @@ export function createExternalImages(spindle: SpindleAPI, deps = pipeline, timeo
     };
     // Acceptance is immediate so a missing extension can be distinguished from a slow provider.
     emit({ ...identity(r), status: "accepted" }, userId);
-    const timer = setTimeout(() => {
+    const timer = op.timer = setTimeout(() => {
       if (active.get(scope) !== op) return;
       controller.abort("Cue image generation timed out.");
       finish({ ...identity(r), status: "error", error: "Cue image generation timed out. You can retry the picture." });
@@ -146,9 +149,8 @@ export function createExternalImages(spindle: SpindleAPI, deps = pipeline, timeo
       // External work has its own history and never replaces the reader's active turn.
       const manualJobs=new Set<string>(),requestIds=new Map<string,string>();
       op.gate = new ImageReviewGate(async record => {
-        const previous = historyWrites.get(scope) ?? Promise.resolve();
-        const write = previous.catch(() => {}).then(async () => {
-          const path = chatStatePath(r.chatId).replace(/state\.json$/, "external-image-history.json");
+        const path = chatStatePath(r.chatId).replace(/state\.json$/, "external-image-history.json");
+        await historyWrites.runFor(spindle, userId, path, async () => {
           const options = { fallback: null, ...(userId ? { userId } : {}) };
           const stored = await spindle.userStorage.getJson<{ version: number; requests: ImageRequestRecord[] } | null>(path, options);
           if (stored && stored.version !== 1) throw new Error("External image history has an unsupported version; it was preserved.");
@@ -157,8 +159,6 @@ export function createExternalImages(spindle: SpindleAPI, deps = pipeline, timeo
           next.push(record);
           await spindle.userStorage.setJson(path, { version: 1, requests: safeImageHistory(next) }, { ...(userId ? { userId } : {}) });
         });
-        historyWrites.set(scope, write);
-        try { await write; } finally { if (historyWrites.get(scope) === write) historyWrites.delete(scope); }
         requestIds.set(record.jobId,record.requestId);if(record.state==='approved')manualJobs.add(record.jobId);
         if(record.state==='review'||record.state==='skipped')activityOptions.onActivity?.({key:plan.key,jobId:record.jobId,requestId:record.requestId,kind:record.state==='review'?'held':'skipped'},userId);
         if (current()) spindle.sendToFrontend({ type: "vn_external_image_review", chatId: r.chatId, requestId: r.requestId, characterName, record }, userId);
@@ -184,5 +184,17 @@ export function createExternalImages(spindle: SpindleAPI, deps = pipeline, timeo
       if (active.get(scope) === op) active.delete(scope);
     }
   }
-  return { request, cancel, review };
+  function dispose(): void {
+    disposed = true;
+    for (const op of active.values()) {
+      clearTimeout(op.timer);
+      op.controller.abort("Backend session closed.");
+    }
+    active.clear();
+    completed.clear();
+    scenes.clear();
+    cache.clear();
+  }
+
+  return { request, cancel, review, dispose };
 }

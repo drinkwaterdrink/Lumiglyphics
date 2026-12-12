@@ -1,5 +1,6 @@
 import type { BunPlugin } from "bun";
 import { statSync } from "node:fs";
+import { precompileStyles } from "./precompile-styles.js";
 
 const stripZodNonEnglishLocales: BunPlugin = {
   name: "strip-zod-non-english-locales",
@@ -31,7 +32,9 @@ async function runBuild(options: {
     target: options.target,
     format: "esm",
     minify: options.target === "browser" ? true : { whitespace: true, syntax: false, identifiers: false },
-    plugins: [stripZodNonEnglishLocales],
+    plugins: options.target === "browser"
+      ? [stripZodNonEnglishLocales, precompileStyles]
+      : [stripZodNonEnglishLocales],
   });
   if (!result.success) {
     for (const log of result.logs) console.error(log);

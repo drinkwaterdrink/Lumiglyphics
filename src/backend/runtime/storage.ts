@@ -1,3 +1,4 @@
+import { StorageMutex, safeStorageSegment } from "./storage-mutex.js";
 import {loadCharacterDNALibrary} from './character-dna-store.js';
 import { stripTextEffectTags } from '../../shared/text-effects.js';
 import {formatCharacterDNAToPromptClause, isCharacterActiveOnBranch, type CharacterDNA} from '../../shared/character-dna.js';
@@ -102,28 +103,13 @@ export type StoredChatState = {
   updatedAt: string;
 };
 
-const writeTails = new Map<string, Promise<void>>();
+export { safeStorageSegment as safeSegment } from "./storage-mutex.js";
 
-export function safeSegment(value: string): string {
-  const encoded = encodeURIComponent(value).replaceAll("%", "_");
-  if (encoded === "." || encoded === "..") return `_dot_${encoded.length}`;
-  return encoded;
-}
+const storageWrites = new StorageMutex();
+const serializedWrite = (key: string, writer: () => Promise<void>) => storageWrites.run(key, writer);
 
 function scopedKey(userId: string | undefined, path: string): string {
-  return `${userId ?? "owner"}:${path}`;
-}
-
-async function serializedWrite(taskKey: string, writer: () => Promise<void>): Promise<void> {
-  const previous = writeTails.get(taskKey) ?? Promise.resolve();
-  const current = previous.then(writer, writer);
-  const tail = current.then(() => undefined, () => undefined);
-  writeTails.set(taskKey, tail);
-  try {
-    await current;
-  } finally {
-    if (writeTails.get(taskKey) === tail) writeTails.delete(taskKey);
-  }
+  return JSON.stringify([userId || null, path]);
 }
 
 function userOptions(userId?: string): { userId: string } | undefined {
@@ -132,13 +118,13 @@ function userOptions(userId?: string): { userId: string } | undefined {
 
 function presentationRulePath(scope:'user'|'chat',chatId?:string):string{
  if(scope==='chat'&&!chatId)throw new Error('Open a chat to manage chat preferences.');
- return scope==='user'?'presentation-rules.json':`chats/${safeSegment(chatId!)}/presentation-rules.json`;
+ return scope==='user'?'presentation-rules.json':`chats/${safeStorageSegment(chatId!)}/presentation-rules.json`;
 }
 export async function loadPresentationRuleDocument(spindle:SpindleAPI,scope:'user'|'chat',chatId:string|undefined,userId:string):Promise<PresentationRuleDocument>{
  const path = presentationRulePath(scope, chatId);
  let raw: unknown = await spindle.userStorage.getJson(path, {fallback: null, userId});
  if (!raw && scope === 'chat' && chatId) {
-  const legacyPath = `chats/${safeSegment(chatId)}/presentation-entities.json`;
+  const legacyPath = `chats/${safeStorageSegment(chatId)}/presentation-entities.json`;
   raw = await spindle.userStorage.getJson(legacyPath, {fallback: null, userId});
  }
  if (!raw) {
@@ -160,21 +146,21 @@ export async function updatePresentationRuleDocument(spindle:SpindleAPI,scope:'u
 }
 
 export function turnPath(chatId: string, messageId: string, swipeId: string | number | null): string {
-  return `turns/${safeSegment(chatId)}/${safeSegment(messageId)}/${safeSegment(String(swipeId ?? 0))}.json`;
+  return `turns/${safeStorageSegment(chatId)}/${safeStorageSegment(messageId)}/${safeStorageSegment(String(swipeId ?? 0))}.json`;
 }
 
 export function chatStatePath(chatId: string): string {
-  return `chats/${safeSegment(chatId)}/state.json`;
+  return `chats/${safeStorageSegment(chatId)}/state.json`;
 }
 
 export async function loadReadingPosition(spindle: SpindleAPI, chatId: string, userId?: string): Promise<ReadingPosition | null> {
-  const raw = await spindle.userStorage.getJson<unknown>(`chats/${safeSegment(chatId)}/reading-position.json`, { fallback: null, ...(userOptions(userId) ?? {}) });
+  const raw = await spindle.userStorage.getJson<unknown>(`chats/${safeStorageSegment(chatId)}/reading-position.json`, { fallback: null, ...(userOptions(userId) ?? {}) });
   const parsed = ReadingPositionSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;
 }
 export async function saveReadingPosition(spindle: SpindleAPI, position: ReadingPosition, userId?: string): Promise<void> {
   const parsed = ReadingPositionSchema.parse(position);
-  const path = `chats/${safeSegment(parsed.key.chatId)}/reading-position.json`;
+  const path = `chats/${safeStorageSegment(parsed.key.chatId)}/reading-position.json`;
   await serializedWrite(scopedKey(userId, path), () => spindle.userStorage.setJson(path, parsed, userOptions(userId)));
 }
 
@@ -210,7 +196,7 @@ export async function updateChronicle(
 
 /** Path of the persisted single-character visual state for a chat. */
 export function singleCharacterStatePath(chatId: string): string {
-  return `chats/${safeSegment(chatId)}/visual-state.json`;
+  return `chats/${safeStorageSegment(chatId)}/visual-state.json`;
 }
 
 
@@ -355,7 +341,7 @@ export async function loadCharacterAppearance(
   activeBranchTags?: ReadonlySet<string>
 ): Promise<CharacterAppearanceMap> {
   if (chatId) {
-    const map = normalizeAppearanceMap(await spindle.userStorage.getJson<unknown>(`chats/${safeSegment(chatId)}/characters.json`, { fallback: {}, ...(userOptions(userId) ?? {}) }));
+    const map = normalizeAppearanceMap(await spindle.userStorage.getJson<unknown>(`chats/${safeStorageSegment(chatId)}/characters.json`, { fallback: {}, ...(userOptions(userId) ?? {}) }));
     let unlockedDna: CharacterDNA[] = [];
     let curatedDna: CharacterDNA[] = [];
     try {
@@ -440,7 +426,7 @@ export async function mergeCharacterAppearanceFromState(
   if (chatId && manualOwnsName(await manualCastRecords(spindle, chatId, userId), name)) return;
   const tags = toUsableTags(name, state.protagonist.tags);
   if (!name || tags.length === 0) return;
-  const path = chatId ? `chats/${safeSegment(chatId)}/characters.json` : characterAppearancePath();
+  const path = chatId ? `chats/${safeStorageSegment(chatId)}/characters.json` : characterAppearancePath();
   await serializedWrite(scopedKey(userId, path), async () => {
     const existingRaw = await spindle.userStorage.getJson<unknown>(path, {
       fallback: {},
@@ -472,7 +458,7 @@ export async function mergePlannerCharacters(
 ): Promise<void> {
   if (!characters || characters.length === 0) return;
   const manual = chatId ? await manualCastRecords(spindle, chatId, userId) : [];
-  const path = chatId ? `chats/${safeSegment(chatId)}/characters.json` : characterAppearancePath();
+  const path = chatId ? `chats/${safeStorageSegment(chatId)}/characters.json` : characterAppearancePath();
   await serializedWrite(scopedKey(userId, path), async () => {
     const existingRaw = await spindle.userStorage.getJson<unknown>(path, {
       fallback: {},
@@ -519,7 +505,7 @@ export type StoredCharacterRegistry = {
 
 /** Path of the per-chat character registry. */
 export function characterRegistryPath(chatId: string): string {
-  return `chats/${safeSegment(chatId)}/character-registry.json`;
+  return `chats/${safeStorageSegment(chatId)}/character-registry.json`;
 }
 
 /**
@@ -543,7 +529,7 @@ export async function resetChatIdentityState(spindle: SpindleAPI, chatId: string
 }
 
 function chatRosterPath(chatId: string): string {
-  return `chats/${safeSegment(chatId)}/characters.json`;
+  return `chats/${safeStorageSegment(chatId)}/characters.json`;
 }
 
 /**
@@ -954,7 +940,7 @@ export type PortraitRecord = {
 
 /** Path of the per-chat canonical portrait store. */
 export function portraitStatePath(chatId: string): string {
-  return `chats/${safeSegment(chatId)}/portraits.json`;
+  return `chats/${safeStorageSegment(chatId)}/portraits.json`;
 }
 
 export const VALID_IMAGE_MIMES = new Set([
@@ -1108,11 +1094,11 @@ export async function resetPortraits(
 
 export async function loadCardRole(spindle:SpindleAPI,chatId:string,cardId:string|undefined,userId?:string):Promise<CardRole> {
  if(!cardId || !spindle.userStorage) return 'auto';
- const parsed=StoredCardRoleSchema.safeParse(await spindle.userStorage.getJson(`chats/${safeSegment(chatId)}/card-role.json`,{fallback:null,...(userOptions(userId)??{})}));
+ const parsed=StoredCardRoleSchema.safeParse(await spindle.userStorage.getJson(`chats/${safeStorageSegment(chatId)}/card-role.json`,{fallback:null,...(userOptions(userId)??{})}));
  return parsed.success && parsed.data.cardId===cardId ? parsed.data.role : 'auto';
 }
 export async function saveCardRole(spindle:SpindleAPI,chatId:string,cardId:string,role:CardRole,userId?:string):Promise<void> {
- const path=`chats/${safeSegment(chatId)}/card-role.json`;
+ const path=`chats/${safeStorageSegment(chatId)}/card-role.json`;
  const value=StoredCardRoleSchema.parse({version:1,cardId,role});
  await serializedWrite(scopedKey(userId,path),()=>spindle.userStorage.setJson(path,value,{indent:2,...(userOptions(userId)??{})}));
 }
@@ -1247,7 +1233,7 @@ export async function purgeDeletedImageFromChatTurns(
   activeTurnPath?: string | null,
 ): Promise<boolean> {
   if (!spindle.userStorage?.getJson || !imageId) return false;
-  const prefix = `turns/${safeSegment(chatId)}/`;
+  const prefix = `turns/${safeStorageSegment(chatId)}/`;
   const pathSet = new Set<string>();
   if (activeTurnPath?.startsWith(prefix)) pathSet.add(activeTurnPath);
   if (typeof spindle.userStorage.list === "function") {
