@@ -26,6 +26,8 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Unit tests
         run: bun run test
+      - name: Validation sandbox tests
+        run: bun run test:validation-sandbox
       - name: Typecheck
         run: bun run typecheck
       - name: Build

@@ -2637,7 +2637,20 @@ export class ImageStudio {
     const asset = this.turn?.assets.find((entry) => entry.jobId === this.selectedJob);
     const draft = record ? this.drafts.get(this.draftKey(record)) : (this.selectedJob ? this.drafts.get(`job:${this.selectedJob}`) : undefined);
     this.el<HTMLElement>("[data-scene]").textContent = asset ? this.turn?.paragraphs[asset.paragraphIndex] ?? "" : '';
-    this.el<HTMLElement>("[data-meta]").textContent = record ? `${record.provider} · ${record.model}` : '';
+    const sourceBadge =
+      asset?.source === "cache"
+        ? asset.stageAsset?.role === "background"
+          ? "Saved background"
+          : asset.stageAsset?.role === "portrait"
+            ? "Reused portrait"
+            : "Scene cache"
+        : record
+          ? "New request"
+          : "";
+    this.el<HTMLElement>("[data-meta]").textContent = [
+      record ? `${record.provider} · ${record.model}` : "",
+      sourceBadge,
+    ].filter(Boolean).join(" · ");
     const localEditable=Boolean(asset && asset.source!=='cache' && ['failed','cancelled','generated','browser_ready'].includes(asset.status) && (!record || record.state!=='review') && !this.preparing.has(this.selectedJob) && !this.replanning);
     const editable = localEditable || record?.state === "review" && !this.submitted.has(record.requestId) && !this.rebuilding.has(record.requestId) && !this.rerolling.has(record.requestId);
     const templateSelect = this.el<HTMLSelectElement>("[data-template]");
@@ -3127,7 +3140,7 @@ export class ImageStudio {
     this.el('[data-paragraph]').textContent=asset&&!planning?`Picture ${(this.turn?.assets.indexOf(asset)??0)+1} of ${this.turn?.assets.length} · ${asset.stageAsset?.role==='background'?'Background':asset.stageAsset?.role==='portrait'?'Portrait':'Scene'} · Paragraph ${asset.paragraphIndex+1}`:'';
     this.el('[data-picture-navigation]').hidden=!asset||planning||(this.turn?.assets.length??0)<2;
     this.el('[data-scene]').hidden=planning;
-    this.el('[data-meta]').hidden=!record||planning;
+    this.el('[data-meta]').hidden=(!record&&!(asset?.source==='cache'))||planning;
     this.el('[data-prompt-editor]').hidden=(!record && !asset)||planning;
     this.el('[data-picture-tools]').hidden=!asset||planning;
     const thumbnail = this.el<HTMLButtonElement>('[data-thumbnail]');

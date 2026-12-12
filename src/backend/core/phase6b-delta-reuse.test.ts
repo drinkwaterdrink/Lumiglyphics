@@ -101,57 +101,123 @@ describe("Phase 6B configurable delta reuse", () => {
     expect(sceneImageCacheKey({ ...base, styleDnaDigest: "style-b" }, "smart-delta")).not.toBe(baseKey);
   });
 
-  test("scene-only reuses across character/attire/pose/action changes but misses on location/lighting/template category/model", () => {
-    const base = identity({
+  test("scene-only reuses empty backgrounds across prompt/framing jitter while protecting character & ensemble identities", () => {
+    const emptyBg = identity({
+      subject: { characterId: "none", subjectCategory: "none" },
+      appearance: { identity: "", attire: "" },
       imageTemplate: { id: "tpl-bg", category: "environment", subjectMode: "none", name: "Backdrop" } as any,
     });
-    const baseKey = sceneImageCacheKey(base, "scene-only");
+    const bgKey = sceneImageCacheKey(emptyBg, "scene-only");
 
-    const differentCharAndPose = identity({
+    const bgJittered = identity({
+      subject: { characterId: "none", subjectCategory: "none" },
+      appearance: { identity: "", attire: "" },
       imageTemplate: { id: "tpl-bg", category: "environment", subjectMode: "none", name: "Backdrop" } as any,
-      subject: { characterId: "alex", subjectCategory: "male" },
-      appearance: { identity: "short black hair", attire: "hoodie" },
-      pose: { id: "frown", suffix: "frowning" },
-      action: "leaning on desk",
-      request: { prompt: "1boy, library, frowning" },
+      pose: { id: "none", suffix: "" },
+      action: "wind blowing curtains",
+      request: { prompt: "quiet library at night, wind blowing curtains" },
     });
-    expect(sceneImageCacheKey(differentCharAndPose, "scene-only")).toBe(baseKey);
+    expect(sceneImageCacheKey(bgJittered, "scene-only")).toBe(bgKey);
 
     expect(
       sceneImageCacheKey(
         identity({
+          subject: { characterId: "none", subjectCategory: "none" },
           imageTemplate: { id: "tpl-bg", category: "environment", subjectMode: "none", name: "Backdrop" } as any,
           environment: { location: "Courtyard" },
         }),
         "scene-only",
       ),
-    ).not.toBe(baseKey);
+    ).not.toBe(bgKey);
     expect(
       sceneImageCacheKey(
         identity({
+          subject: { characterId: "none", subjectCategory: "none" },
           imageTemplate: { id: "tpl-bg", category: "environment", subjectMode: "none", name: "Backdrop" } as any,
           environment: { timeWeather: "rainy" },
         }),
         "scene-only",
       ),
-    ).not.toBe(baseKey);
+    ).not.toBe(bgKey);
     expect(
       sceneImageCacheKey(
         identity({
-          imageTemplate: { id: "tpl-portrait", category: "portrait", subjectMode: "one", name: "Portrait" } as any,
-        }),
-        "scene-only",
-      ),
-    ).not.toBe(baseKey);
-    expect(
-      sceneImageCacheKey(
-        identity({
+          subject: { characterId: "none", subjectCategory: "none" },
           imageTemplate: { id: "tpl-bg", category: "environment", subjectMode: "none", name: "Backdrop" } as any,
           request: { model: "flux" },
         }),
         "scene-only",
       ),
-    ).not.toBe(baseKey);
+    ).not.toBe(bgKey);
+
+    // Character safety: Mira and Alex taking turns in the same room must NEVER share a portrait/character image.
+    const miraKey = sceneImageCacheKey(
+      identity({
+        imageTemplate: { id: "tpl-portrait", category: "portrait", subjectMode: "one", name: "Portrait" } as any,
+        subject: { characterId: "mira-1", subjectCategory: "female" },
+        appearance: { identity: "silver hair, green eyes", attire: "red coat" },
+        request: { reference: { source: "captured", imageId: "ref-mira-1" } },
+      }),
+      "scene-only",
+    );
+    const alexKey = sceneImageCacheKey(
+      identity({
+        imageTemplate: { id: "tpl-portrait", category: "portrait", subjectMode: "one", name: "Portrait" } as any,
+        subject: { characterId: "alex-1", subjectCategory: "male" },
+        appearance: { identity: "short black hair, brown eyes", attire: "grey hoodie" },
+        request: { reference: { source: "captured", imageId: "ref-alex-1" } },
+      }),
+      "scene-only",
+    );
+    expect(alexKey).not.toBe(miraKey);
+
+    // Identical appearance/name with a different durable characterId or changed outfit/reference must miss.
+    expect(
+      sceneImageCacheKey(
+        identity({
+          imageTemplate: { id: "tpl-portrait", category: "portrait", subjectMode: "one", name: "Portrait" } as any,
+          subject: { characterId: "mira-2", subjectCategory: "female" },
+          appearance: { identity: "silver hair, green eyes", attire: "red coat" },
+          request: { reference: { source: "captured", imageId: "ref-mira-1" } },
+        }),
+        "scene-only",
+      ),
+    ).not.toBe(miraKey);
+    expect(
+      sceneImageCacheKey(
+        identity({
+          imageTemplate: { id: "tpl-portrait", category: "portrait", subjectMode: "one", name: "Portrait" } as any,
+          subject: { characterId: "mira-1", subjectCategory: "female" },
+          appearance: { identity: "silver hair, green eyes", attire: "winter cloak" },
+          request: { reference: { source: "captured", imageId: "ref-mira-1" } },
+        }),
+        "scene-only",
+      ),
+    ).not.toBe(miraKey);
+    expect(
+      sceneImageCacheKey(
+        identity({
+          imageTemplate: { id: "tpl-portrait", category: "portrait", subjectMode: "one", name: "Portrait" } as any,
+          subject: { characterId: "mira-1", subjectCategory: "female" },
+          appearance: { identity: "silver hair, green eyes", attire: "red coat" },
+          request: { reference: { source: "captured", imageId: "ref-mira-2" } },
+        }),
+        "scene-only",
+      ),
+    ).not.toBe(miraKey);
+
+    // Ensembles always remain exact under both smart-delta and scene-only.
+    const ensemblePoseA = identity({
+      imageTemplate: { id: "tpl-ens", category: "action", subjectMode: "ensemble", name: "Ensemble" } as any,
+      pose: { id: "smile", suffix: "smiling" },
+    });
+    const ensemblePoseB = identity({
+      imageTemplate: { id: "tpl-ens", category: "action", subjectMode: "ensemble", name: "Ensemble" } as any,
+      pose: { id: "wave", suffix: "waving" },
+    });
+    expect(sceneIdentityDigest(ensemblePoseA, "smart-delta")).toBe(sceneIdentityDigest(ensemblePoseA, "exact"));
+    expect(sceneImageCacheKey(ensemblePoseB, "smart-delta")).not.toBe(sceneImageCacheKey(ensemblePoseA, "smart-delta"));
+    expect(sceneImageCacheKey(ensemblePoseB, "scene-only")).not.toBe(sceneImageCacheKey(ensemblePoseA, "scene-only"));
   });
 
   test("invalidateScope releases unsettled in-flight waiters for that scope only", async () => {

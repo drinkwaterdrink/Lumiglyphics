@@ -241,18 +241,36 @@ export function sceneEpisodeOf(scene: { priorSceneId?: string | null | undefined
   return scene.priorSceneId?.trim() || `initial:${scopeGeneration}`;
 }
 
+function isEnsembleIdentity(identity: SceneImageIdentity): boolean {
+  return (
+    identity.imageTemplate?.subjectMode === "ensemble" ||
+    identity.visualBrief?.subjectMode === "ensemble" ||
+    (identity.visualBrief?.ensembleCast?.length ?? 0) > 1
+  );
+}
+
+function isEmptyBackgroundIdentity(identity: SceneImageIdentity): boolean {
+  return (
+    identity.subject.characterId === "none" ||
+    identity.imageTemplate?.subjectMode === "none" ||
+    identity.visualBrief?.subjectMode === "none"
+  );
+}
+
 /**
  * Project a full `SceneImageIdentity` according to the configured reuse policy:
  * - `"exact"`: full identity unchanged (default, 100% backward compatible).
- * - `"smart-delta"`: retains character/appearance, normalized environment, style/template/output/reference
- *   digests, relight/reframe revisions, and provider/model/parameters, while ignoring minor pose, action,
- *   framing, `shotSpecDigest`, and prompt text jitter within the same physical episode.
- * - `"scene-only"`: retains normalized environment, template role/id, style/output digests,
- *   relight/reframe revisions, and provider/model/parameters, reusing across character/pose/prompt changes
- *   until location, lighting, time/weather, model, or style changes.
+ * - Ensembles always fall back to `"exact"` so one cast is never substituted for another.
+ * - `"smart-delta"`: retains durable character id/subject class, appearance/attire, reference,
+ *   normalized environment, style/template/output/reference digests, relight/reframe revisions,
+ *   and provider/model/parameters, while ignoring minor pose, action, framing, `shotSpecDigest`,
+ *   and prompt text jitter within the same physical episode.
+ * - `"scene-only"`: applies backdrop-only matching ONLY to empty backgrounds (`subjectMode: "none"`
+ *   / `characterId: "none"`). For portraits and character scenes, promotes to character-safe
+ *   `"smart-delta"` so one person or outfit is never substituted for another in the same room.
  */
 export function projectSceneImageIdentity(identity: SceneImageIdentity, policy: SceneImageReusePolicy = "exact"): unknown {
-  if (policy === "exact") return identity;
+  if (policy === "exact" || isEnsembleIdentity(identity)) return identity;
   const environment = {
     location: identity.environment.location.trim().toLowerCase(),
     timeWeather: identity.environment.timeWeather.trim().toLowerCase(),
@@ -280,7 +298,7 @@ export function projectSceneImageIdentity(identity: SceneImageIdentity, policy: 
     ...(identity.reframeRevision !== undefined ? { reframeRevision: identity.reframeRevision } : {}),
     ...(template ? { imageTemplate: template } : {}),
   };
-  if (policy === "scene-only") {
+  if (policy === "scene-only" && isEmptyBackgroundIdentity(identity)) {
     return {
       policy: "scene-only",
       ...sharedMeta,
