@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": [
+    "scripts/build.ts",
+    "scripts/precompile-styles.ts",
+    "scripts/generate-status-table.ts",
+    "scripts/verify-extension-build.ts",
+    "scripts/validation-sandbox-preload.ts"
+  ]
+}

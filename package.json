@@ -50,6 +50,7 @@
     "test:speech:stage": "node --experimental-strip-types ./scripts/test-speech-stage-browser.ts",
     "test:text-effects": "node --experimental-strip-types ./scripts/test-text-effects-browser.ts",
     "typecheck": "tsc --project tsconfig.json --noEmit",
+    "typecheck:scripts": "tsc --project tsconfig.scripts.json --noEmit",
     "typecheck:build": "tsc --project tsconfig.build.json --noEmit",
     "status:generate": "bun run ./scripts/generate-status-table.ts",
     "status:check": "bun run ./scripts/generate-status-table.ts --check",

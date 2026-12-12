@@ -19,15 +19,15 @@ function walk(dir: string, out: string[] = []): string[] {
 /** Extracts the string literals of an exported array such as THEME_PRESET_IDS. */
 function arrayLiterals(source: string, name: string): string[] {
   const match = source.match(new RegExp(`export const ${name}\\s*=\\s*\\[([\\s\\S]*?)\\]\\s*(as const)?;`));
-  if (!match) throw new Error(`Could not find ${name}`);
-  return [...match[1].matchAll(/["']([^"']+)["']/g)].map(m => m[1]);
+  if (match?.[1] === undefined) throw new Error(`Could not find ${name}`);
+  return [...match[1].matchAll(/["']([^"']+)["']/g)].map(m => m[0].slice(1, -1));
 }
 
 /** Extracts the members of z.enum([...]) inside a named schema property. */
 function enumLiterals(source: string, property: string): string[] {
   const match = source.match(new RegExp(`${property}:z\\.enum\\(\\[([\\s\\S]*?)\\]\\)`));
-  if (!match) throw new Error(`Could not find enum ${property}`);
-  return [...match[1].matchAll(/['"]([^'"]+)['"]/g)].map(m => m[1]);
+  if (match?.[1] === undefined) throw new Error(`Could not find enum ${property}`);
+  return [...match[1].matchAll(/['"]([^'"]+)['"]/g)].map(m => m[0].slice(1, -1));
 }
 
 const pkg = JSON.parse(read('package.json')) as {version: string; scripts: Record<string, string>};
