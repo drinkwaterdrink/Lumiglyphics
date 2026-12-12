@@ -280,7 +280,9 @@ export function projectSceneImageIdentity(identity: SceneImageIdentity, policy: 
     ...(identity.reframeRevision !== undefined ? { reframeRevision: identity.reframeRevision } : {}),
     ...(template ? { imageTemplate: template } : {}),
   };
-  if (policy === "scene-only") {
+  // Only a confirmed empty backdrop can safely ignore who is in the scene.
+  // Portraits and legacy cues retain smart-delta identity and reference checks.
+  if (policy === "scene-only" && template?.category === "environment" && template.subjectMode === "none") {
     return {
       policy: "scene-only",
       ...sharedMeta,

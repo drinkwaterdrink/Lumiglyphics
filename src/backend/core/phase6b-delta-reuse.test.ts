@@ -101,6 +101,20 @@ describe("Phase 6B configurable delta reuse", () => {
     expect(sceneImageCacheKey({ ...base, styleDnaDigest: "style-b" }, "smart-delta")).not.toBe(baseKey);
   });
 
+  test("scene-only protects people and references even on legacy cues", () => {
+    const key = sceneImageCacheKey(identity(), "scene-only");
+    for (const changed of [
+      identity({ subject: { characterId: "alex" } }),
+      identity({ appearance: { attire: "blue suit" } }),
+      identity({ referencePlanDigest: "different-reference" }),
+    ]) {
+      expect(sceneImageCacheKey(changed, "scene-only")).not.toBe(key);
+    }
+    const portrait = { id: "portrait", category: "portrait", subjectMode: "one" } as const;
+    expect(sceneImageCacheKey(identity({ imageTemplate: portrait }), "scene-only"))
+      .not.toBe(sceneImageCacheKey(identity({ subject: { characterId: "alex" }, imageTemplate: portrait }), "scene-only"));
+  });
+
   test("scene-only reuses across character/attire/pose/action changes but misses on location/lighting/template category/model", () => {
     const base = identity({
       imageTemplate: { id: "tpl-bg", category: "environment", subjectMode: "none", name: "Backdrop" } as any,
