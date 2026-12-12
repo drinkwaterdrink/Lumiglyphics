@@ -318,6 +318,7 @@ export type AssetJobPriority = z.infer<typeof AssetJobPrioritySchema>;
 
 const TimestampSchema = z.string().datetime({ offset: true });
 export const AssetJobSchema = z.object({
+  reuseSource: z.enum(["cast", "location"]).optional(),
   jobId: IdentifierSchema,
   ownerTurnKey: TurnKeySchema,
   sceneId: IdentifierSchema,

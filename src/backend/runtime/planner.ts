@@ -1,3 +1,5 @@
+import { isGenericLocation } from "./location-name.js";
+export { isGenericLocation } from "./location-name.js";
 import {jsonObject,type JsonParseTrace} from './planner/json-repair.js';
 export {repairJsonString,type JsonParseTrace} from './planner/json-repair.js';
 import { visibleClockProgress } from '../../shared/world-clocks.js';
@@ -320,17 +322,6 @@ function asNumber(value: unknown): number | undefined {
   return undefined;
 }
 
-const FALLBACK_LOCATIONS = new Set([
-  "the current setting",
-  "current setting",
-  "same setting",
-  "same location",
-  "same as before",
-  "same",
-  "unspecified",
-  "unknown"
-]);
-
 const EXPLICIT_CLEAR_VALUES = new Set([
   "none",
   "clear",
@@ -344,11 +335,6 @@ const EXPLICIT_CLEAR_VALUES = new Set([
 export function isExplicitClear(value: string | null | undefined): boolean {
   if (!value) return false;
   return EXPLICIT_CLEAR_VALUES.has(value.trim().toLowerCase());
-}
-
-export function isGenericLocation(loc: string | null | undefined): boolean {
-  if (!loc || !loc.trim()) return true;
-  return FALLBACK_LOCATIONS.has(loc.trim().toLowerCase().replace(/\.+$/, ""));
 }
 
 export function normalizeTimeOfDay(val: unknown): string | null {

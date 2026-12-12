@@ -178,7 +178,18 @@ export class ImageStudio {
       this.updateCostEstimate();
     };
     const queue=document.createElement('div');queue.dataset.retryQueue='';queue.innerHTML='<div class="row"><button type="button" data-queue-unfinished>Retry unfinished</button><button type="button" data-clear-retries>Clear queued retries</button></div><small data-queue-status role="status" aria-live="polite"></small>';
-    this.el('[data-state-detail]').after(queue);
+    const origin = document.createElement('small');
+    origin.dataset.pictureOrigin = '';
+    const fallback = document.createElement('div');
+    fallback.dataset.plannerFallback = '';
+    fallback.hidden = true;
+    fallback.textContent = 'The story planner used a backup plan. The location or cast may be incomplete. ';
+    const retryPlan = document.createElement('button');
+    retryPlan.type = 'button';
+    retryPlan.textContent = 'Retry planning (model call)';
+    retryPlan.onclick = () => this.el<HTMLButtonElement>('[data-replan]').click();
+    fallback.append(retryPlan);
+    this.el('[data-state-detail]').after(origin, fallback, queue);
     this.el<HTMLButtonElement>('[data-queue-unfinished]').onclick=()=>this.queuePictures((this.turn?.assets??[]).filter(a=>a.source!=='cache'&&!['generated','browser_ready'].includes(a.status)).map(a=>a.jobId).filter(id=>!this.retryQueueJobs.has(id)&&id!==this.retryActive));
     this.el<HTMLButtonElement>('[data-clear-retries]').onclick=()=>{if(this.turn)this.send({type:'vn_queue_image_retries',version:1,...this.recoveryScope(),revision:this.turn.revision,action:'clear'});};
     for(const [selector,key] of [['[data-output-size]','size'],['[data-output-ratio]','aspectRatio']] as const)this.el<HTMLSelectElement>(selector).onchange=()=>{
@@ -3134,6 +3145,20 @@ export class ImageStudio {
     thumbnail.hidden = !asset || planning;
     this.el('[data-model-help]').hidden=!record||planning||!this.el('[data-model-help]').textContent;
     this.el('[data-turn-recovery]').hidden=planning||!this.turn;
+    const fallback = this.el<HTMLElement>('[data-planner-fallback]');
+    fallback.hidden = planning || this.turn?.plannerMode !== 'fallback' || Boolean(this.turn?.historical);
+    fallback.querySelector('button')!.disabled = this.el<HTMLButtonElement>('[data-replan]').disabled
+      || Boolean(this.turn?.imageRequests?.some(request => request.state === 'review'));
+    const origin = this.el<HTMLElement>('[data-picture-origin]');
+    const reused = this.turn?.assets.filter(item => item.source === 'cache').length ?? 0;
+    const source = asset?.reuseSource === 'native' ? 'Native character card'
+      : asset?.reuseSource === 'location' ? 'Saved background'
+      : asset?.reuseSource === 'cast' ? 'Saved portrait'
+      : asset?.source === 'cache' ? 'Reused image'
+      : record?.state === 'review' ? 'Awaiting approval'
+      : asset?.status === 'generated' || asset?.status === 'browser_ready' ? 'Generated picture' : '';
+    origin.hidden = planning || !asset || (!source && !reused);
+    origin.textContent = [source, reused ? String(reused) + ' reused in this reply' : ''].filter(Boolean).join(' · ');
     if(planning)this.el('[data-card-role]').hidden=true;
     const image=this.el<HTMLImageElement>('[data-preview]');
     const candidates=asset?sceneImageCandidatesFor(asset):[];

@@ -208,6 +208,7 @@ export const REFERENCE_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/
 export type ImageVersionView = Omit<import('./shared/image-version-history.js').ImageVersion,'provenance'> & {restorable?:boolean;restoreNotice?:string};
 
 export type AssetView = {
+  reuseSource?: "cast" | "location" | "native";
   explanation?: import("./shared/image-diagnostics.js").PictureExplanation;
   failureId?: string;
   stageAsset?: import("./shared/cast-composition.js").StageAssetMetadata;
@@ -247,6 +248,7 @@ export type DocumentAssetView = {
 };
 
 export type TurnView = {
+  plannerMode?: "fallback" | "model";
   /** True when returned from a strictly read-only historical inspection request (`vn_get_turn_snapshot`). */
   historical?: boolean;
   sceneLocations?: import("./shared/scene-atmosphere.js").SceneLocation[];

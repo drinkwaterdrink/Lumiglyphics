@@ -1,3 +1,4 @@
+import { isGenericLocation } from "./location-name.js";
 import {isFluxKleinModel} from '../../shared/image-model-output.js';
 import { generateBackendUuid } from '../core/uuid.js';
 import {buildV2ImageRequest} from './v2-request-builder.js';
@@ -845,7 +846,7 @@ export async function resolveCacheCues(
     const castIdentity=castArtIdentityFor(config,scene,cue,characterAppearance,provider,profile.cacheProfile,characterDNALibrary,storyDNASet);
     if(castIdentity){
       const art=await findCastArt(spindle,plan.key.chatId,castIdentity,userId).catch(()=>null);
-      if(art){resolved.push(locationArtJob(plan,cue,art,castIdentity.requestFingerprint));continue;}
+      if(art){resolved.push(locationArtJob(plan,cue,art,castIdentity.requestFingerprint,"cast"));continue;}
     }
     const episode = sceneEpisodeOf(scene, cache.generation(scope));
     const found = cache.lookup(scope, key, episode, keyDigest);
@@ -916,7 +917,7 @@ export function locationArtIdentityFor(
   characterDNALibrary?: CharacterDNALibrary | Record<string, CharacterDNA>,
   storyDNASet?: StoryDNASet
 ): LocationArtIdentity | null {
-  if(!config.persistentLocationArt||provider===null||cue.imageTemplate?.category!=='environment'||cue.imageTemplate.subjectMode!=='none'||!scene.environment.location.trim())return null;
+  if(!config.persistentLocationArt||provider===null||cue.imageTemplate?.category!=='environment'||cue.imageTemplate.subjectMode!=='none'||isGenericLocation(scene.environment.location))return null;
   const identity=sceneImageIdentityFor(config,scene,cue,appearance,provider,{source:'none'},profileRevision,characterDNALibrary,storyDNASet);
   const environment=canonicalJson(scene.environment);
   return {location:scene.environment.location,description:scene.environment.description.slice(0,4000),requestFingerprint:sceneImageCacheKey(identity),environmentFingerprint:`env:${hash(environment)}${hashReverse(environment)}`};
@@ -971,9 +972,9 @@ export function castArtIdentityFor(
  const description=canonicalJson([visual.characterId,visual.baseIdentity,visual.attire]);
  return {character:visual.characterName,description:visual.identity.slice(0,4000),requestFingerprint:sceneImageCacheKey(identity),appearanceFingerprint:`look:${hash(description)}${hashReverse(description)}`};
 }
-function locationArtJob(plan:TurnPlan,cue:VisualCue,art:{imageId:string,imageUrl:string},key:string):AssetJob {
+function locationArtJob(plan:TurnPlan,cue:VisualCue,art:{imageId:string,imageUrl:string},key:string, reuseSource: "cast" | "location" = "location"):AssetJob {
  const timestamp=new Date().toISOString();
- return AssetJobSchema.parse({jobId:cue.assetJobId,ownerTurnKey:plan.key,sceneId:cue.sceneId,sceneRevision:cue.sceneRevision,paragraphIndex:cue.paragraphIndex,promptFingerprint:key,provider:CACHE_JOB_PROVIDER,priority:'background',status:'generated',imageId:art.imageId,imageUrl:art.imageUrl,error:null,queuedAt:timestamp,startedAt:timestamp,generatedAt:timestamp,readyAt:null,finishedAt:null});
+ return AssetJobSchema.parse({jobId:cue.assetJobId,ownerTurnKey:plan.key,sceneId:cue.sceneId,sceneRevision:cue.sceneRevision,paragraphIndex:cue.paragraphIndex,promptFingerprint:key,provider:CACHE_JOB_PROVIDER,reuseSource,priority:'background',status:'generated',imageId:art.imageId,imageUrl:art.imageUrl,error:null,queuedAt:timestamp,startedAt:timestamp,generatedAt:timestamp,readyAt:null,finishedAt:null});
 }
 
 export function createAssetJobs(
@@ -1012,6 +1013,12 @@ function replaceJob(jobs: AssetJob[], next: AssetJob): AssetJob[] {
   return jobs.map((job) => job.jobId === next.jobId ? next : job);
 }
 
+// Old index entries may include portraits saved under a room-only key.
+export function canIndexBackdrop(scene: SceneState, cue: VisualCue): boolean {
+  return cue.imageTemplate?.category === "environment" && cue.imageTemplate.subjectMode === "none"
+    && !isGenericLocation(scene.environment.location);
+}
+
 function backdropDigestForCue(
   config: VisualNovelConfig,
   scene: SceneState,
@@ -1023,7 +1030,7 @@ function backdropDigestForCue(
   storyDNASet?: StoryDNASet,
 ): string {
   const identity = sceneImageIdentityFor(config, scene, cue, characterAppearance, provider, { source: "none" }, profileRevision, characterDNALibrary, storyDNASet);
-  return backdropDigestOf(identity);
+  return "bg2:" + backdropDigestOf(identity);
 }
 
 /** Allocate classifier turns after cache lookup. Only distinct misses spend slots. */
@@ -1090,7 +1097,7 @@ export async function prepareAssetJobs(
       const cast=castArtIdentityFor(effective,scene,cue,characterAppearance,profile.provider,profile.cacheProfile,characterDNALibrary,storyDNASet);
       const identity=place??cast;
       const art=place?await findLocationArt(spindle,plan.key.chatId,place,userId).catch(()=>null):cast?await findCastArt(spindle,plan.key.chatId,cast,userId).catch(()=>null):null;
-      if(art&&identity){selected.push(locationArtJob(plan,cue,art,identity.requestFingerprint));admitted.push(cue);continue;}
+      if(art&&identity){selected.push(locationArtJob(plan,cue,art,identity.requestFingerprint,place ? "location" : "cast"));admitted.push(cue);continue;}
       const hit=warmById.get(cue.assetJobId);if(hit){selected.push(hit);admitted.push(cue);continue;}
       if(slots>=limit||(identity&&seen.has(identity.requestFingerprint))){remaining.push(cue);continue;}
       slots++;if(identity)seen.add(identity.requestFingerprint);admitted.push(cue);selected.push(queued.find(j=>j.jobId===cue.assetJobId)!);
@@ -1114,8 +1121,7 @@ export async function prepareAssetJobs(
     for (const job of rawCandidates) {
       const cue = plan.visualCues.find((c) => c.assetJobId === job.jobId);
       if (!cue) { candidates.push(job); continue; }
-      const allowBackdropReuse = config.imageGenerationTrigger === "scene-change"
-        || (config.persistentLocationArt && cue.imageTemplate?.subjectMode === "none");
+      const allowBackdropReuse = canIndexBackdrop(sceneForCue(plan, cue), cue);
       if (allowBackdropReuse) {
         const scene = sceneForCue(plan, cue);
         const backdropDigest = backdropDigestForCue(effective, scene, cue, characterAppearance, profile.provider, profile.cacheProfile, characterDNALibrary, storyDNASet);
@@ -2238,11 +2244,12 @@ export async function generateAssets(
               spindle.sendToFrontend({type:'vn_cast_art_notice',chatId:plan.key.chatId,error:error instanceof Error?error.message:String(error)},userId);
             }
           }
-          if (!promptWasRewritten && (config.imageGenerationTrigger === "scene-change" || config.persistentLocationArt || cue.imageTemplate?.subjectMode === "none")) {
+          if (!promptWasRewritten && !jobSignal.aborted && canIndexBackdrop(scene, cue)
+              && profileCacheIdentity(selected) === profile.cacheProfile && JSON.stringify(approved) === JSON.stringify(frozen)) {
             try {
               const backdropIdentity = sceneImageIdentityFor(config, scene, cue, characterAppearance, provider, { source: "none" }, profile.cacheProfile, characterDNALibrary, storyDNASet);
               await saveBackdropArt(spindle, plan.key.chatId, {
-                backdropDigest: backdropDigestOf(backdropIdentity),
+                backdropDigest: "bg2:" + backdropDigestOf(backdropIdentity),
                 beatDigest: beatDigestOf(backdropIdentity),
                 location: scene.environment.location,
                 imageId: result.imageId,

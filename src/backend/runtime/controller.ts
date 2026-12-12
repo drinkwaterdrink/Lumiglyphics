@@ -877,7 +877,8 @@ function assetView(record: StoredTurnRecord, job: StoredTurnRecord["jobs"][numbe
     paragraphIndex: job.paragraphIndex,
     status: job.status,
     ...(job.status === "failed" ? {failureId: `${record.plan.key.revision}:${job.jobId}:${job.startedAt}:${job.finishedAt}`} : {}),
-    ...(job.provider === CACHE_JOB_PROVIDER ? { source: "cache" as const } : {}),
+    ...(job.provider === "native_card" ? { reuseSource: "native" as const } : {}),
+    ...(job.provider === CACHE_JOB_PROVIDER ? { source: "cache" as const, ...(job.reuseSource ? { reuseSource: job.reuseSource } : {}) } : {}),
     ...(job.imageId || previous?.imageId ? { imageId: job.imageId || previous!.imageId } : {}),
     ...(job.imageUrl || previous?.imageUrl ? { imageUrl: job.imageUrl || previous!.imageUrl } : {}),
     ...(previous ? { previousImage: true } : {}),
@@ -1030,6 +1031,7 @@ export function turnView(record: StoredTurnRecord, companionProposals?: readonly
   const presentation=readerPresentationFor(record.plan,record.presentation,companionProposals?.length?{companionProposals:[...companionProposals]}:undefined);
   return {
     ...(presentation ? {presentation} : {}),
+    ...(record.plannerMode ? { plannerMode: record.plannerMode } : {}),
     sceneLocations: record.plan.scenes.filter(scene=>scene.startParagraph>=0&&scene.startParagraph<record.plan.paragraphs.length).map(scene=>({paragraphIndex:scene.startParagraph,location:scene.environment.location.slice(0,1000)})),
     ...(record.plan.worldAtmosphereTimeline?.length ? { worldAtmosphere: record.plan.worldAtmosphereTimeline } : {}),
     chatId: record.plan.key.chatId,

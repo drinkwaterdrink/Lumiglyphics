@@ -1,3 +1,4 @@
+import { canIndexBackdrop } from "./images.js";
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_CONFIG } from "../../config.js";
 import { SceneImageCache, backdropDigestOf, type SceneImageIdentity } from "../core/scene-image-cache.js";
@@ -88,6 +89,12 @@ describe("Wave 2 Regressions (P3 Backdrop/Trigger + Seat 1 ColorScript + P9 Code
       terminalContinuity: { revision: 1, characters: {}, facts: {} }
     };
     const cfg = { ...DEFAULT_CONFIG, imageGenerationTrigger: "scene-change" as const, maxImagesPerTurn: 4 };
+    const scene = plan.scenes[0]!;
+    const cue = plan.visualCues[0]!;
+    expect(canIndexBackdrop(scene, cue)).toBe(false);
+    const background = { ...cue, imageTemplate: { category: "environment", subjectMode: "none" } } as typeof cue;
+    expect(canIndexBackdrop(scene, background)).toBe(true);
+    expect(canIndexBackdrop({ ...scene, environment: { ...scene.environment, location: "the current setting" } }, background)).toBe(false);
     const jobsFirst = await prepareAssetJobs(spindle, plan, cfg, undefined, new SceneImageCache(), "u1");
     expect(jobsFirst).toHaveLength(1);
     expect(jobsFirst[0]!.jobId).toBe("job-0");
