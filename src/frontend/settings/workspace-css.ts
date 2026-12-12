@@ -32,7 +32,13 @@ export const WORKSPACE_CSS=`
 [data-workspace-page]{display:grid;gap:20px;min-width:0}
 [data-group]{border:0;border-radius:0;background:transparent;padding:0 0 20px;border-bottom:1px solid var(--set-border);gap:16px;scroll-margin:16px}
 [data-group-head] h3{font-size:1.05rem}
-[data-apply-chip]{display:none}
+[data-apply-chip]{display:inline-flex;white-space:normal;max-width:100%}
+[data-setup-invite]{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px;border:1px solid var(--set-border);background:var(--set-field);border-radius:var(--set-radius)}
+[data-setup-invite]>div:first-child{flex:1 1 16rem;min-width:0}
+[data-setup-invite] small{display:block;margin-top:4px}
+[data-home-shortcuts] button{min-height:44px;max-width:100%}
+[data-rpg-home-banner]{flex-wrap:wrap;gap:10px}
+[data-rpg-home-banner]>div{min-width:0}
 [data-check]{border:0!important;border-radius:0!important;background:transparent!important}
 [data-options]{grid-template-columns:1fr;gap:0}
 [data-options] label{border-radius:8px;background:transparent;padding:10px;min-height:44px;border-color:transparent}
@@ -72,6 +78,13 @@ dialog p{margin:12px 0 20px}
  :host(:not([data-vn-workspace-tool])) [data-category-picker]{pointer-events:none;font-size:1rem;color:var(--set-muted)}
  :host(:not([data-vn-workspace-tool])) [data-category-picker]>span:last-child{display:none}
 }
-@container(max-width:420px){[data-row]{grid-template-columns:1fr}[data-all-settings] span{display:none}[data-all-settings]{font-size:1.2rem}[data-preset-row]{display:grid;grid-template-columns:1fr}}
+@container(max-width:420px){
+  [data-draft-bar]{padding:10px;gap:8px;bottom:calc(.25rem + var(--reader-keyboard-inset,0px) + env(safe-area-inset-bottom,0px))}
+  [data-draft-bar] [data-actions]{width:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr)}
+  [data-draft-bar] button{min-width:0;padding-inline:6px;overflow-wrap:anywhere}
+  [data-setup]{padding:12px}
+  [data-setup] li{gap:8px}
+  [data-setup] footer button{flex:1 1 auto}
+  [data-row]{grid-template-columns:1fr}[data-all-settings] span{display:none}[data-all-settings]{font-size:1.2rem}[data-preset-row]{display:grid;grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 `;

@@ -459,7 +459,7 @@ function more(html: string): string {
 }
 
 function group(title: string, body: string, options: { id?: string; apply?: boolean; help?: string; find?: string } = {}): string {
-  const chip = options.apply ? `<span data-apply-chip>Save changes</span>` : "";
+  const chip = options.apply ? `<span data-apply-chip>Use Save changes</span>` : "";
   const help = options.help ? `<small>${options.help}</small>` : "";
   return `<section data-group${options.id ? ` data-group-id="${options.id}"` : ""}${options.apply ? " data-apply-group" : ""} ${options.find ?? find(title)}><header data-group-head><h3>${esc(title)}</h3>${chip}${help}</header>${body}</section>`;
 }
@@ -605,7 +605,6 @@ export class VisualNovelSettingsPanel {
     const reading=this.root.querySelector('[data-pane="reading"]')!;
     reading.insertAdjacentHTML("beforeend",'<label data-check><input name="collectEntityReferences" type="checkbox"><span>Prepare story references<small>Collect visible NPC, place and object facts within the existing story-reader response.</small></span></label><label data-check><input name="strictDocumentSensing" type="checkbox"><span>Strict readable documents only<small>Only create document tooltips when a prop is explicitly read, quoted, or inspected (suppresses casual noun false positives).</small></span></label>');
     reading.append(this.tooltipSettingsPanel.host);
-    this.renderTextEffectCards();
     this.wire();
     this.wireNavigation();
     this.wireSearch();
@@ -752,7 +751,7 @@ export class VisualNovelSettingsPanel {
       <section data-setup aria-labelledby="setup-title" hidden>
         <header>
           <h2 id="setup-title">Get started</h2>
-          <small>Three choices. Nothing is generated until you send a message.</small>
+          <small>Changes save immediately. Opening the reader can use your selected connections.</small>
         </header>
         <ol>
           <li><div>
@@ -763,6 +762,8 @@ export class VisualNovelSettingsPanel {
           </div></li>
           <li><div>
             <h3>Pictures</h3>
+            <small>Text and card artwork use no image credits. Generated illustrations may cost credits, including when you open an existing reply.</small>
+            <label data-check><input type="checkbox" name="setupReviewImages"><span>Review before generating<small>When off, new illustrations can be requested automatically. This choice only affects generated pictures.</small></span></label>
             ${imageSourceOptions("setupImageSource")}
             <div data-setup-image-connection hidden>
               ${readinessRow("image")}
@@ -796,6 +797,13 @@ export class VisualNovelSettingsPanel {
               <h1 class="page-title">Make it yours.</h1>
               <p class="page-sub">Personalize the reading experience while keeping the scene in focus.</p>
               <div class="settings-intro-foot"><span>THEMES ACTIVE</span><span>THE WORLD IS YOURS TO FRAME ✦</span></div>
+            </div>
+            <div data-setup-invite hidden>
+              <div><b>Set up your reader</b><small>Choose your theme, connection and picture review preferences.</small></div>
+              <div data-actions>
+                <button type="button" data-start-setup data-primary>Get started</button>
+                <button type="button" data-skip-setup>Skip setup</button>
+              </div>
             </div>
             <label data-check><input type="checkbox" name="enabled"><span>Enable Lumiglyphics<small>All chats</small></span></label>
             <div data-rpg-home-banner hidden style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;margin:12px 0 16px;background:var(--set-field,rgba(255,255,255,0.05));border:1px solid var(--set-border,rgba(255,255,255,0.12));border-radius:10px;">
@@ -1224,7 +1232,7 @@ export class VisualNovelSettingsPanel {
           ${pane("advanced", renderAdvancedRoutes({group,find,more,pageLink:id=>this.pageLink(id)}), " data-advanced-settings")}
 
           <div data-draft-bar hidden>
-            <div><span data-draft-count></span><small>Changes on this page only.</small><small data-draft-impact></small></div>
+            <div><span data-draft-count></span><small>Save or discard edits on this page.</small><small data-draft-impact></small></div>
             <div data-actions>
               <button type="button" data-discard>Discard</button>
               <button type="submit" data-primary data-apply data-apply-bar>Save changes</button>
@@ -1365,7 +1373,11 @@ export class VisualNovelSettingsPanel {
     if(next.id==='characters')this.castArtPanel.ensureLoaded();
     if(next.id==='rules')this.presentationRules.ensureLoaded();
     if(this.sampleTimer){clearTimeout(this.sampleTimer);this.sampleTimer=null;}
-    if(next.id==='appearance')this.restartSample();
+    if (next.id === 'appearance') {
+      // Build the animated catalogue once, when a reader first visits Appearance.
+      if (!this.root.querySelector('[data-text-fx-css]')) this.renderTextEffectCards();
+      this.restartSample();
+    }
     if(options.remember!==false){try{this.storage?.setItem(SETTINGS_SECTION_KEY,next.id);}catch{}}
     this.refreshStatus();
     requestAnimationFrame(()=>{
@@ -1811,10 +1823,24 @@ export class VisualNovelSettingsPanel {
         this.options.onRefreshConnections();
       });
     }
-    this.root.querySelector("[data-setup-done]")?.addEventListener("click", () => this.setSetupDone(true));
+    const focusSetup = () => {
+      this.root.querySelector<HTMLElement>("[data-setup]")?.scrollIntoView({ block: "start" });
+      this.control<HTMLSelectElement>("setupParserConnectionId").focus({ preventScroll: true });
+    };
+    this.root.querySelector("[data-start-setup]")?.addEventListener("click", () => {
+      this.openPage("reset", { after: focusSetup });
+    });
+    this.root.querySelector("[data-skip-setup]")?.addEventListener("click", () => {
+      this.setSetupDone(true);
+      this.control<HTMLInputElement>("enabled").focus({ preventScroll: true });
+    });
+    this.root.querySelector("[data-setup-done]")?.addEventListener("click", () => {
+      this.setSetupDone(true);
+      this.root.querySelector<HTMLButtonElement>("[data-show-setup]")?.focus({ preventScroll: true });
+    });
     this.root.querySelector("[data-show-setup]")?.addEventListener("click", () => {
       this.setSetupDone(false);
-      this.root.querySelector<HTMLElement>("[data-setup]")?.scrollIntoView({ block: "start" });
+      focusSetup();
     });
     this.root.querySelector("[data-sample-replay]")?.addEventListener("click", () => this.restartSample());
 
@@ -2206,6 +2232,7 @@ export class VisualNovelSettingsPanel {
       case "showPanelsMenu": return { showPanelsMenu: checked };
       case "autoEnter": return { autoEnter: checked };
       case "referenceAnchoring": return { referenceAnchoring: checked };
+      case "setupReviewImages":
       case "reviewImages": return { reviewImages: checked };
       case "dynamicImageTemplates":
         if (checked && !this.config.imageTemplates.some(template => template.enabled)) {
@@ -2550,12 +2577,7 @@ export class VisualNovelSettingsPanel {
     this.latestSaveRequestId=requestId;
     if(patch.imageTemplates)this.templateSaveRequestId=requestId;
     if(this.pendingAdvanced.size&&!this.advancedSaveRequestId)this.advancedSaveRequestId=requestId;
-    try {
-      this.options.onSave(patch,requestId);
-    } catch (error) {
-      this.setSaveStatus({kind:'error',error:error instanceof Error?error.message:String(error)},requestId);
-      return;
-    }
+    // Set waiting state before dispatch. A local host can confirm inside onSave.
     this.setStatus("Saving…", "saving");
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.pendingSavedMessage = savedMessage;
@@ -2564,6 +2586,11 @@ export class VisualNovelSettingsPanel {
       if(this.pendingAdvanced.size){this.advancedSaveUnconfirmed=true;this.refreshStatus();this.setStatus('Save is unconfirmed. Your draft is kept; retry Apply or wait for confirmation.', 'error');}
       else if (this.status.dataset.kind === "saving") this.setStatus("Sent to Lumiverse. Waiting for confirmation…", "saving");
     }, 5000);
+    try {
+      this.options.onSave(patch,requestId);
+    } catch (error) {
+      this.setSaveStatus({kind:'error',error:error instanceof Error?error.message:String(error)},requestId);
+    }
   }
 
   private latestSaveRequestId: string | undefined;
@@ -2912,6 +2939,7 @@ export class VisualNovelSettingsPanel {
     this.control<HTMLInputElement>("showPanelsMenu").checked = config.showPanelsMenu;
     this.control<HTMLInputElement>("referenceAnchoring").checked = config.referenceAnchoring;
     this.control<HTMLInputElement>("reviewImages").checked = config.reviewImages;
+    this.control<HTMLInputElement>("setupReviewImages").checked = config.reviewImages;
     const reviewState=this.root.querySelector<HTMLElement>('[data-image-review-state]')!;
     reviewState.textContent=config.reviewImages
       ? "The next image batch waits for your approval in Art Studio."
@@ -3471,7 +3499,8 @@ export class VisualNovelSettingsPanel {
     const card = this.root.querySelector<HTMLElement>("[data-setup]")!;
     card.hidden = this.sessionSetupHidden || this.setupDone();
     this.root.querySelector<HTMLElement>("[data-show-setup]")!.hidden = !card.hidden;
-    this.root.querySelector<HTMLElement>('[data-shell]')!.toggleAttribute('data-show-onboarding',!card.hidden&&(this.page==='home'||this.page==='reset'));
+    this.root.querySelector<HTMLElement>('[data-setup-invite]')!.hidden = card.hidden;
+    this.root.querySelector<HTMLElement>('[data-shell]')!.toggleAttribute('data-show-onboarding', !card.hidden && this.page === 'reset');
   }
 
   /* ---------------------------------------------------------------------- */

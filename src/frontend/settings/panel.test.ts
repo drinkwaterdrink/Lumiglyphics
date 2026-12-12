@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import { THEME_PRESET_IDS } from "../../config.js";
-import { THEME_PRESET_LABELS, THEME_PRESET_OPTIONS } from "./panel";
+import { THEME_PRESET_LABELS, THEME_PRESET_OPTIONS, VisualNovelSettingsPanel } from "./panel";
 import { TEXT_EFFECT_CATALOGUE } from "../../shared/text-effects.js";
 
 describe("theme preset settings options", () => {
@@ -87,4 +87,28 @@ describe("settings panel markup", () => {
     expect(source).not.toContain("data-appearance-preview']!");
     expect(source).not.toContain('data-appearance-preview"]!');
   });
+});
+
+test("an immediate host acknowledgement keeps the Saved status and cancels the timeout", () => {
+  const status = { textContent: "", dataset: { kind: "" } };
+  const panel = Object.assign(Object.create(VisualNovelSettingsPanel.prototype), {
+    status,
+    pendingAdvanced: new Map(),
+    pendingEverydayFields: {},
+    drafts: new Set(),
+    options: {
+      onSave(_patch: unknown, requestId: string) {
+        panel.setSaveStatus({ kind: "saved" }, requestId);
+      },
+    },
+  });
+  try {
+    panel.save({ reviewImages: true });
+    expect(status.dataset.kind).toBe("saved");
+    expect(status.textContent).toBe("Saved");
+    expect(panel.saveTimer).toBeNull();
+  } finally {
+    clearTimeout(panel.statusTimer);
+    clearTimeout(panel.saveTimer);
+  }
 });
