@@ -813,3 +813,58 @@ test('a fresh replay stops the old audio before profile refresh and clears read-
 
 test('hiding during synthesis cannot strand Play as loading after visibility returns',async()=>{const r=rig();r.controller.setCursor(cursor());const first=await dispatchPlay(r.controller);r.controller.setVisible(false);expect(r.progresses.at(-1)).toBeNull();r.controller.setVisible(true);expect(r.controller.getStatus().kind).toBe('idle');r.transport.requests[0]!.resolve(audioBlob());await first.done;expect(r.audio.playCalls).toBe(0);expect(r.transport.requests).toHaveLength(1);r.controller.dispose();});
 test('a late old play promise cannot pause or change a newer playing owner',async()=>{const r=rig();let release!:()=>void;const nativePlay=r.audio.play.bind(r.audio);let firstPlay=true;r.audio.play=()=>{if(firstPlay){firstPlay=false;return new Promise<void>(resolve=>{release=resolve;});}return nativePlay();};r.controller.setCursor(cursor());const first=await dispatchPlay(r.controller);r.transport.requests[0]!.resolve(audioBlob());await tick();r.controller.setCursor(cursor({paragraphIndex:1,text:'New paragraph'}));const second=await dispatchPlay(r.controller);r.transport.requests.at(-1)!.resolve(audioBlob());await second.done;const pauses=r.audio.pauseCalls;release();await first.done;expect(r.audio.pauseCalls).toBe(pauses);expect(r.controller.getStatus().kind).toBe('playing');expect(r.progresses.at(-1)?.cursor.paragraphIndex).toBe(1);r.controller.dispose();});
+
+test("two speech cues retain their own anchors across pause, seek, resume and cache replay", async () => {
+  const r = rig({ settings: enabledSettings({ deliveryMode: "gemini-audio-tags", sceneAwareDelivery: true }) });
+  r.controller.setCursor(cursor({
+    text: "Mira said wait here. She took a breath.",
+    speechDirections: [
+      { paragraphIndex: 0, event: "gasp", anchor: "a breath." },
+      { paragraphIndex: 0, event: "whispers", anchor: "wait here." },
+    ],
+  }));
+  const first = await dispatchPlay(r.controller);
+  const expected = {
+    paragraphId: "fp-1:0",
+    tag: "[whispers]",
+    before: "wait here.",
+    additional: [{ tag: "[gasp]", after: "a breath." }],
+  };
+  expect(r.deliveries.at(-1)?.marker).toEqual(expected);
+  r.transport.requests[0]!.resolve(audioBlob());
+  await first.done;
+  r.controller.pause();
+  r.audio.emit("seeking");
+  r.audio.currentTime = 4;
+  r.audio.emit("seeked");
+  expect(r.progresses.at(-1)).toBeNull();
+  expect(r.deliveries.at(-1)?.marker).toEqual(expected);
+  await r.controller.playCurrent();
+  expect(r.progresses.at(-1)).not.toBeNull();
+  expect(r.deliveries.at(-1)?.marker).toEqual(expected);
+  await r.controller.playCurrent();
+  expect(r.deliveries.at(-1)?.last?.source).toBe("cache");
+  expect(r.deliveries.at(-1)?.marker).toEqual(expected);
+  expect(r.transport.requests).toHaveLength(1);
+  r.controller.dispose();
+});
+
+test("discarded cue anchors and directed preview tags never leak into actual playback", async () => {
+  const r = rig({ settings: enabledSettings({ deliveryMode: "gemini-audio-tags", sceneAwareDelivery: true }) });
+  r.controller.setCursor(cursor({
+    speechDirections: [
+      { paragraphIndex: 0, event: "gasp", anchor: "not in the text" },
+      { paragraphIndex: 0, event: "short pause", anchor: "picks up" },
+    ],
+  }));
+  const first = await dispatchPlay(r.controller);
+  r.transport.requests[0]!.resolve(audioBlob());
+  await first.done;
+  expect(r.deliveries.at(-1)?.marker).toEqual({ paragraphId: "fp-1:0", tag: "[short pause]", after: "picks up" });
+  const plain = r.controller.playCurrent({ deliveryOverride: "plain" });
+  await tick();
+  r.transport.requests.at(-1)!.resolve(audioBlob());
+  await plain;
+  expect(r.deliveries.at(-1)?.marker).toBeUndefined();
+  r.controller.dispose();
+});

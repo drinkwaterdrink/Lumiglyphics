@@ -1,8 +1,9 @@
+import type { ScenePassage } from "./scene-recap.js";
 import { renderStageBacklogContent } from "./stage-backlog.js";
 import type { QuickDirectorOutfitOption } from "./quick-director.js";
 import {ParagraphReadAlong,type SpeechPlaybackProgress} from '../speech/read-along.js';
 import type {SpeechTagMarker} from '../speech/controller.js';
-import { anchorBounds } from '../../shared/speech-direction.js';
+import { anchorBounds, type SpeechTagPlacement } from '../../shared/speech-direction.js';
 import type {ChoiceEcho} from '../../shared/choice-echoes.js';
 import { createUiId } from '../request-id.js';
 import {DisplayRuleExecutor,type DisplayEvaluation} from './display-rule-executor.js';
@@ -25,7 +26,7 @@ import { inferredSceneOutfits, type StoryDnaRequester, type StoryDNASet } from "
 import type { LocationArtAction, LocationArtLibrary } from "../../shared/stage-assets.js";
 import { findCharacterDNA, type CharacterDNA } from "../../shared/character-dna.js";
 import { gameMoveKey, type GameMoveSnapshot } from '../../shared/game-moves.js';
-import { hasSteeringNote, mergeInteractionDraft, STORY_STEERING_CHIPS, toggleSteeringNote } from '../../shared/scene-interactions.js';
+import { mergeInteractionDraft, STORY_STEERING_CHIPS, toggleSteeringNote } from '../../shared/scene-interactions.js';
 import { ReplyDraftEditor } from './interaction-tray.js';
 import {
   escapeHtml,
@@ -1007,11 +1008,22 @@ export class VnStage {
   }
 
   private renderSpeechTag():void {
-    const previous=this.dialogueText.querySelector('[data-vn-speech-tag]');
-    if(previous){previous.remove();this.dialogueText.normalize();this.speechReadAlong.invalidateWords();}
-    const marker=this.speechTag;
-    const paragraph=selectVnStageView(this.state).paragraph;
-    if(!marker || this.isTyping || paragraph?.id!==marker.paragraphId) return;
+    const previous = this.dialogueText.querySelectorAll('[data-vn-speech-tag]');
+    if (previous.length) {
+      for (const badge of previous) badge.remove();
+      this.dialogueText.normalize();
+      this.speechReadAlong.invalidateWords();
+    }
+    const marker = this.speechTag;
+    const paragraph = selectVnStageView(this.state).paragraph;
+    if (!marker || this.isTyping || paragraph?.id !== marker.paragraphId) return;
+    for (const placement of [marker, ...(marker.additional ?? [])]) {
+      this.insertSpeechTag(placement);
+    }
+    this.speechReadAlong.invalidateWords();
+  }
+
+  private insertSpeechTag(marker: SpeechTagPlacement): void {
     const badge=document.createElement('span');
     badge.dataset.vnSpeechTag=marker.tag;
     badge.setAttribute('role','img');
@@ -1041,7 +1053,6 @@ export class VnStage {
         }
       }
     }
-    this.speechReadAlong.invalidateWords();
   }
 
   getState(): Readonly<VnStageState> {
@@ -1412,8 +1423,17 @@ export class VnStage {
 
   getRevealedThrough():number{return this.state.paragraphs.length?Math.min(this.state.highestRevealedIndex,this.state.paragraphs.length-1):-1;}
 
-  getBacklogEntries(): ReadonlyArray<{ speaker?: string | undefined; text: string; formatted: string; paragraphIndex?: number | undefined }> {
-    return this.backlogEntries;
+  getBacklogEntries(): ReadonlyArray<ScenePassage & { formatted: string }> {
+    const through = this.state.currentParagraphIndex - (this.isTyping || this.displayPending ? 1 : 0);
+    const images = this.dossiers.recapImages();
+    const choices = new Map(this.state.mode === "cyoa" ? this.choiceEchoes.map(echo => [echo.paragraphIndex, echo.choiceLabel]) : []);
+    return this.backlogEntries
+      .filter(entry => entry.paragraphIndex !== undefined && entry.paragraphIndex <= through)
+      .map(entry => ({
+        ...entry,
+        recapImageId: images.get(entry.paragraphIndex!),
+        choiceLabel: choices.get(entry.paragraphIndex!),
+      }));
   }
 
   openBacklog(): void {
@@ -1427,7 +1447,7 @@ export class VnStage {
     renderStageBacklogContent({
       container: this.backlogContent,
       themeRoot: this.themeRoot,
-      entries: this.backlogEntries,
+      entries: this.getBacklogEntries(),
       onJump: (pIdx) => {
         this.closeBacklog();
         this.jumpToParagraph(pIdx);
@@ -1621,11 +1641,15 @@ export class VnStage {
 
 
     renderWorldAtmosphereStrip(this.workspace.worldStrip, null);
+    this.activeSteeringIds.clear();
+    this.choiceEchoes = [];
     this.backlogEntries.length = 0; this.readParagraphIds.clear(); this.dispatch({ type: "reset" });
   }
 
   loadTurn(turn: VnTurnInput): void {
     this.pendingChoiceId = null;
+    this.choiceEchoes = [];
+    this.activeSteeringIds.clear();
     // A new reply/branch must not inherit another turn's read flags or backlog.
     this.readParagraphIds.clear();this.backlogEntries.length=0;this.currentRenderedParagraphId="";this.currentRenderedFormatted="";
     this.lastScrubberKey = "";
@@ -3669,6 +3693,7 @@ export class VnStage {
       }
     }
     this.dossiers.refresh(this.state.currentParagraphIndex);
+    this.renderSceneSuggestions();
     this.renderSceneHud();
     this.renderScrubber();
     this.speechReadAlong.invalidateWords();
@@ -4381,13 +4406,38 @@ export class VnStage {
     if (this.input.value !== this.state.draft) this.input.value = this.state.draft;
     this.input.disabled = isBusy;
     this.syncSteeringChips(isBusy);
+    this.renderSceneSuggestions();
     this.submitButton.disabled = isBusy || this.state.draft.trim().length === 0;
+  }
+
+  private renderSceneSuggestions(): void {
+    const view = selectVnStageView(this.state);
+    const suggestions = view.showStandardInput && !view.isBusy && !this.isTyping && !this.displayPending && !this.state.isUserTurn
+      ? this.dossiers.sceneSuggestions() : [];
+    const current = Array.from(this.steeringBar.querySelectorAll<HTMLButtonElement>("[data-vn-scene-suggestion]"));
+    if (current.length === suggestions.length && current.every((button, i) => button.title === suggestions[i]?.text)) return;
+    for (const button of current) button.remove();
+    for (const suggestion of suggestions) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.vnSteeringChip = "scene";
+      button.dataset.vnSceneSuggestion = "";
+      button.title = suggestion.text;
+      button.textContent = suggestion.label;
+      button.onclick = event => {
+        event.stopPropagation();
+        if (!button.isConnected || !this.dossiers.sceneSuggestions().some(item => item.text === suggestion.text)) return;
+        const merged = mergeInteractionDraft(this.state.draft, suggestion.text, "insert");
+        if (merged !== null && this.storeReplyDraft(merged)) this.input.focus();
+      };
+      this.steeringBar.append(button);
+    }
   }
 
   private syncSteeringChips(isBusy = selectVnStageView(this.state).isBusy): void {
     for (const { chip, button } of this.steeringButtons) {
       button.disabled = isBusy;
-      button.setAttribute("aria-pressed", String(hasSteeringNote(this.state.draft, chip.note)));
+      button.setAttribute("aria-pressed", String(this.activeSteeringIds.has(chip.id)));
     }
   }
 }

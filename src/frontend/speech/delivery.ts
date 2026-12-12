@@ -1,5 +1,5 @@
 import type { SpeechDeliveryMode, SpeechSettings } from "../../speech-config.js";
-import { applySpeechDirections, GEMINI_ANGLE_VOCAL_EVENTS, sceneSpeechEnabled, SPEECH_EVENTS, SpeechDirectionSchema, type SpeechDirection } from "../../shared/speech-direction.js";
+import { applySpeechDirections, GEMINI_ANGLE_VOCAL_EVENTS, sceneSpeechEnabled, SPEECH_EVENTS, SpeechDirectionSchema, type SpeechDirection, type SpeechTagPlacement } from "../../shared/speech-direction.js";
 
 /**
  * Outbound speech-text decoration.
@@ -104,6 +104,7 @@ export function formatSpeechDelivery(
   model: string,
   direction?: SpeechDirection | readonly SpeechDirection[],
   pose?: string | null,
+  onPlaced?: (placement: SpeechTagPlacement) => void,
 ): { text: string; tag: string | null } {
   const plain = { text: spoken, tag: null };
   if (!deliveryTagAllowedForModel(settings.deliveryMode, model, settings.deliveryAllProviders)) return plain;
@@ -149,7 +150,7 @@ export function formatSpeechDelivery(
         }
         const event = legacyEvent[cue.event] ?? cue.event;
         return `[${event}]`;
-      });
+      }, onPlaced);
       return text === spoken || !tags.length ? plain : { text, tag: tags.join(" ") };
     }
   }

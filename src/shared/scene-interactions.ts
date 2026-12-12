@@ -118,3 +118,36 @@ export function toggleSteeringNote(draft: string, note: string): string {
  const next = trimmed ? `${trimmed}\n\n${cleanNote}` : cleanNote;
  return next.length <= 12000 ? next : draft;
 }
+
+export interface SceneSuggestion {
+  label: string;
+  text: string;
+}
+
+/** Use the revealed snapshot alone, never the saved character or document library. */
+export function sceneSuggestions(
+  snapshot: PresentationSnapshot,
+  eligible: readonly PresentationEntity[],
+  letterName?: string,
+): SceneSuggestion[] {
+  const suggestions: SceneSuggestion[] = [];
+  const name = letterName?.replace(/\s+/g, " ").trim();
+  if (name) suggestions.push({ label: "Inspect handwriting", text: "I look closely at the handwriting on " + name + "." });
+  const person = eligible.find(entity => entity.kind === "npc" && availableInteractionVerbs(entity, snapshot).includes("ask"));
+  if (person) {
+    const who = person.name.replace(/\s+/g, " ").trim();
+    suggestions.push({
+      label: "Ask " + who,
+      text: "I ask " + who + (name ? " about " + name + "." : " what they think we should do next."),
+    });
+  }
+  const object = eligible.find(entity => entity.kind === "object" && entity.name !== name &&
+    snapshot.presentEntityIds.includes(entity.id) && snapshot.stateByEntity[entity.id]?.presence !== "absent");
+  const place = eligible.find(entity => entity.kind === "place" && entity.id === snapshot.locationId);
+  for (const entity of [object, place]) {
+    if (!entity || suggestions.length >= 3) continue;
+    const draft = buildInteractionDraft(entity, "examine", snapshot);
+    if (draft) suggestions.push({ label: "Examine " + entity.name, text: draft.text });
+  }
+  return suggestions;
+}

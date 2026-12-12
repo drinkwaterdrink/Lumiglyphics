@@ -25,6 +25,7 @@ export type DocumentReaderOptions = {
   onLightbox?: (asset: DocumentAssetView) => void;
   onSaveNote?: (note: string) => void;
   onExamineCloser?: () => void;
+  onInspectHandwriting?: () => boolean;
   onQuoteInReply?: (quote: string) => void;
 };
 
@@ -337,6 +338,17 @@ export function createDocumentReader(
       options.onQuoteInReply?.(formatted);
     };
     footer.append(quoteBtn);
+  }
+
+  if (documentRecord.kind === "letter" && options.onInspectHandwriting) {
+    const inspect = document.createElement("button");
+    inspect.type = "button";
+    inspect.textContent = "Draft · Inspect handwriting";
+    inspect.dataset.documentHandwriting = "";
+    inspect.onclick = () => {
+      if (!options.onInspectHandwriting?.()) status.textContent = "Cannot add this letter to the current draft.";
+    };
+    scrollWrap.append(inspect);
   }
 
   if (options.onExamineCloser) {

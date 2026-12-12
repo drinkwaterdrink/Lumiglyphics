@@ -1,3 +1,4 @@
+import { renderSceneRecap } from "./scene-recap.js";
 import { escapeHtml } from "./rich-text.js";
 import { applyTextEffects } from "./text-effects.js";
 
@@ -38,6 +39,8 @@ export function renderStageBacklogContent(params: {
       }
     };
   }
+  const recap = renderSceneRecap(entries, onJump);
+  if (recap) container.prepend(recap);
   const searchInput = themeRoot.querySelector<HTMLInputElement>("[data-vn-backlog-search]");
   const countSpan = themeRoot.querySelector<HTMLElement>("[data-vn-backlog-search-count]");
   if (searchInput) {

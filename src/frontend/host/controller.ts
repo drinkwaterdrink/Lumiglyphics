@@ -721,8 +721,8 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     onPrevious: (paragraphIndex) => {
       saveCursor(paragraphIndex);
       imageStudio.setCursor(paragraphIndex);
-      imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(), (idx) => seekLoadedHistory(idx));
       imageLibrary.setContext(turn,stage.getState().currentParagraphIndex);
+      imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(), (idx) => seekLoadedHistory(idx));
       panels.setCursor(paragraphIndex);
       syncSpeechCursor(turn, paragraphIndex);
       audioEngine.setBgmAttenuation(musicAttenuationForParagraph(turn,paragraphIndex));
@@ -732,8 +732,8 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     onAdvance: (paragraphIndex) => {
       stage.workspace.setResume(null);
       imageStudio.setCursor(paragraphIndex);
-      imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(), (idx) => seekLoadedHistory(idx));
       imageLibrary.setContext(turn,stage.getState().currentParagraphIndex);
+      imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(), (idx) => seekLoadedHistory(idx));
       panels.setCursor(paragraphIndex);
       if (pendingNextTurn) {
         const next = pendingNextTurn;

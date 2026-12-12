@@ -435,6 +435,23 @@ describe("reading UX", () => {
   test('compact scrubber is bounded and unread people never appear in accessible labels',()=>{const s=create();s.loadTurn({mode:'standard',paragraphs:Array.from({length:500},(_,index)=>({id:`long-${index}`,text:'A passage.',speaker:index===0?'Mira':'Future secret person'}))});const dots=root(s).querySelectorAll('[data-vn-scrub-dot]');expect(dots.length).toBeLessThanOrEqual(40);expect(dots.filter(dot=>dot.disabled).every(dot=>!dot.getAttribute('aria-label')?.includes('Future secret'))).toBe(true);});
   test('a new turn cannot reuse old future read flags and forward rereads use the seek callback',()=>{let advances=0,seeks=0;const s=create({onAdvance:()=>advances++,onPrevious:()=>seeks++});s.loadTurn({mode:'standard',paragraphs:paragraphs(3)});advance(s);advance(s);s.jumpToParagraph(0);const before=advances;s.jumpToParagraph(1);expect(advances).toBe(before);expect(seeks).toBeGreaterThan(1);s.loadTurn({mode:'standard',paragraphs:paragraphs(3)});s.jumpToParagraph(2);expect(s.getState().currentParagraphIndex).toBe(0);expect(s.getBacklogEntries()).toHaveLength(1);});
 
+  test("scene recap follows the revealed cursor and clears after a new reply", () => {
+    const s = create();
+    s.loadTurn({ mode: "standard", paragraphs: paragraphs(5) });
+    advance(s);
+    advance(s);
+    s.openBacklog();
+    expect(q(s, "[data-vn-recap]").querySelectorAll("[data-recap-jump]")).toHaveLength(3);
+    expect(s.getBacklogEntries().map(entry => entry.paragraphIndex)).toEqual([0, 1, 2]);
+    s.closeBacklog();
+    s.jumpToParagraph(0);
+    s.openBacklog();
+    expect(root(s).querySelector("[data-vn-recap]")).toBeNull();
+    s.closeBacklog();
+    s.loadTurn({ mode: "standard", paragraphs: [{ id: "next", text: "New branch" }] });
+    expect(s.getBacklogEntries().map(entry => entry.text)).toEqual(["New branch"]);
+  });
+
   test("History opens on its Close control and returns focus to the History button", () => {
     const s = create();
     s.loadTurn({ mode: "standard", paragraphs: paragraphs(2) });

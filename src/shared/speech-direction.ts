@@ -148,12 +148,15 @@ export function insertSpeechEvent(text: string, cue: SpeechDirection, tag: strin
   return parts.filter(Boolean).join(" ");
 }
 
+export type SpeechTagPlacement = { tag: string; before?: string; after?: string };
+
 export function applySpeechDirections(
   text: string,
   cues: readonly SpeechDirection[],
   formatTag: (cue: SpeechDirection) => string | null,
+  onPlaced?: (placement: SpeechTagPlacement) => void,
 ): { text: string; tags: string[] } {
-  const resolved: Array<{ pos: number; tag: string; side: "before" | "after" }> = [];
+  const resolved: Array<{ pos: number; tag: string; anchor: string; side: "before" | "after" }> = [];
   for (const cue of cues.slice(0, 2)) {
     const bounds = anchorBounds(text, cue.anchor);
     if (!bounds) continue;
@@ -162,7 +165,7 @@ export function applySpeechDirections(
     const side = effectiveCuePosition(cue);
     const pos = side === "before" ? bounds.start : bounds.end;
     if (resolved.some(r => Math.abs(r.pos - pos) < 2)) continue;
-    resolved.push({ pos, tag, side });
+    resolved.push({ pos, tag, side, anchor: cue.anchor });
   }
   if (!resolved.length) return { text, tags: [] };
   resolved.sort((a, b) => b.pos - a.pos);
@@ -173,6 +176,12 @@ export function applySpeechDirections(
     const right = out.slice(item.pos).trimStart();
     out = [left, item.tag, right].filter(Boolean).join(" ");
     tags.unshift(item.tag);
+  }
+  // Expose only accepted cues, in reading order, after model and overlap filtering.
+  if (onPlaced) {
+    for (const { tag, side, anchor } of resolved.reverse()) {
+      onPlaced(side === "before" ? { tag, before: anchor } : { tag, after: anchor });
+    }
   }
   return { text: out, tags };
 }

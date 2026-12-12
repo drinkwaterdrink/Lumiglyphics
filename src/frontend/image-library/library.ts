@@ -1,3 +1,4 @@
+import { renderSceneRecap, type ScenePassage } from "../stage/scene-recap.js";
 import {createUiId} from '../request-id.js';
 import type {TurnView,FrontendRequest} from '../../protocol.js';
 import {ImageLibraryPageSchema,type ImageLibraryPage,type ImageLibraryRequest,type LibraryImageView} from '../../shared/image-library.js';
@@ -48,7 +49,7 @@ export class ImageLibrary{
  onReadingHistoryRefresh:(()=>void)|undefined;
  onReadingHistoryHidden:(()=>void)|undefined;
  private readonly readingHistorySlot=document.createElement("div");
- private currentSceneEntries:ReadonlyArray<{speaker?:string|undefined;text:string;paragraphIndex?:number|undefined}>=[];
+ private currentSceneEntries:readonly ScenePassage[]=[];
  private onJumpToParagraph:((index:number)=>void)|null=null;
  private pendingDelete: { key: string; entry: LibraryImageView; chatId: string; timer: ReturnType<typeof setTimeout> } | null = null;
  private readonly undoToast = document.createElement('div');
@@ -213,7 +214,12 @@ export class ImageLibrary{
  private status(text:string){this.el<HTMLElement>('[data-library-status]').textContent=text;}
  setContext(turn:TurnView|null,cursor:number){
   const next=turn?{chatId:turn.chatId,messageId:turn.messageId,swipeId:turn.swipeId,sourceFingerprint:turn.sourceFingerprint,revision:turn.revision}:null;
-  const changed=!sameLibraryContext(next,this.context)||cursor!==this.cursor;
+  const turnChanged = !sameLibraryContext(next, this.context);
+  if (turnChanged) {
+    this.currentSceneEntries = [];
+    this.onJumpToParagraph = null;
+  }
+  const changed = turnChanged || cursor !== this.cursor;
   this.context=next;this.cursor=cursor;this.el<HTMLButtonElement>('[data-library-launch]').disabled=!next;
   if(!next){this.close();return;}
   if(changed){this.expanded.clear();this.cancel();this.page=null;this.pages=['0:0'];this.pageIndex=0;if(this.opened)this.load();}
@@ -221,7 +227,7 @@ export class ImageLibrary{
  setReadingHistorySurface(element:HTMLElement):void{this.readingHistorySlot.replaceChildren(element);}
  setStudioOpener(open:(target:{jobId:string;versionId?:string;imageId:string})=>void):void{this.studioOpener=open;}
  setCastMaintenanceOpener(open:()=>void):void{this.castMaintenanceOpener=open;this.el<HTMLButtonElement>('[data-open-cast-maintenance]').hidden=false;}
- setCurrentScenePassages(entries:ReadonlyArray<{speaker?:string|undefined;text:string;paragraphIndex?:number|undefined}>,onJump?:(index:number)=>void):void{this.currentSceneEntries=entries;if(onJump)this.onJumpToParagraph=onJump;if(this.opened&&this.page)this.render();}
+ setCurrentScenePassages(entries:readonly ScenePassage[],onJump?:(index:number)=>void):void{this.currentSceneEntries=entries;if(onJump)this.onJumpToParagraph=onJump;if(this.opened&&this.page)this.render();}
  getElement():HTMLElement{return this.host;}
  isOpen():boolean{return this.opened;}
  openWorkspace():void{this.open(this.mode);}
@@ -354,6 +360,11 @@ export class ImageLibrary{
    const currentCard=document.createElement('article');currentCard.dataset.reply='';currentCard.dataset.currentSceneBacklog='';
    const heading=document.createElement('h3');heading.textContent='Current Scene · Reading Backlog';currentCard.append(heading);
    const list=document.createElement('div');
+   const recap = renderSceneRecap(this.currentSceneEntries, index => {
+    this.onJumpToParagraph?.(index);
+    this.close();
+   });
+   if (recap && this.onJumpToParagraph) currentCard.append(recap);
    for(const item of this.currentSceneEntries){
     const row=document.createElement('div');row.dataset.currentSceneItem='';
     const isCurrent=typeof item.paragraphIndex==='number'&&item.paragraphIndex===this.cursor;
@@ -372,6 +383,31 @@ export class ImageLibrary{
    currentCard.append(list);grid.append(currentCard);
   }
   if(this.mode==='story'&&this.page?.replies.length){
+   const recent = this.page.replies
+    .filter(reply => reply.versionLabel === 'current' && reply.key.assistantMessageId !== this.context?.messageId && reply.paragraphs.length)
+    .sort((a,b) => a.messageNumber - b.messageNumber).slice(-4);
+   const replyTargets = new Map<number, HTMLDetailsElement>();
+   if (rangeVal === 'read' && this.pageIndex === 0 && recent.length >= 2) {
+    const beats = recent.map(reply => {
+      const key = JSON.stringify(reply.key);
+      const art = this.page!.entries.find(entry => entry.versionLabel === 'current' && entry.available && JSON.stringify(entry.key) === key
+        && reply.paragraphs.some(paragraph => paragraph.index === entry.paragraphIndex));
+      const paragraph = reply.paragraphs.find(item => item.index === art?.paragraphIndex) ?? reply.paragraphs.at(-1)!;
+      return { messageNumber: reply.messageNumber, paragraphIndex: paragraph.index, speaker: paragraph.speaker,
+        text: paragraph.text, recapImageId: art?.imageId };
+    });
+    const recap = renderSceneRecap(beats, (index, number) => {
+      if (number === undefined) return;
+      const target = replyTargets.get(number);
+      if (!target?.isConnected) return;
+      target.open = true;
+      const passage = target.querySelector<HTMLElement>('[data-recap-passage="' + index + '"]') ?? target;
+      passage.tabIndex = -1;
+      passage.focus({preventScroll:true});
+      passage.scrollIntoView({block:'nearest'});
+    });
+    if (recap) grid.prepend(recap);
+   }
    const cardsByReplyKey=new Map<string,HTMLElement[]>();
    const allCards:HTMLElement[]=[];
    for(const [entryIndex,entry] of (this.page?.entries??[]).entries()){
@@ -383,7 +419,8 @@ export class ImageLibrary{
     const title=document.createElement('h3');title.textContent=`Reply ${reply.messageNumber}${reply.versionLabel==='alternate'?' · alternate version':''}`;row.append(title);
     const summary=document.createElement('p');summary.dataset.replyPreview='';summary.textContent=stripUnknownPresetTags(reply.paragraphs[0]?.text??'No text at this reading position.');row.append(summary);
     const details=document.createElement('details');const toggle=document.createElement('summary');toggle.textContent='Read reply';details.append(toggle);const replyKey=JSON.stringify(reply.key);details.open=this.expanded.has(replyKey);details.ontoggle=()=>{if(details.open)this.expanded.add(replyKey);else this.expanded.delete(replyKey);};
-    for(const paragraph of reply.paragraphs){const name=document.createElement('strong');name.textContent=paragraph.speaker;const text=document.createElement('p');text.textContent=stripUnknownPresetTags(paragraph.text);details.append(name,text);}
+    if (reply.versionLabel === 'current') replyTargets.set(reply.messageNumber, details);
+    for(const paragraph of reply.paragraphs){const name=document.createElement('strong');name.textContent=paragraph.speaker;const text=document.createElement('p');text.dataset.recapPassage=String(paragraph.index);text.textContent=stripUnknownPresetTags(paragraph.text);details.append(name,text);}
     if(reply.truncated){const note=document.createElement('p');note.className='note';note.textContent='Long reply preview shortened. Read the complete reply in chat.';details.append(note);}
     row.append(details);const pictures=document.createElement('div');pictures.dataset.replyPictures='';
     for(const card of cardsByReplyKey.get(replyKey)??[])pictures.append(card);    if(pictures.childElementCount)row.append(pictures);grid.append(row);

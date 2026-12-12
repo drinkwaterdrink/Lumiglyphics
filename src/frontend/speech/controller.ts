@@ -2,7 +2,7 @@ import {speechPlaybackProgress,type SpeechPlaybackProgress} from './read-along.j
 import type { SpeechSettings } from "../../speech-config.js";
 import { DEFAULT_SPEECH_SETTINGS } from "../../speech-config.js";
 import { DELIVERY_ADAPTER_VERSION, deliveryTagAllowedForModel, formatSpeechDelivery, usesAngleDeliveryTags } from "./delivery.js";
-import { effectiveCuePosition, sceneSpeechEnabled, type SpeechDirection } from "../../shared/speech-direction.js";
+import { sceneSpeechEnabled, type SpeechDirection, type SpeechTagPlacement } from "../../shared/speech-direction.js";
 import { resolveVoiceForParagraph } from "./voice-resolution.js";
 import { prepareSpeechText } from "../../shared/text-effects.js";
 import { SpeechTransportError, type TtsProfileSnapshot, type TtsTransport } from "./transport.js";
@@ -95,7 +95,20 @@ export type SpeechDeliveryReadout = {
     lastMode?: "plain" | "directed";
   };
 };
-export type SpeechTagMarker = { paragraphId: string; tag: string; before?: string; after?: string };
+export type SpeechTagMarker = SpeechTagPlacement & {
+  paragraphId: string;
+  additional?: readonly SpeechTagPlacement[];
+};
+
+function speechMarkers(cursor: SpeechCursor, tag: string | null, placements: SpeechTagPlacement[]): SpeechTagMarker | undefined {
+  if (!tag) return undefined;
+  const [first, ...additional] = placements;
+  return {
+    paragraphId: `${cursor.sourceFingerprint}:${cursor.paragraphIndex}`,
+    ...(first ?? { tag }),
+    ...(additional.length ? { additional } : {}),
+  };
+}
 
 const DEFAULT_MAX_CACHE_ITEMS = 16;
 const DEFAULT_MAX_CACHE_BYTES = 32 * 1024 * 1024;
@@ -401,9 +414,10 @@ export class SpeechController {
     if (this.disposed || myEpoch !== this.epoch) return;
 
     const spoken = prepareSpeechText(cursor.text);
+    const placements: SpeechTagPlacement[] = [];
     const baseFormatted = options.deliveryOverride === "plain"
       ? { text: spoken, tag: null }
-      : formatSpeechDelivery(spoken, cursor.text, this.settings, snapshot.model, cursor.speechDirections ?? cursor.speechDirection, cursor.poseExpressionId);
+      : formatSpeechDelivery(spoken, cursor.text, this.settings, snapshot.model, cursor.speechDirections ?? cursor.speechDirection, cursor.poseExpressionId, placement => placements.push(placement));
     const formatted = options.deliveryOverride === "plain"
       ? baseFormatted
       : this.applySpeakerHandoff(cursor, snapshot.model, baseFormatted);
@@ -427,15 +441,7 @@ export class SpeechController {
       script: outbound,
       mode: options.deliveryOverride ?? (tag ? "directed" : "plain"),
     };
-    const firstCue = cursor.speechDirections?.[0] ?? cursor.speechDirection;
-    const firstPos = firstCue ? effectiveCuePosition(firstCue) : "after";
-    this.lastTagMarker = tag ? {
-      paragraphId: `${cursor.sourceFingerprint}:${cursor.paragraphIndex}`,
-      tag,
-      ...(!outbound.startsWith(tag) && firstCue
-        ? (firstPos === "before" ? { before: firstCue.anchor } : { after: firstCue.anchor })
-        : {}),
-    } : undefined;
+    this.lastTagMarker = speechMarkers(cursor, tag, placements);
     this.publishDelivery();
     if (cached) {
       if (this.inflight === abort) this.inflight = null;
@@ -687,6 +693,7 @@ export class SpeechController {
       });
       const snapshot = resolved.ref ? this.profileMemo.get(resolved.ref.connectionId)?.snapshot : undefined;
       const plainScript = prepareSpeechText(this.cursor.text);
+      const placements: SpeechTagPlacement[] = [];
       const baseDirected = formatSpeechDelivery(
         plainScript,
         this.cursor.text,
@@ -694,19 +701,10 @@ export class SpeechController {
         snapshot?.model ?? "",
         this.cursor.speechDirections ?? this.cursor.speechDirection,
         this.cursor.poseExpressionId,
+        placement => placements.push(placement),
       );
       const directed = this.applySpeakerHandoff(this.cursor, snapshot?.model ?? "", baseDirected);
-      if (directed.tag) {
-        const firstCue = this.cursor.speechDirections?.[0] ?? this.cursor.speechDirection;
-        const firstPos = firstCue ? effectiveCuePosition(firstCue) : "after";
-        previewMarker = {
-          paragraphId: `${this.cursor.sourceFingerprint}:${this.cursor.paragraphIndex}`,
-          tag: directed.tag,
-          ...(!directed.text.startsWith(directed.tag) && firstCue
-            ? (firstPos === "before" ? { before: firstCue.anchor } : { after: firstCue.anchor })
-            : {}),
-        };
-      }
+      previewMarker = speechMarkers(this.cursor, directed.tag, placements);
       const hasCached = (script: string): boolean => {
         for (const k of this.cache.keys()) {
           if (k.endsWith(`\u0000${script}`)) return true;
@@ -724,9 +722,11 @@ export class SpeechController {
       };
     }
     const currentParagraphId = this.cursor ? `${this.cursor.sourceFingerprint}:${this.cursor.paragraphIndex}` : "";
-    const activeMarker = eligible
-      ? (this.lastDelivery?.tag && this.lastTagMarker?.paragraphId === currentParagraphId ? this.lastTagMarker : previewMarker)
-      : undefined;
+    let activeMarker = eligible ? previewMarker : undefined;
+    if (eligible && this.lastDelivery) {
+      // A plain audition has no markers, even when a directed preview is available.
+      activeMarker = this.lastTagMarker?.paragraphId === currentParagraphId ? this.lastTagMarker : undefined;
+    }
     this.onDelivery({
       sceneAware,
       selected: sceneAware && eligible ? this.cursor?.speechDirection : undefined,

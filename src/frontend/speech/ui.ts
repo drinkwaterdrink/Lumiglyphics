@@ -1,3 +1,4 @@
+import { effectiveCuePosition } from "../../shared/speech-direction.js";
 import {audioProgressFraction,type SpeechPlaybackProgress} from './read-along.js';
 import type { SpeechDeliveryReadout, SpeechStatus, SpeechTagMarker } from "./controller.js";
 import type { SpeechSettings } from "../../speech-config.js";
@@ -566,12 +567,12 @@ export class SpeechDock {
       this.marker = marker;
       if (this.showTags.checked) this.options.onSpeechTag?.(marker);
     }
-    const picked = selected ? `Sidecar picked ${selected.event} after “${selected.anchor}”`
+    const picked = selected ? `Sidecar picked ${selected.event} ${effectiveCuePosition(selected)} “${selected.anchor}”`
       : sceneAware ? "No Sidecar cue for this passage yet." : "Scene-aware delivery is off or overridden.";
     const sent = last
       ? `${last.source === "cache" ? "Cached take" : "Last TTS request"} · ${last.tag ?? "plain speech"}`
       : marker
-        ? `Ready to send · ${marker.tag}`
+        ? `Ready to send · ${[marker, ...(marker.additional ?? [])].map(item => item.tag).join(" ")}`
         : audition && !audition.tagSupported
           ? "Tags off — select Gemini audio tags in Voice settings."
           : "Press Play to see what is sent.";

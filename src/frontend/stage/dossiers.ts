@@ -3,7 +3,7 @@ import { sceneImageUrlFor } from "./image-loader.js";
 import type { ReaderWorkspace } from "./reader-workspace.js";
 import {validateStoryDocuments,visibleStoryDocuments} from '../../shared/story-documents.js';
 import {stripTextEffectTags} from '../../shared/text-effects.js';
-import {availableInteractionVerbs,buildInteractionDraft,buildSyntheticInteractionDraft,mergeInteractionDraft,type DraftMergeMode,type InteractionDraft} from '../../shared/scene-interactions.js';
+import {sceneSuggestions, type SceneSuggestion, availableInteractionVerbs,buildInteractionDraft,buildSyntheticInteractionDraft,mergeInteractionDraft,type DraftMergeMode,type InteractionDraft} from '../../shared/scene-interactions.js';
 import {referenceEntriesWithHistory,dossierWithHistory,selectEarlierDossier,normalizeTooltipPreferences,linkEntityMentions,createReferenceLinkBudget,eligibleEntities,selectReaderDossier,entityOverride,applyOverrideFactEdits,type TooltipPreferences} from '../../shared/dossiers.js';
 import {referenceHistoryFor,type ReferenceHistory} from '../../shared/reference-history.js';
 import {isOccurrenceSuppressed,occurrenceCorrectionKey,type ReferenceOccurrenceCorrection} from '../../shared/reference-corrections.js';
@@ -171,6 +171,17 @@ export class StageDossiers {
     },
    }:{}),
    ...(this.prefs.actionsEnabled&&this.draftTools?{
+    onInspectHandwriting:()=>{
+     if (!this.ready || !this.prefs.enabled || !this.prefs.actionsEnabled) return false;
+     const letter = visibleStoryDocuments(this.presentation?.documents ?? [], this.index).find(doc => doc.id === docId && doc.kind === "letter");
+     if (!letter) return false;
+     const merged = mergeInteractionDraft(this.draftTools!.current(), "I look closely at the handwriting on " + letter.name + ".", "insert");
+     if (merged === null || !this.draftTools!.apply(merged)) return false;
+     this.card.close();
+     this.workspace?.close();
+     this.draftTools!.focus();
+     return true;
+    },
     onExamineCloser:()=>{
      const doc=this.visibleCombinedDocuments().find(d=>d.id===docId);
      const docName=doc?.name??'the document';
@@ -488,6 +499,23 @@ export class StageDossiers {
  clearDocumentArtState():void{
   this.documentArtBusy.clear();
   this.documentArtErrors.clear();
+ }
+ recapImages(): Map<number, string> {
+  const images = new Map<number, string>();
+  for (const asset of this.turnMedia?.assets ?? []) {
+   if (asset.status === "browser_ready" && asset.imageId && asset.paragraphIndex <= this.index) {
+    images.set(asset.paragraphIndex, asset.imageId);
+   }
+  }
+  return images;
+ }
+ sceneSuggestions(): SceneSuggestion[] {
+  if (!this.ready || !this.prefs.enabled || !this.prefs.actionsEnabled) return [];
+  const snapshot = this.snapshot();
+  if (!snapshot) return [];
+  const eligible = eligibleEntities(snapshot.entities, this.prefs, snapshot.at.key.chatId);
+  const letter = visibleStoryDocuments(this.presentation?.documents ?? [], this.index).filter(doc => doc.kind === "letter").at(-1);
+  return sceneSuggestions(snapshot, eligible, letter?.name);
  }
  scenePostcardSummary():{
   locationName?:string|undefined;
