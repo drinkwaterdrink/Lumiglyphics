@@ -24,7 +24,14 @@ export function createExternalImages(spindle: SpindleAPI, deps = pipeline, timeo
   const dispatch=activityOptions.policy??new ImageDispatchPolicy();
   const cache = new SceneImageCache();
   let disposed = false;
-  const active = new Map<string, { request: CueImageRequest; controller: AbortController; gate?: ImageReviewGate; timer?: ReturnType<typeof setTimeout> }>();
+  type ExternalOperation = {
+    request: CueImageRequest;
+    userId: string | undefined;
+    controller: AbortController;
+    gate?: ImageReviewGate;
+    timer?: ReturnType<typeof setTimeout>;
+  };
+  const active = new Map<string, ExternalOperation>();
   const historyWrites = new StorageMutex();
   const completed = new Map<string, { result: CueImageResult; at: number }>();
   const scenes = new Map<string, SceneState>();
@@ -35,6 +42,7 @@ export function createExternalImages(spindle: SpindleAPI, deps = pipeline, timeo
     if (!imageIdentity(value)) return;
     const op = active.get(key(value.chatId, userId));
     if (op?.request.requestId === value.requestId) {
+      clearTimeout(op.timer);
       op.controller.abort("Date image cancelled.");
       active.delete(key(value.chatId, userId));
     }
@@ -57,8 +65,9 @@ export function createExternalImages(spindle: SpindleAPI, deps = pipeline, timeo
     if (done) { emit(done.result, userId); return; }
     const existing = active.get(scope);
     if (existing?.request.requestId === r.requestId) { emit({ ...identity(r), status: "accepted" }, userId); return; }
+    clearTimeout(existing?.timer);
     existing?.controller.abort("Replaced by a newer date image.");
-    const controller = new AbortController(), op: { request: CueImageRequest; controller: AbortController; gate?: ImageReviewGate; timer?: ReturnType<typeof setTimeout> } = { request: r, controller };
+    const controller = new AbortController(), op: ExternalOperation = { request: r, userId, controller };
     active.set(scope, op);
     const current = () => active.get(scope) === op && !controller.signal.aborted;
     const finish = (result: CueImageResult) => {
@@ -101,7 +110,7 @@ export function createExternalImages(spindle: SpindleAPI, deps = pipeline, timeo
         is_user: false, swipe_id: 0, index_in_chat: messages.length, send_date: Date.now(), swipes: [content],
         swipe_dates: [Date.now()], extra: {}, parent_message_id: null, branch_id: null, created_at: Date.now() } satisfies ChatMessageDTO;
       const result = await deps.plan(spindle, {
-        chatId: r.chatId, message, content, previousScene, previousContinuity: chatState.terminalContinuity,
+        signal: controller.signal, chatId: r.chatId, message, content, previousScene, previousContinuity: chatState.terminalContinuity,
         recentMessages: config.includeRecentMessages > 0 ? messages.slice(-config.includeRecentMessages) : [],
         config, singleCharacter, characterAppearance, characterRegistry,
         externalScene: { characterName, venue: r.venue, timeOfDay: r.timeOfDay },
@@ -184,6 +193,17 @@ export function createExternalImages(spindle: SpindleAPI, deps = pipeline, timeo
       if (active.get(scope) === op) active.delete(scope);
     }
   }
+  function revoke(userId: string | undefined, permission: string): void {
+    for (const [scope, op] of active) {
+      if (userId !== undefined && userId !== op.userId) continue;
+      active.delete(scope);
+      clearTimeout(op.timer);
+      const error = "External picture cancelled because " + permission + " permission was turned off.";
+      op.controller.abort(error);
+      emit({ ...identity(op.request), status: "error", error }, op.userId);
+    }
+  }
+
   function dispose(): void {
     disposed = true;
     for (const op of active.values()) {
@@ -196,5 +216,5 @@ export function createExternalImages(spindle: SpindleAPI, deps = pipeline, timeo
     cache.clear();
   }
 
-  return { request, cancel, review, dispose };
+  return { request, cancel, review, revoke, dispose };
 }

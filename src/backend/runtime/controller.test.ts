@@ -2021,3 +2021,23 @@ test('held ensemble slot repair updates only the selected slot in-place with zer
   expect(saved().imageRequests!.find(r => r.requestId === repairedEns.requestId)?.state).toBe('review');
   expect(dispatched).toHaveLength(0);
 });
+
+test("extension-wide generation revocation cancels the first plan before a turn key exists", async () => {
+  const f = generationFixture();
+  const gate = deferred<any>();
+  let calls = 0;
+  f.spindle.generate.raw = async () => { calls++; return gate.promise; };
+  const session = registerVisualNovelBackend(f.spindle);
+  const pending = sendState(f.spindle, "chat", "permission-user", { viewOpen: true, requestId: "permission-open" });
+  try {
+    await waitFor(() => calls > 0);
+    f.fire("PERMISSION_CHANGED", { permission: "generation", granted: false });
+    gate.resolve({ content: JSON.stringify(generationPayload([0, 1])) });
+    await pending;
+    expect(f.sent.some((message: any) => message.type === "vn_turn")).toBe(false);
+    expect(f.gates).toHaveLength(0);
+    expect([...f.data.keys()].some(path => path.startsWith("turns/"))).toBe(false);
+  } finally {
+    session.dispose();
+  }
+});

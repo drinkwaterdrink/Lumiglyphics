@@ -231,3 +231,18 @@ test('external automatic previews cannot cross a saver toggle at their final bou
  f.host.sendToFrontend=(message:any,userId?:string)=>{send(message,userId);if(message.type==='vn_external_image_review'&&message.record.state==='prepared')policy.restrict('user',{dataSaverMode:true});};
  await f.service.request(request,'user');expect(f.images).toHaveLength(0);expect(f.sent.at(-1).result.status).toBe('error');expect(f.sent.at(-1).result.error).toContain('Data saver');expect(events.some(e=>e.kind==='provider-start')).toBe(false);
 });
+
+test("permission loss stops only the affected external picture and ignores its late planner result", async () => {
+  const f = fixture();
+  const gate = Promise.withResolvers<void>();
+  f.planGate = gate.promise;
+  const first = f.service.request(request, "a");
+  const second = f.service.request({ ...request, requestId: "s" }, "b");
+  for (let i = 0; i < 200 && f.planner.length < 2; i++) await Bun.sleep(2);
+  expect(f.planner).toHaveLength(2);
+  f.service.revoke("a", "image_gen");
+  gate.resolve();
+  await Promise.all([first, second]);
+  expect(f.images.map((image: { userId: string }) => image.userId)).toEqual(["b"]);
+  expect(f.sent.filter((m: any) => m.result?.requestId === "r").map((m: any) => m.result.status)).toEqual(["accepted", "error"]);
+});

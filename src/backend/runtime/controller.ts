@@ -3859,7 +3859,12 @@ export function registerVisualNovelBackend(spindle: SpindleAPI): BackendSession 
     // so a provider that answers late cannot publish the cancelled turn.
     activeTurnKeys.clear();
     pendingAssetStarts.clear();
+    for (const key of preparingSingleImages.keys()) {
+      intakeEpochs.set(key, (intakeEpochs.get(key) ?? 0) + 1);
+    }
     preparingSingleImages.clear();
+    recoveringImageBatches.clear();
+    preparationSessions.clear();
     planningQueue.cancelMatching(() => true, "Backend session closed.");
     for (const key of pendingLoreJobs.keys()) cancelSplitHorizonLore(key);
     for (const key of assetControllers.keys()) abortAssetBatch(key, "Backend session closed.");
@@ -3885,21 +3890,39 @@ function attachBackendHandlers(spindle: SpindleAPI, session: BackendSession): vo
   session.track(spindle.on("PERMISSION_CHANGED", (payload: { permission: string; granted: boolean }, userId?: string) => {
     if (session.signal.aborted) return;
     if (!payload.granted) {
-      const scopePrefix = runtimeKey(userId, "");
-      if (payload.permission === "image_gen") {
-        for (const key of activeTurnKeys.keys()) {
-          if (key.startsWith(scopePrefix)) {
-            abortAssetBatch(key, "Image generation permission was turned off.");
-          }
+      // The host can revoke a permission for the whole extension. A scoped
+      // notification must only retire the affected user's work.
+      const applies = (owner?: string) => userId === undefined || owner === userId;
+      if (payload.permission === "generation") {
+        // A first turn may still be waiting for the model with no active turn key.
+        planningQueue.cancelMatching(op => applies(op.userId), "Text generation permission was turned off.");
+        for (const [key, job] of pendingLoreJobs) {
+          if (applies(job.userId)) cancelSplitHorizonLore(key);
         }
-      } else if (payload.permission === "generation") {
-        for (const key of activeTurnKeys.keys()) {
-          if (key.startsWith(scopePrefix)) {
-            const chatId = key.slice(scopePrefix.length);
-            planningQueue.cancelChat(userId, chatId, undefined, "Text generation permission was turned off.");
-            cancelSplitHorizonLore(key);
+      }
+      if (payload.permission === "image_gen" || payload.permission === "images") {
+        const keys = new Set([
+          ...assetControllers.keys(), ...pendingAssetStarts.keys(), ...preparingSingleImages.keys(),
+          ...recoveringImageBatches.keys(), ...imageRetryQueues.keys(), ...activeTurnKeys.keys(),
+        ]);
+        for (const key of keys) {
+          if (userId !== undefined && !key.startsWith(runtimeKey(userId, ""))) continue;
+          pendingAssetStarts.delete(key);
+          recoveringImageBatches.delete(key);
+          imageRetryEpochs.set(key, (imageRetryEpochs.get(key) ?? 0) + 1);
+          imageRetryQueues.get(key)?.queue.cancel();
+          imageRetryQueues.delete(key);
+          if (preparingSingleImages.has(key)) {
+            intakeEpochs.set(key, (intakeEpochs.get(key) ?? 0) + 1);
+            preparingSingleImages.delete(key);
           }
+          abortAssetBatch(key, "Image permission was turned off.");
         }
+        capEpochMap(imageRetryEpochs);
+        capEpochMap(intakeEpochs);
+      }
+      if (["generation", "image_gen", "images", "chats"].includes(payload.permission)) {
+        externalImageServices.get(spindle)?.revoke(userId, payload.permission);
       }
     }
     spindle.sendToFrontend({
