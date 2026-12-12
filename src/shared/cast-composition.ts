@@ -38,6 +38,16 @@ export function selectCastComposition(turn:TurnView,index:number,selectedName?:s
   if(absenceDisplay==='dim'&&!p.attireMismatch&&p.asset&&p.asset.paragraphIndex<index&&offScene.length<8){const earlier=selectPresentationSnapshot(turn.presentation!,p.asset.paragraphIndex);if(earlier&&samePresentationTurn(earlier.at.key,snapshot.at.key)&&earlier.stateByEntity[entity.id]?.presence==='present')offScene.push({...p,active:false});}
  }
  }}
+ // A known speaker without a portrait gets a name only. Never infer presence
+ // from a saved profile, a future cue or a similarly named character.
+ if (snapshot?.speakerEntityId && byName.size && snapshot.presentEntityIds.includes(snapshot.speakerEntityId)) {
+  const entity = snapshot.entities.find(e => e.id === snapshot.speakerEntityId);
+  if (entity?.kind === 'npc' && entity.firstParagraph <= index
+    && snapshot.stateByEntity[entity.id]?.presence === 'present'
+    && !byName.has(nameKey(entity.name)) && nameKey(entity.name) === nameKey(speaker)) {
+   byName.set(nameKey(entity.name), { name: entity.name, active: true, asset: null });
+  }
+ }
  const all=[...byName.values()];
  all.sort((a,b)=>Number(b.active)-Number(a.active)||Number(nameKey(b.name)===nameKey(selectedName??''))-Number(nameKey(a.name)===nameKey(selectedName??'')));
  if(!all.length&&!offScene.length)return null;

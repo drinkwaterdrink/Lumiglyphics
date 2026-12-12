@@ -61,3 +61,19 @@ test('dim absence keeps only previously present revealed art in a separate off-s
  const hidden=selectCastComposition(t,1)!;expect(hidden.offScene).toEqual([]);
  t.assets[1]!.stageAsset!.attire='coat';t.presentation.snapshots[1]!.stateByEntity.m!.outfit='uniform';expect(selectCastComposition(t,1,undefined,'dim')!.offScene).toEqual([]);
 });
+
+test('a revealed present speaker gets a name without borrowing another portrait', () => {
+  const t = turn([asset('place', 0, 'background'), asset('Mira', 0)]);
+  t.paragraphSpeakers = ['Rin'];
+  const key = { chatId:'c', assistantMessageId:'m', swipeId:0, sourceFingerprint:'fingerprint', revision:0 };
+  t.presentation = { version:1, snapshots:[{
+    at:{key, paragraphIndex:0}, locationId:null, presentEntityIds:['r'], speakerEntityId:'r',
+    drawableEntityId:null, stateByEntity:{r:{presence:'present'}},
+    entities:[{id:'r', name:'Rin', kind:'npc', aliases:[], firstParagraph:0, facts:[]}]
+  }] };
+  const portraits = selectCastComposition(t, 0)!.portraits;
+  expect(portraits[0]).toEqual({ name:'Rin', active:true, asset:null });
+  expect(portraits[1]?.asset?.imageUrl).toBe('/Mira');
+  t.presentation.snapshots[0]!.stateByEntity.r!.presence = 'absent';
+  expect(selectCastComposition(t, 0)!.portraits.map(entry => entry.name)).toEqual(['Mira']);
+});

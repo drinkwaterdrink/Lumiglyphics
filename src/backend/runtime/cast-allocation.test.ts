@@ -18,11 +18,10 @@ test('cast allocation uses one background and at most two already selected prese
  expect(new Set(next.candidates.map(c=>c.assetJobId)).size).toBe(3);expect(next.reuseOnly.some(c=>c.character==='Sol')).toBe(true);expect(JSON.stringify(plan)).toBe(before);
  expect(castAllocationCandidates(plan,DEFAULT_CONFIG)).toBeNull();
 });
-test('manual, ensemble, manga, absent/unknown subjects and disabled environment retain their existing flow',()=>{
- for(const patch of [{imageTemplate:template('manga-page')},{imageTemplate:template('ensemble')},{imageTemplateReason:'Manual template selection'},{character:'Radio'}]){
+test('manual, ensemble, manga and disabled environment retain their existing flow',()=>{
+ for(const patch of [{imageTemplate:template('manga-page')},{imageTemplate:template('ensemble')},{imageTemplateReason:'Manual template selection'}]){
   const plan=castPlan();plan.visualCues[0]={...plan.visualCues[0]!,...patch};expect(castAllocationCandidates(plan,{...DEFAULT_CONFIG,castMode:true})).toBeNull();
  }
- const absent=castPlan();absent.continuityDeltas=[{paragraphIndex:1,delta:{characterUpdates:{Rin:{present:false}},forgetCharacters:[],factUpdates:{}}}];expect(castAllocationCandidates(absent,{...DEFAULT_CONFIG,castMode:true})).toBeNull();
  expect(castAllocationCandidates(castPlan(),{...DEFAULT_CONFIG,castMode:true,imageTemplates:DEFAULT_CONFIG.imageTemplates.filter(t=>t.category!=='environment')})).toBeNull();
 });
 test('cast allocation respects one shared allowance and creates no provider requests during admission',async()=>{
@@ -40,3 +39,16 @@ test('cast allocation respects one shared allowance and creates no provider requ
 test('an explicit manga-page intent stays flat even when the custom template category is portrait',()=>{const plan=castPlan();for(const cue of plan.visualCues){const {revision:_,...selected}=cue.imageTemplate!;cue.imageTemplate=templateSnapshot({...selected,intent:'manga-page'});}expect(castAllocationCandidates(plan,{...DEFAULT_CONFIG,castMode:true})).toBeNull();});
 
 test('a manga-page shot hint also stays flat without allocating extra cast jobs',()=>{const plan=castPlan();for(const cue of plan.visualCues)cue.shotHint={intent:'manga-page'};expect(castAllocationCandidates(plan,{...DEFAULT_CONFIG,castMode:true})).toBeNull();});
+
+test('one unresolved or absent portrait cannot conceal the verified cast or return as a cache hit', () => {
+  for (const missing of ['Radio', 'Rin']) {
+    const plan = castPlan();
+    if (missing === 'Radio') plan.visualCues[1]!.character = missing;
+    else plan.continuityDeltas = [{ paragraphIndex: 1, delta: {
+      characterUpdates: { Rin: { present: false } }, forgetCharacters: [], factUpdates: {}
+    } }];
+    const result = castAllocationCandidates(plan, { ...DEFAULT_CONFIG, castMode: true })!;
+    expect(result.candidates.map(c => c.character)).toEqual([null, 'Mira', 'Sol']);
+    expect(result.reuseOnly.some(c => c.character === missing)).toBe(false);
+  }
+});
