@@ -199,6 +199,9 @@ export class StageDossiers {
   this.tray.onclick=event=>{event.stopPropagation();this.dismissTooltipPopover();this.dismissTrackPill();if(this.workspace)this.workspace.open('story',this.tray);else this.openReferences();};controls.append(this.tray);
   this.bindHighlightTracker();
  }
+ setDramaticIronyLens(enabled:boolean):void {
+  this.card.setDramaticIronyLens(enabled);
+ }
  setStoryDna(storyDna:StoryDNASet):void {
   this.storyDna=storyDna;
   this.card.setStoryDna(storyDna);

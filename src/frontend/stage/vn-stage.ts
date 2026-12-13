@@ -1151,6 +1151,7 @@ export class VnStage {
   }
 
   setReaderPreferences(rawPreferences: Partial<ReaderPreferences>): void { const preferences = normalizeReaderPreferences({ ...this.readerPreferences, ...rawPreferences });
+    this.dossiers.setDramaticIronyLens(preferences.dramaticIronyLensEnabled === true);
     if (preferences.readabilityScrim === false) {
       this.root.dataset.vnScrimEnabled = "false";
     } else {

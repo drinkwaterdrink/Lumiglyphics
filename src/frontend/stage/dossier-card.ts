@@ -8,6 +8,7 @@ import type { LocationArtAction, LocationArtLibrary } from '../../shared/stage-a
 import { InteractionTray } from './interaction-tray.js';
 import type { InteractionDraft, DraftMergeMode } from '../../shared/scene-interactions.js';
 import { entityOverride, type ReferenceKind, type referenceEntries, type ReaderDossier, type TooltipPreferences } from '../../shared/dossiers.js';
+import { buildDramaticIronyGroups } from '../../shared/dramatic-irony.js';
 import { referenceFieldInfo, REFERENCE_FIELD_GROUPS } from '../../shared/reference-fields.js';
 import {
   createItemId,
@@ -145,6 +146,7 @@ export class DossierCard {
   private hubView: 'scene' | 'atlas' = 'scene';
   private perspectiveFilter = 'all';
   private perspectivesOpen = false;
+  private dramaticIronyLensEnabled = false;
   private linkMode = false;
   private linkSourceId: string | null = null;
   private storyDna: StoryDNASet = { locations: {}, items: {}, revision: 0 };
@@ -268,6 +270,14 @@ export class DossierCard {
     if (!reader || reader.dataset.vnDocId !== documentId || !stage) return;
     const opts = this.documentOptionsResolver?.(documentId) ?? {};
     populateDocumentArtStage(stage, this.activeDocumentRecord, opts);
+  }
+
+  setDramaticIronyLens(enabled: boolean): void {
+    const changed = this.dramaticIronyLensEnabled !== enabled;
+    this.dramaticIronyLensEnabled = enabled;
+    if (changed && !this.activeDossierContext && !this.activeDocumentRecord && this.isOpen() && this.trayRender) {
+      this.trayRender();
+    }
   }
 
   setStoryDna(storyDna: StoryDNASet): void {
@@ -2086,7 +2096,79 @@ export class DossierCard {
             }
           }
         }
-        perspCard.append(pHdr, pFilterRow, bList);
+        perspCard.append(pHdr, pFilterRow);
+        if (this.dramaticIronyLensEnabled && beliefNpcs.length > 0) {
+          const allGroups = buildDramaticIronyGroups(this.storyDna.npcBeliefs);
+          const gaps = allGroups.filter((g) => g.ironyKind !== 'consensus');
+          const shownGroups = (gaps.length > 0 ? gaps : allGroups).slice(0, 6);
+          if (shownGroups.length > 0) {
+            const lensBox = document.createElement('div');
+            lensBox.dataset.dramaticIronyLens = '';
+            lensBox.style.cssText = 'display:grid;gap:6px;margin:6px 0 8px;padding:8px;border-radius:10px;border:1px solid var(--vn-shell-border,rgba(255,255,255,0.16));background:var(--vn-shell-field,rgba(0,0,0,0.2));';
+            const lensHead = document.createElement('div');
+            lensHead.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10.5px;font-weight:750;letter-spacing:0.05em;text-transform:uppercase;color:var(--vn-shell-accent,#dcebad);';
+            const lensTitle = document.createElement('span');
+            lensTitle.textContent = 'Dramatic Irony & Fog-of-War';
+            const lensCount = document.createElement('span');
+            lensCount.className = 'secret-chip';
+            lensCount.textContent = gaps.length > 0 ? `${gaps.length} gap${gaps.length === 1 ? '' : 's'}` : 'Tracked';
+            lensHead.append(lensTitle, lensCount);
+            lensBox.append(lensHead);
+
+            const draftAction = this.sceneHubContext?.actionsEnabled ? this.sceneHubContext.onDraftAction : undefined;
+            for (const grp of shownGroups) {
+              const itemEl = document.createElement('div');
+              itemEl.dataset.ironyTopic = grp.topic;
+              itemEl.style.cssText = 'display:grid;gap:4px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.1);background:rgba(0,0,0,0.16);';
+              const top = document.createElement('div');
+              top.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;';
+              const topicStrong = document.createElement('strong');
+              topicStrong.style.cssText = 'font-size:11.5px;color:var(--vn-shell-text,#f4f7ee);';
+              topicStrong.textContent = grp.topic;
+              const kindBadge = document.createElement('span');
+              kindBadge.className = 'secret-chip';
+              kindBadge.dataset.ironyKind = grp.ironyKind;
+              kindBadge.textContent = grp.ironyKind === 'asymmetry' ? 'Dramatic Irony' : grp.ironyKind === 'secret' ? 'Hidden Secret' : 'Shared';
+              top.append(topicStrong, kindBadge);
+
+              const sum = document.createElement('div');
+              sum.style.cssText = 'font-size:11px;color:var(--vn-shell-muted,#9cb5a8);';
+              sum.textContent = grp.summary;
+
+              const pills = document.createElement('div');
+              pills.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;';
+              for (const entry of grp.entries) {
+                const p = document.createElement('span');
+                p.className = 'secret-chip';
+                p.dataset.state = entry.state;
+                const label = entry.state === 'knows' ? 'Knows' : entry.state === 'suspects' ? 'Suspects' : entry.state === 'unaware' ? 'Unaware' : 'Unconfirmed';
+                p.textContent = `${entry.npc}: ${label}`;
+                pills.append(p);
+              }
+
+              itemEl.append(top, sum, pills);
+              if (draftAction && grp.unawareOrSuspectingNpc) {
+                const targetNpc = grp.unawareOrSuspectingNpc;
+                const targetEntry = grp.entries.find((e) => e.npc === targetNpc);
+                const draftBtn = document.createElement('button');
+                draftBtn.type = 'button';
+                draftBtn.className = 'secret-action-btn';
+                draftBtn.dataset.ironyDraft = '';
+                draftBtn.textContent = targetEntry?.state === 'suspects' ? `Test ${targetNpc}'s suspicion` : `Reveal to ${targetNpc}`;
+                draftBtn.onclick = () => {
+                  const verb = targetEntry?.state === 'suspects'
+                    ? `I casually bring up ${grp.topic} to see how ${targetNpc} reacts.`
+                    : `I tell ${targetNpc} the truth about ${grp.topic}.`;
+                  draftAction(verb);
+                };
+                itemEl.append(draftBtn);
+              }
+              lensBox.append(itemEl);
+            }
+            perspCard.append(lensBox);
+          }
+        }
+        perspCard.append(bList);
         worldSheet.append(perspCard);
       }
 
