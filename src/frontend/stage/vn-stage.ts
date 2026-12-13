@@ -3420,10 +3420,18 @@ export class VnStage {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.dataset.vnContextChoice = choice.id;
-      btn.title = "Insert into your reply (editable before sending)";
+      if (choice.kind === "document") {
+        btn.dataset.vnStoryObject = choice.entityId;
+        btn.title = "Open document reader (with reply actions inside)";
+      } else {
+        btn.title = "Insert into your reply (editable before sending)";
+      }
       btn.textContent = `${choice.icon} ${choice.label}`;
       btn.addEventListener("click", (event) => {
         event.stopPropagation();
+        if (choice.kind === "document" && this.dossiers.openDocumentById(choice.entityId, btn)) {
+          return;
+        }
         const merged = mergeInteractionDraft(this.state.draft, choice.draft, "insert");
         if (merged === null || !this.storeReplyDraft(merged)) return;
         this.input.focus();

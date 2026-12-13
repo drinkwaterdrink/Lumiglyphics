@@ -944,6 +944,28 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   transform: scale(1.06) !important;
 }
 
+@media (pointer: coarse) {
+  [data-vn-root] {
+    --vn-caption-hit-padding: 0;
+  }
+  .reader-progress {
+    position: relative !important;
+    z-index: 46 !important;
+    height: auto !important;
+    min-height: 44px !important;
+  }
+  .reader-step-nav {
+    --vn-step-hit-size: 44px;
+    --vn-step-hit-height: 44px;
+    z-index: 46 !important;
+  }
+  [data-vn-control="previous"].nav-step-btn::after,
+  [data-vn-continue].nav-step-btn::after,
+  [data-vn-root][data-vn-preset] [data-vn-continue].nav-step-btn::after {
+    inset: 0 !important;
+  }
+}
+
 [data-vn-continue]::before,
 [data-vn-root][data-vn-adjustable-sheet="true"] [data-vn-continue]::before {
   display: none !important;

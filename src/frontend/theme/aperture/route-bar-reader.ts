@@ -783,7 +783,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 [data-vn-reader-header] .round-ghost::after {
   content: "";
   position: absolute;
-  inset: calc((var(--vn-header-control-height, 32px) - 44px) / 2) -2px;
+  inset: calc((var(--vn-header-control-height, 32px) - 48px) / 2) -2px;
 }
 
 [data-vn-reader-header] .round-ghost svg {
