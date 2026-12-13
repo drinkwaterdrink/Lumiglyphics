@@ -106,6 +106,42 @@ function resolveKleinMediumPrefix(isPhoto: boolean, styleDNA?: StyleDNA, brief?:
   return 'Editorial visual novel digital illustration with clean cel-shaded linework';
 }
 
+function formatSoloSubjectAction(name: string, rawAction: string): string {
+  let cleaned = rawAction.trim().replace(/\.+$/, '').replace(/,\s*$/, '').trim();
+  if (!cleaned) return 'is standing poised in the scene';
+
+  const escapedName = name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (escapedName) {
+    const leadingNameRe = new RegExp(`^${escapedName}(?:\\s*,\\s*(?:a|an)\\s+[^,]{4,90},)?\\s+`, 'i');
+    cleaned = cleaned.replace(leadingNameRe, '').trim();
+  }
+  cleaned = cleaned.replace(/^(?:is|are)\s+/i, '').replace(/,\s*\./g, '.').trim();
+  if (!cleaned) return 'is standing poised in the scene';
+
+  const firstWord = (cleaned.split(/\s+/)[0] || '').toLowerCase();
+  const needsCopula =
+    /ing$/.test(firstWord) ||
+    /^(?:seated|standing|sitting|leaning|dressed|caught|poised|kneeling|crouching|hunched|slumped|perched|tucked|in|at|on|near|beside|by|under|with|against|from)$/.test(firstWord);
+
+  return needsCopula ? `is ${cleaned}` : cleaned;
+}
+
+function summarizeBackgroundLocation(cleanScene: string): string {
+  const parts = cleanScene
+    .split(/,\s*/)
+    .map(p => p.trim())
+    .filter(p => p && !/^(?:morning|afternoon|evening|night|midnight|dawn|dusk|twilight|rain|raining|heavy rain|snow|snowing|overcast|fog|foggy|clear|sunny|cloudy|storm|stormy)$/i.test(p));
+  if (parts.length === 0) return cleanScene.slice(0, 80).trim();
+  const chosen: string[] = [];
+  let len = 0;
+  for (const part of parts.slice(0, 2)) {
+    if (chosen.length > 0 && len + part.length + 2 > 80) break;
+    chosen.push(part);
+    len += part.length + 2;
+  }
+  return chosen.join(', ');
+}
+
 /**
  * Serializes prompts according to Black Forest Labs' official 9B Prompt Upsampler (flux-3-image-klein-pup)
  * training distribution and the 7 Golden Rules for FLUX.3 Image Klein on NanoGPT.
@@ -122,7 +158,13 @@ export function serializeFlux3Klein(input: SerializerInput): SerializerResult {
   const shotSize = shotSpec?.camera?.shotSize || 'medium';
 
   // 1. Medium & Style Opening (Rule 1)
-  const mediumPrefix = resolveKleinMediumPrefix(isPhoto, styleDNA, brief, shotSize);
+  const hasCustomPhotoPrefix = Boolean(
+    styleDNA?.prefix?.trim() &&
+    /\b(?:photograph|photo|snapshot|camera|smartphone|iphone|lens|shot)\b/i.test(styleDNA.prefix)
+  );
+  const mediumPrefix = hasCustomPhotoPrefix
+    ? sanitizeQuoteAndUnitNotation(styleDNA!.prefix!.trim().replace(/[,;.\s]+$/, ''))
+    : resolveKleinMediumPrefix(isPhoto, styleDNA, brief, shotSize);
   const sceneAtmosphere = brief.lighting
     ? sanitizeQuoteAndUnitNotation(brief.lighting).replace(/\.+$/, '')
     : 'natural ambient lighting';
@@ -131,8 +173,8 @@ export function serializeFlux3Klein(input: SerializerInput): SerializerResult {
   const isShallow = shotSpec?.camera?.depthOfField === 'shallow' ||
     /\b(?:shallow|bokeh|f\/1\.4|portrait lens)\b/i.test(`${styleDNA?.prefix || ''} ${brief.composition || ''}`);
   const opticsText = isShallow
-    ? 'shallow depth of field, shot at f/1.4, background rendered as soft circular bokeh shapes and color silhouettes'
-    : 'deep edge-to-edge focus across all depth planes from foreground to background';
+    ? 'Shallow depth of field, shot at f/1.4, background rendered as soft circular bokeh shapes and color silhouettes'
+    : 'Deep edge-to-edge focus across all depth planes from foreground to background';
 
   const hasSubjects = brief.subjectMode !== 'none' && subjects.length > 0;
   const realismGrounding = isPhoto
@@ -141,7 +183,8 @@ export function serializeFlux3Klein(input: SerializerInput): SerializerResult {
         : 'Subtle architectural textures, weathered materials, and fine surface reflections.')
     : 'Rich volumetric shading and authentic textural contrast.';
 
-  const openingClause = `${mediumPrefix}, set in ${cleanScene || 'the scene'}. Illuminated by ${sceneAtmosphere}. ${opticsText}. ${realismGrounding}`.replace(/\s+/g, ' ').replace(/,\s*\./g, '.').trim();
+  const sceneLead = mediumPrefix ? `${mediumPrefix}, set in ${cleanScene || 'the scene'}` : `Set in ${cleanScene || 'the scene'}`;
+  const openingClause = `${sceneLead}. Illuminated by ${sceneAtmosphere}. ${opticsText}. ${realismGrounding}`.replace(/\s+/g, ' ').replace(/,\s*\./g, '.').trim();
 
   sections.push({
     id: 'medium-optics-opening',
@@ -189,7 +232,8 @@ export function serializeFlux3Klein(input: SerializerInput): SerializerResult {
 
     const subjectAnchor = resolved0?.anchor ?? 'In the center foreground';
     const stagingSuffix = shotSpec.composition.stagingNote ? ` ${sanitizeQuoteAndUnitNotation(shotSpec.composition.stagingNote.trim().replace(/\.+$/, ''))}.` : '';
-    const subjectClause = `${subjectAnchor}, <${label}> ${s.name} (${s.appearance}${attireStr}) is ${actionStr.replace(/\.+$/, '')}.${stagingSuffix}`.replace(/\s+/g, ' ').replace(/,\s*\./g, '.').trim();
+    const formattedAction = formatSoloSubjectAction(s.name, actionStr);
+    const subjectClause = `${subjectAnchor}, <${label}> ${s.name} (${s.appearance}${attireStr}) ${formattedAction}.${stagingSuffix}`.replace(/\s+/g, ' ').replace(/,\s*\./g, '.').trim();
 
     sections.push({
       id: 'subject-action',
@@ -312,7 +356,8 @@ export function serializeFlux3Klein(input: SerializerInput): SerializerResult {
 
   // 5. 1/6th Background Rule (Rule 4)
   if (cleanScene) {
-    const backgroundDesc = `In the background, ${cleanScene} forms silhouettes and environmental shapes against ambient atmospheric light gradients.`
+    const conciseBg = summarizeBackgroundLocation(cleanScene);
+    const backgroundDesc = `In the background, ${conciseBg} forms silhouettes and environmental shapes against ambient atmospheric light gradients.`
       .replace(/\s+/g, ' ')
       .replace(/,\s*\./g, '.');
 
@@ -352,7 +397,12 @@ export function serializeFlux3Klein(input: SerializerInput): SerializerResult {
     parameterHints['layout_boxes'] = layoutBoxes;
   }
 
-  const prompt = sections.map(s => s.text.trim()).filter(Boolean).join(' ');
+  const prompt = sections
+    .map(s => s.text.trim())
+    .filter(Boolean)
+    .join(' ')
+    .replace(/,\s*\./g, '.')
+    .replace(/\.\s*\./g, '.');
 
   if (prompt.length < 250 && input.complexity !== 'simple') {
     warnings.push('FLUX.3 Klein prompt is short for the scene complexity; Klein produces best results with 140–250 word File-Level captions.');

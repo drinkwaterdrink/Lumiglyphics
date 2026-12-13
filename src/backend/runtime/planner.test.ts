@@ -5,7 +5,7 @@ import type { ChatMessageDTO, PersonaDTO, SpindleAPI } from "lumiverse-spindle-t
 import { DEFAULT_CONFIG } from "../../config";
 import { ContinuityStateSchema, SceneStateSchema } from "../../shared/contracts";
 import { emptySingleCharacter } from "../core/visual-state";
-import { gameHintsForTurn, parseIgnoredTags, planTurn, selectDramaticPeakCues } from "./planner";
+import { extractHiddenGfxCharacterNotes, gameHintsForTurn, parseIgnoredTags, planTurn, selectDramaticPeakCues } from "./planner";
 
 const message: ChatMessageDTO & { role: "assistant" } = {
   id: "assistant-1",
@@ -1376,4 +1376,20 @@ test('selectDramaticPeakCues prioritizes dramatic peak beats while preserving ch
   ]);
   assert.deepEqual(selected.map((c) => c.paragraphIndex), [2, 4]);
   assert.deepEqual(overflow.map((c) => c.paragraphIndex), [0, 1, 3]);
+});
+
+test('extractHiddenGfxCharacterNotes preserves HTML GFX character card traits for planner context', () => {
+  const reply = [
+    '<!-- GFX_START -->',
+    '<div><span>⛵ BRIDA KESSEL</span><span>44 · Post-Grad</span>',
+    '<div><b>LOOK:</b> Tall, sea-weathered, silver-streaked black braid to her waist, amber eyes, burn-scar laddering her left forearm.</div></div>',
+    '<!-- GFX_END -->',
+    '',
+    'The common room is bigger than the door promised.',
+  ].join('\n');
+
+  const notes = extractHiddenGfxCharacterNotes(reply);
+  assert.ok(notes.includes('BRIDA KESSEL'));
+  assert.ok(notes.includes('silver-streaked black braid to her waist'));
+  assert.ok(notes.includes('burn-scar laddering her left forearm'));
 });

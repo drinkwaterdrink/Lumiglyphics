@@ -3,7 +3,76 @@ import expected from './fixtures/expected.json';
 import {goldenOutputs} from './fixtures/golden-inputs.js';
 import {getPromptSerializer} from './index.js';
 import {PromptDialectIdSchema} from '../../../shared/image-prompt-profile-v2.js';
+import {compileModelPrompt} from '../model-prompt-compiler.js';
+import {resolveImagePromptProfileV2} from '../../../shared/image-prompt-profile-v2.js';
+import {resolveImageOutputPlan} from '../image-output-plan.js';
+import {resolveShotSpec} from '../shot-director.js';
 test('all 16 serializer dialect keys retain reviewed wording, negatives, references and framing',()=>{const outputs=goldenOutputs();expect(Object.keys(outputs)).toHaveLength(64);expect(outputs).toEqual(expected);});
 test('serializer registry intentionally aliases NovelAI to Anima and has sixteen implementations',()=>{expect(getPromptSerializer('novelai')).toBe(getPromptSerializer('anima'));expect(new Set(PromptDialectIdSchema.options.map(getPromptSerializer)).size).toBe(16);});
 test('golden prompts retain identity and budget invariants alongside exact wording',()=>{for(const [key,value]of Object.entries(goldenOutputs())){expect(value.prompt.length).toBeGreaterThan(20);if(key.endsWith('/long'))expect(value.prompt.length+value.negativePrompt.length).toBeLessThanOrEqual(1800);if(key.endsWith('/ensemble')){expect(value.prompt).toContain('Mira');expect(value.prompt).toContain('Jo');}if(key.endsWith('/solo')||key.endsWith('/long')){// Tag dialects intentionally identify a solo person by traits rather than a name.
 if(!/^(anima|novelai|generic-tags)\//.test(key))expect(value.prompt).toContain('Mira');expect(value.prompt.toLowerCase()).toContain('silver');expect(value.prompt).toContain('green coat');}}});
+
+test('compileModelPrompt + flux3-klein strips template headers, deduplicates subject names, and avoids duplicate smartphone opening', () => {
+  const brief = {
+    scene: 'Freecss Tower, Suite 4, Sparse communal dorm room with three iron beds, afternoon, Rain',
+    subjects: 'Tavi Hollen, wire-thin build, black hair chopped short, green eyes',
+    action: 'Tavi Hollen, a wire-thin young woman with black hair chopped short and green eyes, turning away from the window.',
+    composition: 'medium close-up',
+    lighting: 'grey window daylight',
+    subjectMode: 'one' as const,
+    framing: 'upper body' as const,
+    referencePolicy: 'none' as const,
+    sources: [],
+    conflicts: [],
+    subjectPreparation: {
+      name: 'Tavi Hollen',
+      identity: 'wire-thin build, black hair chopped short, green eyes, female',
+      identitySource: 'saved appearance' as const,
+      attire: null,
+      attireSource: 'not supplied' as const,
+      direction: 'smug, smirk, :3, closed mouth, crossed arms, from side',
+      shortened: false,
+      subjectsInPositive: true,
+      subjectsInNegative: false,
+    },
+  };
+  const styleDNA = {
+    prefix: 'An unedited, candid iPhone 11 camera roll snapshot, taken handheld from a casual eye-level perspective with a 26mm wide-angle smartphone lens',
+    suffix: 'Slightly soft focus and no professional grading',
+    negative: '',
+  };
+  const outputPlan = resolveImageOutputPlan({ modelId: 'blackforestlabs/flux-3/klein/text-to-image', requestedRatio: '1:1' });
+  const shotSpec = resolveShotSpec({ brief, outputPlan, styleDNA });
+  const result = compileModelPrompt({
+    brief,
+    outputPlan,
+    shotSpec,
+    template: {
+      id: 'custom-candid',
+      name: 'Candid',
+      useWhen: 'Candid',
+      category: 'action',
+      subjectMode: 'one',
+      framing: 'upper body',
+      cameraPolicy: 'directed',
+      referencePolicy: 'none',
+      safeAreaPolicy: 'none',
+      positive: '{{style}}\nA natural candid portrait.\nGESTURE & MOMENT: {{action}}\nENVIRONMENT: {{scene}}\n{{subjects}}',
+      negative: '',
+      enabled: true,
+    },
+    styleDNA,
+    profile: resolveImagePromptProfileV2('nanogpt', 'blackforestlabs/flux-3/klein/text-to-image'),
+  });
+
+  expect(result.prompt).not.toContain('GESTURE & MOMENT:');
+  expect(result.prompt).not.toContain('ENVIRONMENT:');
+  expect(result.prompt).not.toContain('Tavi Hollen (wire-thin build, black hair chopped short, green eyes, female, wearing everyday clothing suitable for the scene) is Tavi Hollen');
+  expect(result.prompt).toContain('is turning away from the window, smug, smirk, closed mouth, crossed arms.');
+  expect(result.prompt).not.toContain(':3');
+  expect(result.prompt).not.toContain('from side');
+  expect(result.prompt).not.toContain('.,');
+  expect(result.prompt).not.toContain('Candid handheld smartphone photograph, set in');
+  expect(result.prompt).toContain('An unedited, candid iPhone 11 camera roll snapshot, taken handheld from a casual eye-level perspective with a 26mm wide-angle smartphone lens, set in Freecss Tower, Suite 4,');
+  expect(result.prompt).toContain('In the background, Freecss Tower, Suite 4 forms silhouettes');
+});

@@ -266,12 +266,22 @@ export function resolveTemplateIdentity(
     || Object.entries(appearances ?? {}).find(([key]) => areNamesEquivalent(key, name))?.[1]?.trim()
     || dnaAppearance;
   const resolved = cue.resolvedIdentity?.trim() || (sameCharacter ? scene.identityPrompt?.trim() : "") || "";
+  const rawIdentity = optimizeAppearanceTextForImagePrompt(cue.visualSources?.includes("manual subject correction") ? resolved : saved || resolved);
+  const genderHint = cue.subjectCategory === "female" || scene.subjectCategory === "female"
+    ? "female"
+    : cue.subjectCategory === "male" || scene.subjectCategory === "male"
+      ? "male"
+      : "";
+  const hasGenderWord = /\b(?:female|male|woman|man|girl|boy|nonbinary|non-binary)\b/i.test(rawIdentity);
+  const identity = rawIdentity && genderHint && !hasGenderWord && /^(?:female|male)$/i.test(genderHint)
+    ? `${rawIdentity}, ${genderHint.toLowerCase()}`
+    : rawIdentity;
   return {
     name,
     sameCharacter,
     saved,
     resolved,
-    identity: optimizeAppearanceTextForImagePrompt(cue.visualSources?.includes("manual subject correction") ? resolved : saved || resolved),
+    identity,
     lockedDNA
   };
 }
@@ -299,7 +309,52 @@ export function buildVisualBrief(
   const appearance = attire ? applyAttireOverride(identity, attire) : identity;
   const subject = cue.subjectCategory ?? scene.subjectCategory;
   const subjectLabel = subject === "female" ? "One visible woman" : subject === "male" ? "One visible man" : "One visible character";
-  const cleanedVisualDescription = sanitizeVisualNarrativeDescription(cue.visualDescription);
+  let cleanedVisualDescription = sanitizeVisualNarrativeDescription(cue.visualDescription);
+  const chars = characterDNALibrary
+    ? (('characters' in characterDNALibrary ? characterDNALibrary.characters : characterDNALibrary) as Record<string, CharacterDNA>)
+    : undefined;
+
+  const deletedLibrary = (characterDNALibrary && 'deleted' in characterDNALibrary ? characterDNALibrary.deleted : undefined) as Record<string, CharacterDNA> | undefined;
+  const isMemberExcluded = (n: string) => isScenarioTitle(n) || Boolean(deletedLibrary && (findCharacterDNA(deletedLibrary, n) || findMatchingCharacterId(deletedLibrary, n)));
+
+  // Ground secondary named cast members in solo descriptions so bare real-world/celebrity names
+  // (e.g. "Aleister Crowley") never reach image models without their story visual DNA.
+  if (!noPeople && !ensemble && cleanedVisualDescription) {
+    const appearanceEntries = Object.entries(appearances ?? {});
+    const candidateMap = new Map<string, { displayName: string; rawAppearance: string }>();
+
+    for (const dna of Object.values(chars ?? {})) {
+      if (!dna?.name || isMemberExcluded(dna.name) || areNamesEquivalent(dna.name, name)) continue;
+      const formatted = formatCharacterDNAForImagePrompt(dna, { includeOutfit: false });
+      if (formatted) candidateMap.set(characterAppearanceKey(dna.name), { displayName: dna.name, rawAppearance: formatted });
+    }
+    for (const [appName, appText] of appearanceEntries) {
+      if (!appName || !appText?.trim() || isMemberExcluded(appName) || areNamesEquivalent(appName, name)) continue;
+      const k = characterAppearanceKey(appName);
+      if (!candidateMap.has(k)) candidateMap.set(k, { displayName: appName, rawAppearance: appText.trim() });
+    }
+    for (const castName of scene.cast) {
+      if (!castName || isMemberExcluded(castName) || areNamesEquivalent(castName, name)) continue;
+      const k = characterAppearanceKey(castName);
+      if (!candidateMap.has(k)) {
+        const cont = Object.entries(scene.continuity?.characters ?? {}).find(([cn]) => areNamesEquivalent(cn, castName))?.[1];
+        const contApp = cont?.appearance ? Object.values(cont.appearance).filter(Boolean).join(", ") : "";
+        if (contApp) candidateMap.set(k, { displayName: castName, rawAppearance: contApp });
+      }
+    }
+
+    for (const { displayName, rawAppearance } of candidateMap.values()) {
+      const escaped = displayName.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (!escaped) continue;
+      const nameRe = new RegExp(`\\b${escaped}\\b(?!\\s*\\()`, "i");
+      if (!nameRe.test(cleanedVisualDescription)) continue;
+      const concise = optimizeAppearanceTextForImagePrompt(rawAppearance).slice(0, 140).replace(/[,\s]+$/, "");
+      if (concise && isUsableIdentity(displayName, concise.split(/[,;\n]/))) {
+        cleanedVisualDescription = cleanedVisualDescription.replace(nameRe, (matched) => `${matched} (${concise})`);
+      }
+    }
+  }
+
   const rawPose = noPeople || ensemble ? "" : poseById(POSE_EXPRESSION_CATALOGUE, cue.poseExpressionId).suffix;
   const pose = sanitizePoseExpression(rawPose, {
     keepWeightBrackets: false,
@@ -312,12 +367,6 @@ export function buildVisualBrief(
     cleanedVisualDescription,
     environment.persistentElements
   );
-  const chars = characterDNALibrary
-    ? (('characters' in characterDNALibrary ? characterDNALibrary.characters : characterDNALibrary) as Record<string, CharacterDNA>)
-    : undefined;
-
-  const deletedLibrary = (characterDNALibrary && 'deleted' in characterDNALibrary ? characterDNALibrary.deleted : undefined) as Record<string, CharacterDNA> | undefined;
-  const isMemberExcluded = (n: string) => isScenarioTitle(n) || Boolean(deletedLibrary && (findCharacterDNA(deletedLibrary, n) || findMatchingCharacterId(deletedLibrary, n)));
   type Member = NonNullable<VisualBrief["ensembleCast"]>[number];
   type CueEnsembleMember = NonNullable<VisualCue["ensembleSubjects"]>[number];
   type ResolvedEnsembleMember = Member & {

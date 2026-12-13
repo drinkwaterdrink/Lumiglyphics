@@ -326,3 +326,67 @@ test("injects Location DNA and active Item DNA into visual brief", () => {
   assert.ok(brief.action.includes("aged dark yew wood, rough diamonds"));
   assert.ok(brief.sources.includes("item DNA"));
 });
+
+test("buildVisualBrief grounds secondary named cast in solo cues and preserves gender", () => {
+  const config = { ...DEFAULT_CONFIG };
+  const scene = SceneStateSchema.parse({
+    sceneId: "s-solo-ground",
+    revision: 0,
+    startParagraph: 0,
+    character: "Brida Kessel",
+    subjectCategory: "female",
+    attire: null,
+    environment: {
+      location: "Freecss Tower, Suite 4",
+      timeOfDay: "afternoon",
+      weather: "rain",
+      lighting: "grey window daylight",
+      description: "austere dorm room",
+      persistentElements: [],
+    },
+    cast: ["Brida Kessel", "Aleister Crowley"],
+    identityPrompt: "tall, powerful build, warm amber eyes",
+    basePrompt: "dorm room",
+    compositionLock: "medium",
+    continuity: { revision: 0, characters: {}, facts: {} },
+    cameraLock: { framing: "upper body", angle: "eye level", perspective: "straight-on", lens: null, subjectAnchor: "center", horizon: "stable", safeDialogueRegion: "lower quarter", aspectRatio: "1:1" },
+  });
+  const cue = {
+    paragraphIndex: 2,
+    imageTemplate: {
+      id: "candid-moment",
+      name: "Candid Moment",
+      description: "Candid",
+      category: "action" as const,
+      subjectMode: "one" as const,
+      framing: "upper body" as const,
+      cameraPolicy: "auto" as const,
+      referencePolicy: "auto" as const,
+      safeAreaPolicy: "auto" as const,
+      positive: "{{style}}\n{{subjects}}\n{{action}}",
+      negative: "",
+      enabled: true,
+    },
+    character: "Brida Kessel",
+    subjectCategory: "female" as const,
+    poseExpressionId: "smug",
+    visualDescription: "Brida Kessel steering Aleister Crowley toward the wooden table by his shoulder.",
+  };
+
+  const brief = buildVisualBrief(
+    config,
+    scene,
+    cue as any,
+    {
+      "Brida Kessel": "tall, powerful build, warm amber eyes",
+      "Aleister Crowley": "Age 18, unruly strawberry-blonde hair, glacial-blue eyes, male",
+    },
+  );
+
+  assert.ok(brief.subjects.includes("female"), "preserves gender in solo identity");
+  assert.ok(
+    brief.action.includes("Aleister Crowley (Age 18, unruly strawberry-blonde hair, glacial-blue eyes, male)"),
+    "grounds secondary named character inside solo cue action"
+  );
+  assert.ok(!brief.action.includes(":3") && !brief.action.includes("from side"));
+});

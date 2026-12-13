@@ -129,7 +129,8 @@ function extractTemplateDirective(template?: ImageTemplate | null): { positiveDi
   if (!builtin || template.positive !== builtin.positive) {
     const stripped = template.positive
       .replace(/\{\{(?:style|scene|subjects|action|composition|lighting|suffix|negative)\}\}/gi, '')
-      .replace(/^\s*(?:SUBJECT|CAST|SETTING|ACTION|MOMENT|INTERACTION|LIGHTING|SCENE):\s*$/gim, '')
+      .replace(/(?:^|\n)\s*[A-Z][A-Z0-9 &\/-]{1,40}:\s*(?=\n|$)/g, '\n')
+      .replace(/\b[A-Z][A-Z0-9]*(?:\s*(?:&|\/|-)\s*[A-Z][A-Z0-9]*|\s+[A-Z][A-Z0-9]*){0,4}:\s*/g, '')
       .split('\n')
       .map(line => line.trim())
       .filter(line => line.length > 0)

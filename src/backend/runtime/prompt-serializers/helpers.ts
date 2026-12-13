@@ -19,13 +19,16 @@ function cleanActionAndDirection(rawAction?: string, rawDirection?: string): str
   let act = (rawAction ?? '').trim();
   const dir = (rawDirection ?? '').trim();
 
-  // If act contains raw {{...}} or ^^^ / !? from a stored brief, sanitize its semicolon segments
-  if (/\{\{|\[\[|\^\^|!\?|rectangular mouth|wavy mouth/i.test(act)) {
+  // If act contains raw {{...}}, emoticons, or Danbooru camera/pose tags from a stored brief, sanitize its semicolon segments
+  const hasTagNoise = (s: string) =>
+    /\{\{|\[\[|\^\^|!\?|rectangular mouth|wavy mouth|(?:^|,\s*)(?::3|:o|:p|:i|from side|from behind|doyagao|akanbe|jitome|tareme)(?:\s*,|$)/i.test(s);
+
+  if (hasTagNoise(act)) {
     const segments = act.split(/\s*;\s*/).filter(Boolean);
     const cleanedSegments: string[] = [];
     const seenSegs = new Set<string>();
     for (const seg of segments) {
-      const cleanedSeg = /\{\{|\[\[|\^\^|!\?|rectangular mouth|wavy mouth/i.test(seg)
+      const cleanedSeg = hasTagNoise(seg)
         ? sanitizePoseExpression(seg, {
             keepWeightBrackets: false,
             stripAnimeTropes: true,
@@ -41,13 +44,13 @@ function cleanActionAndDirection(rawAction?: string, rawDirection?: string): str
     act = cleanedSegments.join('; ');
   }
 
-  const cleanDir = /\{\{|\[\[|\^\^|!\?|rectangular mouth|wavy mouth/i.test(dir)
+  const cleanDir = dir
     ? sanitizePoseExpression(dir, {
         keepWeightBrackets: false,
         stripAnimeTropes: true,
         hasActiveSceneAction: act.length > 40
       })
-    : dir;
+    : '';
 
   if (!act && !cleanDir) return undefined;
   if (!cleanDir) return act;
@@ -64,7 +67,8 @@ function cleanActionAndDirection(rawAction?: string, rawDirection?: string): str
     return act;
   }
 
-  return `${act}, ${cleanDir}`;
+  const trimmedAct = act.replace(/[.;,\s]+$/, '');
+  return trimmedAct ? `${trimmedAct}, ${cleanDir}` : cleanDir;
 }
 
 export function sanitizeQuoteAndUnitNotation(text: string): string {

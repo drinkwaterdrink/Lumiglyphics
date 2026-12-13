@@ -232,7 +232,7 @@ function plannerInstruction(
     "If continuing the current setting without a major jump, set boundary.claimedNewScene: false and boundary.reason: 'none'. Only set claimedNewScene: true for a true location change, major time jump, or environment replacement.",
     "Do not create a new scene for emotion, pose, dialogue, camera, or action changes.",
     "Use the selected template's framing. Keep the lower quarter clear for dialogue UI.",
-    "Templates with subjectMode one depict one visible companion: Never depict a second character, a crowd, or bystanders in those pictures. Templates with subjectMode none depict no people. Ensemble templates depict every listed physically present subject, including the persona, in one scene. Preserve story character continuity independently of the selected framing.",
+    "Templates with subjectMode one depict one visible companion: Never depict a second character, a crowd, or bystanders in those pictures. Templates with subjectMode none depict no people. Ensemble templates depict every listed physically present subject, including the persona, in one scene. When a beat depicts direct physical interaction between two characters (holding wrists, steering by the shoulder, hugging, handing an object), prefer an ensemble/two-shot template with both characters in visibleCharacters instead of a solo template. Preserve story character continuity independently of the selected framing.",
     inputTemplateInstructions(config),
     imageDetailGuidance(config,promptProfile),
     "basePrompt must be concise comma-separated Danbooru-style scene tags for persistent location, time, weather, lighting, and background elements. Include no camera or composition prose, character names, or character description. Keep each person's appearance in their separate characters entry; ensemble cues list ONLY physically present characters in visibleCharacters (never include characters who are merely spoken about, remembered, or off-screen).",
@@ -250,6 +250,7 @@ function plannerInstruction(
       ? "choices: If the response does not contain authored Choice tags, return 2 to 4 contextual choices from the user's/persona's perspective. For each choice provide 'label' (a concise button text, e.g. 'Step closer and call her bluff') and 'submission' (a natural, descriptive action or dialogue sentence written in first-person prose from the user's perspective reacting to the scene, e.g. 'I take a slow step toward the desk, meeting her eyes with a quiet smirk. \"Are you really in a position to be making demands, Hina?\"'). NEVER return an index, number, or option code for submission."
       : "Return an empty choices array.",
     "characters: Return name and ONE compact comma-separated line containing physical appearance tags. Capture permanent physical traits including species/race (e.g. elf, demon, catgirl, kitsune, furry, anthro, monster girl) and non-human anatomy (e.g. animal ears, horns, tail, wings, fangs, scales, fur, paws, claws). A description that merely repeats the name is invalid. If a new character enters or is introduced in this turn, include them in 'characters'. Keep stable traits and never invent appearance that contradicts the card or KNOWN CHARACTERS baseline.",
+    "Describe ONLY externally visible physical features in visualDescription and characters[].description. Never write internal, inside-mouth, olfactory, or metaphorical details (e.g. something chewed inside the jaw/mouth, body odor/scent, or invisible inner energy) as literal visible marks on the face or body.",
     "Also return species as a short string and anatomy as an array of permanent physical traits when stated in the narrative or card. These fields accept any species, including unfamiliar or invented species. Do not infer a species from an ordinary personal name. Preserve these traits even when a descriptive character label repeats the species. Use null or an empty array when unknown.",
     "identity: Every KNOWN CHARACTER has a stable characterId. When a character entry, scene or cue refers to a known character under a different label (a nickname, title, or descriptive label such as 'Fox girl' for Kitsune), set 'characterId' to that known id and list the label in the entry's 'aliases'. Only declare an alias when the story makes clear the two labels are the same person; NEVER merge two characters because they share a species, appearance, or clothing. A new character with no known id gets no characterId.",
     ...(includeLoreExtraction && (config.collectEntityReferences || config.tooltips.enabled) ? [`Optional storyDocuments: up to 12 physical documents or readable props explicitly established in visible paragraphs (flyer, letter, note, journal, map, poster, receipt, notice, newspaper, pamphlet, phone, terminal). Shape: storyDocuments:[{name,kind:${JSON.stringify(STORY_DOCUMENT_KINDS)},paragraphIndex,aliases?,visualDetails?,observations?:[{paragraphIndex,summary?,material?,condition?,visualDetails?,evidence}],sections:[{paragraphIndex,text,evidence}]}]. Name must be an exact identifying phrase in its introduction paragraph; list shorter/later surface mentions like "damp paper" in aliases when clearly the same item. Observations capture physical look/ink/layout revealed up to that paragraph. Each section text copies only literal document prose verbatim with exact evidence. Never invent unreadable text or leak future paragraphs.`] : []),
@@ -2122,6 +2123,31 @@ async function resolveDisplayMacros(
  * Resolve macro placeholders and extract reader paragraphs early so the frontend can
  * display clickable narrative text before context resolution or Tier 2 planning settles.
  */
+export function extractHiddenGfxCharacterNotes(rawContent: string, maxChars = 1600): string {
+  if (!rawContent || !/gfx[-_\s]*start/i.test(rawContent)) return "";
+  const blocks: string[] = [];
+  const blockRe = /(?:<!--\s*GFX[-_\s]*START\s*-->|\[GFX[-_\s]*START\]|<GFX[-_\s]*START\b[^>]*>)([\s\S]*?)(?:<!--\s*GFX[-_\s]*END\s*-->|\[GFX[-_\s]*END\]|<\/GFX[-_\s]*START>|<\/GFX[-_\s]*END>|$)/gi;
+  for (const match of rawContent.matchAll(blockRe)) {
+    const inner = (match[1] ?? "")
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+      .replace(/<\/(?:div|p|li|tr|h[1-6]|br)\b[^>]*>/gi, " | ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, "\"")
+      .replace(/&#39;/gi, "'")
+      .replace(/\s+/g, " ")
+      .replace(/(?:\s*\|\s*){2,}/g, " | ")
+      .trim();
+    if (inner) blocks.push(inner);
+  }
+  const combined = blocks.join("\n").trim();
+  return combined.length > maxChars ? `${combined.slice(0, maxChars - 1).trimEnd()}…` : combined;
+}
+
 export async function prepareEarlyNarrativeParagraphs(
   spindle: SpindleAPI,
   input: Pick<PlanTurnInput, "content" | "message" | "config" | "recentMessages" | "userId">
@@ -2198,6 +2224,11 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
     if (parts.length > 0) {
       visualContext.plannerContext += `\nDetected scene header: ${parts.join(' | ')}. Ensure your environment reflects these established details.`;
     }
+  }
+
+  const hiddenGfxNotes = extractHiddenGfxCharacterNotes(resolvedContent);
+  if (hiddenGfxNotes) {
+    visualContext.plannerContext += `\nEmbedded character/status cards (use for permanent visual traits like age, hair, scars, accessories, gender; do NOT quote as story prose or reference evidence):\n${hiddenGfxNotes}`;
   }
 
   let loadedStoryDnaSet: StoryDNASet | null = null;

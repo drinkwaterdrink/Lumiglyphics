@@ -3,6 +3,7 @@ import {
   POSE_EXPRESSION_CATALOGUE,
   POSE_EXPRESSION_CATALOGUE_MAX_SIZE,
   poseById,
+  sanitizePoseExpression,
   selectPoseExpression,
   tagBlockFor,
   type PoseExpressionDefinition,
@@ -172,5 +173,26 @@ describe("semantic expression selection and fallback (audit #7)", () => {
     expect(poseById(catalogue, "talking").id).toBe("speak");
     expect(poseById(catalogue, "happy").id).toBe("smile");
     expect(poseById(catalogue, "calm").id).toBe("idle");
+  });
+
+  test("sanitizePoseExpression strips anime emoticons and Danbooru camera/trope tags", () => {
+    const smugSuffix = poseById(catalogue, "smug").suffix;
+    const cleaned = sanitizePoseExpression(smugSuffix, {
+      keepWeightBrackets: false,
+      stripAnimeTropes: true,
+      hasActiveSceneAction: true,
+    });
+    expect(cleaned).toBe("smug, smirk, closed mouth, crossed arms");
+    expect(cleaned).not.toContain(":3");
+    expect(cleaned).not.toContain("from side");
+
+    const taunting = sanitizePoseExpression(poseById(catalogue, "taunting").suffix, {
+      keepWeightBrackets: false,
+      stripAnimeTropes: true,
+      hasActiveSceneAction: true,
+    });
+    expect(taunting).not.toContain("doyagao");
+    expect(taunting).not.toContain("akanbe");
+    expect(taunting).not.toContain(":p");
   });
 });
