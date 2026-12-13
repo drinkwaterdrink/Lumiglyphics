@@ -206,11 +206,15 @@ export function buildContextStoryChoices(
   }
  }
 
+ const usableObjects: Array<{ id: string; name: string }> = [];
  for (const entity of snapshot.entities) {
-  if (choices.length >= maxChoices) break;
   if (entity.kind !== 'object' || entity.firstParagraph > paragraphIndex) continue;
   const name = cleanChoiceName(entity.name);
   if (!name || docNames.has(name.toLocaleLowerCase())) continue;
+  if (availableInteractionVerbs(entity, snapshot).includes('use')) {
+   usableObjects.push({ id: entity.id, name });
+  }
+  if (choices.length >= maxChoices) continue;
   pushChoice({
    id: `obj:${entity.id}`,
    icon: '🔍',
@@ -238,9 +242,23 @@ export function buildContextStoryChoices(
   });
  }
 
- for (const entity of snapshot.entities) {
+ for (const obj of usableObjects) {
   if (choices.length >= maxChoices) break;
-  if (entity.kind !== 'place' || entity.firstParagraph > paragraphIndex) continue;
+  pushChoice({
+   id: `use:${obj.id}`,
+   icon: '✨',
+   label: truncateChoiceLabel(`Use ${obj.name}`),
+   draft: `I use ${obj.name} to `,
+   kind: 'object',
+   entityId: obj.id,
+  });
+ }
+
+ const places = snapshot.entities
+  .filter((entity) => entity.kind === 'place' && entity.firstParagraph <= paragraphIndex)
+  .sort((a, b) => Number(b.id === snapshot.locationId) - Number(a.id === snapshot.locationId));
+ for (const entity of places) {
+  if (choices.length >= maxChoices) break;
   const name = cleanChoiceName(entity.name);
   if (!name) continue;
   pushChoice({
@@ -254,4 +272,27 @@ export function buildContextStoryChoices(
  }
 
  return choices;
+}
+
+/**
+ * Toggle a context-aware story choice draft cleanly in/out of the editable reply box.
+ * Never auto-submits or duplicates an already-inserted suggestion.
+ */
+export function toggleContextChoiceDraft(
+ currentDraft: string,
+ choiceDraft: string,
+): { next: string; active: boolean } | null {
+ const clean = choiceDraft.trim();
+ if (!clean) return null;
+ if (currentDraft.includes(clean)) {
+  const lines = currentDraft
+   .split(/\r?\n/)
+   .filter((line) => line.trim() !== clean);
+  return {
+   next: lines.join('\n').replace(/\n{3,}/g, '\n\n').trim(),
+   active: false,
+  };
+ }
+ const merged = mergeInteractionDraft(currentDraft, choiceDraft, 'insert');
+ return merged === null ? null : { next: merged, active: true };
 }

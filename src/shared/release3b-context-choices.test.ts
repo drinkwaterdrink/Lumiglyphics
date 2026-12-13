@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ReaderPresentation } from "./presentation-entities.js";
-import { buildContextStoryChoices } from "./scene-interactions.js";
+import { buildContextStoryChoices, toggleContextChoiceDraft } from "./scene-interactions.js";
 
 const key = {
   chatId: "chat-1",
@@ -83,5 +83,40 @@ describe("Release 3B: buildContextStoryChoices", () => {
     expect(choices[0]!.label.endsWith("…")).toBe(true);
     expect(buildContextStoryChoices(undefined, 0)).toEqual([]);
     expect(buildContextStoryChoices(presentation, -1)).toEqual([]);
+  });
+
+  test("prioritizes current location ahead of distant places, suggests verified Use object, and toggles drafts without duplicates", () => {
+    const presentation: ReaderPresentation = {
+      version: 1,
+      snapshots: [{
+        at: { key, paragraphIndex: 0 },
+        locationId: "p-current",
+        presentEntityIds: [],
+        speakerEntityId: null,
+        drawableEntityId: null,
+        stateByEntity: {
+          "obj-key": { owner: "Mira" },
+        },
+        entities: [
+          { id: "p-distant", name: "Distant Harbor", kind: "place", aliases: [], firstParagraph: 0, facts: [] },
+          { id: "p-current", name: "Captain's Study", kind: "place", aliases: [], firstParagraph: 0, facts: [] },
+          { id: "obj-key", name: "Brass Key", kind: "object", aliases: [], firstParagraph: 0, facts: [] },
+        ],
+      }],
+      documents: [],
+    };
+
+    const choices = buildContextStoryChoices(presentation, 0, { turnKey: key });
+    expect(choices.map((c) => c.id)).toEqual([
+      "obj:obj-key",
+      "use:obj-key",
+      "place:p-current",
+    ]);
+    expect(choices[1]!.label).toBe("Use Brass Key");
+
+    const inserted = toggleContextChoiceDraft("", choices[1]!.draft);
+    expect(inserted).toEqual({ next: "I use Brass Key to ", active: true });
+    const removed = toggleContextChoiceDraft(inserted!.next, choices[1]!.draft);
+    expect(removed).toEqual({ next: "", active: false });
   });
 });

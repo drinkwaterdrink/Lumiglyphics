@@ -26,7 +26,7 @@ import { inferredSceneOutfits, type StoryDnaRequester, type StoryDNASet } from "
 import type { LocationArtAction, LocationArtLibrary } from "../../shared/stage-assets.js";
 import { findCharacterDNA, type CharacterDNA } from "../../shared/character-dna.js";
 import { gameMoveKey, type GameMoveSnapshot } from '../../shared/game-moves.js';
-import { buildContextStoryChoices, hasSteeringNote, mergeInteractionDraft, STORY_STEERING_CHIPS, toggleSteeringNote } from '../../shared/scene-interactions.js';
+import { buildContextStoryChoices, hasSteeringNote, mergeInteractionDraft, STORY_STEERING_CHIPS, toggleContextChoiceDraft, toggleSteeringNote } from '../../shared/scene-interactions.js';
 import { ReplyDraftEditor } from './interaction-tray.js';
 import {
   escapeHtml,
@@ -3449,8 +3449,12 @@ export class VnStage {
       }
       return;
     }
-    const choices = buildContextStoryChoices(this.turnPresentation, this.state.currentParagraphIndex, { maxChoices: 3 });
-    const signature = JSON.stringify(choices.map((c) => [c.id, c.label, c.draft]));
+    const turnKey = this.turnPresentation.version === 2
+      ? this.turnPresentation.key
+      : this.turnPresentation.snapshots[0]?.at.key;
+    const choices = buildContextStoryChoices(this.turnPresentation, this.state.currentParagraphIndex, { ...(turnKey ? { turnKey } : {}), maxChoices: 3 });
+    const draft = this.state.draft;
+    const signature = JSON.stringify(choices.map((c) => [c.id, c.label, c.draft, c.kind !== "document" && draft.includes(c.draft.trim())]));
     if (signature === this.contextChoicesSignature) {
       this.contextChoicesBar.hidden = choices.length === 0;
       return;
@@ -3462,11 +3466,14 @@ export class VnStage {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.dataset.vnContextChoice = choice.id;
+      const isActive = choice.kind !== "document" && draft.includes(choice.draft.trim());
       if (choice.kind === "document") {
         btn.dataset.vnStoryObject = choice.entityId;
         btn.title = "Open document reader (with reply actions inside)";
       } else {
-        btn.title = "Insert into your reply (editable before sending)";
+        btn.setAttribute("aria-pressed", String(isActive));
+        if (isActive) btn.dataset.active = "true";
+        btn.title = isActive ? "Tap to remove from your reply" : "Insert into your reply (editable before sending)";
       }
       btn.textContent = `${choice.icon} ${choice.label}`;
       btn.addEventListener("click", (event) => {
@@ -3474,10 +3481,11 @@ export class VnStage {
         if (choice.kind === "document" && this.dossiers.openDocumentById(choice.entityId, btn)) {
           return;
         }
-        const merged = mergeInteractionDraft(this.state.draft, choice.draft, "insert");
-        if (merged === null || !this.storeReplyDraft(merged)) return;
+        const toggled = toggleContextChoiceDraft(this.state.draft, choice.draft);
+        if (toggled === null || !this.storeReplyDraft(toggled.next)) return;
+        this.renderContextChoices();
         this.input.focus();
-        this.input.setSelectionRange?.(merged.length, merged.length);
+        this.input.setSelectionRange?.(toggled.next.length, toggled.next.length);
       });
       this.contextChoicesBar.append(btn);
     }
