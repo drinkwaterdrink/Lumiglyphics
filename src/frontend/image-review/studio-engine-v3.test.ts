@@ -72,7 +72,7 @@ function createMockTurn(): TurnView {
 }
 
 describe("ImageStudio Engine V3 Features (Phase 2)", () => {
-  test("mounts tabbed artwork studio with 6 tabs and switches active panel", () => {
+  test("mounts tabbed artwork studio with 3 tabs and switches active panel", () => {
     const sent: FrontendRequest[] = [];
     const mount = new FakeNode("div") as unknown as HTMLElement;
     const studio = new ImageStudio(mount, (req) => sent.push(req), () => {});
@@ -81,9 +81,9 @@ describe("ImageStudio Engine V3 Features (Phase 2)", () => {
     studio.open();
 
     const tabs = (studio as any).root.querySelectorAll(".studio-tab-btn");
-    expect(tabs.length).toBe(6);
+    expect(tabs.length).toBe(3);
     const tabNames = Array.from(tabs).map((t: any) => t.dataset.tab);
-    expect(tabNames).toEqual(["picture", "prompt", "camera", "style", "model", "history"]);
+    expect(tabNames).toEqual(["picture", "scene", "advanced"]);
 
     // Default tab is picture
     const pictureBtn = Array.from(tabs).find((t: any) => t.dataset.tab === "picture") as any;
@@ -92,15 +92,15 @@ describe("ImageStudio Engine V3 Features (Phase 2)", () => {
     const picturePanel = (studio as any).root.querySelector('[data-tab-panel="picture"]') as any;
     expect(picturePanel.hidden).toBe(false);
 
-    // Click model tab
-    const modelBtn = Array.from(tabs).find((t: any) => t.dataset.tab === "model") as any;
-    modelBtn.click();
-    expect(modelBtn.getAttribute("aria-selected")).toBe("true");
+    // Click scene tab
+    const sceneBtn = Array.from(tabs).find((t: any) => t.dataset.tab === "scene") as any;
+    sceneBtn.click();
+    expect(sceneBtn.getAttribute("aria-selected")).toBe("true");
     expect(pictureBtn.getAttribute("aria-selected")).toBe("false");
     expect(picturePanel.hidden).toBe(true);
 
-    const modelPanel = (studio as any).root.querySelector('[data-tab-panel="model"]') as any;
-    expect(modelPanel.hidden).toBe(false);
+    const scenePanel = (studio as any).root.querySelector('[data-tab-panel="scene"]') as any;
+    expect(scenePanel.hidden).toBe(false);
 
     studio.destroy();
   });
@@ -240,21 +240,21 @@ describe("ImageStudio Engine V3 Features (Phase 2)", () => {
     expect(root.querySelector("[data-layout-mode-toggle]")).toBeNull();
 
     const panels = root.querySelectorAll(".studio-tab-panel");
-    expect(panels.length).toBe(6);
+    expect(panels.length).toBe(3);
     expect(panels[0].hidden).toBe(false);
     for (let i = 1; i < panels.length; i++) {
       expect(panels[i].hidden).toBe(true);
     }
 
-    // Quick-jump pill navigation updates active tab state
-    const promptBtn = Array.from(root.querySelectorAll(".studio-tab-btn")).find((t: any) => t.dataset.tab === "prompt") as any;
-    promptBtn.click();
-    expect(promptBtn.getAttribute("aria-selected")).toBe("true");
+    // Tab navigation updates active tab state
+    const advBtn = Array.from(root.querySelectorAll(".studio-tab-btn")).find((t: any) => t.dataset.tab === "advanced") as any;
+    advBtn.click();
+    expect(advBtn.getAttribute("aria-selected")).toBe("true");
 
     studio.destroy();
   });
 
-  test("Option 3 Command Hub navigates to Focus Sheets, toggles Hero Safe Zone, and keeps viewfinder local", () => {
+  test("Picture tab keeps viewfinder local, toggles Hero Safe Zone, and Escape returns to Picture tab", () => {
     const sent: FrontendRequest[] = [];
     const mount = new FakeNode("div") as unknown as HTMLElement;
     const studio = new ImageStudio(mount, (req) => sent.push(req), () => {});
@@ -264,16 +264,7 @@ describe("ImageStudio Engine V3 Features (Phase 2)", () => {
 
     const root = (studio as any).root;
     const section = root.querySelector("section");
-    expect(root.querySelector("[data-studio-hub]")).not.toBeNull();
-    expect(root.querySelector('[data-hub-sub="prompt"]').textContent).toContain("/");
-
-    // Open Camera Focus Sheet via Hub tile
-    const camTile = root.querySelector('[data-hub-tile="camera"]');
-    expect(camTile).not.toBeNull();
-    camTile.click();
-    expect(section.dataset.activeTab).toBe("camera");
-    expect(root.querySelector('[data-tab-panel="camera"]').hidden).toBe(false);
-    expect(root.querySelector('[data-tab-panel="picture"]').hidden).toBe(true);
+    expect(root.querySelector("[data-live-prompt-strip]")).not.toBeNull();
 
     // Subject chip in Viewfinder updates local composition without sending network request
     const baselineRequests = sent.length;
@@ -282,14 +273,6 @@ describe("ImageStudio Engine V3 Features (Phase 2)", () => {
     subjectChip.click();
     expect(sent.length).toBe(baselineRequests);
     expect(root.querySelector("[data-auto-director]").checked).toBe(false);
-    expect(root.querySelector('[data-hub-sub="camera"]').textContent).toContain("Manual");
-
-    // Return to Hub via sticky sheet Done button
-    const doneBtn = root.querySelector('[data-tab-panel="camera"] [data-sheet-done]');
-    expect(doneBtn).not.toBeNull();
-    doneBtn.click();
-    expect(section.dataset.activeTab).toBe("picture");
-    expect(root.querySelector('[data-tab-panel="picture"]').hidden).toBe(false);
 
     // Hero Safe Zone curtain toggle
     const safeMaskBtn = root.querySelector("[data-toggle-safe-mask]");
@@ -299,9 +282,9 @@ describe("ImageStudio Engine V3 Features (Phase 2)", () => {
     expect(curtain.hidden).toBe(false);
     expect(safeMaskBtn.getAttribute("aria-pressed")).toBe("true");
 
-    // Escape returns from Focus Sheet -> Hub first without closing studio
-    root.querySelector('[data-hub-tile="prompt"]').click();
-    expect(section.dataset.activeTab).toBe("prompt");
+    // Escape returns from Scene/Advanced tab -> Picture first without closing studio
+    root.querySelector('[data-tab="scene"]').click();
+    expect(section.dataset.activeTab).toBe("scene");
     root.dispatchEvent({ type: "keydown", key: "Escape", preventDefault() {}, stopPropagation() {} });
     expect(section.dataset.activeTab).toBe("picture");
     expect(section.hidden).toBe(false);
@@ -309,7 +292,7 @@ describe("ImageStudio Engine V3 Features (Phase 2)", () => {
     studio.destroy();
   });
 
-  test("supports Hub batch controls with cost badges, Hero card swipe, typing auto-compaction, and focalPoint camera wire-through (#3/#5/#7)", () => {
+  test("supports Scene batch controls, Hero card swipe, typing auto-compaction, and focalPoint camera wire-through (#3/#5/#7)", () => {
     const sent: FrontendRequest[] = [];
     const mount = new FakeNode("div") as unknown as HTMLElement;
     const studio = new ImageStudio(mount, (req) => sent.push(req), () => {});
@@ -320,14 +303,13 @@ describe("ImageStudio Engine V3 Features (Phase 2)", () => {
     const root = (studio as any).root;
     const section = root.querySelector("section");
 
-    // #3: Hub batch bar + cost-tier badges visible when >1 held pictures
+    // #3: Scene batch bar visible when >1 held pictures
     const hubBatch = root.querySelector("[data-hub-batch]");
     expect(hubBatch).not.toBeNull();
     expect(hubBatch.hidden).toBe(false);
     const hubApprove = root.querySelector("[data-hub-batch-approve]");
     expect(hubApprove.hidden).toBe(false);
     expect(hubApprove.textContent).toContain("Approve all held (2)");
-    expect(root.querySelectorAll("[data-cost-legend] .studio-cost-pill").length).toBe(3);
 
     // #5: Horizontal swipe left/right on [data-context] cycles between pictures
     const ctx = root.querySelector("[data-context]");

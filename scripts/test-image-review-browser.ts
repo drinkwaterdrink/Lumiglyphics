@@ -10,10 +10,20 @@ try {
   const studio = page.locator("[data-image-studio]");
   const artwork = page.getByRole('button',{name:'Open Art Studio',exact:true});
   const menu = page.getByRole('button',{name:'Open Lumiglyphics APERTURE navigation',exact:true});
-  const tab = async (id: 'picture' | 'prompt' | 'camera' | 'history') => {
-    const control = studio.getByRole('tab').and(studio.locator(`[data-tab="${id}"]`));
+  const tab = async (id: 'picture' | 'scene' | 'advanced' | 'prompt' | 'camera' | 'history') => {
+    const targetTab = id === 'prompt' || id === 'camera' ? 'picture' : id === 'history' ? 'advanced' : id;
+    const control = studio.getByRole('tab').and(studio.locator(`[data-tab="${targetTab}"]`));
     await control.click();
     assert.equal(await control.getAttribute('aria-selected'), 'true');
+    if (id === 'prompt') {
+      const expand = studio.locator('[data-live-expand]');
+      if (await expand.isVisible() && (await expand.innerText()).includes('Expand')) {
+        await expand.click();
+      }
+    }
+    if (id === 'camera') {
+      await studio.locator('[data-camera-tools]').evaluate((el) => { (el as HTMLDetailsElement).open = true; });
+    }
   };
   await page.evaluate(()=>{const f=(window as any).imageFixture;f.stage.workspace.setAttention(1);f.stage.setError({source:'image',message:'Scene image could not be made',detail:'Qwen Image 2.1 Turbo supports only 1K and 2K resolution.',retryable:true,retryScope:'Try again makes 4 images again.'});});
   assert.equal(await artwork.getAttribute('data-attention-count'),'1');
@@ -267,7 +277,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.screenshot({ path: ".cache/image-review-desktop.png" });
   await page.evaluate(()=>{const f=(window as any).imageFixture,t=structuredClone(f.turn);t.assets[0].previousVersions=[{versionId:'legacy',imageId:'old-art',imageUrl:'/api/v1/images/old-art',timestamp:'2026-11-01T00:00:00Z',restorable:false,restoreNotice:'Legacy version: subject, template and prompt provenance are unavailable. Restore is disabled.'}];f.studio.setTurn(t);});
-  await tab('picture');
+  await tab('advanced');
   const unknownVersion=studio.getByRole('button',{name:/v1 Metadata unavailable/});
   assert.equal(await unknownVersion.isDisabled(),true,'legacy history never presents an actionable restore with invented metadata');
   assert.match(await unknownVersion.getAttribute('title')??'',/provenance are unavailable/);

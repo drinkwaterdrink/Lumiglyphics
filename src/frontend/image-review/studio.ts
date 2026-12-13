@@ -97,6 +97,25 @@ section[data-typing="true"] [data-scene],section[data-typing="true"] .studio-her
 .studio-vf-subject-chip{pointer-events:auto;min-height:44px;padding:6px 12px;border-radius:999px;background:var(--vn-shell-panel,rgba(15,24,34,.86));border:1px solid var(--accent);color:var(--vn-shell-text,#fff);font-size:11px;font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,.4)}
 .studio-vf-pill-row{display:flex;gap:5px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}.studio-vf-pill-row::-webkit-scrollbar{display:none}
 .studio-vf-pill{flex:0 0 auto;min-height:44px;min-width:44px;padding:6px 12px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid var(--edge);background:rgba(255,255,255,.04)}.studio-vf-pill[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 22%,var(--vn-shell-button,#252632));color:var(--accent);font-weight:700}
+button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.studio-header-pager{display:inline-flex;align-items:center;gap:4px}
+.studio-header-pager button{min-width:44px;min-height:44px;padding:0;display:grid;place-items:center;border-radius:10px}
+[data-header-pager-label]{font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums;padding:0 4px;white-space:nowrap}
+[data-header-replan]{min-height:44px;padding:0 11px;border-radius:10px;border:1px solid color-mix(in srgb,var(--accent) 42%,var(--edge));background:color-mix(in srgb,var(--accent) 14%,var(--vn-shell-button,transparent));color:var(--accent);font-size:12px;font-weight:700;white-space:nowrap}
+[data-live-prompt-strip]{margin:10px 0;padding:10px 12px;border-radius:12px;border:1px solid var(--edge);background:var(--vn-shell-field,rgba(255,255,255,.03));display:flex;flex-direction:column;gap:8px;transition:border-color 160ms ease}
+[data-live-prompt-head]{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+[data-live-diff-badge]{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:color-mix(in srgb,#86dbb2 18%,transparent);border:1px solid color-mix(in srgb,#86dbb2 45%,transparent);color:#86dbb2}
+[data-live-prompt-preview]{padding:8px 10px;border-radius:8px;border:1px solid color-mix(in srgb,var(--edge) 75%,transparent);background:color-mix(in srgb,var(--vn-shell-panel,#0b1018) 65%,transparent);font-size:12.5px;line-height:1.45;max-height:108px;overflow-y:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+[data-live-prompt-preview] ins{text-decoration:none;background:color-mix(in srgb,#86dbb2 22%,transparent);color:var(--vn-shell-text,#e3fcef);padding:1px 3px;border-radius:4px;font-weight:600}
+[data-live-prompt-preview] del{color:var(--vn-shell-muted,#9eb3ce);opacity:.75}
+[data-studio-scene-grid]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0}
+@container(min-width:620px){[data-studio-scene-grid]{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.studio-scene-tile{text-align:left;padding:8px;border-radius:12px;border:1px solid var(--edge);background:var(--vn-shell-field,rgba(255,255,255,.03));display:flex;flex-direction:column;gap:5px;transition:border-color 140ms ease,transform 140ms ease}
+.studio-scene-tile:hover{border-color:var(--accent)}
+.studio-scene-tile[aria-current="true"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.studio-scene-tile img{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:8px;display:block}
+.studio-scene-tile-title{font-size:12px;font-weight:700}
+.studio-scene-tile-sub{font-size:11px;color:var(--vn-shell-muted,#9eb3ce);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @container(max-width:600px){section{width:auto}[data-context]{gap:10px}[data-studio-body]{padding:10px}[data-thumbnail]{width:74px;height:96px}}
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:0.01ms!important;animation-iteration-count:1!important;transition-duration:0.01ms!important}}
 `;
@@ -139,6 +158,7 @@ export class ImageStudio {
   private templateRequest = "";
   private defaultTemplate = "portrait";
   private studioLayoutMode: 'unified' | 'tabs' = 'tabs';
+  private promptEditorExpanded = false;
   private draftFocalPoint: { x: number; y: number } = { x: 50, y: 36 };
   private rebuilding = new Set<string>();
   private rerolling = new Set<string>();
@@ -157,7 +177,7 @@ export class ImageStudio {
     this.host.dataset.imageStudio = "";
     this.host.hidden = true;
     this.root = this.host.attachShadow({ mode: "open" });
-    this.root.innerHTML = `<style>${CSS}</style><button type="button" data-launch aria-expanded="false">Image prompts</button><section hidden aria-label="Image prompts"><div class="row" data-studio-header><div><h2>Image prompts</h2><small data-build>${LUMIGLYPHICS_VERSION}</small></div><button type="button" data-close aria-label="Close image prompts" title="Close image prompts">×</button></div><div data-studio-body><label class="toggle"><input type="checkbox" data-review checked>Review before generating</label><small data-review-help>Applies to the next image batch. Held pictures stay held. You can keep reading.</small><details data-card-role><summary>Card role for this chat</summary><label>Card role<select data-role aria-label="Card role"><option value="auto">Auto</option><option value="character">Character</option><option value="scenario">Scenario / world / narrator</option></select></label><button type="button" data-save-role>Save card role</button><small data-role-help>Applies to future replies. Existing pictures and held prompts stay unchanged. Auto uses available visual evidence.</small></details><details data-turn-recovery><summary>Reply recovery</summary><small>Retry unfinished pictures prepares only unfinished slots again and stops their current work. Completed pictures stay. New previews always need approval. Replan asks the story-reader model to reconsider the whole reply and may use text tokens.</small><button type="button" data-retry-unfinished>Prepare unfinished previews</button><button type="button" data-replan>Replan this reply</button></details><label>Picture<select data-picture aria-label="Picture"></select></label><label data-history hidden>Recorded request<select data-request aria-label="Recorded request"></select></label><div data-batch-recovery hidden><p data-batch-status role="status"></p><button type="button" data-stop-images>Stop pending pictures</button><small>Stops this reply’s waiting image work. Requests already sent may still finish at the provider. Completed pictures stay.</small></div><p data-scene></p><p data-meta></p><p data-model-help role="status" hidden></p><label>Picture template<select data-template aria-label="Picture template"></select></label><button type="button" data-use-template>Use template</button><div data-template-confirm hidden><p>Replacing rebuilds this prompt and parameters from the selected template. Your current edits will be replaced.</p><div class="row"><button type="button" data-keep>Keep edits</button><button type="button" data-replace>Replace with template</button></div></div><details data-recovery hidden><summary>Correct this picture’s subject</summary><small>Prepare a new preview for this picture only. No image is generated until you approve it.</small><label>Picture subject<select data-subject-mode aria-label="Picture subject"><option value="character">Character</option><option value="ensemble_member">Ensemble cast member (this slot only)</option><option value="environment">Environment / no people</option></select></label><div data-person-fields><div data-ensemble-slot-fields hidden><label>Cast slot to repair<select data-subject-slot aria-label="Cast slot to repair"></select></label><small data-legacy-ensemble-note hidden>This older request has no saved per-person snapshot. Choosing a slot prepares a scoped replacement for that slot only.</small><label>Match character in roster<select data-subject-roster aria-label="Match character in roster"></select></label><small data-roster-disambiguation hidden></small></div><label>Character name<input data-subject-name aria-label="Character name" list="vn-subject-candidates" maxlength="160"></label><datalist id="vn-subject-candidates" data-candidates></datalist><label>Appearance<textarea data-subject-appearance aria-label="Appearance" maxlength="2000" placeholder="Concrete visual details, separated by commas: hair, eyes, skin, clothes, species…"></textarea></label><div data-ensemble-attire-field hidden><label>Outfit for this slot (optional)<input type="text" data-subject-attire aria-label="Outfit for this slot" maxlength="1000" placeholder="Leave blank to keep current outfit…" style="min-height:44px;width:100%"></label></div><small>Use known appearance by leaving this blank, or supply details for this picture.</small><label class="toggle"><input type="checkbox" data-save-appearance>Save appearance for this character in this chat</label></div><small data-environment-help hidden>Choose a no-people template above. Character appearance and references are omitted.</small><button type="button" data-correct>Prepare corrected preview</button></details><details data-diagnostics><summary>Picture diagnostics</summary><p data-diagnostic></p><button type="button" data-copy-diagnostic>Copy diagnostics</button><small>Copies subject and template names and status only. No appearance descriptions, chat text, prompts or provider error payloads are included.</small></details><details><summary>Prompt sources</summary><p data-provenance></p></details><p data-edit-help role="status"></p><label>Positive prompt <small data-positive-count></small><textarea data-positive maxlength="65000" aria-label="Positive prompt" spellcheck="false" inputmode="text"></textarea></label><label>Negative prompt <small data-negative-count></small><textarea data-negative maxlength="65000" aria-label="Negative prompt" spellcheck="false" inputmode="text"></textarea></label><small data-prompt-profile></small><small data-combined-count role="status"></small><small>Regenerate prompt uses your story-reader model to prepare fresh wording. It uses text tokens; an image is generated only after approval.</small><small>Negative prompts and individual settings are model dependent.</small><details><summary>Parameters and references</summary><p data-reference></p><label>Parameters (JSON)<textarea data-parameters aria-label="Parameters (JSON)" spellcheck="false" inputmode="text"></textarea></label><small>Advanced overrides for this picture only. Reference bytes and host-managed fields are omitted. Your provider may ignore unsupported parameters.</small></details><small>Shows the extension request prepared for Lumiverse; the host converts it for the provider.</small></div><footer data-studio-footer><div class="row"><button type="button" data-generate>Generate this</button><button type="button" data-generate-next hidden>Approve and show next</button><button type="button" data-skip>Skip</button><button type="button" data-reset>Reset edits</button><button type="button" data-retry-image>Retry this picture</button><button type="button" data-prepare>Edit and regenerate</button><button type="button" data-regenerate-prompt>Regenerate prompt</button><button type="button" data-copy>Copy prompt</button></div><div data-notice-row hidden><p data-notice role="status"></p><button type="button" data-dismiss-notice aria-label="Dismiss image prompt notice" title="Dismiss image prompt notice">&#215;</button></div></footer></section>`;
+    this.root.innerHTML = `<style>${CSS}</style><button type="button" data-launch aria-expanded="false">Image prompts</button><section hidden aria-label="Image prompts"><div class="row" data-studio-header><div class="studio-header-pager"><button type="button" data-header-prev aria-label="Previous picture">&#8249;</button><span data-header-pager-label>1 / 1</span><button type="button" data-header-next aria-label="Next picture">&#8250;</button></div><div><h2 style="font-size:13.5px;margin:0">Artwork Studio</h2><small data-build>${LUMIGLYPHICS_VERSION}</small></div><div class="row" style="gap:6px;flex:none"><button type="button" data-header-replan>Replan reply</button><button type="button" data-close aria-label="Close image prompts" title="Close image prompts"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div></div><div data-studio-body><label class="toggle"><input type="checkbox" data-review checked>Review before generating</label><small data-review-help>Applies to the next image batch. Held pictures stay held. You can keep reading.</small><details data-card-role><summary>Card role for this chat</summary><label>Card role<select data-role aria-label="Card role"><option value="auto">Auto</option><option value="character">Character</option><option value="scenario">Scenario / world / narrator</option></select></label><button type="button" data-save-role>Save card role</button><small data-role-help>Applies to future replies. Existing pictures and held prompts stay unchanged. Auto uses available visual evidence.</small></details><details data-turn-recovery><summary>Reply recovery</summary><small>Retry unfinished pictures prepares only unfinished slots again and stops their current work. Completed pictures stay. New previews always need approval. Replan asks the story-reader model to reconsider the whole reply and may use text tokens.</small><button type="button" data-retry-unfinished>Prepare unfinished previews</button><button type="button" data-replan>Replan this reply</button></details><label>Picture<select data-picture aria-label="Picture"></select></label><label data-history hidden>Recorded request<select data-request aria-label="Recorded request"></select></label><div data-batch-recovery hidden><p data-batch-status role="status"></p><button type="button" data-stop-images>Stop pending pictures</button><small>Stops this reply’s waiting image work. Requests already sent may still finish at the provider. Completed pictures stay.</small></div><p data-scene></p><p data-meta></p><p data-model-help role="status" hidden></p><label>Picture template<select data-template aria-label="Picture template"></select></label><button type="button" data-use-template>Use template</button><div data-template-confirm hidden><p>Replacing rebuilds this prompt and parameters from the selected template. Your current edits will be replaced.</p><div class="row"><button type="button" data-keep>Keep edits</button><button type="button" data-replace>Replace with template</button></div></div><details data-recovery hidden><summary>Correct this picture’s subject</summary><small>Prepare a new preview for this picture only. No image is generated until you approve it.</small><label>Picture subject<select data-subject-mode aria-label="Picture subject"><option value="character">Character</option><option value="ensemble_member">Ensemble cast member (this slot only)</option><option value="environment">Environment / no people</option></select></label><div data-person-fields><div data-ensemble-slot-fields hidden><label>Cast slot to repair<select data-subject-slot aria-label="Cast slot to repair"></select></label><small data-legacy-ensemble-note hidden>This older request has no saved per-person snapshot. Choosing a slot prepares a scoped replacement for that slot only.</small><label>Match character in roster<select data-subject-roster aria-label="Match character in roster"></select></label><small data-roster-disambiguation hidden></small></div><label>Character name<input data-subject-name aria-label="Character name" list="vn-subject-candidates" maxlength="160"></label><datalist id="vn-subject-candidates" data-candidates></datalist><label>Appearance<textarea data-subject-appearance aria-label="Appearance" maxlength="2000" placeholder="Concrete visual details, separated by commas: hair, eyes, skin, clothes, species…"></textarea></label><div data-ensemble-attire-field hidden><label>Outfit for this slot (optional)<input type="text" data-subject-attire aria-label="Outfit for this slot" maxlength="1000" placeholder="Leave blank to keep current outfit…" style="min-height:44px;width:100%"></label></div><small>Use known appearance by leaving this blank, or supply details for this picture.</small><label class="toggle"><input type="checkbox" data-save-appearance>Save appearance for this character in this chat</label></div><small data-environment-help hidden>Choose a no-people template above. Character appearance and references are omitted.</small><button type="button" data-correct>Prepare corrected preview</button></details><details data-diagnostics><summary>Picture diagnostics</summary><p data-diagnostic></p><button type="button" data-copy-diagnostic>Copy diagnostics</button><small>Copies subject and template names and status only. No appearance descriptions, chat text, prompts or provider error payloads are included.</small></details><details><summary>Prompt sources</summary><p data-provenance></p></details><p data-edit-help role="status"></p><label>Positive prompt <small data-positive-count></small><textarea data-positive maxlength="65000" aria-label="Positive prompt" spellcheck="false" inputmode="text"></textarea></label><label>Negative prompt <small data-negative-count></small><textarea data-negative maxlength="65000" aria-label="Negative prompt" spellcheck="false" inputmode="text"></textarea></label><small data-prompt-profile></small><small data-combined-count role="status"></small><small>Regenerate prompt uses your story-reader model to prepare fresh wording. It uses text tokens; an image is generated only after approval.</small><small>Negative prompts and individual settings are model dependent.</small><details><summary>Parameters and references</summary><p data-reference></p><label>Parameters (JSON)<textarea data-parameters aria-label="Parameters (JSON)" spellcheck="false" inputmode="text"></textarea></label><small>Advanced overrides for this picture only. Reference bytes and host-managed fields are omitted. Your provider may ignore unsupported parameters.</small></details><small>Shows the extension request prepared for Lumiverse; the host converts it for the provider.</small></div><footer data-studio-footer><div class="row"><button type="button" data-generate>Generate this</button><button type="button" data-generate-next hidden>Approve and show next</button><button type="button" data-skip>Skip</button><button type="button" data-reset>Reset edits</button><button type="button" data-retry-image>Retry this picture</button><button type="button" data-prepare>Edit and regenerate</button><button type="button" data-regenerate-prompt>Regenerate prompt</button><button type="button" data-copy>Copy prompt</button></div><div data-notice-row hidden><p data-notice role="status"></p><button type="button" data-dismiss-notice aria-label="Dismiss image prompt notice" title="Dismiss image prompt notice">&#215;</button></div></footer></section>`;
     this.layoutInspector();
     const activityDetails = document.createElement('details');
     activityDetails.dataset.activityDetails = '';
@@ -745,6 +765,7 @@ export class ImageStudio {
       const subtitle = this.turn ? `Reply · Revision ${this.turn.revision}` : undefined;
       FullscreenLightbox.open({
         src: img.src,
+        ...(asset?.previousVersions?.[0]?.imageUrl ? { previousSrc: asset.previousVersions[0].imageUrl } : {}),
         title,
         subtitle,
         prompt: record?.prompt,
@@ -888,7 +909,7 @@ export class ImageStudio {
     const template=document.createElement('details');template.dataset.templateTools='';template.innerHTML='<summary>Template and framing</summary>';
     for(const selector of ['[data-template]','[data-use-template]','[data-template-confirm]']){const element=this.el(selector);template.append(element.tagName?.toUpperCase()==='SELECT'?element.closest('label')!:element);}tools.append(template);
 
-    const styleTools=document.createElement('details');styleTools.dataset.styleTools='';styleTools.open=true;
+    const styleTools=document.createElement('details');styleTools.dataset.styleTools='';styleTools.open=false;
     styleTools.innerHTML=`<summary>Change Style</summary>
       <div style="margin:8px 0">
         <div data-active-style-badge style="font-size:11px;font-weight:600;margin-bottom:6px;color:var(--accent,#7c9cff)">
@@ -900,7 +921,7 @@ export class ImageStudio {
       </div>`;
     tools.append(styleTools);
 
-    const cameraTools=document.createElement('details');cameraTools.dataset.cameraTools='';cameraTools.open=true;
+    const cameraTools=document.createElement('details');cameraTools.dataset.cameraTools='';cameraTools.open=false;
     cameraTools.innerHTML=`<summary>Camera &amp; Director overrides</summary>
       <div style="margin:8px 0">
         <label class="toggle"><input type="checkbox" data-auto-director checked>Auto Director (smart shot choices)</label>
@@ -984,7 +1005,7 @@ export class ImageStudio {
     tools.append(cameraTools);
 
     const modelTools = document.createElement('details'); modelTools.dataset.modelTools = '';
-    modelTools.open = true;
+    modelTools.open = false;
     modelTools.innerHTML = `<summary>Image Model &amp; Regeneration</summary>
       <div style="margin:8px 0">
         <div data-active-model-badge style="font-size:11px;font-weight:600;margin-bottom:8px;color:var(--accent,#7c9cff)">
@@ -1018,12 +1039,9 @@ export class ImageStudio {
     tabs.setAttribute('aria-label', 'Artwork studio sections');
 
     const tabDefs = [
-      { id: 'picture', label: '🏠 Hub' },
-      { id: 'prompt', label: '📝 Words' },
-      { id: 'camera', label: '📐 Camera' },
-      { id: 'style', label: '🎨 Style' },
-      { id: 'model', label: '⚡ Model' },
-      { id: 'history', label: '📜 History' }
+      { id: 'picture', label: 'Picture' },
+      { id: 'scene', label: 'Scene' },
+      { id: 'advanced', label: 'Advanced' },
     ] as const;
 
     for (const tab of tabDefs) {
@@ -1265,51 +1283,81 @@ export class ImageStudio {
     hubDialectTip.setAttribute('role', 'status');
     hubDialectTip.style.cssText = 'display:block;margin:4px 0 6px;padding:6px 10px;border-radius:8px;background:var(--vn-shell-field,rgba(255,255,255,.04));border:1px solid color-mix(in srgb,var(--edge) 60%,transparent);opacity:0.9;';
     hubDialectTip.hidden = true;
-    panelPicture.append(cardHeader('🏠', 'Director’s Command Hub', 'Tap any focus card below'), context, hubBox, budgetBreakdown, hubDialectTip, fixEnsembleBtn, versionsContainer, explanation, corrections, detail, prereq, this.brief.element, this.el('[data-recovery]').closest('details')!);
+    panelPicture.append(context, detail, prereq, model);
 
-    const panelModel = document.createElement('div');
-    panelModel.className = 'studio-tab-panel';
-    panelModel.dataset.tabPanel = 'model';
-    panelModel.hidden = this.studioLayoutMode === 'tabs';
-    panelModel.append(sheetHeader('⚡ Model & Retry'), cardHeader('⚡', 'Image Model & Generation', 'Switch model or rerun'), modelTools);
-
-    const panelStyle = document.createElement('div');
-    panelStyle.className = 'studio-tab-panel';
-    panelStyle.dataset.tabPanel = 'style';
-    panelStyle.hidden = this.studioLayoutMode === 'tabs';
-    panelStyle.append(sheetHeader('🎨 Visual Style'), cardHeader('🎨', 'Visual Style', 'Select or change style'), styleTools);
+    const livePromptStrip = document.createElement('div');
+    livePromptStrip.dataset.livePromptStrip = '';
+    livePromptStrip.innerHTML = `<div data-live-prompt-head><span style="font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;gap:6px"><span>Live Prompt</span><span data-live-diff-badge hidden>Updated</span></span><div class="row" style="gap:6px;flex:none"><button type="button" data-live-undo hidden>Undo</button><button type="button" data-live-expand>Expand &amp; Edit</button></div></div><div data-live-prompt-preview></div>`;
+    livePromptStrip.querySelector<HTMLButtonElement>('[data-live-undo]')!.onclick = () => this.el<HTMLButtonElement>('[data-reset]').click();
+    livePromptStrip.querySelector<HTMLButtonElement>('[data-live-expand]')!.onclick = () => {
+      this.promptEditorExpanded = !this.promptEditorExpanded;
+      this.renderInspector();
+    };
 
     const viewfinder = this.createDirectorViewfinder();
-    const panelCamera = document.createElement('div');
-    panelCamera.className = 'studio-tab-panel';
-    panelCamera.dataset.tabPanel = 'camera';
-    panelCamera.hidden = this.studioLayoutMode === 'tabs';
-    panelCamera.append(sheetHeader('📐 Camera & Framing'), cardHeader('📐', 'Camera & Framing', 'Viewfinder, shots & ratios'), viewfinder, template, cameraTools, outputOptions);
-
+    cameraTools.querySelector('div')?.prepend(viewfinder);
     this.mountPromptEditorEnhancements(editor);
-    const panelPrompt = document.createElement('div');
-    panelPrompt.className = 'studio-tab-panel';
-    panelPrompt.dataset.tabPanel = 'prompt';
-    panelPrompt.hidden = this.studioLayoutMode === 'tabs';
     const editTools=document.createElement('div');editTools.className='row';editTools.dataset.promptEditTools='';editTools.hidden=true;editTools.innerHTML='<button type="button" data-prompt-undo aria-label="Undo prompt edit">Undo</button><button type="button" data-prompt-redo aria-label="Redo prompt edit">Redo</button>';
-    panelPrompt.append(sheetHeader('📝 Edit Wording'), cardHeader('📝', 'Prompt Studio & AI Enhancements', 'Source clauses, wording & budget'), meta, model, editor);
+    const editorWrap = document.createElement('div');
+    editorWrap.dataset.liveEditorWrap = '';
+    editorWrap.append(editTools, meta, editor);
 
-    const panelHistory = document.createElement('div');
-    panelHistory.className = 'studio-tab-panel';
-    panelHistory.dataset.tabPanel = 'history';
-    panelHistory.hidden = this.studioLayoutMode === 'tabs';
-    panelHistory.append(
-      sheetHeader('📜 History & Settings'),
-      cardHeader('📜', 'History & Diagnostics', 'Versions, parameters & debug logs'),
+    panelPicture.append(
+      budgetBreakdown,
+      hubDialectTip,
+      fixEnsembleBtn,
+      this.brief.element,
+      livePromptStrip,
+      template,
+      modelTools,
+      styleTools,
+      cameraTools,
+      outputOptions,
+      editorWrap,
+      corrections,
+      this.el('[data-recovery]').closest('details')!,
+      explanation,
+    );
+
+    const panelScene = document.createElement('div');
+    panelScene.className = 'studio-tab-panel';
+    panelScene.dataset.tabPanel = 'scene';
+    panelScene.hidden = this.studioLayoutMode === 'tabs';
+    const sceneGrid = document.createElement('div');
+    sceneGrid.dataset.studioSceneGrid = '';
+    const sceneActions = document.createElement('div');
+    sceneActions.className = 'row';
+    sceneActions.style.cssText = 'gap:8px;margin-bottom:8px';
+    const sceneReplanBtn = document.createElement('button');
+    sceneReplanBtn.type = 'button';
+    sceneReplanBtn.textContent = 'Replan reply';
+    sceneReplanBtn.onclick = () => this.el<HTMLButtonElement>('[data-replan]').click();
+    const sceneRegenAllBtn = document.createElement('button');
+    sceneRegenAllBtn.type = 'button';
+    sceneRegenAllBtn.textContent = 'Regenerate all in scene';
+    sceneRegenAllBtn.onclick = () => this.el<HTMLButtonElement>('[data-regenerate-model-all]').click();
+    sceneActions.append(sceneReplanBtn, sceneRegenAllBtn);
+    panelScene.append(hubBatchBar, sceneActions, sceneGrid);
+
+    const panelAdvanced = document.createElement('div');
+    panelAdvanced.className = 'studio-tab-panel';
+    panelAdvanced.dataset.tabPanel = 'advanced';
+    panelAdvanced.hidden = this.studioLayoutMode === 'tabs';
+    panelAdvanced.append(
+      settings,
+      versionsContainer,
       this.el('[data-diagnostics]').closest('details')!,
       this.el('[data-provenance]').closest('details')!,
       this.el('[data-parameters]').closest('details')!,
       history,
-      settings
     );
 
+    this.el<HTMLButtonElement>('[data-header-prev]').onclick = () => stepHeroAsset(-1);
+    this.el<HTMLButtonElement>('[data-header-next]').onclick = () => stepHeroAsset(1);
+    this.el<HTMLButtonElement>('[data-header-replan]').onclick = () => this.el<HTMLButtonElement>('[data-replan]').click();
+
     const overview=document.createElement('p');overview.dataset.pictureOverview='';overview.setAttribute('role','status');overview.setAttribute('aria-atomic','true');overview.style.cssText='font-size:12px;margin:0 0 10px;overflow-wrap:anywhere';
-    tools.replaceChildren(tabs, correctionHelp, editTools, panelPicture, panelModel, panelStyle, panelCamera, panelPrompt, panelHistory);
+    tools.replaceChildren(tabs, correctionHelp, panelPicture, panelScene, panelAdvanced);
     body.replaceChildren(overview,navigation,tools,notice);
     for(const field of ['positive','negative','parameters']){const note=document.createElement('small');note.dataset.promptLint=field;note.setAttribute('role','status');this.el(`[data-${field}]`).after(note);}
     const actionHelp=document.createElement('small');actionHelp.dataset.actionHelp='';this.el('[data-studio-footer]').append(actionHelp);
@@ -2350,7 +2398,7 @@ export class ImageStudio {
     this.render();
   }
   setPlanning(chatId:string,planning:boolean):void {this.planningChat=planning?chatId:this.planningChat===chatId?'':this.planningChat;this.render();}
-  setConfig(config: VisualNovelConfig): void { this.config = config; this.activity.setSaver(config.dataSaverMode);this.maxImagesPerTurn=config.maxImagesPerTurn;this.preferences.setConfig(config); this.templates = config.imageTemplates.map(t => ({ ...t })); this.defaultTemplate = config.defaultImageTemplateId; this.render(); }
+  setConfig(config: VisualNovelConfig): void { this.config = config; this.host.dataset.vnPreset = config.themePreset; this.activity.setSaver(config.dataSaverMode);this.maxImagesPerTurn=config.maxImagesPerTurn;this.preferences.setConfig(config); this.templates = config.imageTemplates.map(t => ({ ...t })); this.defaultTemplate = config.defaultImageTemplateId; this.render(); }
   private rebuildTemplate(): void {
     const record = this.record(); const templateId = this.el<HTMLSelectElement>("[data-template]").value;
     if (!this.turn || record?.state !== "review" || !templateId || this.rebuilding.has(record.requestId) || this.submitted.has(record.requestId) || this.rebuilding.has(record.requestId)) return;
@@ -3192,6 +3240,87 @@ export class ImageStudio {
       }).catch(()=>{if(!controller.signal.aborted){image.hidden=true;this.el('[data-placeholder]').hidden=false;}});
     }
     this.comparison.setContext(JSON.stringify([this.turn?.chatId,this.turn?.messageId,this.turn?.swipeId,this.turn?.sourceFingerprint,this.turn?.revision,this.selectedJob]),asset);
+    const assetsList = this.turn?.assets ?? [];
+    const currentIndex = asset ? Math.max(0, assetsList.indexOf(asset)) : 0;
+    const pagerLabel = this.root.querySelector<HTMLElement>('[data-header-pager-label]');
+    if (pagerLabel) pagerLabel.textContent = assetsList.length > 0 ? `${currentIndex + 1} / ${assetsList.length}` : '0 / 0';
+    const prevHeaderBtn = this.root.querySelector<HTMLButtonElement>('[data-header-prev]');
+    const nextHeaderBtn = this.root.querySelector<HTMLButtonElement>('[data-header-next]');
+    if (prevHeaderBtn) prevHeaderBtn.disabled = planning || assetsList.length <= 1;
+    if (nextHeaderBtn) nextHeaderBtn.disabled = planning || assetsList.length <= 1;
+    const headerReplan = this.root.querySelector<HTMLButtonElement>('[data-header-replan]');
+    if (headerReplan) headerReplan.disabled = planning || !this.turn;
+    const sceneTabBtn = this.root.querySelector<HTMLButtonElement>('[data-tab="scene"]');
+    if (sceneTabBtn) sceneTabBtn.textContent = assetsList.length > 1 ? `Scene (${assetsList.length})` : 'Scene';
+
+    const liveStrip = this.root.querySelector<HTMLElement>('[data-live-prompt-strip]');
+    const livePreview = this.root.querySelector<HTMLElement>('[data-live-prompt-preview]');
+    const liveDiffBadge = this.root.querySelector<HTMLElement>('[data-live-diff-badge]');
+    const liveUndoBtn = this.root.querySelector<HTMLButtonElement>('[data-live-undo]');
+    const liveExpandBtn = this.root.querySelector<HTMLButtonElement>('[data-live-expand]');
+    const editorWrap = this.root.querySelector<HTMLElement>('[data-live-editor-wrap]');
+    const currentPos = this.el<HTMLTextAreaElement>('[data-positive]').value;
+    const baselinePos = record?.prompt ?? '';
+    const hasPromptDiff = Boolean(record && currentPos !== baselinePos);
+    if (liveStrip && livePreview) {
+      liveStrip.hidden = (!record && !asset) || planning;
+      if (!currentPos.trim()) {
+        livePreview.textContent = 'No prompt prepared yet for this picture.';
+      } else if (hasPromptDiff && baselinePos) {
+        const prefixLen = (() => {
+          let i = 0;
+          while (i < baselinePos.length && i < currentPos.length && baselinePos[i] === currentPos[i]) i += 1;
+          return i;
+        })();
+        const samePrefix = currentPos.slice(0, prefixLen);
+        const removedPart = baselinePos.slice(prefixLen);
+        const addedPart = currentPos.slice(prefixLen);
+        livePreview.replaceChildren(document.createTextNode(samePrefix));
+        if (removedPart) {
+          const del = document.createElement('del');
+          del.textContent = removedPart.length > 160 ? `${removedPart.slice(0, 159)}…` : removedPart;
+          livePreview.append(document.createTextNode(' '), del);
+        }
+        if (addedPart) {
+          const ins = document.createElement('ins');
+          ins.textContent = addedPart;
+          livePreview.append(document.createTextNode(' '), ins);
+        }
+      } else {
+        livePreview.textContent = currentPos;
+      }
+      if (liveDiffBadge) liveDiffBadge.hidden = !hasPromptDiff;
+      if (liveUndoBtn) liveUndoBtn.hidden = !hasPromptDiff;
+      const shouldShowEditor = this.promptEditorExpanded || record?.state === 'review' || Boolean(this.root.querySelector<HTMLElement>('[data-validation]') && !this.root.querySelector<HTMLElement>('[data-validation]')!.hidden);
+      if (editorWrap) editorWrap.hidden = !shouldShowEditor || planning || (!record && !asset);
+      if (liveExpandBtn) liveExpandBtn.textContent = shouldShowEditor ? 'Collapse' : 'Expand & Edit';
+    }
+
+    const sceneGrid = this.root.querySelector<HTMLElement>('[data-studio-scene-grid]');
+    if (sceneGrid) {
+      sceneGrid.replaceChildren();
+      assetsList.forEach((entry, idx) => {
+        const tile = document.createElement('button');
+        tile.type = 'button';
+        tile.className = 'studio-scene-tile';
+        tile.setAttribute('aria-current', entry.jobId === this.selectedJob ? 'true' : 'false');
+        const titleEl = document.createElement('span');
+        titleEl.className = 'studio-scene-tile-title';
+        titleEl.textContent = `Picture ${idx + 1}`;
+        const subEl = document.createElement('span');
+        subEl.className = 'studio-scene-tile-sub';
+        subEl.textContent = `${entry.stageAsset?.role ?? 'scene'} · ${entry.status}`;
+        tile.append(titleEl, subEl);
+        tile.onclick = () => {
+          this.selectedJob = entry.jobId;
+          this.selectedRequest = '';
+          this.switchTab('picture');
+          this.render();
+        };
+        sceneGrid.append(tile);
+      });
+    }
+
     const sec = this.el('section');
     sec.dataset.layoutMode = this.studioLayoutMode;
     sec.dataset.activeTab = this.activeTab;
@@ -3373,19 +3502,29 @@ export class ImageStudio {
   }
 
   private switchTab(tabId: string): void {
-    this.activeTab = tabId;
+    const mapped =
+      tabId === 'prompt' || tabId === 'camera' || tabId === 'style' || tabId === 'model'
+        ? 'picture'
+        : tabId === 'history'
+          ? 'advanced'
+          : tabId;
+    if (tabId === 'prompt') this.promptEditorExpanded = true;
+    if (tabId === 'camera') this.root.querySelector<HTMLDetailsElement>('[data-camera-tools]')!.open = true;
+    if (tabId === 'style') this.root.querySelector<HTMLDetailsElement>('[data-style-tools]')!.open = true;
+    if (tabId === 'model') this.root.querySelector<HTMLDetailsElement>('[data-model-tools]')!.open = true;
+    this.activeTab = mapped;
     const section = this.el('section');
-    section.dataset.activeTab = tabId;
+    section.dataset.activeTab = mapped;
     section.dataset.layoutMode = this.studioLayoutMode;
-    this.el<HTMLElement>('[data-prompt-edit-tools]').hidden = tabId !== 'prompt' && tabId !== 'history' && this.studioLayoutMode === 'tabs';
+    this.el<HTMLElement>('[data-prompt-edit-tools]').hidden = mapped !== 'picture' && this.studioLayoutMode === 'tabs';
     const tabBtns = this.root.querySelectorAll<HTMLButtonElement>('.studio-tab-btn');
     for (const btn of tabBtns) {
-      btn.setAttribute('aria-selected', String(btn.dataset.tab === tabId));
+      btn.setAttribute('aria-selected', String(btn.dataset.tab === mapped));
     }
     const panels = this.root.querySelectorAll<HTMLElement>('.studio-tab-panel');
     if (this.studioLayoutMode === 'tabs') {
       for (const panel of panels) {
-        panel.hidden = panel.dataset.tabPanel !== tabId;
+        panel.hidden = panel.dataset.tabPanel !== mapped;
       }
       const body = this.root.querySelector<HTMLElement>('[data-studio-body]');
       if (body) body.scrollTop = 0;
@@ -3393,7 +3532,7 @@ export class ImageStudio {
       for (const panel of panels) {
         panel.hidden = false;
       }
-      const targetPanel = this.root.querySelector<HTMLElement>(`[data-tab-panel="${tabId}"]`);
+      const targetPanel = this.root.querySelector<HTMLElement>(`[data-tab-panel="${mapped}"]`);
       if (targetPanel && typeof targetPanel.scrollIntoView === 'function') {
         targetPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
