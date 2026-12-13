@@ -157,3 +157,82 @@ test('generic-prose and gpt-image-25 handle regex metacharacter names and preser
   expect(gptEns.prompt).toContain('dressed in wool coat');
   expect(gptEns.prompt).toContain('dressed in dark jacket');
 });
+
+test('Grok Imagine 2 keeps subject first with style prefix, empty scenes strip skin suffix & use architectural safe area, and custom lens/dof suppresses contradictions', () => {
+  const soloBrief = {
+    scene: 'Quiet rainy dorm room',
+    subjects: 'Mira: silver hair, violet eyes',
+    action: 'reading by the window',
+    composition: 'medium shot',
+    lighting: 'grey daylight',
+    subjectMode: 'one' as const,
+    framing: 'upper body' as const,
+    referencePolicy: 'none' as const,
+    sources: [],
+    conflicts: [],
+    subjectPreparation: {
+      name: 'Mira',
+      identity: 'silver hair, violet eyes',
+      identitySource: 'saved appearance' as const,
+      attire: null,
+      attireSource: 'not supplied' as const,
+      direction: '',
+      shortened: false,
+      subjectsInPositive: true,
+      subjectsInNegative: false,
+    },
+  };
+  const outputPlan = resolveImageOutputPlan({ modelId: 'grok-imagine-2', requestedRatio: '1:1' });
+  const shotSpec = resolveShotSpec({ brief: soloBrief, outputPlan });
+  const grokProfile = { ...resolveImagePromptProfileV2('test', 'generic'), dialect: 'grok-imagine-2' as const };
+  const grokCompiled = compileModelPrompt({
+    brief: soloBrief,
+    outputPlan,
+    shotSpec,
+    styleDNA: { prefix: 'Cinematic photograph', suffix: 'subtle film grain' },
+    profile: grokProfile,
+  });
+  expect(grokCompiled.prompt.startsWith('One visible person, named Mira')).toBe(true);
+  expect(grokCompiled.prompt).toContain('Cinematic photograph.');
+  expect(grokCompiled.warnings.some(w => w.includes('subject-first'))).toBe(false);
+
+  const emptyBrief = {
+    ...soloBrief,
+    subjects: '',
+    action: 'a dented copper kettle on a wooden table',
+    subjectMode: 'none' as const,
+    framing: 'wide' as const,
+    subjectPreparation: undefined,
+  };
+  const emptyOutputPlan = resolveImageOutputPlan({ modelId: 'seedream-5', requestedRatio: '16:9' });
+  const emptyShot = resolveShotSpec({ brief: emptyBrief, outputPlan: emptyOutputPlan, dialogueSafeAreaSetting: 'always' });
+  const customPhotoStyle = {
+    prefix: 'Candid iPhone 11 snapshot with a 26mm wide-angle smartphone lens and deep depth of field',
+    suffix: 'Unretouched skin with visible pores, natural facial asymmetry, and stray flyaway hairs. Mild mobile color processing.',
+  };
+
+  const seedreamEmpty = compileModelPrompt({
+    brief: emptyBrief,
+    outputPlan: emptyOutputPlan,
+    shotSpec: emptyShot,
+    styleDNA: customPhotoStyle,
+    profile: { ...resolveImagePromptProfileV2('test', 'generic'), dialect: 'seedream-5' as const },
+  });
+  expect(seedreamEmpty.prompt).not.toContain('Unretouched skin');
+  expect(seedreamEmpty.prompt).not.toContain('visible pores');
+  expect(seedreamEmpty.prompt).not.toContain('Frame faces, hands');
+  expect(seedreamEmpty.prompt).toContain('architectural focal points');
+  expect(seedreamEmpty.prompt).not.toContain('50mm lens');
+  expect(seedreamEmpty.prompt).not.toContain('deep focus across all layers');
+
+  const flux3Empty = compileModelPrompt({
+    brief: emptyBrief,
+    outputPlan: emptyOutputPlan,
+    shotSpec: emptyShot,
+    styleDNA: customPhotoStyle,
+    profile: { ...resolveImagePromptProfileV2('test', 'generic'), dialect: 'flux3' as const },
+  });
+  expect(flux3Empty.prompt).not.toContain('Unretouched skin');
+  expect(flux3Empty.prompt).toContain('architectural focal points');
+  expect(flux3Empty.prompt).not.toContain('50mm lens');
+});

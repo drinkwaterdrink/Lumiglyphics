@@ -13,6 +13,7 @@ import {
   type PromptBudgetPlan
 } from './prompt-budget.js';
 import { getPromptSerializer } from './prompt-serializers/index.js';
+import { filterEmptySceneSuffix } from './prompt-serializers/helpers.js';
 import { fitPromptDocumentToBudget } from './prompt-fit-v2.js';
 import { lintCompiledPrompt, type PromptLintResult } from './prompt-lint.js';
 
@@ -248,20 +249,31 @@ export function compileModelPrompt(input: ModelPromptCompilerInput): ModelPrompt
     ? rawPrefix.replace(/\bphotorealistic\b/gi, 'lifelike natural')
     : rawPrefix;
   const isIdeogramJson = profile.dialect === 'ideogram-v4' && profile.ideogramMode !== 'structured-prose';
+  const isSubjectFirstDialect = profile.dialect === 'grok-imagine-2';
+  const insertAfterLeadingP0 = (list: PromptSection[], section: PromptSection): PromptSection[] => {
+    const firstNonP0 = list.findIndex(s => s.priority !== 0);
+    const idx = firstNonP0 >= 0 ? firstNonP0 : list.length;
+    return [...list.slice(0, idx), section, ...list.slice(idx)];
+  };
+
   const kleinConsumedPrefix = profile.dialect === 'flux3-klein' && sections.some(s => s.id === 'medium-optics-opening' && s.text.toLowerCase().startsWith(cleanPrefix.toLowerCase()));
+  let prefixPrependedAtZero = false;
   if (cleanPrefix && !isIdeogramJson && !kleinConsumedPrefix) {
     const prefixText = isTagDialect ? cleanPrefix.replace(/[,;:\s]+$/, '') : formatProseSentence(cleanPrefix, false);
     if (prefixText) {
-      sections = [
-        {
-          id: 'style-prefix',
-          priority: 0,
-          required: true,
-          compressible: false,
-          text: prefixText
-        },
-        ...sections
-      ];
+      const prefixSection: PromptSection = {
+        id: 'style-prefix',
+        priority: 0,
+        required: true,
+        compressible: false,
+        text: prefixText
+      };
+      if (isSubjectFirstDialect) {
+        sections = insertAfterLeadingP0(sections, prefixSection);
+      } else {
+        sections = [prefixSection, ...sections];
+        prefixPrependedAtZero = true;
+      }
     }
   }
 
@@ -272,17 +284,23 @@ export function compileModelPrompt(input: ModelPromptCompilerInput): ModelPrompt
       ? templateDirective.positiveDirective.replace(/[,;:\s]+$/, '')
       : formatProseSentence(templateDirective.positiveDirective, true);
     if (directiveText) {
-      sections = [
-        ...sections.slice(0, cleanPrefix ? 1 : 0),
-        {
-          id: 'template-directive',
-          priority: 0,
-          required: true,
-          compressible: false,
-          text: directiveText
-        },
-        ...sections.slice(cleanPrefix ? 1 : 0)
-      ];
+      const directiveSection: PromptSection = {
+        id: 'template-directive',
+        priority: 0,
+        required: true,
+        compressible: false,
+        text: directiveText
+      };
+      if (isSubjectFirstDialect) {
+        sections = insertAfterLeadingP0(sections, directiveSection);
+      } else {
+        const insertIdx = prefixPrependedAtZero ? 1 : 0;
+        sections = [
+          ...sections.slice(0, insertIdx),
+          directiveSection,
+          ...sections.slice(insertIdx)
+        ];
+      }
     }
   }
 
@@ -303,7 +321,7 @@ export function compileModelPrompt(input: ModelPromptCompilerInput): ModelPrompt
     ];
   }
 
-  const rawSuffix = styleDNA.suffix?.trim() ?? '';
+  const rawSuffix = filterEmptySceneSuffix(styleDNA.suffix?.trim() ?? '', brief.subjectMode);
   const cleanSuffix = profile.dialect === 'flux3-klein'
     ? rawSuffix.replace(/\bphotorealistic\b/gi, 'lifelike natural')
     : rawSuffix;

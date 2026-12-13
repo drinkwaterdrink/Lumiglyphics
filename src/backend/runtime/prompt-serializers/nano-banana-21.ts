@@ -36,7 +36,7 @@ export function serializeNanoBanana21(input: SerializerInput): SerializerResult 
       text: subjectAction
     });
 
-    const cameraText = formatCameraFraming(shotSpec);
+    const cameraText = formatCameraFraming(shotSpec, styleDNA);
     if (cameraText) {
       sections.push({
         id: 'camera',
@@ -78,7 +78,7 @@ export function serializeNanoBanana21(input: SerializerInput): SerializerResult 
       });
     }
 
-    const safeArea = formatDialogueSafeArea(shotSpec);
+    const safeArea = formatDialogueSafeArea(shotSpec, brief.subjectMode);
     const refs = formatReferenceDirectives(referencePlan);
     const constraints = [...(safeArea ? [safeArea] : []), ...refs];
     if (constraints.length > 0) {
@@ -167,7 +167,7 @@ export function serializeNanoBanana21(input: SerializerInput): SerializerResult 
   });
 
   // Camera
-  const cameraText = formatCameraFraming(shotSpec);
+  const cameraText = formatCameraFraming(shotSpec, styleDNA);
   sections.push({
     id: 'camera',
     priority: 1,
@@ -200,7 +200,7 @@ export function serializeNanoBanana21(input: SerializerInput): SerializerResult 
   }
 
   // Preserve & Constraints
-  const safeArea = formatDialogueSafeArea(shotSpec);
+  const safeArea = formatDialogueSafeArea(shotSpec, brief.subjectMode);
   const refs = formatReferenceDirectives(referencePlan);
   const preserveLines = [
     safeArea ? safeArea : '',

@@ -11,9 +11,12 @@ export interface FitPromptResult {
 
 const PROTECTED_STYLE_IDS = new Set([
   'style',
+  'style-prefix',
+  'style-suffix',
   'style-tags',
   'visual-style',
   'visual-treatment',
+  'medium-style',
   'art-direction',
   'sec-visual-treatment'
 ]);

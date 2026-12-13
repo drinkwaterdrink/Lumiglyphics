@@ -111,7 +111,7 @@ export function serializeGenericProse(input: SerializerInput): SerializerResult 
   }
 
   // Dialogue safe area & references (P2)
-  const safeArea = formatDialogueSafeArea(shotSpec);
+  const safeArea = formatDialogueSafeArea(shotSpec, brief.subjectMode);
   const refs = formatReferenceDirectives(input.referencePlan);
   const constraints = [...(safeArea ? [safeArea] : []), ...refs];
   if (constraints.length > 0) {

@@ -58,7 +58,7 @@ export function serializeGptImage25(input: SerializerInput): SerializerResult {
       text: subjectProse
     });
 
-    const cameraText = formatCameraFraming(shotSpec);
+    const cameraText = formatCameraFraming(shotSpec, styleDNA);
     const envText = brief.scene ? `in ${brief.scene.trim()}` : '';
     const lightingText = brief.lighting ? `lit by ${brief.lighting.trim()}` : '';
 
@@ -89,7 +89,7 @@ export function serializeGptImage25(input: SerializerInput): SerializerResult {
       });
     }
 
-    const safeArea = formatDialogueSafeArea(shotSpec);
+    const safeArea = formatDialogueSafeArea(shotSpec, brief.subjectMode);
     const refs = formatReferenceDirectives(referencePlan);
     const constraints = [...(safeArea ? [safeArea] : []), ...refs];
     if (constraints.length > 0) {
@@ -148,7 +148,7 @@ export function serializeGptImage25(input: SerializerInput): SerializerResult {
   });
 
   // COMPOSITION
-  const cameraText = formatCameraFraming(shotSpec);
+  const cameraText = formatCameraFraming(shotSpec, styleDNA);
   const spatialText = formatSpatialPlacements(shotSpec);
   const compLines = [
     `Framing: ${cameraText}.`,
@@ -187,7 +187,7 @@ export function serializeGptImage25(input: SerializerInput): SerializerResult {
 
   // CONSTRAINTS
   const constraintsList: string[] = [];
-  const safeArea = formatDialogueSafeArea(shotSpec);
+  const safeArea = formatDialogueSafeArea(shotSpec, brief.subjectMode);
   if (safeArea) constraintsList.push(`• Dialogue overlay: ${safeArea}`);
   const refs = formatReferenceDirectives(referencePlan);
   refs.forEach(r => constraintsList.push(`• Reference: ${r}`));

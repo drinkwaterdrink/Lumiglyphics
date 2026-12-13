@@ -51,7 +51,7 @@ export function serializeQwenImage3(input: SerializerInput): SerializerResult {
       });
     }
 
-    const cameraText = formatCameraFraming(shotSpec);
+    const cameraText = formatCameraFraming(shotSpec, styleDNA);
     if (cameraText) {
       sections.push({
         id: 'camera',
@@ -99,7 +99,7 @@ export function serializeQwenImage3(input: SerializerInput): SerializerResult {
       });
     }
 
-    const safeArea = formatDialogueSafeArea(shotSpec);
+    const safeArea = formatDialogueSafeArea(shotSpec, brief.subjectMode);
     if (safeArea) {
       sections.push({
         id: 'safe-area',
@@ -153,7 +153,7 @@ export function serializeQwenImage3(input: SerializerInput): SerializerResult {
       });
     }
 
-    const cameraText = formatCameraFraming(shotSpec);
+    const cameraText = formatCameraFraming(shotSpec, styleDNA);
     if (cameraText) {
       sections.push({
         id: 'camera',
@@ -195,7 +195,7 @@ export function serializeQwenImage3(input: SerializerInput): SerializerResult {
       });
     }
 
-    const safeArea = formatDialogueSafeArea(shotSpec);
+    const safeArea = formatDialogueSafeArea(shotSpec, brief.subjectMode);
     const refs = formatReferenceDirectives(referencePlan);
     if (safeArea) {
       sections.push({

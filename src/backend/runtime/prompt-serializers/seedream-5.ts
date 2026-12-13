@@ -62,7 +62,7 @@ export function serializeSeedream5(input: SerializerInput): SerializerResult {
   }
 
   // 4. Camera (P1)
-  const cameraText = formatCameraFraming(shotSpec);
+  const cameraText = formatCameraFraming(shotSpec, styleDNA);
   if (cameraText) {
     sections.push({
       id: 'camera',
@@ -97,7 +97,7 @@ export function serializeSeedream5(input: SerializerInput): SerializerResult {
   }
 
   // Constraints & References (P2/P3)
-  const safeArea = formatDialogueSafeArea(shotSpec);
+  const safeArea = formatDialogueSafeArea(shotSpec, brief.subjectMode);
   const refs = formatReferenceDirectives(referencePlan);
   const extras = [...(safeArea ? [safeArea] : []), ...refs];
   if (extras.length > 0) {

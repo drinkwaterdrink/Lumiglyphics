@@ -70,7 +70,7 @@ export function serializeMuse(input: SerializerInput): SerializerResult {
     });
   }
 
-  const safeArea = formatDialogueSafeArea(shotSpec);
+  const safeArea = formatDialogueSafeArea(shotSpec, brief.subjectMode);
   const refs = formatReferenceDirectives(referencePlan);
   const extras = [...(safeArea ? [safeArea] : []), ...refs];
   if (extras.length > 0) {
