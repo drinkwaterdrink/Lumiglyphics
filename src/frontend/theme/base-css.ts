@@ -2420,6 +2420,59 @@ ${VN_TEXT_EFFECTS_CSS}
   color: var(--vn-shell-accent-contrast, #041624) !important;
   border-color: transparent !important;
 }
+.vn-commute-bar {
+  position: relative;
+  z-index: 25;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  margin: 0 auto 8px;
+  width: min(560px, calc(100% - 20px));
+  border-radius: 14px;
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.2));
+  background: var(--vn-shell-panel, rgba(12, 18, 26, 0.92));
+  color: var(--vn-shell-text, #f4f7ee);
+  box-shadow: var(--vn-shell-shadow, 0 8px 24px rgba(0, 0, 0, 0.35));
+}
+.vn-commute-bar[hidden] {
+  display: none;
+}
+.vn-commute-status {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--vn-shell-accent, #dcebad);
+}
+.vn-commute-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.vn-commute-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.18));
+  background: var(--vn-shell-button, rgba(255, 255, 255, 0.08));
+  color: var(--vn-shell-text, #f4f7ee);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.vn-commute-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.vn-commute-play[aria-pressed="true"] {
+  background: var(--vn-shell-accent, #86dbb2);
+  color: var(--vn-shell-accent-contrast, #041624);
+  border-color: transparent;
+}
 `;
 
 export const VN_BASE_CSS = LEGACY_BASE_CSS + READER_STAGE_CSS + APERTURE_STAGE_CSS;

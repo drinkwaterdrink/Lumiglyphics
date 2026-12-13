@@ -65,6 +65,7 @@ export type ReaderPreferences = {
   sentimentLighting?: boolean | undefined;
   livingAtmosphereEnabled?: boolean | undefined;
   dramaticIronyLensEnabled?: boolean | undefined;
+  commuteModeEnabled?: boolean | undefined;
   smartProseFilter?: boolean | undefined;
   smartDialogueExtraction?: boolean | undefined;
   smartBeatSegmentation?: boolean | undefined;
@@ -127,6 +128,7 @@ export function normalizeReaderPreferences(value: unknown): ReaderPreferences {
     ...(input.sentimentLighting !== undefined ? { sentimentLighting: input.sentimentLighting === true } : {}),
     ...(input.livingAtmosphereEnabled !== undefined ? { livingAtmosphereEnabled: input.livingAtmosphereEnabled === true } : {}),
     ...(input.dramaticIronyLensEnabled !== undefined ? { dramaticIronyLensEnabled: input.dramaticIronyLensEnabled === true } : {}),
+    ...(input.commuteModeEnabled !== undefined ? { commuteModeEnabled: input.commuteModeEnabled === true } : {}),
     smartProseFilter: input.smartProseFilter !== undefined ? input.smartProseFilter === true : (DEFAULT_READER_PREFERENCES.smartProseFilter ?? true),
     smartDialogueExtraction: input.smartDialogueExtraction !== undefined ? input.smartDialogueExtraction === true : (DEFAULT_READER_PREFERENCES.smartDialogueExtraction ?? true),
     smartBeatSegmentation: input.smartBeatSegmentation !== undefined ? input.smartBeatSegmentation === true : (DEFAULT_READER_PREFERENCES.smartBeatSegmentation ?? true),

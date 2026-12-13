@@ -122,11 +122,12 @@
   - **Context-aware dynamic steering chips** + **Illustrated "Previously On…"** + **Story objects pilot**.
 - **Acceptance Criteria:** Playwright + deterministic unit evals verify reuse accuracy, parallax `rAF` budget, and reduced-motion compliance.
 
-### Phase 7: Experimental Long-Term Innovations *(In Progress — Release 5A & 5B `v0.2.57-beta.191`)*
+### Phase 7: Experimental Long-Term Innovations *(COMPLETED Practical Scope — Releases 5A–5C `v0.2.58-beta.191`)*
 - **Completed (`2026-12-12`):**
   - **DONE (Unified Living Atmosphere Engine — Release 5A `v0.2.56-beta.191`, toggleable `livingAtmosphereEnabled`, default OFF):** Added `resolveLivingAtmosphere` (`src/shared/scene-atmosphere.ts`), wired Appearance toggle (`src/shared/reader-preferences.ts`, `src/frontend/settings/panel.ts`), connected stage lighting/overlay (`src/frontend/stage/vn-stage.ts`) and ambient audio (`src/frontend/host/controller.ts`) with indoor enclosure protection, and added `src/shared/release5a-living-atmosphere.test.ts` (**4/4 pass**).
   - **DONE (Epistemic Fog-of-War & Dramatic Irony Lens — Release 5B `v0.2.57-beta.191`, toggleable `dramaticIronyLensEnabled`, default OFF):** Added `buildDramaticIronyGroups` (`src/shared/dramatic-irony.ts`), wired Reading toggle (`src/shared/reader-preferences.ts`, `src/frontend/settings/panel.ts`), rendered topic-grouped knowledge-gap cards with 1-tap draft actions inside World Lens → Perspectives (`src/frontend/stage/dossier-card.ts`, `dossiers.ts`, `vn-stage.ts`), and added `src/shared/release5b-dramatic-irony.test.ts` (**3/3 pass**).
-- **Remaining Scope:** Hands-Free Audio Drama / Commute Mode, and deferred Micro-Motion Living CGs.
+  - **DONE (Hands-Free Audio Drama / Commute Mode — Release 5C `v0.2.58-beta.191`, toggleable `commuteModeEnabled`, default OFF):** Added `CommuteAudioBar` (`src/frontend/stage/commute-bar.ts`) with MediaSession bindings, wired Reading toggle (`src/shared/reader-preferences.ts`, `src/frontend/settings/panel.ts`) and stage controls (`src/frontend/stage/vn-stage.ts`, `src/frontend/theme/base-css.ts`), and added `src/frontend/stage/release5c-commute-mode.test.ts` (**2/2 pass**).
+- **Deferred (Research):** Micro-Motion Living CGs (WebGL/depth-map animation).
 
 ---
 

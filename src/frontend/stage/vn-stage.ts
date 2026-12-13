@@ -1,4 +1,5 @@
 import { renderStageBacklogContent } from "./stage-backlog.js";
+import { CommuteAudioBar } from "./commute-bar.js";
 import type { QuickDirectorOutfitOption } from "./quick-director.js";
 import {ParagraphReadAlong,type SpeechPlaybackProgress} from '../speech/read-along.js';
 import type {SpeechTagMarker} from '../speech/controller.js';
@@ -271,6 +272,7 @@ export class VnStage {
   private quickReplyInput: HTMLTextAreaElement | null = null;
   private dossiers!: StageDossiers;
   readonly workspace: ReaderWorkspace;
+  private readonly commuteBar: CommuteAudioBar;
   private readonly progress: HTMLElement;
   private readonly readingState: HTMLElement;
   private readonly sceneHud: HTMLElement | null;
@@ -453,6 +455,18 @@ export class VnStage {
     shell.addEventListener("lumiglyphics:bookmark-toggle", () => { this.toggleBookmark(); });
     shell.addEventListener("lumiglyphics:skip-toggle", () => { this.toggleSkip(); });
     this.preparationPreview=new PreparationPreview(this.root);
+    this.commuteBar = new CommuteAudioBar({
+      onPrevious: () => this.previous(),
+      onTogglePlay: () => this.toggleAutoPlay(),
+      onNext: () => this.advance(),
+      onExit: () => {
+        this.toggleAutoPlay(false);
+        this.callbacks.onReaderPreferencesChange?.(
+          normalizeReaderPreferences({ ...this.readerPreferences, commuteModeEnabled: false }),
+        );
+      },
+    });
+    this.root.append(this.commuteBar.element);
     this.applyThemePreset(options.themePreset ?? "lumiverse");
     this.scene = queryRequired(this.themeRoot, "[data-vn-scene]");
     this.castStage = new CastStage(this.root,this.createImage);
@@ -1152,6 +1166,10 @@ export class VnStage {
 
   setReaderPreferences(rawPreferences: Partial<ReaderPreferences>): void { const preferences = normalizeReaderPreferences({ ...this.readerPreferences, ...rawPreferences });
     this.dossiers.setDramaticIronyLens(preferences.dramaticIronyLensEnabled === true);
+    const commuteOn = preferences.commuteModeEnabled === true;
+    if (commuteOn) this.root.dataset.vnCommuteMode = "true";
+    else delete this.root.dataset.vnCommuteMode;
+    this.commuteBar.setEnabled(commuteOn);
     if (preferences.readabilityScrim === false) {
       this.root.dataset.vnScrimEnabled = "false";
     } else {
@@ -1474,6 +1492,14 @@ export class VnStage {
       this.resetAutoRing();
     }
     this.renderReadingState();
+    const view = selectVnStageView(this.state);
+    this.commuteBar.update({
+      playing: this.isAutoPlay,
+      current: this.state.currentParagraphIndex + 1,
+      total: Math.max(1, this.state.paragraphs.length),
+      canPrevious: this.state.currentParagraphIndex > 0,
+      canNext: view.canAdvance,
+    });
   }
 
   /** Footer line that names the current playback mode in plain words. */
@@ -1966,6 +1992,7 @@ export class VnStage {
     this.resetDisplayEvaluation();this.displayExecutor.dispose();
     this.sceneLoad?.abort();this.sceneLoad=null;
     this.workspace.destroy();
+    this.commuteBar.destroy();
     this.castStage.destroy();
     this.rpgHud.destroy();
     this.dossiers.destroy();
