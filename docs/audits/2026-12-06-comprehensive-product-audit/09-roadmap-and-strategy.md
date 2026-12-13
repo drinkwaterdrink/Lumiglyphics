@@ -122,8 +122,10 @@
   - **Context-aware dynamic steering chips** + **Illustrated "Previously On…"** + **Story objects pilot**.
 - **Acceptance Criteria:** Playwright + deterministic unit evals verify reuse accuracy, parallax `rAF` budget, and reduced-motion compliance.
 
-### Phase 7: Experimental Long-Term Innovations *(Research)*
-- **Scope:** Epistemic Fog-of-War & Dramatic Irony Lens, Hands-Free Audio Drama / Commute Mode, Illustrated "Previously On..." Chapter Recaps, Unified Living Atmosphere Engine, and Micro-Motion Living CGs.
+### Phase 7: Experimental Long-Term Innovations *(In Progress — Release 5A `v0.2.56-beta.191`)*
+- **Completed (`2026-12-12`):**
+  - **DONE (Unified Living Atmosphere Engine — Release 5A `v0.2.56-beta.191`, toggleable `livingAtmosphereEnabled`, default OFF):** Added `resolveLivingAtmosphere` (`src/shared/scene-atmosphere.ts`), wired Appearance toggle (`src/shared/reader-preferences.ts`, `src/frontend/settings/panel.ts`), connected stage lighting/overlay (`src/frontend/stage/vn-stage.ts`) and ambient audio (`src/frontend/host/controller.ts`) with indoor enclosure protection, and added `src/shared/release5a-living-atmosphere.test.ts` (**4/4 pass**).
+- **Remaining Scope:** Epistemic Fog-of-War & Dramatic Irony Lens, Hands-Free Audio Drama / Commute Mode, and deferred Micro-Motion Living CGs.
 
 ---
 

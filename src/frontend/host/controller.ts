@@ -2,7 +2,7 @@
 import {buildChapterRecap} from '../../shared/chapter-recap.js';
 import {sceneHistoryFor,turnHistoryKey} from '../../shared/scene-history.js';
 import {progressForCursor} from '../speech/read-along.js';
-import {musicTrackForPosition,locationForPosition,atmosphereForPosition} from '../../shared/scene-atmosphere.js';
+import {musicTrackForPosition,locationForPosition,atmosphereForPosition,resolveLivingAtmosphere} from '../../shared/scene-atmosphere.js';
 import {resumeCardModel} from '../stage/resume-card.js';
 import {DnaRequestSchema,DNA_FIELD_LABELS,type DnaRequest,type DnaField} from '../../shared/character-dna-workflow.js';
 import { StoryDnaRequestSchema, type StoryDnaRequester, type StoryAutofillResult } from '../../shared/story-dna.js';
@@ -672,7 +672,16 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       : null;
     const ambientCue = activeTurn.ambients?.[paragraphIndex] ?? activeTurn.ambients?.[0] ?? null;
     const sceneLocation = locationForPosition(activeTurn, paragraphIndex);
-    audioEngine.setAtmosphere(ambientCue ?? atmo?.weather ?? sceneLocation ?? (atmo?.indoor ? "room_tone" : null), { indoor: Boolean(atmo?.indoor) });
+    if (configRef.current?.readerPreferences?.livingAtmosphereEnabled === true) {
+      const living = resolveLivingAtmosphere({
+        snapshot: atmo,
+        explicitAmbient: isAmbientEffect(ambientCue) ? ambientCue : null,
+        location: sceneLocation,
+      });
+      audioEngine.setAtmosphere(living.audioCue, { indoor: living.indoor });
+    } else {
+      audioEngine.setAtmosphere(ambientCue ?? atmo?.weather ?? sceneLocation ?? (atmo?.indoor ? "room_tone" : null), { indoor: Boolean(atmo?.indoor) });
+    }
     stage.setSharedAudioContext(audioEngine.getSharedAudioContext());
     const bgmSrc=musicTrackForPosition({turn:activeTurn,index:paragraphIndex,policy:configRef.current?.musicTransitionPolicy??'cue',openingTrack:turnOpeningBgm,openingLocation:turnOpeningLocation,manualTrack:manualMusicTrack});
     if(bgmSrc!==currentBgm){currentBgm=bgmSrc;if(bgmSrc)audioEngine.playBgm(bgmSrc);else audioEngine.stopBgm();}

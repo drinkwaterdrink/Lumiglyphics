@@ -19,7 +19,7 @@ import { StageDossiers } from "./dossiers.js";
 import { extractSceneRimTint } from "./chromatic-rim.js";
 import { FullscreenLightbox } from "./fullscreen-lightbox.js";
 import { createScenePostcardPopover, renderWorldAtmosphereStrip } from "./world-strip.js";
-import { atmosphereForPosition } from "../../shared/scene-atmosphere.js";
+import { atmosphereForPosition, resolveLivingAtmosphere } from "../../shared/scene-atmosphere.js";
 import type { TooltipPreferences } from "../../shared/dossiers.js";
 import { inferredSceneOutfits, type StoryDnaRequester, type StoryDNASet } from "../../shared/story-dna.js";
 import type { LocationArtAction, LocationArtLibrary } from "../../shared/stage-assets.js";
@@ -3179,6 +3179,20 @@ export class VnStage {
       ? null
       : atmosphereForPosition({ worldAtmosphere: [...this.state.worldAtmosphere] }, this.state.currentParagraphIndex);
     this.ambientOverlay.dataset.vnIndoor = atmo?.indoor ? "true" : "false";
+    if (
+      this.readerPreferences?.livingAtmosphereEnabled === true &&
+      this.effectIntensity !== "off" &&
+      this.ambientOverride === undefined &&
+      !this.currentAmbient &&
+      atmo
+    ) {
+      const living = resolveLivingAtmosphere({
+        snapshot: atmo,
+        explicitAmbient: null,
+        location: this.dossiers.scenePostcardSummary().locationName,
+      });
+      if (living.ambientEffect) this.applyAmbient(living.ambientEffect);
+    }
     renderWorldAtmosphereStrip(this.workspace.worldStrip, atmo, {
       documentCount: this.dossiers.scenePostcardSummary().documents.length,
       expanded: Boolean(this.scenePostcardEl),
@@ -3987,6 +4001,17 @@ export class VnStage {
       } else if (/\b(kiss|heart|love|blush|embrace|caress|whisper|tender|intimate|warmth|passion|breath against)\b/.test(unquotedLower)) {
         atmosphere = "romance_rose";
       }
+    }
+    if (!atmosphere && this.readerPreferences?.livingAtmosphereEnabled === true) {
+      const atmo = this.state.worldAtmosphere?.length
+        ? atmosphereForPosition({ worldAtmosphere: [...this.state.worldAtmosphere] }, this.state.currentParagraphIndex)
+        : null;
+      const living = resolveLivingAtmosphere({
+        snapshot: atmo,
+        explicitAmbient: ambient ?? null,
+        location: this.dossiers.scenePostcardSummary().locationName,
+      });
+      if (living.lightingMood) atmosphere = living.lightingMood;
     }
     if (!atmosphere) {
       if (ambient === "rain" || ambient === "heavy_rain" || ambient === "snow" || ambient === "fog" || /\b(rain|storm|fog|mist|snow|blizzard|downpour)\b/.test(lower)) {
