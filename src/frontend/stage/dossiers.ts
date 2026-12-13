@@ -38,6 +38,7 @@ export class StageDossiers {
  private characterDnaLibrary:Record<string,CharacterDNA>={};
  private characterDnaSaver?:(dna:CharacterDNA)=>void;
  private tooltipPopover:HTMLElement|null=null;
+ private tooltipTrigger:HTMLElement|null=null;
  private tooltipDismissCleanup:(()=>void)|null=null;
  private tooltipHolding=false;
  private readonly occurrenceCorrections=new Map<string,ReferenceOccurrenceCorrection>();
@@ -562,12 +563,17 @@ export class StageDossiers {
  setPreferences(value:TooltipPreferences):void{const next=normalizeTooltipPreferences(value);if(JSON.stringify(next)===JSON.stringify(this.prefs))return;this.prefs=next;this.resetLinkBudget();this.dismissTooltipPopover();this.dismissTrackPill();this.card.close();this.dossierOpen?.(false);if(this.ready)this.refresh(this.index);else{clearEntityAnchors(this.text);this.tray.hidden=true;}}
  cursor(index:number):void{if(index!==this.index){this.dismissTooltipPopover();this.dismissTrackPill();this.card.close();this.dossierOpen?.(false);this.npcActionToolsHandler?.(null);this.index=index;this.ready=false;this.tray.hidden=true;}}
  private snapshot(){return this.snapshotAt(this.index);}
- private dismissTooltipPopover():void {
+ private dismissTooltipPopover(restoreFocus=false):void {
+  const trigger=this.tooltipTrigger;
+  this.tooltipTrigger=null;
   if(this.tooltipDismissCleanup){this.tooltipDismissCleanup();this.tooltipDismissCleanup=null;}
   if(this.tooltipPopover){this.tooltipPopover.remove();this.tooltipPopover=null;}
   if(this.tooltipHolding){
    this.tooltipHolding=false;
    if(!this.card.isOpen())this.release();
+  }
+  if(restoreFocus&&trigger?.isConnected&&typeof trigger.focus==='function'){
+   trigger.focus({preventScroll:true});
   }
  }
  private dismissTrackPill():void {
@@ -687,6 +693,7 @@ export class StageDossiers {
   const snapshot=this.snapshot();if(!snapshot){this.open(id,trigger);return;}
   if(this.tooltipPopover?.dataset.entityId===id){this.dismissTooltipPopover();return;}
   this.dismissTooltipPopover();
+  this.tooltipTrigger=trigger;
   this.tooltipHolding=true;
   this.hold();
   const current=eligibleEntities(snapshot.entities,this.prefs,snapshot.at.key.chatId).some(e=>e.id===id);
@@ -702,6 +709,7 @@ export class StageDossiers {
 
   const pop=document.createElement('div');
   pop.className='vn-inline-tooltip-popover';
+  pop.style.maxWidth='calc(100vw - 20px)';
   pop.dataset.entityId=id;
   if(matchedDoc)pop.dataset.docId=matchedDoc.id;
   pop.setAttribute('role','dialog');
@@ -716,7 +724,7 @@ export class StageDossiers {
   const strong=document.createElement('strong');strong.textContent=entity.name;
   const small=document.createElement('small');small.textContent=matchedDoc?`${matchedDoc.kind.charAt(0).toUpperCase()+matchedDoc.kind.slice(1)} · Document`:entity.kind==='npc'?'Character':entity.kind==='place'?'Location DNA':'Item / Artifact';
   title.append(strong,small);
-  const closeBtn=document.createElement('button');closeBtn.type='button';closeBtn.className='vn-inline-tooltip-close';closeBtn.textContent='×';closeBtn.setAttribute('aria-label','Close summary');closeBtn.onclick=()=>this.dismissTooltipPopover();
+  const closeBtn=document.createElement('button');closeBtn.type='button';closeBtn.className='vn-inline-tooltip-close';closeBtn.textContent='×';closeBtn.setAttribute('aria-label','Close summary');closeBtn.onclick=()=>this.dismissTooltipPopover(true);
   head.append(thumb,title,closeBtn);
   const body=document.createElement('p');body.className='vn-inline-tooltip-body';
   const matchedLoc=entity.kind==='place'?findMatchingLocation(this.storyDna.locations,entity.name):undefined;
@@ -815,7 +823,7 @@ export class StageDossiers {
     folio.type='button';
     folio.className='vn-inline-tooltip-cta';
     folio.textContent='Open in Character Folio →';
-    folio.onclick=()=>this.open(id,trigger);
+    folio.onclick=()=>{this.dismissTooltipPopover();this.open(id,trigger);};
     pop.append(folio);
    }
   this.root.append(pop);
@@ -840,7 +848,7 @@ export class StageDossiers {
   this.tooltipPopover=pop;
   const doc=this.root.ownerDocument;
   const onDocClick=()=>{this.dismissTooltipPopover();};
-  const onKeyDown=(e:KeyboardEvent)=>{if(e.key==='Escape')this.dismissTooltipPopover();};
+  const onKeyDown=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();this.dismissTooltipPopover(true);}};
   doc?.addEventListener?.('click',onDocClick);
   doc?.addEventListener?.('keydown',onKeyDown);
   this.tooltipDismissCleanup=()=>{doc?.removeEventListener?.('click',onDocClick);doc?.removeEventListener?.('keydown',onKeyDown);};

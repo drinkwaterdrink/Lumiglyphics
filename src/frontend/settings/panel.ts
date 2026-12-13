@@ -239,6 +239,7 @@ code { font-family: var(--lumiverse-font-mono, ui-monospace, "Cascadia Mono", Co
 [data-group-head] h3 { flex: 1 1 auto; }
 [data-group-head] > small { flex-basis: 100%; }
 [data-apply-chip] { display: inline-flex; align-items: center; gap: .3rem; padding: .05rem .55rem; border: 1px solid color-mix(in srgb, var(--set-warning) 55%, transparent); border-radius: 999px; color: var(--set-warning-ink); font-size: .72rem; font-weight: 650; letter-spacing: .02em; white-space: nowrap; }
+[data-autosave-chip] { display: inline-flex; align-items: center; gap: .25rem; padding: .05rem .5rem; border: 1px solid color-mix(in srgb, var(--set-border) 80%, transparent); border-radius: 999px; color: var(--set-muted); font-size: .72rem; font-weight: 550; letter-spacing: .02em; white-space: nowrap; }
 [data-field] { display: grid; gap: .35rem; min-width: 0; }
 [data-template-fields] { display: grid; gap: .9rem; padding: .75rem 0; }
 [data-template-choices] { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .2rem .75rem; }
@@ -459,7 +460,11 @@ function more(html: string): string {
 }
 
 function group(title: string, body: string, options: { id?: string; apply?: boolean; help?: string; find?: string } = {}): string {
-  const chip = options.apply ? `<span data-apply-chip>Save changes</span>` : "";
+  const chip = options.apply
+    ? `<span data-apply-chip>Save changes</span>`
+    : options.find !== ""
+      ? `<span data-autosave-chip>Auto-saves</span>`
+      : "";
   const help = options.help ? `<small>${options.help}</small>` : "";
   return `<section data-group${options.id ? ` data-group-id="${options.id}"` : ""}${options.apply ? " data-apply-group" : ""} ${options.find ?? find(title)}><header data-group-head><h3>${esc(title)}</h3>${chip}${help}</header>${body}</section>`;
 }
