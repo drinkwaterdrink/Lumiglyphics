@@ -96,17 +96,20 @@
   - **DONE (`CastStage` Tap-to-Open Folio & Reduced-Motion-Safe `rAF` Parallax):** Updated `src/frontend/stage/cast-stage.ts` & `src/frontend/stage/vn-stage.ts` (`folioOpenCallback`) so portrait nameplates (`figcaption[data-vn-cast-inspect="true"]`, `role="button"`, `tabIndex=0`) open Character Folio via tap/click or `Enter`/`Space` without advancing reading, added `rAF`-throttled mouse-only parallax (`--vn-cast-px`/`--vn-cast-py`, `±6px` X / `±3px` Y, auto-disabled on `prefers-reduced-motion: reduce`, `[data-vn-effect-intensity="off"]`, and coarse pointers), and collapsed `CastStage` in cramped phone landscape (`height <= 460 && width > height`) to keep dialogue clear.
   - **DONE (Configurable Delta Reuse in `SceneImageCache` & `invalidateScope` In-Flight Cleanup):** Added `imageReusePolicy` (`"exact" | "smart-delta" | "scene-only"`, default `"exact"`) in `src/config.ts`, implemented `projectSceneImageIdentity` & policy-aware `sceneIdentityDigest`/`sceneImageCacheKey` + `invalidateScope` in-flight waiter release (`{ kind: "released" }`) in `src/backend/core/scene-image-cache.ts`, wired `config.imageReusePolicy` into `src/backend/runtime/images.ts` (`resolveCacheCues`, `prepareAssetJobs`, `generateAssets`), and exposed the `Scene image reuse` control in `src/frontend/settings/panel.ts` & `src/frontend/settings/routes.ts`.
   - **DONE (Character-Safe Reuse & Source Clarity — Release 1A `2026-12-12`):** Restricted `"scene-only"` backdrop matching to empty backgrounds (`subjectMode: "none"` / `characterId: "none"`), kept ensembles on `"exact"`, promoted character scenes to character-safe `"smart-delta"` in `src/backend/core/scene-image-cache.ts`, clarified `"Off — skip scene cache"` + saved-art notes in `src/frontend/settings/panel.ts`, added `"Saved background"` / `"Reused portrait"` / `"Scene cache"` / `"New request"` source badges in `src/frontend/image-review/studio.ts`, and added `bun run test:validation-sandbox` to `.github/workflows/ci.yml`.
+  - **DONE (Transparency, One-Picture "Generate Fresh", Fallback Explanation & Empty-Ensemble Recovery — Release 1B `2026-12-12`):** Surfaced `plannerMode` on `TurnView` (`src/protocol.ts`, `src/backend/runtime/controller.ts`) with a non-blocking fallback warning (`src/frontend/host/controller.ts`), added `"Native character card"` / `"Awaiting approval"` badges + reused/approval breakdown + `"Generate fresh"` button for cached pictures (`src/frontend/image-review/studio.ts`), and added `"Choose visible cast"` + `"Retry planning"` recovery buttons for empty-ensemble errors (`src/frontend/image-review/reader-picture-review.ts` & `studio.ts`).
 - **Verification Evidence (`2026-12-07` / `2026-12-12`):**
   - `src/frontend/stage/phase6a-cast-stage.test.ts`: **2/2 pass**
   - `src/backend/core/phase6b-delta-reuse.test.ts`: **5/5 pass**
-  - `bun run verify` (`status:check` + `bun run test` [**2,524/2,524 pass**, 254 files, 14,690 assertions] + `typecheck` + `build` + `verify:bundle`): **PASS** (exit `0`)
+  - `src/frontend/image-review/release1b-transparency-recovery.test.ts`: **3/3 pass**
+  - `bun run verify` (`status:check` + `bun run test` [**2,534/2,534 pass**, 257 files, 393,004 assertions] + `typecheck` + `build` + `verify:bundle`): **PASS** (exit `0`)
   - `bun run test:validation-sandbox`: **126/126 pass** (3 files, 459 assertions)
   - `bun run test:cast`: **PASS** (`cast browser checks passed`, including `844×390` cramped landscape)
   - `bun run test:cast-transitions`: **PASS** (`390/1200`)
   - `bun run test:settings`: **PASS** (`settings browser checks passed`)
-- **Remaining Scope:** Deliver high-impact storytelling differentiators:
+  - `bun run test:image-review`: **PASS** (`image review browser checks passed`)
+- **Remaining Scope:** Deliver high-impact storytelling differentiators (Note: **Instant reading mode** excluded per user request):
   - **Relaxed partial-match cast rendering** (`cast-allocation.ts`).
-  - **Diegetic Story Artifacts & Context-Grounded World Interactions** + **Zero-Cost Deterministic Fast Mode** + **Context-Aware Dynamic Steering Chips**.
+  - **Context-aware dynamic steering chips** + **Illustrated "Previously On…"** + **Story objects pilot**.
 - **Acceptance Criteria:** Playwright + deterministic unit evals verify reuse accuracy, parallax `rAF` budget, and reduced-motion compliance.
 
 ### Phase 7: Experimental Long-Term Innovations *(Research)*

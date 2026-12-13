@@ -1039,6 +1039,7 @@ export function turnView(record: StoredTurnRecord, companionProposals?: readonly
     ...(record.plan.scenes[0]?.environment?.location ? { location: record.plan.scenes[0].environment.location } : {}),
     cardRole:record.cardRole??'auto',
     cardRoleAvailable:Boolean(record.cardId),
+    ...(record.plannerMode ? { plannerMode: record.plannerMode } : {}),
     subjectCandidates: (() => {
       const candMap = new Map<string, { name: string; appearance: string }>();
       for (const c of record.plan.visualCues) {

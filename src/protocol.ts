@@ -258,6 +258,7 @@ export type TurnView = {
   presentation?: ReaderPresentation;
   cardRole?: CardRole;
   cardRoleAvailable?: boolean;
+  plannerMode?: "model" | "fallback";
   subjectCandidates?: Array<{name:string;appearance:string;rosterId?:string;aliases?:string[];attire?:string;source?:string}>;
   chatId: string;
   messageId: string;

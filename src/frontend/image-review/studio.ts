@@ -215,6 +215,17 @@ export class ImageStudio {
       approveNext: () => this.submitQuickReviewNext(),
       skip: () => this.submitQuickReview('skip'),
       switchSubjectMode: () => this.switchQuickSubjectMode(),
+      chooseCast: () => {
+        const record = this.quickRecord();
+        if (!record) return;
+        this.quickReview.close();
+        this.openPicture(record.jobId);
+        this.el<HTMLDetailsElement>('[data-recovery]').open = true;
+      },
+      retryPlan: () => {
+        this.quickReview.close();
+        this.el<HTMLButtonElement>('[data-replan]').click();
+      },
       visibility: open => onQuickReviewVisibility?.(open),
       studio: () => {
         const record = this.quickRecord();
@@ -1967,7 +1978,8 @@ export class ImageStudio {
     prepare.hidden=editPrimary?repairPrimary:state.action!=='prepare';
     this.el('[data-retry-image]').hidden=repairPrimary||editPrimary||state.action!=='retry';
     this.el('[data-generate]').hidden=repairPrimary||state.action!=='generate';
-    prepare.textContent=editPrimary?'Prepare edited preview':state.kind==='historical'?'Prepare new preview':'Prepare replacement';
+    const selectedAsset = this.turn?.assets.find(entry => entry.jobId === this.selectedJob);
+    prepare.textContent=selectedAsset?.source==='cache'?'Generate fresh':editPrimary?'Prepare edited preview':state.kind==='historical'?'Prepare new preview':'Prepare replacement';
     if(repairPrimary){
       this.el('[data-studio-footer]').hidden=false;
       this.el('[data-queue-retry]').hidden=true;
@@ -2644,9 +2656,13 @@ export class ImageStudio {
           : asset.stageAsset?.role === "portrait"
             ? "Reused portrait"
             : "Scene cache"
-        : record
-          ? "New request"
-          : "";
+        : record?.provider === "native_card"
+          ? "Native character card"
+          : record?.state === "review"
+            ? "Awaiting approval"
+            : record
+              ? "New request"
+              : "";
     this.el<HTMLElement>("[data-meta]").textContent = [
       record ? `${record.provider} · ${record.model}` : "",
       sourceBadge,
@@ -2743,18 +2759,18 @@ export class ImageStudio {
     if (breakdownEl) {
       const assets = this.turn?.assets ?? [];
       if (assets.length > 0) {
-        let cached = 0, held = 0, generated = 0, skipped = 0;
+        let reused = 0, held = 0, generated = 0, skipped = 0;
         const latestReq = new Map(this.turn?.imageRequests?.map(r => [r.jobId, r]));
         for (const a of assets) {
           const r = latestReq.get(a.jobId);
-          if (a.source === 'cache') cached += 1;
+          if (a.source === 'cache') reused += 1;
           else if (a.status === 'generated' || a.status === 'browser_ready') generated += 1;
           else if (r?.state === 'review') held += 1;
           else if (r?.state === 'skipped') skipped += 1;
         }
         const parts = [(this.maxImagesPerTurn ?? 0) > 0 ? `Budget ${this.maxImagesPerTurn}` : 'Budget: Unlimited'];
-        if (cached) parts.push(`${cached} cached`);
-        if (held) parts.push(`${held} waiting review`);
+        if (reused) parts.push(`${reused} reused`);
+        if (held) parts.push(`${held} waiting approval`);
         if (generated) parts.push(`${generated} generated`);
         if (skipped) parts.push(`${skipped} skipped`);
         if (this.config?.dataSaverMode) parts.push('Data Saver active');
@@ -2917,10 +2933,18 @@ export class ImageStudio {
         this.el<HTMLSelectElement>(sel).disabled = true;
       }
     }
-    this.el<HTMLButtonElement>('[data-prepare]').textContent = record ? 'Prepare edited preview' : 'Prepare editable preview';
+    this.el<HTMLButtonElement>('[data-prepare]').textContent = asset?.source === 'cache'
+      ? 'Generate fresh'
+      : record
+        ? 'Prepare edited preview'
+        : 'Prepare editable preview';
     this.el<HTMLButtonElement>("[data-prepare]").hidden = record?.state === "review";
     this.el<HTMLButtonElement>("[data-prepare]").disabled = !asset || Boolean(busy) || this.replanning || !!this.recovering || this.preparing.has(this.selectedJob) || !this.templates.some(t => t.id === templateSelect.value);
-    this.el<HTMLButtonElement>('[data-prepare]').title=busy ? 'Finish or skip the other waiting pictures before preparing a replacement.' : 'Prepare one edited preview; generation still needs approval.';
+    this.el<HTMLButtonElement>('[data-prepare]').title=busy
+      ? 'Finish or skip the other waiting pictures before preparing a replacement.'
+      : asset?.source === 'cache'
+        ? 'Bypass automatic reuse and prepare one fresh preview; references stay attached and generation still needs approval.'
+        : 'Prepare one edited preview; generation still needs approval.';
     this.el<HTMLButtonElement>('[data-replan]').disabled = !this.turn || Boolean(busy) || this.replanning || !!this.recovering || this.preparing.size > 0;
     this.el<HTMLButtonElement>('[data-replan]').textContent = this.replanning ? 'Replanning…' : 'Replan this reply';
     this.el<HTMLElement>('[data-diagnostic]').textContent = this.diagnosticText();
@@ -3140,7 +3164,7 @@ export class ImageStudio {
     this.el('[data-paragraph]').textContent=asset&&!planning?`Picture ${(this.turn?.assets.indexOf(asset)??0)+1} of ${this.turn?.assets.length} · ${asset.stageAsset?.role==='background'?'Background':asset.stageAsset?.role==='portrait'?'Portrait':'Scene'} · Paragraph ${asset.paragraphIndex+1}`:'';
     this.el('[data-picture-navigation]').hidden=!asset||planning||(this.turn?.assets.length??0)<2;
     this.el('[data-scene]').hidden=planning;
-    this.el('[data-meta]').hidden=(!record&&!(asset?.source==='cache'))||planning;
+    this.el('[data-meta]').hidden=(!record&&asset?.source!=='cache')||planning;
     this.el('[data-prompt-editor]').hidden=(!record && !asset)||planning;
     this.el('[data-picture-tools]').hidden=!asset||planning;
     const thumbnail = this.el<HTMLButtonElement>('[data-thumbnail]');
@@ -3234,7 +3258,8 @@ export class ImageStudio {
       const button=this.el<HTMLButtonElement>(selector);button.hidden=state.action!==action;
       button.dataset.available=String(!button.disabled);
     }
-    this.el('[data-generate]').textContent='Generate picture';this.el('[data-retry-image]').textContent='Edit before retry';this.el('[data-prepare]').textContent=state.kind==='historical'?'Prepare new preview':'Prepare replacement';
+    const currentAsset = this.turn?.assets.find(entry => entry.jobId === this.selectedJob);
+    this.el('[data-generate]').textContent='Generate picture';this.el('[data-retry-image]').textContent='Edit before retry';this.el('[data-prepare]').textContent=currentAsset?.source==='cache'?'Generate fresh':state.kind==='historical'?'Prepare new preview':'Prepare replacement';
     const nextHeld = record && state.action === 'generate' && !this.quickEdited(record)
       ? this.quickRecords().find(r => r.jobId !== record.jobId)
       : undefined;

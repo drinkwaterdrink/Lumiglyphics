@@ -1979,6 +1979,9 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
         pendingNextTurn = next;
       } else {
         applyTurn(next, turn);
+        if (next.plannerMode === "fallback") {
+          stage.setActivity?.("Scene planner fell back to basic mode — open Art Studio or Replan to retry cast & location detection.", "warning");
+        }
       }
       return;
     }
