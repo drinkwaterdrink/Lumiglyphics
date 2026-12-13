@@ -608,8 +608,9 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
 
   let speech: SpeechController;
   let speechDock: SpeechDock;
-  let quickTuner: QuickTunerDrawer;
-  let quickDirector: QuickDirectorPopover;
+  let quickTuner: QuickTunerDrawer | null = null;
+  let quickDirector: QuickDirectorPopover | null = null;
+  const uiAbort = new AbortController();
 
   const isSpeechHoldingAuto = (): boolean => {
     if (!speech) return false;
@@ -721,7 +722,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     onPrevious: (paragraphIndex) => {
       saveCursor(paragraphIndex);
       imageStudio.setCursor(paragraphIndex);
-      imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(), (idx) => seekLoadedHistory(idx));
+      if (imageLibrary.isOpen()) imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(), (idx) => seekLoadedHistory(idx));
       imageLibrary.setContext(turn,stage.getState().currentParagraphIndex);
       panels.setCursor(paragraphIndex);
       syncSpeechCursor(turn, paragraphIndex);
@@ -732,7 +733,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     onAdvance: (paragraphIndex) => {
       stage.workspace.setResume(null);
       imageStudio.setCursor(paragraphIndex);
-      imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(), (idx) => seekLoadedHistory(idx));
+      if (imageLibrary.isOpen()) imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(), (idx) => seekLoadedHistory(idx));
       imageLibrary.setContext(turn,stage.getState().currentParagraphIndex);
       panels.setCursor(paragraphIndex);
       if (pendingNextTurn) {
@@ -801,30 +802,34 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   let panelCapture: { chatId: string; messageId: string; fingerprint: string | null; cards: Array<{ title: string; html: string }> } | null = null;
   // Speech (default-off TTS). Own player and lifecycle; never the SFX channel.
   // Mounted into stage.panelMount so it renders in front of the stage scene and background.
-  quickTuner = new QuickTunerDrawer({
-    mount: stage.panelMount,
-    onPatch: (patch) => {
-      const current = configRef.current;
-      if (current) {
-        const next = { ...current, ...patch };
-        configRef.current = next;
-        applyVisualConfigToStage(stage, next);
-        audioEngine.setBgmVolume(next.bgmVolume);
-        audioEngine.setAmbientVolume(next.ambientVolume);
-        audioEngine.setBuiltInAudioEnabled(next.builtInAudioEnabled);
-        if (patch.themePreset) {
-          const cid = chatId();
-          if (cid) {
-            try { globalThis.localStorage?.setItem(`lumiglyphics.storyTheme.${cid}`, patch.themePreset); } catch {}
+  function ensureQuickTuner(): QuickTunerDrawer {
+    if (quickTuner) return quickTuner;
+    quickTuner = new QuickTunerDrawer({
+      mount: stage.panelMount,
+      onPatch: (patch) => {
+        const current = configRef.current;
+        if (current) {
+          const next = { ...current, ...patch };
+          configRef.current = next;
+          applyVisualConfigToStage(stage, next);
+          audioEngine.setBgmVolume(next.bgmVolume);
+          audioEngine.setAmbientVolume(next.ambientVolume);
+          audioEngine.setBuiltInAudioEnabled(next.builtInAudioEnabled);
+          if (patch.themePreset) {
+            const cid = chatId();
+            if (cid) {
+              try { globalThis.localStorage?.setItem(`lumiglyphics.storyTheme.${cid}`, patch.themePreset); } catch {}
+            }
           }
+          if (patch.speech) speech?.setSettings(next.speech);
         }
-        if (patch.speech) speech?.setSettings(next.speech);
-      }
-      ctx.sendToBackend({ type: "vn_set_config", patch, chatId: chatId() });
-    },
-    onSwitchToDirector: () => onQuickDirectorEvent(new CustomEvent("lumiglyphics:quick-director")),
-    onCinemaLetterbox: (enabled) => stage.setCinemaLetterbox(enabled),
-  });
+        ctx.sendToBackend({ type: "vn_set_config", patch, chatId: chatId() });
+      },
+      onSwitchToDirector: () => onQuickDirectorEvent(new CustomEvent("lumiglyphics:quick-director")),
+      onCinemaLetterbox: (enabled) => stage.setCinemaLetterbox(enabled),
+    });
+    return quickTuner;
+  }
   try {
     if (globalThis.localStorage?.getItem("lumiglyphics.cinemaLetterbox") === "true") {
       stage.setCinemaLetterbox(true);
@@ -832,10 +837,11 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   } catch {}
   const onQuickTunerEvent = (event: Event) => {
     const opener = (event as CustomEvent<{ opener?: HTMLElement }>).detail?.opener ?? null;
-    quickTuner.setConfig(configRef.current);
-    quickTuner.open(opener);
+    const tuner = ensureQuickTuner();
+    tuner.setConfig(configRef.current);
+    tuner.open(opener);
   };
-  stage.panelMount.closest("[data-vn-shell]")?.addEventListener("lumiglyphics:quick-tuner", onQuickTunerEvent);
+  stage.panelMount.closest("[data-vn-shell]")?.addEventListener("lumiglyphics:quick-tuner", onQuickTunerEvent, { signal: uiAbort.signal });
 
   let directorDnaChat: string | null = null;
   let directorScope: { token: string; paragraphIndex: number; jobId: string; imageId: string } | null = null;
@@ -850,80 +856,85 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   };
   const directorOutfits = (source: TurnView, jobId: string) => directorDnaChat === source.chatId
     ? stage.getDirectorOutfits(directorSubject(source, jobId)) : [];
-  quickDirector = new QuickDirectorPopover({
-    onSwitchToTuner: () => onQuickTunerEvent(new CustomEvent("lumiglyphics:quick-tuner")),
-    onRescanLore: () => {
-      const owner = chatId();
-      if (!owner) return;
-      ctx.sendToBackend({ type: "vn_cleanup_chat_lore", chatId: owner, requestId: createUiId() });
-      stage.setActivity?.("Rescanning story lore…", "loading");
-    },
-    onReplanTurn: () => {
-      if (!turn) return;
-      ctx.sendToBackend({
-        type: "vn_replan_turn",
-        version: 1,
-        requestId: createUiId(),
-        chatId: turn.chatId,
-        messageId: turn.messageId,
-        sourceFingerprint: turn.sourceFingerprint,
-        swipeId: turn.swipeId ?? 0,
-      });
-      stage.setActivity?.("Replanning reply…", "loading");
-    },
-    mount: stage.panelMount,
-    onOpenArtwork: () => {
-      const candidates = turn ? directorAssets(turn, stage.getState().currentParagraphIndex) : [];
-      if (candidates.length === 1 && candidates[0]) imageStudio.openPicture(candidates[0].jobId);
-      else imageStudio.open();
-    },
-    onVisibility: (open) => {
-      if (open) {
-        stage.toggleSkip(false);
-        stage.holdAutoPlay();
-      } else if (active) stage.checkAutoPlay();
-    },
-    onDirect: (cmd) => {
-      const scope = directorScope;
-      directorScope = null;
-      if (!turn || !scope || scope.token !== referenceTurnToken(turn) || scope.paragraphIndex !== stage.getState().currentParagraphIndex) {
-        stage.setActivity?.("This passage changed. Reopen Quick Director to continue.", "warning");
-        return;
-      }
-      const candidates = directorAssets(turn, scope.paragraphIndex);
-      if (candidates.length !== 1 || candidates[0]?.jobId !== scope.jobId || candidates[0].imageId !== scope.imageId ||
-          candidates[0].previousImage || candidates[0].source === "cache") {
-        stage.setActivity?.("This picture changed. Reopen Quick Director to continue.", "warning");
-        return;
-      }
-      if (imageStudio.hasDraftForPicture(scope.jobId)) {
-        imageStudio.openPicture(scope.jobId);
-        return;
-      }
-      if (cmd.kind === "outfit" && !directorOutfits(turn, scope.jobId)
-        .some(outfit => outfit.charId === cmd.charId && outfit.key === cmd.wardrobeKey && outfit.outfit === cmd.outfit)) {
-        stage.setActivity?.("This saved outfit changed. Reopen Quick Director to choose it again.", "warning");
-        return;
-      }
-      imageStudio.prepareDirectedPicture({
-        type: "vn_prepare_image",
-        chatId: turn.chatId,
-        messageId: turn.messageId,
-        sourceFingerprint: turn.sourceFingerprint,
-        jobId: scope.jobId,
-        directorScope: { swipeId: turn.swipeId, revision: turn.revision, paragraphIndex: scope.paragraphIndex, imageId: scope.imageId },
-        regeneratePrompt: true,
-        promptOperation: "rewrite",
-        guidance: cmd.guidance,
-        reframe: cmd.kind === "shot",
-        relight: cmd.kind === "relight",
-        lockContinuity: true,
-      });
-    },
-  });
+  function ensureQuickDirector(): QuickDirectorPopover {
+    if (quickDirector) return quickDirector;
+    quickDirector = new QuickDirectorPopover({
+      onSwitchToTuner: () => onQuickTunerEvent(new CustomEvent("lumiglyphics:quick-tuner")),
+      onRescanLore: () => {
+        const owner = chatId();
+        if (!owner) return;
+        ctx.sendToBackend({ type: "vn_cleanup_chat_lore", chatId: owner, requestId: createUiId() });
+        stage.setActivity?.("Rescanning story lore…", "loading");
+      },
+      onReplanTurn: () => {
+        if (!turn) return;
+        ctx.sendToBackend({
+          type: "vn_replan_turn",
+          version: 1,
+          requestId: createUiId(),
+          chatId: turn.chatId,
+          messageId: turn.messageId,
+          sourceFingerprint: turn.sourceFingerprint,
+          swipeId: turn.swipeId ?? 0,
+        });
+        stage.setActivity?.("Replanning reply…", "loading");
+      },
+      mount: stage.panelMount,
+      onOpenArtwork: () => {
+        const candidates = turn ? directorAssets(turn, stage.getState().currentParagraphIndex) : [];
+        if (candidates.length === 1 && candidates[0]) imageStudio.openPicture(candidates[0].jobId);
+        else imageStudio.open();
+      },
+      onVisibility: (open) => {
+        if (open) {
+          stage.toggleSkip(false);
+          stage.holdAutoPlay();
+        } else if (active) stage.checkAutoPlay();
+      },
+      onDirect: (cmd) => {
+        const scope = directorScope;
+        directorScope = null;
+        if (!turn || !scope || scope.token !== referenceTurnToken(turn) || scope.paragraphIndex !== stage.getState().currentParagraphIndex) {
+          stage.setActivity?.("This passage changed. Reopen Quick Director to continue.", "warning");
+          return;
+        }
+        const candidates = directorAssets(turn, scope.paragraphIndex);
+        if (candidates.length !== 1 || candidates[0]?.jobId !== scope.jobId || candidates[0].imageId !== scope.imageId ||
+            candidates[0].previousImage || candidates[0].source === "cache") {
+          stage.setActivity?.("This picture changed. Reopen Quick Director to continue.", "warning");
+          return;
+        }
+        if (imageStudio.hasDraftForPicture(scope.jobId)) {
+          imageStudio.openPicture(scope.jobId);
+          return;
+        }
+        if (cmd.kind === "outfit" && !directorOutfits(turn, scope.jobId)
+          .some(outfit => outfit.charId === cmd.charId && outfit.key === cmd.wardrobeKey && outfit.outfit === cmd.outfit)) {
+          stage.setActivity?.("This saved outfit changed. Reopen Quick Director to choose it again.", "warning");
+          return;
+        }
+        imageStudio.prepareDirectedPicture({
+          type: "vn_prepare_image",
+          chatId: turn.chatId,
+          messageId: turn.messageId,
+          sourceFingerprint: turn.sourceFingerprint,
+          jobId: scope.jobId,
+          directorScope: { swipeId: turn.swipeId, revision: turn.revision, paragraphIndex: scope.paragraphIndex, imageId: scope.imageId },
+          regeneratePrompt: true,
+          promptOperation: "rewrite",
+          guidance: cmd.guidance,
+          reframe: cmd.kind === "shot",
+          relight: cmd.kind === "relight",
+          lockContinuity: true,
+        });
+      },
+    });
+    return quickDirector;
+  }
   const onQuickDirectorEvent = (event: Event) => {
     const opener = (event as CustomEvent<{ opener?: HTMLElement }>).detail?.opener ?? null;
-    if (configRef.current) quickDirector.setPreset(configRef.current.themePreset);
+    const director = ensureQuickDirector();
+    if (configRef.current) director.setPreset(configRef.current.themePreset);
     const paragraphIndex = stage.getState().currentParagraphIndex;
     const candidates = turn ? directorAssets(turn, paragraphIndex) : [];
     const selected = candidates.length === 1 ? candidates[0] : undefined;
@@ -931,25 +942,25 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     if (turn && selected?.imageId && !selected.previousImage && selected.source !== "cache" &&
         (selected.status === "generated" || selected.status === "browser_ready") && !imageStudio.hasDraftForPicture(selected.jobId)) {
       directorScope = { token: referenceTurnToken(turn), paragraphIndex, jobId: selected.jobId, imageId: selected.imageId };
-      quickDirector.setPicture({
+      director.setPicture({
         label: "Artwork for passage " + (paragraphIndex + 1),
         imageUrl: sceneImageUrlFor(selected) ?? "",
       });
-      quickDirector.setOutfits(directorOutfits(turn, selected.jobId));
+      director.setOutfits(directorOutfits(turn, selected.jobId));
     } else {
       const waiting = selected && imageStudio.hasDraftForPicture(selected.jobId);
-      quickDirector.setPicture({
+      director.setPicture({
         unavailable: waiting ? "This picture has a prompt draft waiting in Artwork Studio."
           : candidates.length > 1 ? "There is more than one picture for this passage. Choose one in Artwork Studio."
           : "There is no saved picture to direct for this passage.",
         artworkLabel: waiting ? "Review existing draft" : "Open Artwork Studio",
       });
-      quickDirector.setOutfits([]);
+      director.setOutfits([]);
     }
-    quickDirector.setRehearsalScene(stage.sceneForRehearsal(), configRef.current?.readerPreferences);
-    quickDirector.open(opener);
+    director.setRehearsalScene(stage.sceneForRehearsal(), configRef.current?.readerPreferences);
+    director.open(opener);
   };
-  stage.panelMount.closest("[data-vn-shell]")?.addEventListener("lumiglyphics:quick-director", onQuickDirectorEvent);
+  stage.panelMount.closest("[data-vn-shell]")?.addEventListener("lumiglyphics:quick-director", onQuickDirectorEvent, { signal: uiAbort.signal });
 
   function syncSpeechDockSetup(): void {
     const sp = configRef.current?.speech;
@@ -1198,10 +1209,10 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   });
   stage.panelMount.addEventListener("lumiglyphics:open-folio", () => {
     stage.workspace.open("character");
-  });
+  }, { signal: uiAbort.signal });
   stage.panelMount.addEventListener("lumiglyphics:open-world-lens", () => {
     stage.workspace.open("story");
-  });
+  }, { signal: uiAbort.signal });
   stage.setStoryDnaRequester(sendStoryDna);
   stage.setRescanLoreRequester(() => {
     const owner = chatId();
@@ -1368,7 +1379,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
         }
       }
       ctx.sendToBackend({ type: "vn_import_audio_done", fileCount: sent });
-      settingsPanel?.setAudioStatus(`Sent ${sent} file(s)${skipped ? `, skipped ${skipped}` : ""}; scanningâ€¦`);
+      settingsPanel?.setAudioStatus(`Sent ${sent} file(s)${skipped ? `, skipped ${skipped}` : ""}; scanning…`);
     },
     onSave: (patch, requestId) => {
       const current = configRef.current;
@@ -1535,7 +1546,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     clearPendingChoice("The reader closed before the choice was confirmed.");
     directorScope = null;
     directorDnaChat = null;
-    quickDirector.close(false);
+    quickDirector?.close(false);
     // Tell the backend this chat's view closed so it stops paying for the
     // in-flight batch and skips upcoming replies. Only when actually open;
     // repeats would be harmless (the backend close is idempotent).
@@ -1786,7 +1797,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       if (current) {
         configRef.current = { ...current, readerPreferences: message.preferences };
         if (pending.apply) stage.setReaderPreferences(message.preferences);
-        quickTuner.setConfig(configRef.current);
+        quickTuner?.setConfig(configRef.current);
         settingsPanel?.setConfig(configRef.current);
       }
       pending.finish(message.preferences);
@@ -1910,8 +1921,8 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       syncSpeechDockSetup();
       speechSettings?.setConfig(configRef.current.speech);
       settingsPanel?.setConfig(configRef.current);
-      quickTuner.setConfig(configRef.current);
-      quickDirector.setPreset(configRef.current.themePreset);
+      quickTuner?.setConfig(configRef.current);
+      quickDirector?.setPreset(configRef.current.themePreset);
       if (configRef.current?.autoEnter && !active) activate();
       if (bootPending) {
         // The boot request said nothing about the view. Now that the config is
@@ -1965,8 +1976,8 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       syncSpeechDockSetup();
       speechSettings?.setConfig(configRef.current.speech);
       settingsPanel?.setConfig(configRef.current, message.requestId);
-      quickTuner.setConfig(configRef.current);
-      quickDirector.setPreset(configRef.current.themePreset);
+      quickTuner?.setConfig(configRef.current);
+      quickDirector?.setPreset(configRef.current.themePreset);
       settingsPanel?.setSaveStatus?.({ kind: "saved" }, message.requestId);
       return;
     }
@@ -2231,7 +2242,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     retryQueue = null;
     directorScope = null;
     directorDnaChat = null;
-    quickDirector.close(false);
+    quickDirector?.close(false);
     characterFolio.setContext(null);
     dnaRequests.clear();
     dnaTurnToken = "";
@@ -2303,6 +2314,11 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     deactivate();
     stage.workspace.destroy();
     destroyed = true;
+    uiAbort.abort();
+    for (const pending of storyAutofillRequests.values()) clearTimeout(pending.timer);
+    storyAutofillRequests.clear();
+    for (const pending of clockRequests.values()) clearTimeout(pending.timer);
+    clockRequests.clear();
     if (rehearsalWrite) clearTimeout(rehearsalWrite.timer);
     rehearsalWrite = null;
     unbindFrontendUuidProvider();
@@ -2316,8 +2332,8 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     document.removeEventListener("visibilitychange", onVisibilityChanged);
     speech.dispose();
     speechDock.destroy();
-    quickTuner.destroy();
-    quickDirector.destroy();
+    quickTuner?.destroy();
+    quickDirector?.destroy();
     speechSettings?.destroy();
     settingsPanel?.destroy();
     imageStudio.destroy();

@@ -53,6 +53,7 @@ export class ReaderWorkspace {
   private readonly apertureOverlay: HTMLElement;
   private readonly abort = new AbortController();
   private readonly tools = new Map<ReaderDestination, WorkspaceSurface>();
+  private readonly lazyTools = new Map<ReaderDestination, () => WorkspaceSurface>();
   private current: ReaderDestination | 'more' | null = null;
   private historyStack: Array<{ destination: ReaderDestination | 'more'; opener: HTMLElement | null; onReturn?: (() => void) | undefined }> = [];
   private activeReturnAction: (() => void) | undefined;
@@ -338,9 +339,27 @@ export class ReaderWorkspace {
   }
 
   register(id: ReaderDestination, surface: WorkspaceSurface): void {
+    this.lazyTools.delete(id);
     this.tools.set(id, surface);
     surface.element.dataset.vnWorkspaceTool = id;
     if(surface.hideAtHome)surface.element.hidden=true;
+  }
+
+  /** Register a workspace tool lazily so its DOM is only constructed on first open. */
+  registerLazy(id: ReaderDestination, factory: () => WorkspaceSurface): void {
+    this.tools.delete(id);
+    this.lazyTools.set(id, factory);
+  }
+
+  private resolveTool(id: ReaderDestination): WorkspaceSurface | undefined {
+    const existing = this.tools.get(id);
+    if (existing) return existing;
+    const factory = this.lazyTools.get(id);
+    if (!factory) return undefined;
+    this.lazyTools.delete(id);
+    const surface = factory();
+    this.register(id, surface);
+    return surface;
   }
   get destination(): ReaderDestination | 'more' | null { return this.current; }
   isOpen(): boolean { return this.current !== null; }
@@ -399,7 +418,7 @@ export class ReaderWorkspace {
       this.title.textContent = id === 'story' ? 'World Lens' : d.label; this.subtitle.textContent = d.hint;
       this.panel.hidden = false; this.shell.dataset.vnWorkspace = id;
       this.panel.dataset.surface = id;
-      const tool = this.tools.get(id);
+      const tool = this.resolveTool(id);
       if (tool) { this.rememberHome(tool.element); this.content.append(tool.element); tool.element.hidden=false;tool.enter(); }
       else { const empty = document.createElement('p'); empty.dataset.workspaceEmpty = ''; empty.textContent = id === 'settings' ? 'Settings are available in the host’s Lumiglyphics settings tab.' : 'There is nothing available here at this reading position yet.'; this.content.append(empty); }
       this.content.scrollTop = this.scroll.get(id) ?? 0;
@@ -586,6 +605,6 @@ export class ReaderWorkspace {
     this.resumeCard.destroy();
     this.abort.abort(); this.media?.removeEventListener?.('change', this.onMedia); this.reader.inert = false; this.reader.removeAttribute('aria-hidden');
     for(const element of this.shell.querySelectorAll<HTMLElement>('[data-vn-panel-layer],[data-vn-speech-dock]'))element.inert=false;
-    this.header.remove(); this.panel.remove(); this.search.remove(); this.apertureOverlay.remove(); this.tools.clear(); this.homes.clear();
+    this.header.remove(); this.panel.remove(); this.search.remove(); this.apertureOverlay.remove(); this.tools.clear(); this.lazyTools.clear(); this.homes.clear();
   }
 }

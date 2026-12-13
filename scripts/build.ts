@@ -1,5 +1,6 @@
 import type { BunPlugin } from "bun";
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
+import { compactThemeCssSource } from "../src/frontend/theme/css-minify.js";
 
 const stripZodNonEnglishLocales: BunPlugin = {
   name: "strip-zod-non-english-locales",
@@ -9,6 +10,19 @@ const stripZodNonEnglishLocales: BunPlugin = {
       () => ({
         contents: 'export default () => ({ localeError: () => "Invalid input" });',
         loader: "js",
+      }),
+    );
+  },
+};
+
+const compactThemeCss: BunPlugin = {
+  name: "compact-theme-css",
+  setup(build) {
+    build.onLoad(
+      { filter: /[\\/]src[\\/]frontend[\\/]theme[\\/](?!aperture-assets\.ts$|css-minify\.ts$|contract\.ts$|user-css\.ts$|index\.ts$|.*\.test\.ts$)[^\\/]+\.ts$/ },
+      (args) => ({
+        contents: compactThemeCssSource(readFileSync(args.path, "utf8")),
+        loader: "ts",
       }),
     );
   },
@@ -31,7 +45,9 @@ async function runBuild(options: {
     target: options.target,
     format: "esm",
     minify: options.target === "browser" ? true : { whitespace: true, syntax: false, identifiers: false },
-    plugins: [stripZodNonEnglishLocales],
+    plugins: options.target === "browser"
+      ? [stripZodNonEnglishLocales, compactThemeCss]
+      : [stripZodNonEnglishLocales],
   });
   if (!result.success) {
     for (const log of result.logs) console.error(log);
