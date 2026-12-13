@@ -223,6 +223,7 @@ export class DossierCard {
     const mergedOpts: DocumentReaderOptions = {
       ...opts,
       ...(opts.customNote !== undefined ? {} : ledgerEntry?.customNotes ? { customNote: ledgerEntry.customNotes } : {}),
+      ...(opts.presentCast !== undefined ? {} : this.sceneHubContext?.presentCast?.length ? { presentCast: this.sceneHubContext.presentCast } : {}),
       ...(opts.onQuoteInReply ? {} : this.sceneHubContext?.onDraftAction ? {
         onQuoteInReply: (quote: string) => {
           this.activeDocumentRecord = null;
