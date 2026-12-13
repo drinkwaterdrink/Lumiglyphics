@@ -8,7 +8,9 @@ import type {
 import { registerVisualNovelBackend, type BackendSession } from "./controller.js";
 import {
   buildPreTurnDirectorBrief,
+  clearDirectorNotes,
   createNarrativeDirectorInterceptor,
+  getLatestDirectorNote,
   injectDirectorMessage,
 } from "./narrative-director.js";
 
@@ -37,11 +39,14 @@ function createStorageSpindle(options?: {
   }
 
   let generateCalls = 0;
+  const frontendMessages: Array<{ payload: unknown; userId?: string | undefined }> = [];
 
   const spindle = {
     on: () => () => {},
     onFrontendMessage: () => () => {},
-    sendToFrontend: () => {},
+    sendToFrontend: (payload: unknown, userId?: string) => {
+      frontendMessages.push({ payload, userId });
+    },
     log: { info: () => {}, warn: () => {}, error: () => {} },
     permissions: {
       has: (perm: string) => (perm === "interceptor" ? options?.hasInterceptorPermission !== false : true),
@@ -83,6 +88,7 @@ function createStorageSpindle(options?: {
   return {
     spindle,
     getGenerateCalls: () => generateCalls,
+    getFrontendMessages: () => frontendMessages,
   };
 }
 
@@ -206,6 +212,7 @@ let activeSession: BackendSession | null = null;
 afterEach(() => {
   activeSession?.dispose();
   activeSession = null;
+  clearDirectorNotes();
 });
 
 describe("Release 4A: Opt-In Pre-Turn Narrative Director", () => {
@@ -288,6 +295,10 @@ describe("Release 4A: Opt-In Pre-Turn Narrative Director", () => {
     const dryRes = (await liveHandler(sampleMessages, makeContext({ isDryRun: true }))) as InterceptorResultDTO;
     expect(live.getGenerateCalls()).toBe(1);
     expect(String(dryRes.messages[2]?.content)).toContain("Current Scene: Observatory Dome");
+    expect(live.getFrontendMessages()).toHaveLength(1);
+    expect((live.getFrontendMessages()[0]?.payload as { type: string; usedAi: boolean }).type).toBe("vn_director_note");
+    expect((live.getFrontendMessages()[0]?.payload as { usedAi: boolean }).usedAi).toBe(true);
+    expect(getLatestDirectorNote("user-1", "chat-1")?.usedAi).toBe(true);
 
     const failing = createStorageSpindle({
       config: { enabled: true, narrativeDirectorEnabled: true, narrativeDirectorMode: "ai-assisted" },

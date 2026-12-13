@@ -20,7 +20,7 @@ import { restoreReadingPosition, LoadedReadingCursor } from "./reading-position.
 import type { ReadingPosition } from "../../shared/reading-position.js";
 import type { VisualNovelConfig, VisualNovelEffectIntensity, VisualNovelTextEffectMode } from "../../config.js";
 import { REFERENCE_IMAGE_MAX_BYTES, REFERENCE_IMAGE_MIMES } from "../../protocol.js";
-import type { AssetView, BackendResponse, ConnectionCatalogOption, FrontendRequest, TurnView } from "../../protocol.js";
+import type { AssetView, BackendResponse, ConnectionCatalogOption, DirectorStickyNoteView, FrontendRequest, TurnView } from "../../protocol.js";
 import { AudioEngine, VnStage, isAmbientEffect, isStageEffect } from "../stage/index.js";
 import { QuickTunerDrawer } from "../stage/quick-tuner.js";
 import { QuickDirectorPopover } from "../stage/quick-director.js";
@@ -611,7 +611,18 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   let speechDock: SpeechDock;
   let quickTuner: QuickTunerDrawer | null = null;
   let quickDirector: QuickDirectorPopover | null = null;
+  let latestDirectorNote: DirectorStickyNoteView | null = null;
   const uiAbort = new AbortController();
+
+  const syncQuickDirectorNote = (target: QuickDirectorPopover | null = quickDirector): void => {
+    if (!target) return;
+    const cfg = configRef.current;
+    target.setDirectorNote({
+      enabled: cfg?.narrativeDirectorEnabled === true,
+      mode: cfg?.narrativeDirectorMode === "ai-assisted" ? "ai-assisted" : "deterministic",
+      latest: latestDirectorNote && latestDirectorNote.chatId === chatId() ? latestDirectorNote : null,
+    });
+  };
 
   const isSpeechHoldingAuto = (): boolean => {
     if (!speech) return false;
@@ -861,6 +872,10 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     if (quickDirector) return quickDirector;
     quickDirector = new QuickDirectorPopover({
       onSwitchToTuner: () => onQuickTunerEvent(new CustomEvent("lumiglyphics:quick-tuner")),
+      onOpenDirectorSettings: () => {
+        stage.workspace.open("settings");
+        settingsPanel?.openDestination({ field: "narrativeDirectorEnabled" }, { preserveDraft: true, fromExternalTool: true });
+      },
       onRescanLore: () => {
         const owner = chatId();
         if (!owner) return;
@@ -936,6 +951,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     const opener = (event as CustomEvent<{ opener?: HTMLElement }>).detail?.opener ?? null;
     const director = ensureQuickDirector();
     if (configRef.current) director.setPreset(configRef.current.themePreset);
+    syncQuickDirectorNote(director);
     const paragraphIndex = stage.getState().currentParagraphIndex;
     const candidates = turn ? directorAssets(turn, paragraphIndex) : [];
     const selected = candidates.length === 1 ? candidates[0] : undefined;
@@ -1897,6 +1913,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     if (type === "vn_state" && message.type === "vn_state") {
       if (message.chatId !== chatId() || (message.requestId !== undefined && message.requestId !== stateRequestId)) return;
       configRef.current = message.config;
+      syncQuickDirectorNote();
       try {
         if (globalThis.localStorage?.getItem("lumiglyphics.rememberStoryTheme") !== "false") {
           const rememberedPreset = globalThis.localStorage?.getItem(`lumiglyphics.storyTheme.${message.chatId}`);
@@ -1924,6 +1941,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       settingsPanel?.setConfig(configRef.current);
       quickTuner?.setConfig(configRef.current);
       quickDirector?.setPreset(configRef.current.themePreset);
+      syncQuickDirectorNote();
       if (configRef.current?.autoEnter && !active) activate();
       if (bootPending) {
         // The boot request said nothing about the view. Now that the config is
@@ -1960,6 +1978,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       const castWasEnabled=configRef.current?.castMode??false;
       const rememberedBefore=Boolean(configRef.current?.tooltips.enabled&&configRef.current.tooltips.rememberReferences);
       configRef.current = message.config;
+      syncQuickDirectorNote();
       if(!rememberedBefore&&message.config.tooltips.enabled&&message.config.tooltips.rememberReferences&&active)requestState({prepare:false});
       if(!castWasEnabled&&message.config.castMode&&active&&turn)ctx.sendToBackend({type:"vn_get_state",chatId:chatId(),viewOpen:true});
       imageStudio.setReview(message.config.reviewImages);
@@ -1979,6 +1998,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       settingsPanel?.setConfig(configRef.current, message.requestId);
       quickTuner?.setConfig(configRef.current);
       quickDirector?.setPreset(configRef.current.themePreset);
+      syncQuickDirectorNote();
       settingsPanel?.setSaveStatus?.({ kind: "saved" }, message.requestId);
       return;
     }
@@ -2153,6 +2173,20 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     }
     if (type === "vn_planning" && message.type === "vn_planning") {
       if (message.chatId === chatId() && active) {preparationActive=true;imageStudio.setPlanning(message.chatId,true);stage.setPhase("planning");}
+      return;
+    }
+    if (type === "vn_director_note" && message.type === "vn_director_note") {
+      if (message.chatId === chatId()) {
+        latestDirectorNote = {
+          chatId: message.chatId,
+          note: message.note,
+          mode: message.mode,
+          usedAi: message.usedAi,
+          generationType: message.generationType,
+          updatedAt: message.updatedAt,
+        };
+        syncQuickDirectorNote();
+      }
       return;
     }
     if (type === "vn_generation" && message.type === "vn_generation") {

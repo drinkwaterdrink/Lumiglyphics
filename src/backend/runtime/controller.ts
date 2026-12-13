@@ -1,5 +1,5 @@
 import {isScenarioTitle,sanitizeDisplayCharacterName} from '../../shared/card-role.js';
-import { createNarrativeDirectorInterceptor } from './narrative-director.js';
+import { createNarrativeDirectorInterceptor, getLatestDirectorNote } from './narrative-director.js';
 import { reduceRpgState } from '../../shared/rpg-state.js';
 import {archiveCurrentImageVersion,resolveImageVersion,imageVersionView,summarizeImageVersionData} from './image-version-provenance.js';
 import {handleImageReviewRpc} from './review-rpc-handlers.js';
@@ -1270,6 +1270,10 @@ export async function sendState(
     imageActivity:imageRuntime(spindle).ledger.snapshot(userId,chatId),
     readingPosition: await loadReadingPosition(spindle, chatId, userId)
   }, userId);
+  const cachedDirectorNote = getLatestDirectorNote(userId, chatId);
+  if (cachedDirectorNote) {
+    spindle.sendToFrontend({ type: "vn_director_note", ...cachedDirectorNote }, userId);
+  }
   const canPlan = !options.readOnly&&config.enabled && views.isOpen(userId, chatId);
   if (canPlan && options.viewOpen === true && !stale && resumeMessages && chatState.activeTurnPath &&
       record?.sidecarState === 'pending' && sidecarEnabled(config) && (intakeEpochs.get(stateKey) ?? 0) === sidecarEpoch) {

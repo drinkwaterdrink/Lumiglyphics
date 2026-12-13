@@ -304,6 +304,15 @@ export type ConnectionCatalogErrors = {
   image?: string;
 };
 
+export type DirectorStickyNoteView = {
+  chatId: string;
+  note: string;
+  mode: "deterministic" | "ai-assisted";
+  usedAi: boolean;
+  generationType: string;
+  updatedAt: string;
+};
+
 export type BackendResponse =
   | {type:'vn_image_activity';chatId:string;activity:ImageActivity}
   | {type:"vn_image_retry_queue";queue:ImageRetryQueueView}
@@ -342,6 +351,7 @@ export type BackendResponse =
   | { type: "vn_asset"; chatId: string; messageId: string; asset: AssetView; sourceFingerprint?: string; swipeId?: number; revision?: number }
   | { type: "vn_location_look"; chatId: string; requestId: string; location: string; imageId: string; mode: "reuse" | "reference" | "clear"; note?: string }
   | { type: "vn_planning"; chatId: string }
+  | ({ type: "vn_director_note" } & DirectorStickyNoteView)
   | NarrativePreview
   /**
    * The latest assistant message has no narrative left after macro

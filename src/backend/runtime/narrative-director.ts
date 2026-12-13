@@ -6,6 +6,7 @@ import type {
   SpindleAPI,
 } from "lumiverse-spindle-types";
 import type { VisualNovelConfig } from "../../config.js";
+import type { DirectorStickyNoteView } from "../../protocol.js";
 import type { SceneState } from "../../shared/contracts.js";
 import type { RpgState } from "../../shared/rpg-state.js";
 import type { StoryDNASet } from "../../shared/story-dna.js";
@@ -17,6 +18,36 @@ import { loadStoryDNASet } from "./story-dna-store.js";
 const DIRECTOR_HEADER = "[Lumiglyphics Narrative Director — Continuity & Pacing Note]";
 const DIRECTOR_BREAKDOWN_NAME = "Lumiglyphics Narrative Director";
 const DEFAULT_MAX_CHARS = 1200;
+const MAX_CACHED_NOTES = 64;
+
+const latestDirectorNotes = new Map<string, DirectorStickyNoteView>();
+
+function directorNoteCacheKey(userId: string | undefined, chatId: string): string {
+  return `${userId ?? "owner"}::${chatId}`;
+}
+
+export function getLatestDirectorNote(
+  userId: string | undefined,
+  chatId: string,
+): DirectorStickyNoteView | null {
+  if (!chatId) return null;
+  return latestDirectorNotes.get(directorNoteCacheKey(userId, chatId)) ?? null;
+}
+
+export function clearDirectorNotes(): void {
+  latestDirectorNotes.clear();
+}
+
+function rememberDirectorNote(userId: string | undefined, entry: DirectorStickyNoteView): void {
+  const key = directorNoteCacheKey(userId, entry.chatId);
+  if (latestDirectorNotes.has(key)) latestDirectorNotes.delete(key);
+  latestDirectorNotes.set(key, entry);
+  while (latestDirectorNotes.size > MAX_CACHED_NOTES) {
+    const oldest = latestDirectorNotes.keys().next().value;
+    if (oldest === undefined) break;
+    latestDirectorNotes.delete(oldest);
+  }
+}
 
 function extractLocation(
   record: StoredTurnRecord | null | undefined,
@@ -195,14 +226,18 @@ export async function polishDirectorBriefWithAi(
     deadlineAt?: number | undefined;
     maxChars?: number | undefined;
   },
-): Promise<string> {
+): Promise<{ note: string; usedAi: boolean }> {
   const { deterministicBrief } = params;
-  if (!deterministicBrief.trim() || params.signal?.aborted) return deterministicBrief;
+  if (!deterministicBrief.trim() || params.signal?.aborted) {
+    return { note: deterministicBrief, usedAi: false };
+  }
 
   const remainingMs = typeof params.deadlineAt === "number"
     ? params.deadlineAt - Date.now()
     : 6000;
-  if (remainingMs < 2200) return deterministicBrief;
+  if (remainingMs < 2200) {
+    return { note: deterministicBrief, usedAi: false };
+  }
 
   const timeoutMs = Math.min(4500, Math.max(800, remainingMs - 1200));
   const controller = new AbortController();
@@ -249,12 +284,15 @@ export async function polishDirectorBriefWithAi(
 
     const maxChars = Math.max(240, params.maxChars ?? DEFAULT_MAX_CHARS);
     const polished = extractAiText(response);
-    if (!polished) return deterministicBrief;
-    return polished.length <= maxChars
-      ? polished
-      : `${polished.slice(0, Math.max(0, maxChars - 1)).trimEnd()}…`;
+    if (!polished) return { note: deterministicBrief, usedAi: false };
+    return {
+      note: polished.length <= maxChars
+        ? polished
+        : `${polished.slice(0, Math.max(0, maxChars - 1)).trimEnd()}…`,
+      usedAi: true,
+    };
   } catch {
-    return deterministicBrief;
+    return { note: deterministicBrief, usedAi: false };
   } finally {
     clearTimeout(timer);
     if (params.signal) {
@@ -300,7 +338,7 @@ export function createNarrativeDirectorInterceptor(spindle: SpindleAPI): Interce
       return messages;
     }
 
-    const finalNote = config.narrativeDirectorMode === "ai-assisted" && !context.isDryRun
+    const outcome = config.narrativeDirectorMode === "ai-assisted" && !context.isDryRun
       ? await polishDirectorBriefWithAi(spindle, {
           config,
           userId: context.userId,
@@ -309,8 +347,23 @@ export function createNarrativeDirectorInterceptor(spindle: SpindleAPI): Interce
           signal: context.signal,
           deadlineAt: context.interceptorDeadlineAt,
         })
-      : deterministicBrief;
+      : { note: deterministicBrief, usedAi: false };
 
-    return injectDirectorMessage(messages, finalNote);
+    if (!context.isDryRun) {
+      const entry: DirectorStickyNoteView = {
+        chatId: context.chatId,
+        note: outcome.note,
+        mode: config.narrativeDirectorMode,
+        usedAi: outcome.usedAi,
+        generationType: context.generationType,
+        updatedAt: new Date().toISOString(),
+      };
+      rememberDirectorNote(context.userId, entry);
+      if (typeof spindle.sendToFrontend === "function") {
+        spindle.sendToFrontend({ type: "vn_director_note", ...entry }, context.userId);
+      }
+    }
+
+    return injectDirectorMessage(messages, outcome.note);
   };
 }
