@@ -270,5 +270,71 @@ describe("Release 3A: Smarter partial character rendering", () => {
       expect(opened).toEqual(["Sol"]);
       cast.destroy();
     });
+
+    test("selectCastComposition and CastStage distinguish generating, review, and failed placeholders and tray readiness", () => {
+      const turn: TurnView = {
+        chatId: "c",
+        messageId: "m",
+        swipeId: 0,
+        sourceFingerprint: "fp",
+        revision: 0,
+        speaker: "Rin",
+        paragraphSpeakers: ["Rin"],
+        paragraphs: ["Rin, Sol, and Kai appear."],
+        choices: [],
+        status: "ready",
+        assets: [
+          { jobId: "bg", cueId: "bg", paragraphIndex: 0, status: "generated", imageUrl: "/bg.png", stageAsset: { role: "background", sceneId: "s" } },
+          { jobId: "rin", cueId: "rin", paragraphIndex: 0, status: "failed", stageAsset: { role: "portrait", sceneId: "s", character: "Rin" } },
+          { jobId: "sol", cueId: "sol", paragraphIndex: 0, status: "queued", stageAsset: { role: "portrait", sceneId: "s", character: "Sol" } },
+          { jobId: "kai", cueId: "kai", paragraphIndex: 0, status: "generating", stageAsset: { role: "portrait", sceneId: "s", character: "Kai" } },
+        ],
+        imageRequests: [{ jobId: "sol", state: "review" }] as any,
+      };
+
+      const comp = selectCastComposition(turn, 0)!;
+      expect(comp.portraits.map(p => [p.name, p.placeholderKind])).toEqual([
+        ["Rin", "failed"],
+        ["Sol", "review"],
+      ]);
+      expect(comp.otherCast.map(p => [p.name, p.placeholderKind])).toEqual([
+        ["Kai", "generating"],
+      ]);
+
+      const root = document.createElement("div") as unknown as HTMLElement;
+      const cast = new CastStage(root, () => document.createElement("img") as unknown as HTMLImageElement);
+      const opened: string[] = [];
+      cast.setOpenCharacterHandler((name) => opened.push(name));
+      cast.setEnabled(true);
+      cast.set(turn, 0);
+
+      const failedEl = root.querySelector<HTMLElement>('[data-vn-cast-placeholder="failed"]');
+      const reviewEl = root.querySelector<HTMLElement>('[data-vn-cast-placeholder="review"]');
+      expect(failedEl?.textContent).toContain("Portrait failed");
+      expect(reviewEl?.textContent).toContain("Awaiting review");
+
+      failedEl!.dispatchEvent(new FakeEvent("click", { bubbles: true, cancelable: true }) as unknown as Event);
+      reviewEl!.dispatchEvent(new FakeEvent("click", { bubbles: true, cancelable: true }) as unknown as Event);
+      expect(opened).toEqual(["Rin", "Sol"]);
+
+      // Select Kai to verify generating placeholder and tray readiness for failed Rin
+      const trayBtn = root.querySelector<HTMLButtonElement>('[data-vn-cast-tray] button');
+      expect(trayBtn?.querySelector('[data-vn-cast-readiness="pending"]')).toBeTruthy();
+      trayBtn!.dispatchEvent(new FakeEvent("click", { bubbles: true, cancelable: true }) as unknown as Event);
+      const genEl = root.querySelector<HTMLElement>('[data-vn-cast-placeholder="generating"]');
+      expect(genEl?.textContent).toContain("Generating portrait");
+      expect(root.querySelector('[data-vn-cast-tray] [data-vn-cast-readiness="review"]')).toBeTruthy();
+      cast.destroy();
+    });
+
+    test("castAllocationCandidates matches present characters case-insensitively and by alias", () => {
+      const plan = partialCastPlan();
+      plan.scenes[0]!.cast = ["mira", "Lady Rin", "Sol"];
+      plan.visualCues[0]!.character = "mira";
+      plan.visualCues[1]!.character = "Lady Rin";
+      const allocated = castAllocationCandidates(plan, { ...DEFAULT_CONFIG, castMode: true });
+      expect(allocated).not.toBeNull();
+      expect(allocated!.candidates.map(c => c.character)).toEqual([null, "mira", "Lady Rin"]);
+    });
   });
 });

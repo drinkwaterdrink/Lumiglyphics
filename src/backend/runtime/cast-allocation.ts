@@ -24,8 +24,9 @@ export function castAllocationCandidates(plan:TurnPlan,config:VisualNovelConfig,
   const portraits=local.filter(c=>visualSubjectPolicy({template:c.imageTemplate,intent:c.shotHint?.intent}).layeredPortrait);
   const isVerifiedPresent=(cue:VisualCue)=>{
    if(!cue.character)return false;
+   const target=cue.character.trim().toLowerCase();
    const snapshot=selectPresentationSnapshot(presentation!,cue.paragraphIndex);
-   const entity=snapshot?.entities.find(e=>e.kind==='npc'&&e.name===cue.character);
+   const entity=snapshot?.entities.find(e=>e.kind==='npc'&&(e.name.trim().toLowerCase()===target||e.aliases.some(a=>a.trim().toLowerCase()===target)));
    return Boolean(entity&&snapshot?.presentEntityIds.includes(entity.id)&&snapshot.stateByEntity[entity.id]?.presence==='present');
   };
   const hasUsableVisual=(cue:VisualCue)=>{
