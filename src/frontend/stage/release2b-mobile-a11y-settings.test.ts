@@ -13,9 +13,10 @@ describe("Release 2B: mobile layout, focus return, and settings save clarity", (
 
   test("ImageStudio guards docked close focus and prevents narrow-phone hub overflow", () => {
     const src = readFileSync("src/frontend/image-review/studio.ts", "utf8");
-    expect(src).toContain("[data-studio-body]{padding:0 16px 12px;overflow:auto;overflow-x:hidden;");
-    expect(src).toContain("@container (max-width:360px){.studio-hub-grid{grid-template-columns:1fr}}");
-    expect(src).toContain("-webkit-line-clamp:2");
+    const styles = readFileSync("src/frontend/image-review/studio-styles.ts", "utf8");
+    expect(styles).toContain("overflow-x: hidden;");
+    expect(styles).toContain("@container (max-width: 340px)");
+    expect(styles).toContain("-webkit-line-clamp: 2;");
     expect(src).toContain("if (launch && !launch.hidden && launch.isConnected && launch.getClientRects().length > 0)");
   });
 

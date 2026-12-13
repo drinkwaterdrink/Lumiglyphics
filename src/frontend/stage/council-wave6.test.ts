@@ -362,7 +362,7 @@ describe("Council Wave 6: Split-Horizon Lore Patch, One-Thumb Stage, Theme Bridg
     const shadowA = (studioA as unknown as { root: FakeNode }).root;
     const styleText = shadowA.querySelectorAll("style").map((s) => s.textContent).join("\n");
     expect(styleText).toContain("--vn-shell-panel");
-    expect(styleText).toContain("--studio-tab-h");
+    expect(styleText).toContain("[data-studio-tabs]");
     expect(styleText).not.toContain("#234b39");
     expect(styleText).not.toContain("#eef3e5");
     expect(styleText).not.toContain("prefers-color-scheme: light");

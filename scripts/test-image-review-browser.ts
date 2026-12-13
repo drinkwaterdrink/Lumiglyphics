@@ -35,7 +35,9 @@ try {
   await page.screenshot({path:'.cache/beta41-qwen-recovery.png',animations:'disabled'});
   await page.getByRole('button',{name:'Review picture',exact:true}).tap();
   assert.equal(await page.locator('[data-workspace-close]').isVisible(),true);
+  await tab('scene');
   assert.equal(await studio.getByLabel('Picture',{exact:true}).inputValue(),'job');
+  await tab('picture');
   assert.deepEqual(await page.evaluate(()=>(window as any).imageFixture.actions),[],'reviewing an error sends no retry or image request');
   assert.deepEqual(await page.evaluate(()=>(window as any).imageFixture.visibility),[true]);
   await page.locator('[data-workspace-close]').tap();
@@ -51,8 +53,9 @@ try {
   }), true, 'the artwork close button is unobstructed');
   assert.equal(await studio.getByLabel("Review before generating").isChecked(), true);
   await page.evaluate(() => { const f=(window as any).imageFixture; const turn=structuredClone(f.turn); Object.assign(turn.imageRequests[0], {provider:'nanogpt',model:'blackforestlabs/flux-3/klein/base/text-to-image',parameters:{size:'1024x1024'}}); f.studio.setTurn(turn); });
-  await tab('prompt');
-  assert.equal(await studio.locator('[data-model-help]').isVisible(),true,'model output limits are visible before opening advanced parameters');
+  await tab('history');
+  await studio.getByText('Model Capabilities, Brief & Budget', { exact: true }).click();
+  assert.equal(await studio.locator('[data-model-help]').isVisible(),true,'model output limits are visible inside Advanced Model Capabilities');
   assert.match(await studio.locator('[data-model-help]').innerText(),/square images only.*9:16 is unavailable.*1024x1024/);
   await studio.locator('[data-model-help]').scrollIntoViewIfNeeded();
   await page.screenshot({path:'.cache/beta38-klein-mobile.png'});
@@ -88,7 +91,6 @@ try {
   assert.equal(await studio.locator('[data-template] option[value="manga-page"]').count(), 1, "manual review lists unchecked templates");
 
   await tab('camera');
-  await studio.locator('[data-template-tools]').evaluate(el=>(el as HTMLDetailsElement).open=true);
   await studio.getByLabel("Picture template", { exact: true }).selectOption("environment");
   await studio.getByRole("button", { name: "Use template", exact: true }).click();
   await studio.getByRole("button", { name: "Keep edits", exact: true }).click();
@@ -112,6 +114,7 @@ try {
     assert.ok(await field.evaluate(el => (el.getRootNode() as ShadowRoot).activeElement === el), `${label} opens native editing focus on touch`);
   }
   await studio.getByLabel("Parameters (JSON)").fill('{"seed":99}');
+  await tab('picture');
   await studio.getByRole("button", { name: "Generate picture", exact: true }).click();
   assert.equal(await studio.locator("[data-generate]").isDisabled(), true);
   const action = await page.evaluate(() => (window as any).imageFixture.actions.at(-1));
@@ -162,7 +165,7 @@ try {
   await studio.getByRole("button", { name: "Skip", exact: true }).click();
   assert.equal((await page.evaluate(() => (window as any).imageFixture.actions.at(-1))).action, "skip", "Skip ignores unfinished edits");
   await page.evaluate(() => { const f = (window as any).imageFixture; f.turn.imageRequests = []; f.turn.assets[0].status = "generated"; f.studio.setTurn(f.turn); });
-  await tab('picture');
+  await tab('history');
   assert.match(await studio.locator("section").innerText(), /original request is unavailable/i);
   assert.equal(await page.locator("script").count(), 1, "prompt text never creates executable elements");
   await page.evaluate(() => {
@@ -174,14 +177,14 @@ try {
   });
   await page.locator('[data-workspace-close]').click();
   await artwork.click();
-  assert.equal(await studio.getByLabel("Picture", { exact: true }).inputValue(), "job-2", "opening inspector follows reading cursor");
+  assert.equal(await studio.locator('[data-strip-pick="job-2"]').getAttribute('aria-pressed'), "true", "opening inspector follows reading cursor");
   await page.evaluate(() => { const f = (window as any).imageFixture; f.turn.imageRequests[0].imagePromptMetadata = f.metadata; f.studio.setTurn(f.turn); });
   await tab('history');
   await studio.getByText("Prompt sources", { exact: true }).click();
   assert.match(await studio.locator("[data-provenance]").innerText(), /Character portrait.*portrait.*Description/);
   assert.match(await studio.locator("[data-provenance]").innerText(), /SimTracker: detected.*tracker-message/);
   assert.match(await studio.locator("[data-provenance]").innerText(), /Saved identity retained/);
-  assert.equal(await studio.getByLabel("Picture", { exact: true }).locator("option").last().innerText(), "Picture · Paragraph 2 — Needs review");
+  assert.equal(await studio.locator('[data-strip-pick="job-2"]').getAttribute('aria-description'), "Needs review");
   await page.evaluate(()=>{const f=(window as any).imageFixture;f.turn.cardRoleAvailable=true;f.turn.cardRole='auto';f.turn.assets[1].status='failed';f.turn.assets[0].status='generated';f.turn.assets[1].error='No usable appearance was resolved';f.turn.imageRequests=[];f.turn.subjectCandidates=[{name:'Aleister',appearance:'black hair, brown eyes'}];f.studio.setTurn(f.turn);});
   await page.evaluate(()=>Object.defineProperty(globalThis.crypto,'randomUUID',{value:undefined,configurable:true}));
   await studio.getByText('Card role for this chat',{exact:true}).click();
@@ -190,12 +193,12 @@ try {
   let recoveryAction=await page.evaluate(()=>(window as any).imageFixture.actions.at(-1));
   assert.equal(recoveryAction.type,'vn_set_card_role');assert.equal(recoveryAction.role,'scenario');assert.equal(recoveryAction.swipeId,0);
   assert.match(recoveryAction.requestId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, 'card-role recovery gets a UUID without crypto.randomUUID');
-  await tab('picture');
+  await tab('history');
+  await studio.getByText('Subject & Cast Repair',{exact:true}).click();
   await studio.getByText('Correct this picture’s subject',{exact:true}).click();
   assert.equal(await studio.getByLabel('Save appearance for this character in this chat').isChecked(),false);
   await studio.getByLabel('Character name',{exact:true}).fill('Aleister');
   await studio.getByLabel('Appearance',{exact:true}).fill('black hair, brown eyes');
-  await tab('picture');
   await studio.getByRole('button',{name:'Prepare corrected preview',exact:true}).click();
   recoveryAction=await page.evaluate(()=>(window as any).imageFixture.actions.at(-1));
   assert.equal(recoveryAction.type,'vn_correct_image_subject');assert.equal(recoveryAction.subject.name,'Aleister');assert.equal(recoveryAction.subject.saveAppearance,false);
@@ -205,7 +208,7 @@ try {
   assert.equal(await studio.getByLabel('Character name',{exact:true}).isVisible(),false);
   await tab('camera');
   await studio.getByLabel('Picture template',{exact:true}).selectOption('environment');
-  await tab('picture');
+  await tab('history');
   await studio.getByRole('button',{name:'Prepare corrected preview',exact:true}).click();
   recoveryAction=await page.evaluate(()=>(window as any).imageFixture.actions.at(-1));
   assert.deepEqual(recoveryAction.subject,{kind:'environment',templateId:'environment'});
@@ -227,6 +230,7 @@ try {
   await page.evaluate(()=>(window as any).imageFixture.studio.showError('Test replan unavailable'));
   assert.equal(await studio.getByRole('button',{name:'Replan this reply',exact:true}).isDisabled(),false);
   await page.evaluate(()=>{const f=(window as any).imageFixture;f.turn.assets=[{jobId:'job',cueId:'cue',paragraphIndex:0,status:'generated'}];f.turn.imageRequests=[{requestId:'reroll-source',jobId:'job',paragraphIndex:0,state:'review',canRegeneratePrompt:true,prompt:'Original station',negativePrompt:'blur',model:'model-a',provider:'nanogpt',connectionId:'nano',parameters:{seed:1},referenceSummary:'No reference',createdAt:'now'}];f.studio.setTurn(f.turn);});
+  await tab('scene');
   await studio.getByLabel('Picture',{exact:true}).selectOption('job',{force:true});
   await tab('prompt');
   await studio.locator('[data-prompt-actions]').evaluate(el=>(el as HTMLDetailsElement).open=true);
@@ -254,6 +258,8 @@ try {
   const frozenBefore=await page.evaluate(()=>JSON.stringify((window as any).imageFixture.turn.imageRequests));
   await tab('camera');
   await studio.getByLabel('Picture template',{exact:true}).selectOption('environment');
+  await tab('history');
+  await studio.locator('[data-style-tools] > summary').click();
   await studio.getByText('Remember a template preference',{exact:true}).click();
   await page.waitForFunction(()=>(window as any).imageFixture.actions.at(-1).type==='vn_presentation_rules');
   const listPreferences=await page.evaluate(()=>(window as any).imageFixture.actions.at(-1));assert.equal(listPreferences.type,'vn_presentation_rules');
@@ -270,14 +276,19 @@ try {
   const savePreference=await page.evaluate(()=>(window as any).imageFixture.actions.at(-1));assert.equal(savePreference.type,'vn_presentation_rules');assert.equal(savePreference.action,'save');assert.equal(savePreference.scope,'chat');
   await page.evaluate(request=>{(window as any).imageFixture.studio.setPresentationRules('chat',request.requestId,{user:{version:1,revision:0,rules:[]},chat:{version:1,revision:1,rules:[{...request.rule,scope:'chat',savedOrder:1}]},diagnostics:[]});},savePreference);
   assert.equal(await page.evaluate(()=>JSON.stringify((window as any).imageFixture.turn.imageRequests)),frozenBefore,'remembering a preference never edits the current request or generates an image');
+  await tab('picture');
   const footer = await studio.locator("[data-studio-footer]").boundingBox();
   assert.ok(footer && footer.y >= 0 && footer.y + footer.height <= 845, "actions remain in the mobile viewport");
   assert.equal(await studio.locator("section").evaluate(el => el.scrollWidth <= el.clientWidth), true);
   await page.screenshot({ path: ".cache/image-review-mobile.png" });
+  await tab('scene');
+  await page.screenshot({ path: ".cache/image-review-scene-mobile.png" });
+  await tab('picture');
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.screenshot({ path: ".cache/image-review-desktop.png" });
   await page.evaluate(()=>{const f=(window as any).imageFixture,t=structuredClone(f.turn);t.assets[0].previousVersions=[{versionId:'legacy',imageId:'old-art',imageUrl:'/api/v1/images/old-art',timestamp:'2026-11-01T00:00:00Z',restorable:false,restoreNotice:'Legacy version: subject, template and prompt provenance are unavailable. Restore is disabled.'}];f.studio.setTurn(t);});
   await tab('advanced');
+  await studio.getByText('Previous Versions & Request History', { exact: true }).click();
   const unknownVersion=studio.getByRole('button',{name:/v1 Metadata unavailable/});
   assert.equal(await unknownVersion.isDisabled(),true,'legacy history never presents an actionable restore with invented metadata');
   assert.match(await unknownVersion.getAttribute('title')??'',/provenance are unavailable/);

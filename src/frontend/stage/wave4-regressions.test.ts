@@ -139,7 +139,7 @@ describe("Wave 4 Seat 3: 44px Touch Floor, Keyboard Insets & Aria Live Decouplin
     expect(WORKSPACE_CSS).not.toContain("[data-draft-bar]{position:static");
     expect(WORKSPACE_CSS).toContain("[data-draft-bar]{position:sticky");
 
-    const studioCss = readFileSync(path.join(process.cwd(), "src/frontend/image-review/studio.ts"), "utf8");
+    const studioCss = readFileSync(path.join(process.cwd(), "src/frontend/image-review/studio-styles.ts"), "utf8");
     const libraryCss = readFileSync(path.join(process.cwd(), "src/frontend/image-library/library.ts"), "utf8");
 
     const interactiveBlocks = [

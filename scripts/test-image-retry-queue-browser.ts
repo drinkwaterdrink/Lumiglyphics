@@ -17,7 +17,9 @@ try{
   await page.evaluate(()=>{const f=(window as any).imageFixture;f.studio.setConfig(f.config);const t=structuredClone(f.turn);t.assets=Array.from({length:6},(_,i)=>({jobId:`job-${i}`,cueId:`cue-${i}`,paragraphIndex:0,status:i<2?'generated':'cancelled',...(i<2?{imageUrl:'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/> '}: {})}));t.imageRequests=t.assets.map((a:any,i:number)=>({...t.imageRequests[0],jobId:a.jobId,requestId:`request-${i}`,state:i<2?'approved':'cancelled'}));f.multi=t;f.studio.setTurn(t);});
   await page.getByRole('button',{name:'Open Lumiglyphics APERTURE navigation',exact:true}).click();await page.locator('[data-aperture-route="studio"]').click();
   const studio=page.locator('[data-image-studio]');
-  await studio.getByRole('tab',{name:/Words$/}).click();await studio.locator('[data-prompt-actions] > summary').click();
+  await studio.getByRole('tab',{name:'Picture',exact:true}).click();
+  if (await studio.locator('[data-live-expand]').isVisible() && (await studio.locator('[data-live-expand]').innerText()).includes('Expand')) await studio.locator('[data-live-expand]').click();
+  await studio.locator('[data-prompt-actions] > summary').click();
   const pickPicture=(index:number)=>studio.getByRole('button',{name:
     new RegExp('^Picture '+(index+1)+', paragraph ')}).click();
   await pickPicture(2);
@@ -31,18 +33,23 @@ try{
   assert.match(await studio.locator('[data-queue-status]').innerText(),/1 queued.*1 retry running/);
   await page.evaluate(()=>(window as any).imageFixture.studio.showError('A prompt rewrite failed; queued pictures stay queued.'));
   assert.match(await studio.locator('[data-queue-status]').innerText(),/1 queued.*1 retry running/,'prompt failures preserve the queue view');
-  await studio.getByRole('tab',{name:/Hub$/}).click();
+  await studio.getByRole('tab',{name:/^Scene/}).click();
   await studio.getByRole('button',{name:'Retry unfinished',exact:true}).click();actions=await page.evaluate(()=>(window as any).imageFixture.actions);assert.deepEqual(actions.at(-1).jobIds,['job-4','job-5']);
-  await pickPicture(0);await studio.getByRole('tab',{name:/Words$/}).click();await studio.getByRole('button',{name:'Regenerate picture',exact:true}).click();actions=await page.evaluate(()=>(window as any).imageFixture.actions);assert.deepEqual(actions.at(-1).jobIds,['job-0']);
+  await studio.getByRole('tab',{name:'Picture',exact:true}).click();
+  await pickPicture(0);
+  if (await studio.locator('[data-live-expand]').isVisible() && (await studio.locator('[data-live-expand]').innerText()).includes('Expand')) await studio.locator('[data-live-expand]').click();
+  await studio.getByRole('button',{name:'Regenerate picture',exact:true}).click();actions=await page.evaluate(()=>(window as any).imageFixture.actions);assert.deepEqual(actions.at(-1).jobIds,['job-0']);
   assert.equal(actions.some((a:any)=>a.type==='vn_prepare_image'||a.type==='vn_image_review'),false,'quick actions never open a review');
-  await studio.getByRole('tab',{name:/Hub$/}).click();
+  await studio.getByRole('tab',{name:/^Scene/}).click();
   await studio.getByRole('button',{name:'Clear queued retries',exact:true}).click();actions=await page.evaluate(()=>(window as any).imageFixture.actions);assert.equal(actions.at(-1).action,'clear');
   await page.evaluate(()=>{const f=(window as any).imageFixture;f.studio.setRetryQueue({...f.multi,activeJobId:'job-2',jobIds:[]});});
+  await studio.getByRole('tab',{name:'Picture',exact:true}).click();
   await pickPicture(1);
   await page.screenshot({path:`.cache/image-retry-queue/${width}.png`});
   assert.equal(await studio.locator('section').evaluate(el=>el.getBoundingClientRect().right<=innerWidth),true);
   await page.evaluate(()=>{const f=(window as any).imageFixture;f.studio.setTurn({...f.multi,messageId:'another-reply',sourceFingerprint:'another-fingerprint'});f.studio.setRetryQueue({...f.multi,activeJobId:'job-2',jobIds:['job-1']});});
-  await studio.getByRole('tab',{name:/Words$/}).click();
+  await studio.getByRole('tab',{name:'Picture',exact:true}).click();
+  if (await studio.locator('[data-live-expand]').isVisible() && (await studio.locator('[data-live-expand]').innerText()).includes('Expand')) await studio.locator('[data-live-expand]').click();
   assert.equal(await studio.getByRole('button',{name:'Regenerate picture',exact:true}).isEnabled(),true,'old queue cannot lock another reply');
   assert.deepEqual(errors,[]);await page.close();
  }

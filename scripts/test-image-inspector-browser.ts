@@ -21,7 +21,10 @@ try{
   assert.equal(await studio.getByRole('button',{name:'Generate picture',exact:true}).isEnabled(),true);
   assert.match(await studio.locator('[data-scene]').innerText(),/quiet library/);
   assert.deepEqual(await page.evaluate(()=>(window as any).imageFixture.actions),[],'opening and browsing cause no paid calls');
-  await studio.getByRole('tab',{name:/Words$/}).click();
+  await studio.getByRole('tab',{name:'Picture',exact:true}).click();
+  if (await studio.locator('[data-live-expand]').isVisible() && (await studio.locator('[data-live-expand]').innerText()).includes('Expand')) {
+    await studio.locator('[data-live-expand]').click();
+  }
   const positive=studio.getByLabel('Positive prompt',{exact:true});
   await positive.tap();assert.equal(await positive.evaluate(el=>(el.getRootNode() as ShadowRoot).activeElement===el),true);
   await positive.fill('x'.repeat(3001));assert.equal(await studio.locator('[data-generate]').isDisabled(),true);
@@ -68,6 +71,9 @@ try{
   const count=await page.evaluate(()=>(window as any).imageFixture.actions.length);
   for(const [status,expected,primary] of [['failed','failed','Retry picture'],['cancelled','cancelled','Retry picture'],['generated','completed','Regenerate picture'],['generating','generating',null]] as const){
     await page.evaluate(status=>{const f=(window as any).imageFixture;const t=structuredClone(f.turn);t.assets[0].status=status;t.imageRequests[0].state='approved';f.studio.setTurn(t);},status);
+    if (primary && await studio.locator('[data-live-expand]').isVisible() && (await studio.locator('[data-live-expand]').innerText()).includes('Expand')) {
+      await studio.locator('[data-live-expand]').click();
+    }
     assert.equal(await section.getAttribute('data-state'),expected);
     assert.equal(await studio.locator('[data-studio-footer] button:visible').count(),primary?1:0);
     if(primary)assert.equal(await studio.getByRole('button',{name:primary,exact:true}).isVisible(),true);

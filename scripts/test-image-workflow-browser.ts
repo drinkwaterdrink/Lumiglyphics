@@ -10,7 +10,8 @@ try{
   await page.goto(`http://127.0.0.1:${server.port}`);
   await page.evaluate(()=>{const f=(window as any).imageFixture;f.studio.setConfig(f.config);f.turn.assets[0].status='failed';f.turn.imageRequests[0].state='cancelled';f.studio.setTurn(f.turn);f.studio.open();});
   const studio=page.locator('[data-image-studio]');
-  await studio.getByRole('tab',{name:/Words$/}).click();
+  await studio.getByRole('tab',{name:'Picture',exact:true}).click();
+  await studio.locator('[data-live-expand]').click();
   await studio.getByLabel('Positive prompt',{exact:true}).fill('x'.repeat(3001));
   assert.equal(await studio.locator('[data-status]').innerText(),'Prompt needs attention');
   await studio.getByLabel('Positive prompt',{exact:true}).fill('A carefully edited portrait in a quiet library.');
@@ -39,13 +40,13 @@ try{
    t.imageRequests=t.assets.map((asset:any,index:number)=>({...t.imageRequests[0],jobId:asset.jobId,requestId:`mixed-${index}`,state:index===0?'approved':index===1?'review':'cancelled'}));
    f.studio.setTurn(t);f.mixed=t;
   });
-  assert.equal(await studio.locator('[data-picture-overview]').innerText(),'3 pictures · 1 ready · 1 needs review · 1 failed');
-  assert.match(await studio.locator('[data-picture-strip]').innerText(),/Needs review/);
+  assert.match(await studio.locator('[data-picture-strip] [data-strip-pick="held"]').getAttribute('aria-description')??'',/Needs review/);
   await page.evaluate(()=>{const f=(window as any).imageFixture;f.studio.setRetryQueue({...f.mixed,activeJobId:null,jobIds:['failed']});});
-  assert.match(await studio.locator('[data-picture-overview]').innerText(),/1 retry queued/);
+  assert.match(await studio.locator('[data-picture-strip] [data-strip-pick="failed"]').getAttribute('aria-description')??'',/Retry queued/);
+  await studio.getByRole('tab',{name:/^Scene/}).click();
+  assert.equal(await studio.locator('[data-picture-overview]').innerText(),'3 pictures · 1 ready · 1 needs review · 1 retry queued');
   assert.doesNotMatch(await studio.locator('[data-picture-overview]').innerText(),/1 failed/);
   assert.match(await studio.locator('[data-picture] option[value=failed]').innerText(),/Retry queued/);
-  assert.match(await studio.locator('[data-picture-strip]').innerText(),/Retry queued/);
   await studio.locator('[data-studio-body]').evaluate(el=>{el.scrollTop=0;});
   assert.equal(await studio.locator('section').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
   await page.screenshot({path:`.cache/browser-fixtures/image-overview-${width}.png`});

@@ -47,8 +47,16 @@ describe("Release 6: Artwork Studio & Fullscreen Lightbox Redesign", () => {
 
     expect(root.querySelector("[data-header-replan]")).toBeTruthy();
     expect(root.querySelector("[data-header-pager-label]")).toBeTruthy();
+    expect(root.querySelector("[data-visible-cast-section]")).toBeTruthy();
+    expect(root.querySelector("[data-template]")).toBeTruthy();
+    expect(root.querySelector("[data-artwork-connection]")).toBeTruthy();
+    expect(root.querySelector("[data-quick-shape]")).toBeTruthy();
+    expect(root.querySelector("[data-quick-ai-rewrite]")).toBeTruthy();
     expect(root.querySelector("[data-live-prompt-strip]")).toBeTruthy();
+    expect(root.querySelector("[data-scene-model-select]")).toBeTruthy();
     expect(root.querySelector("[data-studio-scene-grid]")).toBeTruthy();
+    const styleText = root.querySelector("style")?.textContent ?? "";
+    expect(styleText).not.toContain(":host([data-vn-workspace-tool]) [data-studio-header]{display:none}");
   });
 
   test("FullscreenLightbox keeps Close in header, actions in bottom dock, and forwards theme preset", () => {
