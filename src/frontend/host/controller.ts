@@ -1,4 +1,5 @@
 ﻿import {SceneScrubber} from '../stage/scene-scrubber.js';
+import {buildChapterRecap} from '../../shared/chapter-recap.js';
 import {sceneHistoryFor,turnHistoryKey} from '../../shared/scene-history.js';
 import {progressForCursor} from '../speech/read-along.js';
 import {musicTrackForPosition,locationForPosition,atmosphereForPosition} from '../../shared/scene-atmosphere.js';
@@ -1067,7 +1068,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   const readingHistory=document.createElement('div');readingHistory.dataset.currentReadingHistory='';readingHistory.style.cssText='padding:12px;border:1px solid var(--vn-shell-border,#456);border-radius:12px;overflow-wrap:anywhere';
   const sceneScrubber=new SceneScrubber(seekHistory);
   const readingStyle=document.createElement('style');readingStyle.textContent='[data-current-reading-history] button{min-height:44px;font:inherit;max-width:100%;white-space:normal;overflow-wrap:anywhere}[data-current-reading-history]{min-width:0;overflow-wrap:anywhere}[data-current-reading-history] h3{font-size:1rem;margin:12px 0}[data-current-reading-history] article{border-top:1px solid var(--vn-shell-border,#456);padding:10px 0}[data-current-reading-history] small{display:block}';readingHistory.append(readingStyle,sceneScrubber.element);imageLibrary.setReadingHistorySurface(readingHistory);
-  function syncReadingHistory():void{const source=loadedReadingCursor.turn;if(!source||source.chatId!==chatId()||stage.getState().isUserTurn){sceneScrubber.clear();return;}const index=stage.getState().currentParagraphIndex,model=sceneHistoryFor(source,stage.getRevealedThrough());sceneScrubber.setModel(model,index,stage.getBookmarkedParagraphs());}
+  function syncReadingHistory():void{const source=loadedReadingCursor.turn;if(!source||source.chatId!==chatId()||stage.getState().isUserTurn){sceneScrubber.clear();return;}const index=stage.getState().currentParagraphIndex,through=stage.getRevealedThrough(),model=sceneHistoryFor(source,through),recap=buildChapterRecap(source,through);sceneScrubber.setModel(model,index,stage.getBookmarkedParagraphs(),recap);}
   function seekHistory(key:import('../../shared/contracts.js').TurnKey,index:number):boolean{const source=loadedReadingCursor.turn,current=source?turnHistoryKey(source):null;if(!current||!samePresentationTurn(current,key)||!Number.isInteger(index)||index<0||index>stage.getRevealedThrough()||stage.getState().isUserTurn)return false;stage.toggleAutoPlay(false);stage.toggleSkip(false);speech.stop("history-seek");speech.setCursor(speechCursorFor(source!,index),{autoplay:false});imageLibrary.close();stage.jumpToParagraph(index);stage.focus();return stage.getState().currentParagraphIndex===index;}
   function seekLoadedHistory(index:number):void{const source=loadedReadingCursor.turn,key=source?turnHistoryKey(source):null;if(key)seekHistory(key,index);}
   imageLibrary.onReadingHistoryRefresh=()=>{syncReadingHistory();};

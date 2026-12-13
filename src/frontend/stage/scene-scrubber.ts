@@ -1,4 +1,5 @@
 import type {TurnKey} from '../../shared/contracts.js';
+import type {ChapterRecap} from '../../shared/chapter-recap.js';
 import type {SceneHistory} from '../../shared/scene-history.js';
 
 export const historySourceLabel=(key:TurnKey)=>`Turn · Swipe ${typeof key.swipeId==='number'?key.swipeId+1:key.swipeId??'1'} · Rev ${key.revision}`;
@@ -7,6 +8,7 @@ export const historySourceLabel=(key:TurnKey)=>`Turn · Swipe ${typeof key.swipe
 export class SceneScrubber {
  readonly element=document.createElement('div');
  private model:SceneHistory|null=null;
+ private recap:ChapterRecap|null=null;
  private bookmarks:ReadonlySet<number>=new Set();
  private page=0;
  private token='';
@@ -16,18 +18,26 @@ export class SceneScrubber {
   this.element.setAttribute('aria-label','Revealed scene history');
  }
 
- setModel(model:SceneHistory|null,current:number,bookmarks?:ReadonlySet<number>):void{
+ setModel(model:SceneHistory|null,current:number,bookmarks?:ReadonlySet<number>,recap?:ChapterRecap|null):void{
   const token=model?JSON.stringify(model.key):'';
   if(token!==this.token)this.page=0;
   this.token=token;
   this.model=model;
+  this.recap=recap??null;
   this.bookmarks=bookmarks??new Set();
   this.render(current);
  }
 
  private ensureStructure():void{
   if(this.element.querySelector('[data-scene-history-details]'))return;
-  this.element.innerHTML=`<details data-scene-history-details open style="margin-bottom:12px;border:1px solid rgba(134,219,178,.18);border-radius:10px;padding:8px 12px;background:rgba(0,0,0,.15)">
+  this.element.innerHTML=`<details data-previously-on hidden open style="margin-bottom:12px;border:1px solid rgba(134,219,178,.22);border-radius:10px;padding:8px 12px;background:rgba(0,0,0,.18)">
+    <summary style="font-weight:700;font-size:13px;cursor:pointer;color:var(--vn-shell-accent,#86dbb2);display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px">
+      <span>Previously On…</span>
+      <small data-recap-meta style="opacity:0.78;font-weight:500;font-size:11px;text-align:right"></small>
+    </summary>
+    <div data-recap-body style="margin-top:8px;display:grid;gap:8px"></div>
+  </details>
+  <details data-scene-history-details open style="margin-bottom:12px;border:1px solid rgba(134,219,178,.18);border-radius:10px;padding:8px 12px;background:rgba(0,0,0,.15)">
     <summary style="font-weight:700;font-size:13px;cursor:pointer;color:var(--vn-shell-accent,#86dbb2);display:flex;align-items:center;justify-content:space-between;min-height:44px">
       <span>Scene Navigation &amp; Markers</span>
       <small data-scene-summary-tag style="opacity:0.75;font-weight:500;font-size:11px"></small>
@@ -75,6 +85,7 @@ export class SceneScrubber {
   const read=(key:TurnKey,index:number)=>{
     if(!this.seek(key,index))note.textContent='This reading position changed. Reopen History for the current reply.';
   };
+  this.renderRecap(read);
   jump.onclick=()=>{if(model&&!jump.disabled)read(model.key,Number(range.value));};
 
   note.textContent=model?.unavailable?'Scene and presence metadata are not established. Revealed passage navigation is still available.':model?.truncated?'Showing a bounded selection of recorded markers; the range still covers every revealed passage.':'Markers show recorded locations and presence, not inferred relationships.';
@@ -129,6 +140,84 @@ export class SceneScrubber {
   }
  }
 
+ private renderRecap(read:(key:TurnKey,index:number)=>void):void{
+  const section=this.element.querySelector<HTMLDetailsElement>('[data-previously-on]');
+  const meta=this.element.querySelector<HTMLElement>('[data-recap-meta]');
+  const body=this.element.querySelector<HTMLElement>('[data-recap-body]');
+  if(!section||!meta||!body)return;
+  const recap=this.recap;
+  if(!recap||(!recap.beats.length&&!recap.decisions.length)){
+   section.hidden=true;
+   body.replaceChildren();
+   meta.textContent='';
+   return;
+  }
+  section.hidden=false;
+  meta.textContent=[recap.location,recap.cast.length?`${recap.cast.length} cast`:''].filter(Boolean).join(' · ');
+  body.replaceChildren();
+  if(recap.thumbnailUrl||recap.cast.length||recap.location){
+   const header=document.createElement('div');
+   header.style.cssText='display:flex;gap:10px;align-items:center';
+   if(recap.thumbnailUrl){
+    const img=document.createElement('img');
+    img.src=recap.thumbnailUrl;
+    img.alt='Last scene artwork';
+    img.loading='lazy';
+    img.style.cssText='width:56px;height:56px;object-fit:cover;border-radius:8px;flex:none;border:1px solid rgba(134,219,178,.22)';
+    header.append(img);
+   }
+   const info=document.createElement('div');
+   info.style.cssText='min-width:0;font-size:12px;display:grid;gap:2px';
+   if(recap.location){const loc=document.createElement('strong');loc.textContent=recap.location;info.append(loc);}
+   if(recap.cast.length){const castEl=document.createElement('small');castEl.style.opacity='0.8';castEl.textContent=`Cast: ${recap.cast.join(', ')}`;info.append(castEl);}
+   header.append(info);
+   body.append(header);
+  }
+  if(recap.decisions.length){
+   const decList=document.createElement('div');
+   decList.dataset.recapDecisions='';
+   decList.style.cssText='font-size:11.5px;opacity:0.88;display:grid;gap:2px';
+   const title=document.createElement('strong');
+   title.style.fontSize='11px';
+   title.textContent='Choices made';
+   decList.append(title);
+   for(const choice of recap.decisions){
+    const line=document.createElement('span');
+    line.textContent=`• ${choice}`;
+    decList.append(line);
+   }
+   body.append(decList);
+  }
+  for(const beat of recap.beats){
+   const btn=document.createElement('button');
+   btn.type='button';
+   btn.dataset.recapBeat=String(beat.paragraphIndex);
+   btn.style.cssText='display:flex;gap:10px;align-items:center;text-align:left;min-height:44px;width:100%;padding:8px 10px;font-size:12px;border-radius:8px;white-space:normal;overflow-wrap:anywhere';
+   if(beat.imageUrl){
+    const thumb=document.createElement('img');
+    thumb.src=beat.imageUrl;
+    thumb.alt='';
+    thumb.loading='lazy';
+    thumb.style.cssText='width:44px;height:44px;object-fit:cover;border-radius:6px;flex:none';
+    btn.append(thumb);
+   }
+   const textWrap=document.createElement('span');
+   textWrap.style.cssText='min-width:0;display:grid;gap:2px';
+   const heading=document.createElement('strong');
+   heading.textContent=`Passage ${beat.paragraphIndex+1} · ${beat.label}`;
+   textWrap.append(heading);
+   if(beat.excerpt){
+    const sub=document.createElement('small');
+    sub.style.opacity='0.8';
+    sub.textContent=beat.excerpt;
+    textWrap.append(sub);
+   }
+   btn.append(textWrap);
+   btn.onclick=()=>read(recap.key,beat.paragraphIndex);
+   body.append(btn);
+  }
+ }
+
  clear():void{this.setModel(null,0);}
- destroy():void{this.model=null;this.element.remove();}
+ destroy():void{this.model=null;this.recap=null;this.element.remove();}
 }
