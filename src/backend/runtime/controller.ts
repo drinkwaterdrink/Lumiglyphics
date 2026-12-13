@@ -1,4 +1,5 @@
 import {isScenarioTitle,sanitizeDisplayCharacterName} from '../../shared/card-role.js';
+import { createNarrativeDirectorInterceptor } from './narrative-director.js';
 import { reduceRpgState } from '../../shared/rpg-state.js';
 import {archiveCurrentImageVersion,resolveImageVersion,imageVersionView,summarizeImageVersionData} from './image-version-provenance.js';
 import {handleImageReviewRpc} from './review-rpc-handlers.js';
@@ -3969,6 +3970,14 @@ export function registerVisualNovelBackend(spindle: SpindleAPI): BackendSession 
       spindle.sendToFrontend({ type: "vn_error", ...(chatId ? { chatId } : {}), ...("requestId" in payload&&typeof payload.requestId==="string"?{requestId:payload.requestId}:{}),operation: payload.type, error: errorText(error) }, userId);
     });
   }));
+  if (typeof spindle.registerInterceptor === "function") {
+    disposers.push(
+      spindle.registerInterceptor(createNarrativeDirectorInterceptor(spindle), {
+        priority: 100,
+        match: { generationTypes: ["normal", "continue", "regenerate", "swipe"] },
+      }),
+    );
+  }
   void loadConfig(spindle).then((cfg) => {
     rememberDebugFlag(undefined, cfg);
     void scanAudioCatalog(spindle, cfg.audioDirectory || "audio");

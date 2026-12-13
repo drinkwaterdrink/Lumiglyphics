@@ -861,6 +861,8 @@ export class VisualNovelSettingsPanel {
               <label data-check ${find("Stage beat pacing", "smart beat segmentation chunk split long paragraphs dialogue pacing mobile")}><input name="smartBeatSegmentation" type="checkbox" /><span>Stage beat pacing<small>Breaks dense prose walls and multi-speaker lines into visual novel beats on dialogue and scene transitions</small></span></label>
               <label data-check ${find("Mind ledger & thought cabinet", "mind ledger thought cabinet secrets known facts false beliefs theory of mind mystery")}><input name="mindLedgerEnabled" type="checkbox" /><span>Mind ledger &amp; thought cabinet<small>Track character secrets, known facts, false beliefs, and narrative mysteries inside Character Folio and World Lens</small></span></label>
               <label data-check ${find("Chapter codex auto-archive", "chapter codex auto archive timeline scene memory summary world lens")}><input name="chapterCodexEnabled" type="checkbox" /><span>Chapter codex auto-archive<small>Automatically archive completed scene locations and key visual moments into the World Lens Chapter Codex</small></span></label>
+              <label data-check ${find("Pre-Turn Narrative Director", "pre turn narrative director interceptor continuity world clocks story threads pacing prompt")}><input name="narrativeDirectorEnabled" type="checkbox" /><span>Pre-Turn Narrative Director<small>Whispers a short, spoiler-safe continuity &amp; pacing note (World Clocks, Story Threads, scene &amp; cast) to the story AI before each reply. Visible in Lumiverse Prompt Breakdown.</small></span></label>
+              <label data-field ${find("Narrative Director mode", "narrative director mode deterministic instant ai assisted continuity pacing")}><span>Narrative Director mode</span><select name="narrativeDirectorMode"><option value="deterministic">Instant — State Brief (0 extra AI calls)</option><option value="ai-assisted">AI-Assisted — Tailored Scene Direction (quick LLM call, falls back to Instant)</option></select><small>Instant builds the note directly from tracked state. AI-Assisted asks your planner connection to polish it into 2–4 concise director sentences before the story AI writes.</small></label>
             `, { find: find("Smart AI reader & filtering", "smart filter prose dialogue extraction cognition trace preset metadata") })}
             ${group("Your turn", `
               <label data-field ${find("How you reply", "reply mode cyoa choose suggestions write standard")}><span>How you reply</span><select name="mode"><option value="standard">Write your own reply</option><option value="cyoa">Choose from suggestions</option></select></label>
@@ -2227,6 +2229,8 @@ export class VisualNovelSettingsPanel {
       case "chromaticLutEnabled": return { chromaticLutEnabled: checked };
       case "mindLedgerEnabled": return { mindLedgerEnabled: checked };
       case "chapterCodexEnabled": return { chapterCodexEnabled: checked };
+      case "narrativeDirectorEnabled": return { narrativeDirectorEnabled: checked };
+      case "narrativeDirectorMode": return { narrativeDirectorMode: target.value === "ai-assisted" ? "ai-assisted" : "deterministic" };
       case "imagePromptBudgetOverride": return {imagePromptBudgetOverride:checked};
       case "imagePromptBudget": {
         const value=Number(target.value);
@@ -2897,6 +2901,10 @@ export class VisualNovelSettingsPanel {
     this.control<HTMLInputElement>("chromaticLutEnabled").checked = config.chromaticLutEnabled !== false;
     this.control<HTMLInputElement>("mindLedgerEnabled").checked = config.mindLedgerEnabled !== false;
     this.control<HTMLInputElement>("chapterCodexEnabled").checked = config.chapterCodexEnabled !== false;
+    this.control<HTMLInputElement>("narrativeDirectorEnabled").checked = config.narrativeDirectorEnabled === true;
+    const directorModeSelect = this.control<HTMLSelectElement>("narrativeDirectorMode");
+    directorModeSelect.value = config.narrativeDirectorMode === "ai-assisted" ? "ai-assisted" : "deterministic";
+    directorModeSelect.disabled = config.narrativeDirectorEnabled !== true;
     this.control<HTMLInputElement>("imagePromptBudgetOverride").checked=config.imagePromptBudgetOverride;
     this.control<HTMLInputElement>("imagePromptBudget").value=String(config.imagePromptBudget);
     this.control<HTMLInputElement>("imagePromptBudget").disabled=!config.imagePromptBudgetOverride;

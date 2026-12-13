@@ -51,6 +51,9 @@ export type VisualNovelImageReusePolicy = (typeof IMAGE_REUSE_POLICIES)[number];
 export const REFERENCE_SOURCES = ["captured", "card"] as const;
 export type VisualNovelReferenceSource = (typeof REFERENCE_SOURCES)[number];
 
+export const NARRATIVE_DIRECTOR_MODES = ["deterministic", "ai-assisted"] as const;
+export type VisualNovelNarrativeDirectorMode = (typeof NARRATIVE_DIRECTOR_MODES)[number];
+
 /** Dialogue text scale bounds (multiplier over the theme's dialogue font size). */
 export const TEXT_SCALE_MIN = 0.8;
 export const TEXT_SCALE_MAX = 1.6;
@@ -113,6 +116,8 @@ export type VisualNovelConfig = {
   chromaticLutEnabled: boolean;
   mindLedgerEnabled: boolean;
   chapterCodexEnabled: boolean;
+  narrativeDirectorEnabled: boolean;
+  narrativeDirectorMode: VisualNovelNarrativeDirectorMode;
   imagePromptDetail?: "auto" | "compact" | "standard" | "detailed";
   imagePromptFormat: "description" | "tags";
   automaticImagePromptSettings: boolean;
@@ -231,6 +236,8 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   chromaticLutEnabled: true,
   mindLedgerEnabled: true,
   chapterCodexEnabled: true,
+  narrativeDirectorEnabled: false,
+  narrativeDirectorMode: "deterministic",
   imagePromptDetail: "auto",
   imagePromptFormat: "description",
   automaticImagePromptSettings: true,
@@ -400,6 +407,12 @@ function imageReusePolicy(value: unknown): VisualNovelImageReusePolicy {
     : DEFAULT_CONFIG.imageReusePolicy;
 }
 
+function narrativeDirectorMode(value: unknown): VisualNovelNarrativeDirectorMode {
+  return typeof value === "string" && (NARRATIVE_DIRECTOR_MODES as readonly string[]).includes(value)
+    ? value as VisualNovelNarrativeDirectorMode
+    : DEFAULT_CONFIG.narrativeDirectorMode;
+}
+
 
 /**
  * The pre-1.0 default prompt suffix duplicated camera framing as prose. The
@@ -498,6 +511,8 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     chromaticLutEnabled: bool(input.chromaticLutEnabled, DEFAULT_CONFIG.chromaticLutEnabled),
     mindLedgerEnabled: bool(input.mindLedgerEnabled, DEFAULT_CONFIG.mindLedgerEnabled),
     chapterCodexEnabled: bool(input.chapterCodexEnabled, DEFAULT_CONFIG.chapterCodexEnabled),
+    narrativeDirectorEnabled: bool(input.narrativeDirectorEnabled, DEFAULT_CONFIG.narrativeDirectorEnabled),
+    narrativeDirectorMode: narrativeDirectorMode(input.narrativeDirectorMode),
     imagePromptDetail: input.imagePromptDetail === "compact" || input.imagePromptDetail === "standard" || input.imagePromptDetail === "detailed" ? input.imagePromptDetail : "auto",
     imagePromptFormat: input.imagePromptFormat === "tags" ? "tags" : "description",
     automaticImagePromptSettings: bool(input.automaticImagePromptSettings, true),

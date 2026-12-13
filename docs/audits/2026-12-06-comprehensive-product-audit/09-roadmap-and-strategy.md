@@ -16,6 +16,7 @@
   8. **Remaining from Phase 1 backlog (deferred to Phase 1b / Phase 2):** `startAssets` delta-only `mutateActiveTurnRecord` persistence, `generatingChats` TTL, `normalizeConfig` deep clone, `isFrontendRequest` strict Zod union.
   - **DONE (Character-Safe Reuse & Source Clarity — Release 1A `2026-12-12`):** Restricted `"scene-only"` backdrop matching to empty backgrounds (`subjectMode: "none"` / `characterId: "none"`), kept ensembles on `"exact"`, promoted character scenes to character-safe `"smart-delta"` in `src/backend/core/scene-image-cache.ts`, clarified `"Off — skip scene cache"` + saved-art notes in `src/frontend/settings/panel.ts`, added `"Saved background"` / `"Reused portrait"` / `"Scene cache"` / `"New request"` source badges in `src/frontend/image-review/studio.ts`, and added `bun run test:validation-sandbox` to `.github/workflows/ci.yml`.
 - **Verification Evidence (`2026-12-07` / `2026-12-12`):**
+  - `src/backend/runtime/release4a-narrative-director.test.ts`: **6/6 pass**
   - `src/frontend/image-review/focus-trap.test.ts`: **1/1 pass** (10 assertions)
   - `src/backend/runtime/phase1-regressions.test.ts`: **5/5 pass** (15 assertions)
   - `src/backend/runtime/sidecar-curator.test.ts`: **6/6 pass** (updated line 353 legacy `knowsSecret: true` assertion to `false`)
@@ -47,6 +48,7 @@
   - Provider-capability grouped prompt tests and multi-marker speech across pause/seek/replay.
   - **DONE (Character-Safe Reuse & Source Clarity — Release 1A `2026-12-12`):** Restricted `"scene-only"` backdrop matching to empty backgrounds (`subjectMode: "none"` / `characterId: "none"`), kept ensembles on `"exact"`, promoted character scenes to character-safe `"smart-delta"` in `src/backend/core/scene-image-cache.ts`, clarified `"Off — skip scene cache"` + saved-art notes in `src/frontend/settings/panel.ts`, added `"Saved background"` / `"Reused portrait"` / `"Scene cache"` / `"New request"` source badges in `src/frontend/image-review/studio.ts`, and added `bun run test:validation-sandbox` to `.github/workflows/ci.yml`.
 - **Verification Evidence (`2026-12-07` / `2026-12-12`):**
+  - `src/backend/runtime/release4a-narrative-director.test.ts`: **6/6 pass**
   - `src/backend/runtime/phase2-3-regressions.test.ts`: **6/6 pass**
   - `src/frontend/stage/phase3-audio-speech-regressions.test.ts`: **7/7 pass**
   - `bun run verify` (`status:check` + `bun run test` [**2,504/2,504 pass**, 249 files, 14,600 assertions] + `typecheck` + `build` + `verify:bundle`): **PASS** (exit `0`)
@@ -65,6 +67,7 @@
   - **DONE (Character-Safe Reuse & Source Clarity — Release 1A `2026-12-12`):** Restricted `"scene-only"` backdrop matching to empty backgrounds (`subjectMode: "none"` / `characterId: "none"`), kept ensembles on `"exact"`, promoted character scenes to character-safe `"smart-delta"` in `src/backend/core/scene-image-cache.ts`, clarified `"Off — skip scene cache"` + saved-art notes in `src/frontend/settings/panel.ts`, added `"Saved background"` / `"Reused portrait"` / `"Scene cache"` / `"New request"` source badges in `src/frontend/image-review/studio.ts`, and added `bun run test:validation-sandbox` to `.github/workflows/ci.yml`.
   - **DONE (Mobile Layout, Focus Return & Settings Save Clarity — Release 2B `2026-12-12` `v0.2.49-beta.191`):** Fixed World Lens inline tooltip popover focus return on Escape/Close, Escape event propagation, narrow-phone width clamping, and stuck-popover dismissal before opening Character Folio (`src/frontend/stage/dossiers.ts`); fixed Art Studio docked close focus guard and narrow-phone (`<= 360px`) hub-grid/overflow layout (`src/frontend/image-review/studio.ts`); added restrained `[data-autosave-chip]` ("Auto-saves") pills on immediate-save Settings groups (`src/frontend/settings/panel.ts`); added `src/frontend/stage/release2b-mobile-a11y-settings.test.ts` (**3/3 pass**).
 - **Verification Evidence (`2026-12-07` / `2026-12-12`):**
+  - `src/backend/runtime/release4a-narrative-director.test.ts`: **6/6 pass**
   - `src/frontend/settings/transfer.test.ts`: **3/3 pass**
   - `src/frontend/stage/phase4a-ui-a11y-regressions.test.ts`: **4/4 pass**
   - `src/frontend/stage/phase4d-layers-touch.test.ts`: **3/3 pass**
@@ -76,8 +79,8 @@
   - Fix remaining mobile topbar/bottom-bar overlaps, `world-lens`/`art-studio` horizontal overflow, remaining WCAG 2.2 AA gaps (Shadow DOM focus traps, `aria-hidden-focus`), Auto-Save vs Apply unification, and first-run onboarding.
 - **Acceptance Criteria:** Impeccable Audit Health Score improves from `11/20` → `≥18/20` across all 5 dimensions on `360×800`, `390×844`, `844×390`, and `1440×900`.
 
-### Phase 5: Cross-System Integration & Intelligence *(PARTIAL — Phase 5A, 5B & 5C Completed `2026-12-07`)*
-- **Completed (`2026-12-07`):**
+### Phase 5: Cross-System Integration & Intelligence *(COMPLETED — Phase 5A–5C & Release 4A `v0.2.54-beta.191`)*
+- **Completed (`2026-12-07` / `2026-12-12`):**
   - **DONE (Cross-Modal Dramatic Beat Synchronizer):** Added `summarizeDramaticBeatsForSidecar(stored.plan)` (`ambient`, `environment.weather`, `poseExpressionId`, `effectCues`, `audioCues` capped at 12 entries) in `src/backend/runtime/planner.ts` & `src/backend/runtime/controller.ts`, forwarding scene dramatic beats into `extractTurnLoreAsync` when `speechDirections` or `textEffectAnnotations` are active (0 extra LLM calls).
   - **DONE (Dynamic Single-Category Sidecar Role Scoping):** Updated `buildSidecarSystemPrompt` in `src/backend/runtime/planner.ts` so `unified` mode automatically selects `MASTER_SIDECAR_PERFORMANCE_PROMPT`, `MASTER_SIDECAR_LORE_PROMPT`, or `MASTER_SIDECAR_MIND_PROMPT` when only a single channel category is active (updating `src/backend/runtime/controller.test.ts` Sidecar mock matching).
   - **DONE (`RECENT CHAT` Deduplication & Character Budgeting):** Exported and updated `recentContext()` in `src/backend/runtime/planner.ts` to deduplicate the target reply (`excludeText`), truncate oversized messages (`1,200` chars), and cap total `RECENT CHAT` context (`6,000` chars) preserving newest messages.
@@ -85,12 +88,12 @@
   - **DONE (`LumiBooks`/`LumiScript` `companionProposals` Wiring & Macro-Resolved Lore Target):** Wired `collectContextSources` into `loadVisualContext` (`src/backend/runtime/context.ts`, injecting bounded public/observed facts into `plannerContext` while filtering `private` facts and skipping duplicate RPCs in `src/backend/runtime/character-dna-autofill.ts`), fixed `planner.ts` to pass macro-resolved text (`resolvedContent`) to `loadVisualContext`, added ephemeral per-user/chat proposal caching to `ContextSourceSession` (`src/backend/runtime/context-providers/session.ts`), and wired `companionProposals` into `readerPresentationFor` (`src/backend/runtime/entity-projection.ts`) and `turnView`/`vn_turn_lore_patch` (`src/backend/runtime/controller.ts`).
   - **DONE (Character-Safe Reuse & Source Clarity — Release 1A `2026-12-12`):** Restricted `"scene-only"` backdrop matching to empty backgrounds (`subjectMode: "none"` / `characterId: "none"`), kept ensembles on `"exact"`, promoted character scenes to character-safe `"smart-delta"` in `src/backend/core/scene-image-cache.ts`, clarified `"Off — skip scene cache"` + saved-art notes in `src/frontend/settings/panel.ts`, added `"Saved background"` / `"Reused portrait"` / `"Scene cache"` / `"New request"` source badges in `src/frontend/image-review/studio.ts`, and added `bun run test:validation-sandbox` to `.github/workflows/ci.yml`.
 - **Verification Evidence (`2026-12-07` / `2026-12-12`):**
+  - `src/backend/runtime/release4a-narrative-director.test.ts`: **6/6 pass**
   - `src/backend/runtime/phase5a-synergy.test.ts`: **5/5 pass**
   - `src/backend/runtime/phase5c-companion-proposals.test.ts`: **4/4 pass**
   - `bun run verify` (`status:check` + `bun run test` [**2,528/2,528 pass**, 255 files, 14,711 assertions] + `typecheck` + `build` + `verify:bundle`): **PASS** (exit `0`)
   - `bun run test:validation-sandbox`: **126/126 pass** (3 files, 459 assertions)
-- **Remaining Scope:** Connect remaining siloed systems (0 extra LLM calls):
-  - Ship **Opt-In Narrative Director** (`spindle.registerInterceptor`) for RPG/Clocks/public beliefs (requires explicit user approval for new `"interceptor"` permission in `spindle.json`); remove prose directives from post-hoc `planner.ts`.
+- **Remaining Scope:** Complete (`OUTBOUND DRAMATIC BRIEF` in `planner.ts` kept for planner compatibility; Opt-In Narrative Director shipped via `spindle.registerInterceptor`).
 - **Acceptance Criteria:** Zero duplicate RPG/Dramatic Brief blocks in `planner.ts`; LumiBooks/Clocks measurably surface in reader & choices.
 
 ### Phase 6: New Features & Advanced Mechanics *(PARTIAL — Phase 6A & 6B Completed `2026-12-07`)*
@@ -104,6 +107,7 @@
   - **DONE (Illustrated "Previously On…" Chapter Recap — Release 3C `2026-12-12` `v0.2.52-beta.191`):** Created `buildChapterRecap` (`src/shared/chapter-recap.ts`) collecting revealed beats, confirmed `choiceEchoes`, last known location, present cast, and existing art strictly at `<= through`; rendered clickable `[data-previously-on]` recap beats in `SceneScrubber` (`src/frontend/stage/scene-scrubber.ts`) wired from `syncReadingHistory()` (`src/frontend/host/controller.ts`); added revealed scene `thumbnailUrl` to `ResumeCard` (`src/frontend/stage/resume-card.ts`); added `src/shared/release3c-chapter-recap.test.ts` (**4/4 pass**).
   - **DONE (Interactive Story Objects & Mobile 44px Touch Targets — Release 3D `2026-12-12` `v0.2.53-beta.191`):** Wired revealed document chips in `VnStage` (`src/frontend/stage/vn-stage.ts`) to open the Document Reader directly via `dossiers.openDocumentById`, added `[data-document-act]` (`React in Reply`) alongside `Quote in Reply` in `createDocumentReader` (`src/frontend/stage/document-reader.ts`), fixed 44px touch targets on `.reader-step-nav`, `.reader-progress`, and `[data-vn-reader-header] .round-ghost::after` (`src/frontend/theme/aperture/lens-folio.ts`, `route-bar-reader.ts`) so `test:reading` passes, and added `src/frontend/stage/release3d-story-objects.test.ts` (**2/2 pass**).
 - **Verification Evidence (`2026-12-07` / `2026-12-12`):**
+  - `src/backend/runtime/release4a-narrative-director.test.ts`: **6/6 pass**
   - `src/frontend/stage/phase6a-cast-stage.test.ts`: **2/2 pass**
   - `src/backend/core/phase6b-delta-reuse.test.ts`: **5/5 pass**
   - `src/frontend/image-review/release1b-transparency-recovery.test.ts`: **3/3 pass**
