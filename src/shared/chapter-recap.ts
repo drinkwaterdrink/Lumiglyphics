@@ -2,6 +2,7 @@ import type { TurnView } from "../protocol.js";
 import type { TurnKey } from "./contracts.js";
 import { locationForPosition } from "./scene-atmosphere.js";
 import { sceneHistoryFor, turnHistoryKey } from "./scene-history.js";
+import { visibleStoryDocuments } from "./story-documents.js";
 
 export type RecapBeat = {
   readonly paragraphIndex: number;
@@ -17,6 +18,7 @@ export type ChapterRecap = {
   readonly location: string | null;
   readonly cast: string[];
   readonly decisions: string[];
+  readonly clues: string[];
   readonly beats: RecapBeat[];
   readonly thumbnailUrl?: string;
 };
@@ -89,9 +91,21 @@ export function buildChapterRecap(
     }
   }
   for (const sp of (turn.paragraphSpeakers ?? []).slice(0, end + 1)) {
-    if (sp && sp.trim()) castSet.add(sp.trim());
+    const clean = sp?.trim();
+    if (clean && !/^(?:narrator|system|gm|game master)$/i.test(clean)) {
+      castSet.add(clean);
+    }
   }
   const cast = [...castSet].slice(0, 6);
+
+  const clueSet = new Set<string>();
+  const rawDocs = turn.presentation?.documents ?? [];
+  for (const doc of visibleStoryDocuments(rawDocs, end)) {
+    const name = doc.name.replace(/\s+/g, " ").trim().slice(0, 80);
+    if (name) clueSet.add(name);
+    if (clueSet.size >= 4) break;
+  }
+  const clues = [...clueSet];
 
   const decisionSet = new Set<string>();
   for (const echo of turn.choiceEchoes ?? []) {
@@ -141,6 +155,7 @@ export function buildChapterRecap(
     location,
     cast,
     decisions,
+    clues,
     beats,
     ...(thumbnailUrl ? { thumbnailUrl } : {}),
   };

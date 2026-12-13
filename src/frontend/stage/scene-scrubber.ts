@@ -188,6 +188,21 @@ export class SceneScrubber {
    }
    body.append(decList);
   }
+  if(recap.clues?.length){
+   const clueList=document.createElement('div');
+   clueList.dataset.recapClues='';
+   clueList.style.cssText='font-size:11.5px;opacity:0.88;display:grid;gap:2px';
+   const title=document.createElement('strong');
+   title.style.fontSize='11px';
+   title.textContent='Revealed clues';
+   clueList.append(title);
+   for(const clue of recap.clues){
+    const line=document.createElement('span');
+    line.textContent=`• ${clue}`;
+    clueList.append(line);
+   }
+   body.append(clueList);
+  }
   for(const beat of recap.beats){
    const btn=document.createElement('button');
    btn.type='button';

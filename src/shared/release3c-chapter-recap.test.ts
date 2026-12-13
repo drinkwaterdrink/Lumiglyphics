@@ -129,5 +129,57 @@ describe("Release 3C: Illustrated Previously On chapter recap", () => {
       expect(jumped).toEqual([0]);
       scrubber.destroy();
     });
+
+    test("filters Narrator/System from cast, attaches revealed clues <= through, and enriches ResumeCard", () => {
+      const turn = makeTurn();
+      turn.paragraphSpeakers = ["Narrator", "Mira", "System"];
+      turn.presentation = {
+        version: 1,
+        snapshots: [],
+        documents: [
+          {
+            id: "doc-0",
+            name: "Sealed Letter",
+            kind: "letter",
+            paragraphIndex: 1,
+            sections: [{ paragraphIndex: 1, start: 0, end: 12, text: "Meet at dusk." }],
+          },
+          {
+            id: "doc-future",
+            name: "Future Blueprint",
+            kind: "letter",
+            paragraphIndex: 2,
+            sections: [{ paragraphIndex: 2, start: 0, end: 10, text: "Spoiler." }],
+          },
+        ],
+      };
+
+      const recap = buildChapterRecap(turn, 1)!;
+      expect(recap.cast).toEqual(["Mira"]);
+      expect(recap.clues).toEqual(["Sealed Letter"]);
+
+      const scrubber = new SceneScrubber(() => true);
+      scrubber.setModel(sceneHistoryFor(turn, 1), 1, undefined, recap);
+      const cluesEl = scrubber.element.querySelector<HTMLElement>("[data-recap-clues]");
+      expect(cluesEl?.textContent).toContain("Sealed Letter");
+      expect(cluesEl?.textContent).not.toContain("Future Blueprint");
+      scrubber.destroy();
+
+      const saved = {
+        version: 1 as const,
+        key: {
+          chatId: "chat-1",
+          assistantMessageId: "msg-1",
+          swipeId: 0,
+          sourceFingerprint: "fingerprint-1",
+          revision: 0,
+        },
+        paragraphIndex: 2,
+      };
+      const resume = resumeCardModel(saved, turn)!;
+      expect(resume.cast).toEqual(["Mira"]);
+      expect(resume.decisions).toEqual(["Inspect the brass lantern"]);
+      expect(resume.clues).toEqual(["Sealed Letter"]);
+    });
   });
 });
