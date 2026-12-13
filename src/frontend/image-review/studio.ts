@@ -61,6 +61,8 @@ export class ImageStudio {
   private drafts = new Map<string, Draft>();
   private editHistories=new Map<string,PromptHistory>();
   private lintTimer:ReturnType<typeof setTimeout>|null=null;
+  private focusOutTimer: ReturnType<typeof setTimeout> | undefined;
+  private modelStatusTimer: ReturnType<typeof setTimeout> | undefined;
   private composing=false;
   private submitted = new Set<string>();
   private preparing = new Set<string>();
@@ -492,7 +494,10 @@ export class ImageStudio {
       if (isTypingInput(event.target)) this.el('section').dataset.typing = 'true';
     });
     this.root.addEventListener('focusout', () => {
-      setTimeout(() => {
+      if (this.focusOutTimer) clearTimeout(this.focusOutTimer);
+      this.focusOutTimer = setTimeout(() => {
+        this.focusOutTimer = undefined;
+        if (!this.host.isConnected) return;
         const active = this.root.activeElement;
         if (!isTypingInput(active)) delete this.el('section').dataset.typing;
       }, 60);
@@ -3179,7 +3184,12 @@ export class ImageStudio {
       const modelStatusEl = this.root.querySelector<HTMLElement>('[data-model-status]');
       if (modelStatusEl && modelStatusEl.textContent?.startsWith('🔄')) {
         this.showModelStatus('Picture regenerated successfully!', 'success');
-        setTimeout(() => this.showModelStatus(''), 4000);
+        if (this.modelStatusTimer) clearTimeout(this.modelStatusTimer);
+        this.modelStatusTimer = setTimeout(() => {
+          this.modelStatusTimer = undefined;
+          if (!this.host.isConnected) return;
+          this.showModelStatus('');
+        }, 4000);
       }
     }
     this.updateCorrectionNavigation();
@@ -3871,7 +3881,7 @@ export class ImageStudio {
 
   setPresentationRules(chat:string,id:string,catalog:PresentationRuleCatalog){return this.preferences.receive(chat,id,catalog);}
   presentationRulesError(error:string,id?:string){this.preferences.error(error,id);}
-  destroy(): void { this.quickReview.destroy(); this.batchReview.destroy(); this.tabObserver?.disconnect(); this.tabObserver=null; this.comparison.destroy();if(this.lintTimer)clearTimeout(this.lintTimer);if(this.renderHeavyTimeout)clearTimeout(this.renderHeavyTimeout);this.renderHeavyTimeout=undefined;this.editHistories.clear();this.previewLoad?.abort();this.previewLoad=null;this.setOpen(false);this.preferences.destroy(); this.drafts.clear(); this.host.remove(); }
+  destroy(): void { this.quickReview.destroy(); this.batchReview.destroy(); this.tabObserver?.disconnect(); this.tabObserver=null; this.comparison.destroy();if(this.lintTimer)clearTimeout(this.lintTimer);if(this.renderHeavyTimeout)clearTimeout(this.renderHeavyTimeout);if(this.focusOutTimer)clearTimeout(this.focusOutTimer);if(this.modelStatusTimer)clearTimeout(this.modelStatusTimer);this.focusOutTimer=undefined;this.modelStatusTimer=undefined;this.renderHeavyTimeout=undefined;this.editHistories.clear();this.previewLoad?.abort();this.previewLoad=null;this.setOpen(false);this.preferences.destroy(); this.drafts.clear(); this.host.remove(); }
 }
 
 function friendlyStatus(status: string): string { return ({ browser_ready: "Ready", generated: "Ready", queued: "Waiting", generating: "Generating", review: "Awaiting review", approved: "Approved", cancelled: "Cancelled", skipped: "Skipped", failed: "Failed" } as Record<string, string>)[status] ?? status; }

@@ -6,7 +6,7 @@ const stripZodNonEnglishLocales: BunPlugin = {
   name: "strip-zod-non-english-locales",
   setup(build) {
     build.onLoad(
-      { filter: /[\\/]zod[\\/]v4[/]locales[\\/](?!en\.js$|index\.js$)[^\\/]+\.js$/ },
+      { filter: /[\\/]zod[\\/]v4[\\/]locales[\\/](?!en\.js$|index\.js$)[^\\/]+\.js$/ },
       () => ({
         contents: 'export default () => ({ localeError: () => "Invalid input" });',
         loader: "js",
@@ -19,7 +19,7 @@ const compactThemeCss: BunPlugin = {
   name: "compact-theme-css",
   setup(build) {
     build.onLoad(
-      { filter: /[\\/]src[\\/]frontend[\\/]theme[\\/](?!aperture-assets\.ts$|css-minify\.ts$|contract\.ts$|user-css\.ts$|index\.ts$|.*\.test\.ts$)[^\\/]+\.ts$/ },
+      { filter: /(?:[\\/]src[\\/]frontend[\\/]theme[\\/](?:aperture[\\/])?(?!aperture-assets\.ts$|css-minify\.ts$|contract\.ts$|user-css\.ts$|index\.ts$|.*\.test\.ts$)[^\\/]+\.ts$|[\\/]src[\\/]frontend[\\/](?:settings[\\/](?:controls-css|workspace-css)|image-review[\\/]studio-styles|stage[\\/]dossier-css)\.ts$)/ },
       (args) => ({
         contents: compactThemeCssSource(readFileSync(args.path, "utf8")),
         loader: "ts",
