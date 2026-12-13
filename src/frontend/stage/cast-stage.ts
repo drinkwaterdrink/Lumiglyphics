@@ -22,6 +22,10 @@ const CSS=`
 [data-vn-cast-media]>*{grid-area:1/1;min-width:0}
 [data-vn-cast-card] img{display:block;width:100%;height:min(clamp(80px,36vh,360px),var(--vn-cast-height,360px));object-fit:contain;background:transparent;filter:drop-shadow(0 14px 28px rgba(0,0,0,0.65))}
 [data-vn-cast-placeholder]{height:min(clamp(80px,32vh,320px),var(--vn-cast-height,320px));display:grid;place-content:center;text-align:center;padding:.5rem;box-sizing:border-box;color:var(--vn-accent,#dcebad);background:var(--vn-panel-bg,rgba(11,23,19,0.75));border:1px solid var(--vn-panel-border,rgba(255,255,255,0.16));border-radius:12px;font-size:.8rem}
+[data-vn-cast-placeholder=unresolved]{gap:.35rem;justify-items:center;pointer-events:auto;cursor:pointer;border-style:dashed}
+[data-vn-cast-placeholder=unresolved]:focus-visible{outline:2px solid var(--vn-accent,#dcebad);outline-offset:2px}
+[data-vn-cast-monogram]{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:1rem;background:color-mix(in srgb,var(--vn-accent,#dcebad) 18%,transparent);border:1px solid color-mix(in srgb,var(--vn-accent,#dcebad) 45%,transparent)}
+[data-vn-cast-placeholder=unresolved] small{font-size:.7rem;color:var(--vn-muted-text,#dce5dd)}
 [data-vn-cast-card] figcaption{color:var(--vn-text,#f4f7ee);font-size:.78rem;font-weight:700;letter-spacing:0.02em;text-align:center;padding:4px 12px;margin:8px auto 0;box-sizing:border-box;height:auto;min-height:28px;width:fit-content;max-width:90%;display:flex;align-items:center;justify-content:center;border-radius:var(--vn-button-radius,999px);background:var(--vn-panel-bg,rgba(11,23,19,0.85));backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid var(--vn-panel-border,rgba(220,238,217,0.22));box-shadow:0 4px 12px rgba(0,0,0,0.35);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 [data-vn-cast-off-scene]{display:flex;align-items:center;justify-content:flex-start;gap:12px;box-sizing:border-box;width:max-content;max-width:100%;overflow-x:auto;scrollbar-width:thin;pointer-events:auto;padding:6px 10px;border:1px solid var(--vn-panel-border,rgba(220,238,217,.15));border-radius:12px;background:var(--vn-panel-bg,rgba(5,15,20,.65))}
 [data-vn-cast-off-scene][hidden]{display:none}
@@ -112,7 +116,7 @@ export class CastStage {
   if(composition.scope!==this.scope){this.selected='';this.host.replaceChildren();this.scope=composition.scope;this.structureSignature='';composition=selectCastComposition(this.turn!,this.index,undefined,this.absenceDisplay)!;}
   const signature=JSON.stringify([composition.scope,composition.portraits,composition.otherCast,composition.offScene,this.collapsed]);
   if(signature===this.signature)return composition.background;
-  const structureSignature=JSON.stringify([composition.scope,composition.portraits.map(p=>[p.name,p.attireMismatch,p.asset?.paragraphIndex??null,p.asset?.imageId??null,p.asset?.imageUrl??null,p.asset?.stageAsset?.attire??null,p.asset?.stageAsset?.displayImageUrl??null]),composition.otherCast.map(p=>[p.name,p.attireMismatch,Boolean(p.asset)]),composition.offScene.map(p=>[p.name,p.asset?.imageId,p.asset?.imageUrl]),this.collapsed]);
+  const structureSignature=JSON.stringify([composition.scope,composition.portraits.map(p=>[p.name,p.attireMismatch,p.placeholderKind??null,p.asset?.paragraphIndex??null,p.asset?.imageId??null,p.asset?.imageUrl??null,p.asset?.stageAsset?.attire??null,p.asset?.stageAsset?.displayImageUrl??null]),composition.otherCast.map(p=>[p.name,p.attireMismatch,p.placeholderKind??null,Boolean(p.asset)]),composition.offScene.map(p=>[p.name,p.asset?.imageId,p.asset?.imageUrl]),this.collapsed]);
   this.signature=signature;
   if(structureSignature===this.structureSignature&&!this.collapsed){
    this.syncActiveSpeaker(composition.portraits);
@@ -162,11 +166,29 @@ export class CastStage {
   // Scope is cleared before rendering; only matching attire from an earlier or equal passage can bridge a replacement.
   const prior=exactOld?.querySelector<HTMLImageElement>('[data-vn-cast-current]')??exactOld?.querySelector('img');
   const card=document.createElement('figure');card.dataset.vnCastCard='';card.dataset.vnCastParagraph=String(portrait.asset?.paragraphIndex??-1);card.dataset.vnCastCharacter=portrait.name;card.dataset.vnCastIdentity=JSON.stringify([portrait.name,portrait.asset?.stageAsset?.attire??null]);card.dataset.active=String(portrait.active);if(portrait.attireMismatch)card.dataset.attireMismatch='true';
-  const placeholder=document.createElement('div');placeholder.dataset.vnCastPlaceholder='';placeholder.textContent=portrait.asset?'Loading portrait…':'Portrait unavailable';
+  const placeholder=document.createElement('div');
+  if(!portrait.asset&&portrait.placeholderKind==='unresolved'){
+   placeholder.dataset.vnCastPlaceholder='unresolved';
+   placeholder.setAttribute('role','button');
+   placeholder.tabIndex=0;
+   placeholder.setAttribute('aria-label',`Set up portrait for ${portrait.name}`);
+   const monogram=document.createElement('span');monogram.dataset.vnCastMonogram='';monogram.textContent=(portrait.name.trim()[0]??'?').toUpperCase();
+   const status=document.createElement('span');status.textContent='No portrait yet';
+   const hint=document.createElement('small');hint.textContent='Tap to set up';
+   placeholder.append(monogram,status,hint);
+   placeholder.onclick=e=>{e.stopPropagation();e.preventDefault();this.onOpenCharacter?.(portrait.name);};
+   placeholder.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.stopPropagation();e.preventDefault();this.onOpenCharacter?.(portrait.name);}};
+  }else{
+   placeholder.dataset.vnCastPlaceholder='';
+   placeholder.textContent=portrait.asset?'Loading portrait…':'Portrait unavailable';
+  }
   const media=document.createElement('div');media.dataset.vnCastMedia='';media.append(prior&&portrait.asset?prior.cloneNode(true):placeholder);
   const label=document.createElement('figcaption');label.textContent=portrait.name+(portrait.active?' · speaking':'');this.configureInspectLabel(label,portrait.name);card.append(media,label);parent.append(card);
   const candidates=portrait.asset?sceneImageCandidatesFor(portrait.asset):[];
-  if(!candidates.length){placeholder.textContent='Portrait unavailable';media.replaceChildren(placeholder);return;}
+  if(!candidates.length){
+   if(portrait.placeholderKind!=='unresolved'){placeholder.textContent='Portrait unavailable';}
+   media.replaceChildren(placeholder);return;
+  }
   // Reuse an already-ready reference when another cast member changes, without another decode/load.
   if(prior&&candidates[0]===prior.getAttribute('src'))return;
   const signal=this.loadAbort.signal;

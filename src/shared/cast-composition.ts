@@ -5,7 +5,7 @@ import {selectPresentationSnapshot} from './presentation-selectors.js';
 import type {AssetView,TurnView} from '../protocol.js';
 import type {StageAssetRole} from './stage-assets.js';
 export type StageAssetMetadata={role:StageAssetRole;manual?:boolean;sceneId:string;sceneRevision?:number;character?:string;characters?:string[];attire?:string|null;displayImageUrl?:string};
-export type CastPortrait={name:string;asset:AssetView|null;active:boolean;attireMismatch?:boolean};
+export type CastPortrait={name:string;asset:AssetView|null;active:boolean;attireMismatch?:boolean;placeholderKind?:'unresolved'};
 export type CastComposition={background:AssetView;portraits:CastPortrait[];otherCast:CastPortrait[];offScene:CastPortrait[];scope:string};
 const nameKey=(s:string)=>s.trim().toLocaleLowerCase();
 /** Current-turn, cursor-bounded projection. Never borrow a face across a scene,
@@ -38,8 +38,16 @@ export function selectCastComposition(turn:TurnView,index:number,selectedName?:s
   if(absenceDisplay==='dim'&&!p.attireMismatch&&p.asset&&p.asset.paragraphIndex<index&&offScene.length<8){const earlier=selectPresentationSnapshot(turn.presentation!,p.asset.paragraphIndex);if(earlier&&samePresentationTurn(earlier.at.key,snapshot.at.key)&&earlier.stateByEntity[entity.id]?.presence==='present')offScene.push({...p,active:false});}
  }
  }}
+ if(snapshot&&byName.size>0){
+  for(const entity of snapshot.entities){
+   if(entity.kind!=='npc'||!snapshot.presentEntityIds.includes(entity.id)||snapshot.stateByEntity[entity.id]?.presence!=='present')continue;
+   const key=nameKey(entity.name);
+   if(byName.has(key)||byName.size>=32)continue;
+   byName.set(key,{name:entity.name,asset:null,active:key===nameKey(speaker),placeholderKind:'unresolved'});
+  }
+ }
  const all=[...byName.values()];
- all.sort((a,b)=>Number(b.active)-Number(a.active)||Number(nameKey(b.name)===nameKey(selectedName??''))-Number(nameKey(a.name)===nameKey(selectedName??'')));
+ all.sort((a,b)=>Number(b.active)-Number(a.active)||Number(nameKey(b.name)===nameKey(selectedName??''))-Number(nameKey(a.name)===nameKey(selectedName??''))||Number(Boolean(b.asset))-Number(Boolean(a.asset)));
  if(!all.length&&!offScene.length)return null;
  return {background,portraits:all.slice(0,2),otherCast:all.slice(2),offScene,scope:JSON.stringify([turn.chatId,turn.messageId,turn.swipeId,turn.sourceFingerprint,turn.revision,sceneId,sceneRevision])};
 }

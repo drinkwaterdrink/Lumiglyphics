@@ -22,18 +22,23 @@ export function castAllocationCandidates(plan:TurnPlan,config:VisualNovelConfig,
  for(const [sceneIndex,scene] of plan.scenes.entries()){
   const local=all.filter(c=>c.sceneId===scene.sceneId&&c.sceneRevision===scene.revision);
   const portraits=local.filter(c=>visualSubjectPolicy({template:c.imageTemplate,intent:c.shotHint?.intent}).layeredPortrait);
-  const present=(cue:VisualCue)=>{
+  const isVerifiedPresent=(cue:VisualCue)=>{
    if(!cue.character)return false;
    const snapshot=selectPresentationSnapshot(presentation!,cue.paragraphIndex);
    const entity=snapshot?.entities.find(e=>e.kind==='npc'&&e.name===cue.character);
+   return Boolean(entity&&snapshot?.presentEntityIds.includes(entity.id)&&snapshot.stateByEntity[entity.id]?.presence==='present');
+  };
+  const hasUsableVisual=(cue:VisualCue)=>{
    const identity=resolveTemplateIdentity(scene,cue,appearances);
-   return Boolean(entity&&snapshot?.presentEntityIds.includes(entity.id)&&snapshot.stateByEntity[entity.id]?.presence==='present'&&isUsableIdentity(identity.name,splitTags(identity.identity)));
+   return isUsableIdentity(identity.name,splitTags(identity.identity));
   };
   // Mixed compositions and uncertain presence keep their established flat flow.
-  if(!portraits.length||local.some(c=>manual(c)||!c.imageTemplate||!['portrait','environment'].includes(c.imageTemplate.category)||visualSubjectPolicy({template:c.imageTemplate,intent:c.shotHint?.intent}).mode==='ensemble'||visualSubjectPolicy({template:c.imageTemplate,intent:c.shotHint?.intent}).page)||portraits.some(c=>!present(c))){candidates.push(...local);continue;}
+  if(!portraits.length||local.some(c=>manual(c)||!c.imageTemplate||!['portrait','environment'].includes(c.imageTemplate.category)||visualSubjectPolicy({template:c.imageTemplate,intent:c.shotHint?.intent}).mode==='ensemble'||visualSubjectPolicy({template:c.imageTemplate,intent:c.shotHint?.intent}).page)||portraits.some(c=>!isVerifiedPresent(c))){candidates.push(...local);continue;}
+  const drawable=portraits.filter(hasUsableVisual);
+  if(!drawable.length){candidates.push(...local);continue;}
   paired=true;
   const names=new Set<string>();
-  const chosen=[...portraits].sort((a,b)=>Number(plan.paragraphSpeakers[b.paragraphIndex]===b.character)-Number(plan.paragraphSpeakers[a.paragraphIndex]===a.character)||a.paragraphIndex-b.paragraphIndex).filter(c=>{if(names.has(c.character!)||names.size>=2)return false;names.add(c.character!);return true;}).sort((a,b)=>a.paragraphIndex-b.paragraphIndex);
+  const chosen=[...drawable].sort((a,b)=>Number(plan.paragraphSpeakers[b.paragraphIndex]===b.character)-Number(plan.paragraphSpeakers[a.paragraphIndex]===a.character)||a.paragraphIndex-b.paragraphIndex).filter(c=>{if(names.has(c.character!)||names.size>=2)return false;names.add(c.character!);return true;}).sort((a,b)=>a.paragraphIndex-b.paragraphIndex);
   const first=chosen[0]!;
   let background=local.find(c=>c.imageTemplate?.category==='environment'&&c.imageTemplate.subjectMode==='none'&&c.paragraphIndex<=first.paragraphIndex);
   if(!background){
