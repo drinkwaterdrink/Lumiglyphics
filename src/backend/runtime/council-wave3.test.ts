@@ -384,4 +384,44 @@ describe("Council Wave 3 verification", () => {
       restore();
     }
   });
+
+  test("resolveReferencePlan skips people-free scenes, prioritizes all ensemble faces ahead of outfit ref, and honors maxRefs=0", async () => {
+    const { resolveReferencePlan } = await import("./reference-plan.js");
+    const png1x1 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+    const chars: any = {
+      a: { id: "a", name: "Brida", referenceImageUrl: png1x1, secondaryReferenceImageUrl: png1x1 },
+      b: { id: "b", name: "Aleister", referenceImageUrl: png1x1 },
+      c: { id: "c", name: "Tavi", referenceImageUrl: png1x1 },
+    };
+
+    const emptyRoom = resolveReferencePlan({
+      brief: { scene: "Empty room", subjects: "", action: "", composition: "", lighting: "", subjectMode: "none", framing: "wide", referencePolicy: "none", sources: [], conflicts: [] },
+      cue: { paragraphIndex: 0, character: "Brida" } as any,
+      characterDNALibrary: { version: 1, characters: chars, deleted: {} },
+    });
+    expect(emptyRoom.references).toHaveLength(0);
+
+    const ensemblePlan = resolveReferencePlan({
+      brief: { scene: "Dorm", subjects: "Brida: tall\nAleister: young\nTavi: thin", action: "talking", composition: "", lighting: "", subjectMode: "ensemble", framing: "wide", referencePolicy: "none", sources: [], conflicts: [] },
+      cue: {
+        paragraphIndex: 0,
+        character: "Brida",
+        ensembleSubjects: [
+          { name: "Brida", appearance: "tall" },
+          { name: "Aleister", appearance: "young" },
+          { name: "Tavi", appearance: "thin" },
+        ],
+      } as any,
+      characterDNALibrary: { version: 1, characters: chars, deleted: {} },
+    });
+    expect(ensemblePlan.references.map(r => r.subject)).toEqual(["Brida", "Aleister", "Tavi"]);
+    expect(ensemblePlan.references.every(r => r.role === "identity")).toBe(true);
+
+    const zeroCap = resolveReferencePlan({
+      cue: { paragraphIndex: 0, character: "Brida" } as any,
+      characterDNALibrary: { version: 1, characters: chars, deleted: {} },
+      maxRefs: 0,
+    });
+    expect(zeroCap.references).toHaveLength(0);
+  });
 });

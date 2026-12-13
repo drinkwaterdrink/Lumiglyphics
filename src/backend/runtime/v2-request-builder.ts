@@ -105,7 +105,7 @@ export function buildV2ImageRequest(input:V2ImageRequestInput):{request:ImageGen
  if(cue.imageTemplate?.cameraPolicy!=='fixed'||Boolean(rebuild?.manualCamera||rebuild?.fitToModel||input.styleId)){
   const isTextToImageModel=/text-to-image|txt2img/i.test(request.model??'');
   const referencePayloadSupported=!isTextToImageModel&&(profile.features.references===true||profile.dialect==='novelai'||['comfyui','swarmui'].some(p=>(profile.family??'').toLowerCase().includes(p)));
-  const referencePlan=referencePayloadSupported?resolveReferencePlan({brief:input.metadata?.brief,cue,portraits:input.portraits,characterDNALibrary:input.characterDNALibrary}):createReferencePlan([]);
+  const referencePlan=referencePayloadSupported?resolveReferencePlan({brief:input.brief,cue,portraits:input.portraits,characterDNALibrary:input.characterDNALibrary}):createReferencePlan([]);
   builtReferencePlan=referencePlan;
   const compiled=compileModelPrompt({brief:input.brief,shotSpec,styleDNA:effectiveStyleDNA,profile,outputPlan,referencePlan,detailLevel:rebuild?.fitToModel?'compact':config.imagePromptDetail,promptExpansionEnabled:profile.promptExpansion?.enabled,userBudgetOverride:rebuild?.fitToModel?Math.min(profile.softBudgets.standard[0],profile.hardMaxCharacters):config.imagePromptBudgetOverride?config.imagePromptBudget:null,cue,template:directedTemplate,modelId:request.model,denoiseStrength:typeof request.parameters?.strength==='number'?request.parameters.strength:typeof request.parameters?.denoise==='number'?request.parameters.denoise:undefined,originalReference:config.originalReference,originalCreationName:config.originalCreationName});
   request.prompt=compiled.prompt;

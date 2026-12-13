@@ -1793,8 +1793,9 @@ export async function generateAssets(
                 characterDNALibrary: activeDnaForRefs,
               })
             : undefined;
+          const supportsGenericRefsForAnchor = Boolean(profileV2ForAnchor?.features.references) && !/text-to-image|txt2img/i.test(config.imageModel || '');
           const multiRefParams = provider && (portrait || (v1RefPlan?.references.length ?? 0) > 0)
-            ? multiReferenceParametersFor(provider, v1RefPlan, config, portrait)
+            ? multiReferenceParametersFor(provider, v1RefPlan, config, portrait, supportsGenericRefsForAnchor)
             : {};
           const parameters = (portrait || (v1RefPlan?.references.length ?? 0) > 0) && provider
             ? { ...config.imageParameters, ...multiRefParams }
@@ -2034,8 +2035,12 @@ export async function generateAssets(
               const nextRefPlan = effectiveProvider && (nextPortrait || nextDnaForRefs)
                 ? await resolveReferencePlanBudgeted({ brief: nextCompiled.brief, cue: nextCue, portraits: nextPortraitsForCue, characterDNALibrary: nextDnaForRefs })
                 : undefined;
+              const nextProfileV2 = effectiveModel
+                ? resolveImagePromptProfileV2(effectiveProvider ?? undefined, effectiveModel, latestConfig)
+                : undefined;
+              const nextSupportsGenericRefs = Boolean(nextProfileV2?.features.references) && !/text-to-image|txt2img/i.test(effectiveModel || '');
               const nextMultiRef = effectiveProvider
-                ? multiReferenceParametersFor(effectiveProvider, nextRefPlan, latestConfig, nextPortrait)
+                ? multiReferenceParametersFor(effectiveProvider, nextRefPlan, latestConfig, nextPortrait, nextSupportsGenericRefs)
                 : {};
               const request: ImageGenerationRequest = {
                 ...updated,

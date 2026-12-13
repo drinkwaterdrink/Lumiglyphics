@@ -102,8 +102,8 @@ function wrapIdeogramJson(promptText: string, brief?: VisualBrief): string {
   return JSON.stringify(payload);
 }
 
-function ensureFluxKleinTags(promptText: string, brief?: VisualBrief): string {
-  if (!brief?.subjects || /<subject_|<character_/i.test(promptText)) {
+export function ensureFluxKleinTags(promptText: string, brief?: VisualBrief): string {
+  if (!brief?.subjects || brief.subjectMode === 'none') {
     return promptText;
   }
   let result = promptText;
@@ -368,7 +368,7 @@ export async function enrichImagePrompt(
     '',
     'Core enrichment principles:',
     '1. User Guidance: If guidance is provided, prioritize it and integrate it naturally (e.g. adjust hair, pose, mood, lighting, wardrobe as directed).',
-    '2. Visual & Sensory Detail: Add vivid specifics regarding lighting (volumetric god rays, golden hour, rim light, ambient bounce), textures (fabric weave, glistening skin, hair strands, surface grit), atmosphere (dust motes, mist, warmth/coolness), and camera optics (shallow depth of field, 35mm lens perspective, bokeh, sharp subject focus).',
+    '2. Visual & Sensory Detail: Enhance specifics regarding lighting, textures, atmosphere, and optics CONSISTENT with the established style, weather, lighting, and camera setup in currentPrompt. Do NOT force golden-hour rays or shallow cinematic bokeh onto candid smartphone, deep-focus, or overcast scenes unless userGuidance asks for it.',
     '3. Subject Integrity: Keep existing characters, genders, facial traits, and hair/eye colors fully intact unless user guidance requested a modification.',
     '4. Style Matching: Follow the visual style (anime, cinematic photo, oil painting, digital art) already established.',
     config.promptEngineerOverride?.trim() || '',
@@ -390,6 +390,7 @@ export async function enrichImagePrompt(
     template: metadata?.template?.name
   };
 
+  let feedback = '';
   let lastReason = 'The writer returned no usable wording.';
   for (let attempt = 0; attempt < 2; attempt++) {
     if (signal.aborted) throw cancelled();
@@ -398,7 +399,8 @@ export async function enrichImagePrompt(
       ...{ connection_id: connection.id, provider: connection.provider, model: connection.model },
       messages: [
         { role: 'system', content: system },
-        { role: 'user', content: JSON.stringify(context) }
+        { role: 'user', content: JSON.stringify(context) },
+        ...(feedback ? [{ role: 'user' as const, content: feedback }] : [])
       ],
       parameters: { max_tokens: Math.min(24000, Math.max(3500, Math.ceil(targetHigh * 0.9))) },
       reasoning: { source: 'off' },
@@ -429,6 +431,7 @@ export async function enrichImagePrompt(
       return result;
     } catch (err) {
       lastReason = err instanceof Error ? err.message : String(err);
+      feedback = `Previous enrichment output was rejected: ${lastReason}. Return valid JSON with "prompt" and "negativePrompt" staying at or below ${maximum.toLocaleString()} combined characters. No commentary.`;
     }
   }
   throw new Error(`Prompt enrichment failed: ${lastReason}. Your current draft is preserved.`);

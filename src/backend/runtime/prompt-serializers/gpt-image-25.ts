@@ -9,6 +9,10 @@ import {
   formatReferenceDirectives
 } from './helpers.js';
 
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 export function serializeGptImage25(input: SerializerInput): SerializerResult {
   const { brief, shotSpec, styleDNA, profile, referencePlan, complexity, cue } = input;
   const warnings: string[] = [];
@@ -23,6 +27,12 @@ export function serializeGptImage25(input: SerializerInput): SerializerResult {
     let subjectProse = '';
     if (brief.subjectMode === 'none') {
       subjectProse = `A high quality visual of ${cue?.visualFocus || brief.action || 'the scene'}.`;
+    } else if (brief.subjectMode === 'ensemble' && subjects.length > 1) {
+      const castList = subjects
+        .map(s => `${s.name} (${s.appearance}${s.attire ? `, dressed in ${s.attire}` : ''})`)
+        .join('; ');
+      const act = (brief.action || 'together in the scene').trim().replace(/\.+$/, '');
+      subjectProse = `${castList}, ${act}.`.replace(/\.\.+$/, '.');
     } else {
       const main = subjects[0];
       if (main) {
@@ -30,9 +40,9 @@ export function serializeGptImage25(input: SerializerInput): SerializerResult {
         if (main.attire) parts.push(`dressed in ${main.attire}`);
         const act = (main.action || brief.action || 'shown in the scene').trim();
         const firstName = main.name.split(' ')[0] || main.name;
-        const nameRegex = new RegExp(`^(?:${main.name}|${firstName})\\s+`, 'i');
+        const nameRegex = new RegExp(`^(?:${escapeRegex(main.name)}|${escapeRegex(firstName)})\\s+`, 'i');
         const cleanAct = nameRegex.test(act) ? act.replace(nameRegex, '') : act;
-        if (/^(?:is|stands|standing|sits|sitting|walking|running|looking|holding|clutching|reaching|wearing|facing|turned)\b/i.test(cleanAct)) {
+        if (/^(?:is|are|stands|sits|walks|runs|looks|holds|clutches|reaches|wears|faces|turns|steps|steers)\b/i.test(cleanAct)) {
           subjectProse = `${main.name} (${parts.join(', ')}) ${cleanAct}.`.replace(/\.\.+$/, '.');
         } else {
           subjectProse = `${main.name} (${parts.join(', ')}) is ${cleanAct}.`.replace(/\.\.+$/, '.');

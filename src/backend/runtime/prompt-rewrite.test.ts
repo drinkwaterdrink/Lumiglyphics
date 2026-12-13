@@ -261,3 +261,24 @@ test('P4 #4: rewriteImagePrompt preserves [[LG_PIN_n]] pinned clauses across rer
   expect(rewritten.prompt).not.toContain('photorealistic');
   expect(rewritten.prompt).not.toContain('[[LG_PIN_');
 });
+
+test('ensureFluxKleinTags tags missing ensemble characters even when another character is already tagged', async () => {
+  const { ensureFluxKleinTags } = await import('./prompt-rewrite.js');
+  const tagged = ensureFluxKleinTags(
+    'In the foreground, <character_brida_kessel> Brida Kessel guides Aleister Crowley toward the table.',
+    {
+      scene: 'Dorm',
+      subjects: 'Brida Kessel: tall\nAleister Crowley: blonde',
+      action: 'guiding',
+      composition: '',
+      lighting: '',
+      subjectMode: 'ensemble',
+      framing: 'wide',
+      referencePolicy: 'none',
+      sources: [],
+      conflicts: [],
+    }
+  );
+  expect(tagged).toContain('<character_brida_kessel> Brida Kessel');
+  expect(tagged).toContain('<character_aleister_crowley> Aleister Crowley');
+});

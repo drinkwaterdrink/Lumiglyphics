@@ -76,3 +76,84 @@ test('compileModelPrompt + flux3-klein strips template headers, deduplicates sub
   expect(result.prompt).toContain('An unedited, candid iPhone 11 camera roll snapshot, taken handheld from a casual eye-level perspective with a 26mm wide-angle smartphone lens, set in Freecss Tower, Suite 4,');
   expect(result.prompt).toContain('In the background, Freecss Tower, Suite 4 forms silhouettes');
 });
+
+test('generic-prose and gpt-image-25 handle regex metacharacter names and preserve ensemble cast + attire', () => {
+  const soloBrief = {
+    scene: 'Rainy street',
+    subjects: 'Kira (Masked): silver hair',
+    action: 'Kira (Masked) steps under the awning',
+    composition: 'medium shot',
+    lighting: 'streetlamps',
+    subjectMode: 'one' as const,
+    framing: 'upper body' as const,
+    referencePolicy: 'none' as const,
+    sources: [],
+    conflicts: [],
+    subjectPreparation: {
+      name: 'Kira (Masked)',
+      identity: 'silver hair',
+      identitySource: 'saved appearance' as const,
+      attire: 'raincoat',
+      attireSource: 'picture cue' as const,
+      direction: '',
+      shortened: false,
+      subjectsInPositive: true,
+      subjectsInNegative: false,
+    },
+  };
+  const outputPlan = resolveImageOutputPlan({ modelId: 'gpt-image-1', requestedRatio: '1:1' });
+  const shotSpec = resolveShotSpec({ brief: soloBrief, outputPlan });
+
+  const genericSolo = getPromptSerializer('generic-prose')({
+    brief: soloBrief,
+    shotSpec,
+    styleDNA: {},
+    profile: resolveImagePromptProfileV2('test', 'generic'),
+    outputPlan,
+    complexity: 'standard',
+  });
+  expect(genericSolo.prompt).toContain('Kira (Masked)');
+
+  const gptProfile = { ...resolveImagePromptProfileV2('test', 'generic'), dialect: 'gpt-image-2.5' as const };
+  const gptSolo = getPromptSerializer('gpt-image-2.5')({
+    brief: soloBrief,
+    shotSpec,
+    styleDNA: {},
+    profile: gptProfile,
+    outputPlan,
+    complexity: 'standard',
+  });
+  expect(gptSolo.prompt).toContain('Kira (Masked)');
+
+  const ensembleBrief = {
+    ...soloBrief,
+    subjectMode: 'ensemble' as const,
+    subjects: 'Brida Kessel: tall, amber eyes; wearing wool coat\nAleister Crowley: strawberry-blonde hair; wearing dark jacket',
+    action: 'Brida Kessel holding Aleister Crowley wrist',
+  };
+  const ensembleShot = resolveShotSpec({ brief: ensembleBrief, outputPlan });
+
+  const genericEns = getPromptSerializer('generic-prose')({
+    brief: ensembleBrief,
+    shotSpec: ensembleShot,
+    styleDNA: {},
+    profile: resolveImagePromptProfileV2('test', 'generic'),
+    outputPlan,
+    complexity: 'standard',
+  });
+  expect(genericEns.prompt).toContain('wearing wool coat');
+  expect(genericEns.prompt).toContain('wearing dark jacket');
+
+  const gptEns = getPromptSerializer('gpt-image-2.5')({
+    brief: ensembleBrief,
+    shotSpec: ensembleShot,
+    styleDNA: {},
+    profile: gptProfile,
+    outputPlan,
+    complexity: 'standard',
+  });
+  expect(gptEns.prompt).toContain('Brida Kessel');
+  expect(gptEns.prompt).toContain('Aleister Crowley');
+  expect(gptEns.prompt).toContain('dressed in wool coat');
+  expect(gptEns.prompt).toContain('dressed in dark jacket');
+});

@@ -120,6 +120,27 @@ export function lintCompiledPrompt(options: PromptLintOptions): PromptLintResult
     warnings.push(`Qwen Image 3 prompt is long (${prompt.length} chars) with prompt expansion enabled; double expansion may occur.`);
   }
 
+  // 12. Leaked uppercase template section headers
+  if (/\b(?:GESTURE & MOMENT|EMOTION & MOMENT|SETTING CONTEXT|INTERACTION & BLOCKING|SCENE ACTION & BLOCKING|VISTA & SETTING|TENSION & ACTION):\s*/.test(prompt)) {
+    warnings.push('Prompt contains a leaked uppercase template section header.');
+  }
+
+  // 13. Raw anime emoticons or double punctuation in prose dialects
+  const isTagDialect = profile.dialect === 'anima' || profile.dialect === 'novelai' || profile.dialect === 'generic-tags';
+  if (!isTagDialect) {
+    if (/(?:^|[\s,])(?::3|:o|:p|:i|o_o|x_x)(?:[\s,.]|$)/i.test(prompt)) {
+      warnings.push('Prose prompt contains raw anime emoticon tags.');
+    }
+    if (/\.,/.test(prompt)) {
+      warnings.push('Prompt contains a punctuation collision (".,").');
+    }
+  }
+
+  // 14. FLUX.3 Klein forbidden CGI word
+  if (profile.dialect === 'flux3-klein' && /\bphotorealistic\b/i.test(prompt)) {
+    warnings.push('FLUX.3 Klein prompt contains "photorealistic", which BFL reserves for CGI rather than real photography.');
+  }
+
   return {
     valid: errors.length === 0,
     errors,

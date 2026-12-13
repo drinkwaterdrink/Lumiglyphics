@@ -9,6 +9,10 @@ import {
   formatReferenceDirectives
 } from './helpers.js';
 
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 export function serializeGenericProse(input: SerializerInput): SerializerResult {
   const { brief, shotSpec, styleDNA, profile, cue } = input;
   const warnings: string[] = ['Model-specific prompting profile unavailable; using conservative generic prompting.'];
@@ -22,13 +26,14 @@ export function serializeGenericProse(input: SerializerInput): SerializerResult 
   if (brief.subjectMode === 'none') {
     subjectText = `A view of ${cue?.visualFocus || brief.action || 'the scene'}, no people visible.`;
   } else if (brief.subjectMode === 'ensemble') {
-    subjectText = `A group of ${subjects.length} people: ${subjects.map(s => `${s.name} (${s.appearance})`).join(', ')}. Action: ${brief.action || 'together'}.`;
+    const hasExplicitAttire = (attire?: string) => Boolean(attire && !/^(?:scene-appropriate casual clothing|everyday clothing suitable for the scene)$/i.test(attire));
+    subjectText = `A group of ${subjects.length} people: ${subjects.map(s => `${s.name} (${s.appearance}${hasExplicitAttire(s.attire) ? `, wearing ${s.attire}` : ''})`).join(', ')}. Action: ${brief.action || 'together'}.`;
   } else {
     const main = subjects[0];
     const attire = main?.attire ? `, wearing ${main.attire}` : '';
     const rawAct = (main?.action || brief.action || 'in scene').trim();
     const firstName = main?.name ? (main.name.split(' ')[0] || main.name) : '';
-    const nameRegex = firstName ? new RegExp(`^(?:${main?.name}|${firstName})\\s+`, 'i') : null;
+    const nameRegex = firstName ? new RegExp(`^(?:${escapeRegex(main?.name ?? '')}|${escapeRegex(firstName)})\\s+`, 'i') : null;
     const cleanAct = nameRegex && nameRegex.test(rawAct) ? rawAct.replace(nameRegex, '') : rawAct;
     const isNarrativeBlock = cleanAct.includes('. ') || cleanAct.length > 120 || /^[A-Z]/.test(cleanAct);
     if (isNarrativeBlock) {
