@@ -1,8 +1,9 @@
 import type {SpindleAPI} from 'lumiverse-spindle-types';
+import {createScopedStorageMutex,safeStorageSegment,scopedChatKey} from '../core/storage-mutex.js';
 import {DNA_FIELDS,dnaFieldValue} from '../../shared/character-dna-workflow.js';
 import {CharacterDNASchema,findCharacterDNA,type CharacterDNA,type CharacterDNALibrary} from '../../shared/character-dna.js';
-const pathFor=(chatId:string)=>`chats/${encodeURIComponent(chatId).replace(/%/g,'_')}/character-dna.json`;
-const queues=new WeakMap<object,Map<string,Promise<unknown>>>();
+const pathFor=(chatId:string)=>`chats/${safeStorageSegment(chatId)}/character-dna.json`;
+const mutexFor=createScopedStorageMutex();
 type RawLibrary={version?:unknown;revision?:unknown;characters?:unknown;deleted?:unknown};
 async function read(spindle:SpindleAPI,chatId:string,userId?:string){
  const raw=await spindle.userStorage?.getJson<unknown>(pathFor(chatId),{fallback:null,...(userId?{userId}:{})});
@@ -25,15 +26,14 @@ export async function loadCharacterDNALibrary(spindle:SpindleAPI,chatId:string,u
 /** Queue the read AND mutation, scoped to the originating user/chat. A failed write never advances the revision. */
 export async function mutateCharacterDnaLibrary(spindle:SpindleAPI,chatId:string,userId:string|undefined,expectedRevision:number|undefined,mutation:(library:CharacterDNALibrary)=>void):Promise<CharacterDNALibrary>{
  if(!spindle.userStorage)throw new Error('Character DNA storage is unavailable. Your draft has not been saved.');
- let scopes=queues.get(spindle);if(!scopes){scopes=new Map();queues.set(spindle,scopes);}const key=JSON.stringify([userId??null,chatId]);const previous=scopes.get(key)??Promise.resolve();
- const pending=previous.catch(()=>{}).then(async()=>{
+ return mutexFor(spindle).run(scopedChatKey(userId,chatId),async()=>{
   const{raw,needsRecovery,library}=await read(spindle,chatId,userId);if(expectedRevision!==undefined&&expectedRevision!==(library.revision??0))throw new Error('Character DNA changed. Reload the latest profile before applying this draft.');
   mutation(library);library.revision=(library.revision??0)+1;
   const options={indent:2,...(userId?{userId}:{})};
   if(raw!==null&&raw!==undefined) {const backup=`${pathFor(chatId)}.backup`;const saved=await spindle.userStorage!.getJson<unknown>(backup,{fallback:null,...(userId?{userId}:{})});if(saved===null)await spindle.userStorage!.setJson(backup,raw,options);}
   if(needsRecovery&&raw!==null&&raw!==undefined)await spindle.userStorage!.setJson(`${pathFor(chatId)}.recovery-backup`,raw,options);
   await spindle.userStorage!.setJson(pathFor(chatId),library,options);return library;
- });scopes.set(key,pending);try{return await pending;}finally{if(scopes.get(key)===pending)scopes.delete(key);}
+ });
 }
 export async function saveCharacterDNA(spindle:SpindleAPI,chatId:string,dna:CharacterDNA,userId?:string,revision?:number):Promise<CharacterDNALibrary>{
  const parsed=CharacterDNASchema.parse(dna);return mutateCharacterDnaLibrary(spindle,chatId,userId,revision,l=>{

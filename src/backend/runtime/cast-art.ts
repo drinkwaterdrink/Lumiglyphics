@@ -1,20 +1,19 @@
 import type {SpindleAPI} from 'lumiverse-spindle-types';
+import {StorageMutex,safeStorageSegment} from '../core/storage-mutex.js';
 import {CastArtLibrarySchema,CastSetupInputSchema,setupAppearance,type CastArtLibrary,type CastArtAction,CastGallerySchema,type CastGallery} from '../../shared/cast-art.js';
 import {normalizeCharacterName,characterAppearanceKey,isUsableIdentity,splitTags,findRegistryEntryByName} from '../../shared/identity.js';
 import {loadCharacterRegistry} from './storage.js';
 import {canonicalJson} from '../core/scene-image-cache.js';
 
-type Runtime={tails:Map<string,Promise<void>>,epochs:Map<string,number>};
+type Runtime={mutex:StorageMutex,epochs:Map<string,number>};
 const runtimes=new WeakMap<object,Runtime>();
-function runtime(api:SpindleAPI):Runtime{let r=runtimes.get(api);if(!r){r={tails:new Map(),epochs:new Map()};runtimes.set(api,r);}return r;}
+function runtime(api:SpindleAPI):Runtime{let r=runtimes.get(api);if(!r){r={mutex:new StorageMutex(),epochs:new Map()};runtimes.set(api,r);}return r;}
 function scope(chat:string,user?:string){return canonicalJson([user??null,chat]);}
-function path(chat:string){return `chats/${encodeURIComponent(chat).replaceAll('%','_')}/cast-art.json`;}
+function path(chat:string){return `chats/${safeStorageSegment(chat)}/cast-art.json`;}
 function options(userId?:string){return userId?{userId}:undefined;}
 export function castArtToken(api:SpindleAPI,chat:string,user?:string){return runtime(api).epochs.get(scope(chat,user))??0;}
 async function transaction<T>(api:SpindleAPI,chat:string,user:string|undefined,work:()=>Promise<T>):Promise<T>{
- const r=runtime(api),key=scope(chat,user),previous=r.tails.get(key)??Promise.resolve();
- const current=previous.then(work,work),tail=current.then(()=>undefined,()=>undefined);r.tails.set(key,tail);
- try{return await current;}finally{if(r.tails.get(key)===tail)r.tails.delete(key);}
+ return runtime(api).mutex.run(scope(chat,user),work);
 }
 export async function loadCastArt(api:SpindleAPI,chat:string,user?:string):Promise<CastArtLibrary>{
  const raw=await api.userStorage.getJson<unknown>(path(chat),{fallback:null,...options(user)});

@@ -1,4 +1,5 @@
 import type { SpindleAPI } from 'lumiverse-spindle-types';
+import { createScopedStorageMutex, safeStorageSegment, scopedChatKey } from '../core/storage-mutex.js';
 import {
   LocationDNASchema,
   ItemDNASchema,
@@ -15,8 +16,8 @@ import {
   type StoryDNASet
 } from '../../shared/story-dna.js';
 
-const pathFor = (chatId: string) => `chats/${encodeURIComponent(chatId).replace(/%/g, '_')}/story-dna.json`;
-const queues = new WeakMap<object, Map<string, Promise<unknown>>>();
+const pathFor = (chatId: string) => `chats/${safeStorageSegment(chatId)}/story-dna.json`;
+const mutexFor = createScopedStorageMutex();
 
 function phase1RollbackCopy(set: StoryDNASet): StoryDNASet | null {
   const { loreEvents, loreHeads, hiddenLoreThreads, worldClocks, ...base } = set;
@@ -65,14 +66,7 @@ export async function mutateStoryDNASet(
   mutation: (set: StoryDNASet) => void | false | Promise<void | false>
 ): Promise<StoryDNASet> {
   if (!spindle.userStorage) throw new Error('Story DNA storage is unavailable. Your changes have not been saved.');
-  let scopes = queues.get(spindle);
-  if (!scopes) {
-    scopes = new Map();
-    queues.set(spindle, scopes);
-  }
-  const key = JSON.stringify([userId ?? null, chatId]);
-  const previous = scopes.get(key) ?? Promise.resolve();
-  const pending = previous.catch(() => {}).then(async () => {
+  return mutexFor(spindle).run(scopedChatKey(userId, chatId), async () => {
     const set = await loadStoryDNASet(spindle, chatId, userId);
     if (expectedRevision !== undefined && expectedRevision !== (set.revision ?? 0)) {
       throw new Error('Story DNA changed. Reload the latest data before saving.');
@@ -93,12 +87,6 @@ export async function mutateStoryDNASet(
     await spindle.userStorage!.setJson(pathFor(chatId), candidate.data, options);
     return candidate.data;
   });
-  scopes.set(key, pending);
-  try {
-    return await pending;
-  } finally {
-    if (scopes.get(key) === pending) scopes.delete(key);
-  }
 }
 
 export async function saveLocationDNA(

@@ -3843,23 +3843,46 @@ function reconcileMessageEvent(spindle: SpindleAPI, payload: unknown, userId?: s
   });
 }
 
-export function registerVisualNovelBackend(spindle: SpindleAPI): void {
-  spindle.on("PERMISSION_CHANGED", (payload: { permission: string; granted: boolean }, userId?: string) => {
+export type BackendSession = {
+  dispose(): void;
+};
+
+export function registerVisualNovelBackend(spindle: SpindleAPI): BackendSession {
+  const disposers: Array<(() => void) | void> = [];
+  disposers.push(spindle.on("PERMISSION_CHANGED", (payload: { permission: string; granted: boolean }, userId?: string) => {
     if (!payload.granted) {
       const scopePrefix = runtimeKey(userId, "");
       if (payload.permission === "image_gen") {
-        for (const key of activeTurnKeys.keys()) {
-          if (key.startsWith(scopePrefix)) {
-            abortAssetBatch(key, "Image generation permission was turned off.");
-          }
+        const keys = new Set([
+          ...activeTurnKeys.keys(),
+          ...assetControllers.keys(),
+          ...pendingAssetStarts.keys(),
+          ...imageRetryQueues.keys()
+        ]);
+        for (const key of keys) {
+          if (!key.startsWith(scopePrefix)) continue;
+          pendingAssetStarts.delete(key);
+          imageRetryEpochs.set(key, (imageRetryEpochs.get(key) ?? 0) + 1);
+          imageRetryQueues.get(key)?.queue.cancel();
+          imageRetryQueues.delete(key);
+          abortAssetBatch(key, "Image generation permission was turned off.");
         }
       } else if (payload.permission === "generation") {
-        for (const key of activeTurnKeys.keys()) {
-          if (key.startsWith(scopePrefix)) {
-            const chatId = key.slice(scopePrefix.length);
-            planningQueue.cancelChat(userId, chatId, undefined, "Text generation permission was turned off.");
-            cancelSplitHorizonLore(key);
-          }
+        const targetUser = userId ?? "owner";
+        planningQueue.cancelMatching(
+          (op) => (op.userId ?? "owner") === targetUser,
+          "Text generation permission was turned off."
+        );
+        const keys = new Set([
+          ...activeTurnKeys.keys(),
+          ...pendingLoreJobs.keys(),
+          ...intakeEpochs.keys()
+        ]);
+        for (const key of keys) {
+          if (!key.startsWith(scopePrefix)) continue;
+          const chatId = key.slice(scopePrefix.length);
+          bumpIntakeEpoch(userId, chatId);
+          cancelSplitHorizonLore(key);
         }
       }
     }
@@ -3868,8 +3891,8 @@ export function registerVisualNovelBackend(spindle: SpindleAPI): void {
       permission: payload.permission,
       granted: payload.granted
     }, userId);
-  });
-  spindle.on("GENERATION_STARTED", (payload, userId) => {
+  }));
+  disposers.push(spindle.on("GENERATION_STARTED", (payload, userId) => {
     const genType = (payload as { generationType?: string }).generationType;
     if (genType === "impersonate" || genType === "quiet") return;
     generatingChats.add(runtimeKey(userId,payload.chatId));
@@ -3887,43 +3910,43 @@ export function registerVisualNovelBackend(spindle: SpindleAPI): void {
     abortAssetBatch(key, "A new generation started before this turn's assets settled.");
     releaseSceneCacheAdmission(spindle, userId, payload.chatId, "generation_started");
     spindle.sendToFrontend({ type: "vn_generation", chatId: payload.chatId, active: true }, userId);
-  });
-  spindle.on("GENERATION_ENDED", (payload, userId) => {
+  }));
+  disposers.push(spindle.on("GENERATION_ENDED", (payload, userId) => {
     const genType = (payload as { generationType?: string }).generationType;
     if (genType === "impersonate" || genType === "quiet") return;
     void generationEnded(spindle, payload, userId).catch((error) => {
       spindle.log.error(`Visual novel turn failed: ${errorText(error)}`);
       spindle.sendToFrontend({ type: "vn_error", chatId: payload.chatId, operation: "generation_ended", error: errorText(error) }, userId);
     });
-  });
-  spindle.on("GENERATION_STOPPED", (payload, userId) => {
+  }));
+  disposers.push(spindle.on("GENERATION_STOPPED", (payload, userId) => {
     const genType = (payload as { generationType?: string }).generationType;
     if (genType === "impersonate" || genType === "quiet") return;
     generatingChats.delete(runtimeKey(userId,payload.chatId));
     dbg(spindle, userId, `event GENERATION_STOPPED chat=${payload.chatId}`);
     spindle.sendToFrontend({ type: "vn_generation", chatId: payload.chatId, active: false }, userId);
-  });
-  spindle.on("MESSAGE_SWIPED", (payload: MessageSwipedPayloadDTO, userId) => {
+  }));
+  disposers.push(spindle.on("MESSAGE_SWIPED", (payload: MessageSwipedPayloadDTO, userId) => {
     dbg(spindle, userId, "event MESSAGE_SWIPED");
     reconcileMessageEvent(spindle, payload, userId);
-  });
-  spindle.on("SWIPE_EDITED", (payload: SwipeEditedPayloadDTO, userId) => {
+  }));
+  disposers.push(spindle.on("SWIPE_EDITED", (payload: SwipeEditedPayloadDTO, userId) => {
     dbg(spindle, userId, "event SWIPE_EDITED");
     reconcileMessageEvent(spindle, payload, userId);
-  });
-  spindle.on("MESSAGE_EDITED", (payload, userId) => {
+  }));
+  disposers.push(spindle.on("MESSAGE_EDITED", (payload, userId) => {
     dbg(spindle, userId, "event MESSAGE_EDITED");
     reconcileMessageEvent(spindle, payload, userId);
-  });
-  spindle.on("CHAT_SWITCHED", (payload: unknown, userId?: string) => {
+  }));
+  disposers.push(spindle.on("CHAT_SWITCHED", (payload: unknown, userId?: string) => {
     // Host-side notice of the active chat. The frontend also asks for state on
     // CHAT_SWITCHED, so `vn_get_state` remains the fallback observation.
     const candidate = payload && typeof payload === "object" ? payload as { chatId?: unknown } : {};
     const chatId = typeof candidate.chatId === "string" ? candidate.chatId : "";
     dbg(spindle, userId, `event CHAT_SWITCHED chat=${chatId || "(none)"}`);
     noteActiveChat(spindle, userId, chatId);
-  });
-  spindle.on("IMAGE_DELETED", (payload: unknown) => {
+  }));
+  disposers.push(spindle.on("IMAGE_DELETED", (payload: unknown) => {
     // Best effort: a deleted gallery image must never be served from the cache again.
     const candidate = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
     const imageId = [candidate.imageId, candidate.id, (candidate.image as Record<string, unknown> | undefined)?.id]
@@ -3931,24 +3954,50 @@ export function registerVisualNovelBackend(spindle: SpindleAPI): void {
     if (!imageId) return;
     const dropped = sceneCache.invalidateImage(imageId, "image_deleted");
     if (dropped > 0) spindle.log.info(`[VN] scene-cache dropped ${dropped} entr${dropped === 1 ? "y" : "ies"} for deleted image ${imageId}`);
-  });
-  spindle.on("MESSAGE_DELETED", (payload, userId) => {
+  }));
+  disposers.push(spindle.on("MESSAGE_DELETED", (payload, userId) => {
     dbg(spindle, userId, "event MESSAGE_DELETED");
     void clearDeletedTurn(spindle, payload, userId).catch((error) => {
       spindle.log.error(`Visual novel deletion reconciliation failed: ${errorText(error)}`);
     });
-  });
-  spindle.onFrontendMessage((payload, userId) => {
+  }));
+  disposers.push(spindle.onFrontendMessage((payload, userId) => {
     if (!isFrontendRequest(payload)) return;
     void handleFrontendMessage(spindle, payload, userId).catch((error) => {
       const chatId = "chatId" in payload && typeof payload.chatId === "string" ? payload.chatId : undefined;
       spindle.log.error(`Visual novel frontend request failed: ${errorText(error)}`);
       spindle.sendToFrontend({ type: "vn_error", ...(chatId ? { chatId } : {}), ...("requestId" in payload&&typeof payload.requestId==="string"?{requestId:payload.requestId}:{}),operation: payload.type, error: errorText(error) }, userId);
     });
-  });
+  }));
   void loadConfig(spindle).then((cfg) => {
     rememberDebugFlag(undefined, cfg);
     void scanAudioCatalog(spindle, cfg.audioDirectory || "audio");
   }).catch(() => {});
   spindle.log.info("Lumiglyphics loaded (based on Cue — Living Novel).");
+
+  let disposed = false;
+  return {
+    dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      for (const unsub of disposers) {
+        if (typeof unsub === "function") unsub();
+      }
+      planningQueue.cancelMatching(() => true, "Backend session disposed.");
+      for (const key of [...assetControllers.keys()]) {
+        abortAssetBatch(key, "Backend session disposed.");
+      }
+      pendingAssetStarts.clear();
+      for (const [key, entry] of imageRetryQueues) {
+        imageRetryEpochs.set(key, (imageRetryEpochs.get(key) ?? 0) + 1);
+        entry.queue.cancel();
+      }
+      imageRetryQueues.clear();
+      for (const key of [...pendingLoreJobs.keys()]) {
+        cancelSplitHorizonLore(key);
+      }
+      activeTurnKeys.clear();
+      generatingChats.clear();
+    }
+  };
 }

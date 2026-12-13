@@ -31,8 +31,9 @@
   - **DONE:** `scripts/generate-status-table.ts` excludes `test:validation-sandbox` from `browserSuites` count (`docs/STATUS-TABLE.md` regenerated).
   - **DONE:** `scripts/build.ts` + `package.json` strips 57 non-English Zod locales via `stripZodNonEnglishLocales` Bun plugin (`dist/backend.js`: `2.44 MB` -> `2.33 MB`; `dist/frontend.js`: `2.61 MB` -> `2.49 MB`).
 - **Remaining Scope:** Consolidate duplicated infrastructure and stop remaining bundle/module leaks:
-  - Build `StorageMutex` + `safeStorageSegment` shared by all 7 storage modules; extract `BackendSession` (`dispose()`) & split `backend/runtime/controller.ts` and `frontend/host/controller.ts`.
-  - Add `test:validation-sandbox` & `typecheck:scripts` to CI.
+  - **DONE (Release 1C `2026-12-12`):** Built shared `StorageMutex`, `createScopedStorageMutex`, and dot-segment-safe `safeStorageSegment` (`src/backend/core/storage-mutex.ts`) and migrated all 7 storage modules (`storage.ts`, `character-dna-store.ts`, `story-dna-store.ts`, `cast-art.ts`, `location-art.ts`, `scene-art-index.ts`, `external-images.ts`); fixed `PERMISSION_CHANGED` (`image_gen` & `generation`) revocation for pending/early-stage jobs (`src/backend/runtime/controller.ts`); exported `BackendSession` (`dispose()`) from `registerVisualNovelBackend`; added `src/backend/runtime/release1c-cancellation-storage.test.ts` (**5/5 pass**).
+  - **Remaining:** Split `backend/runtime/controller.ts` and `frontend/host/controller.ts` into focused modules; lazy-mount hidden workspace tools; measure startup & memory.
+  - **DONE (`2026-12-12`):** `test:validation-sandbox` added to `.github/workflows/ci.yml` (`typecheck:scripts` pending).
   - Minify CSS at build time, evaluate backend `--minify` without triggering `verify-extension-build.ts`'s `dynamicCode` static check, replace `yaml` in `simtracker.ts` (keep `base64_decode` for `atob` audio import), and audit unused files before pruning (keep `src/backend/inlay-prompt/` since `src/backend/runtime/images.ts` imports it directly).
 - **Acceptance Criteria:** `dist/backend.js < 1.5 MB`, `dist/frontend.js < 1.6 MB`, `test:validation-sandbox` green in CI, zero `.cache/browser-fixtures` growth.
 

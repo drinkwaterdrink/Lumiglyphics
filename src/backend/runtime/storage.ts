@@ -1,3 +1,4 @@
+import { StorageMutex, safeStorageSegment, scopedStorageKey } from "../core/storage-mutex.js";
 import {loadCharacterDNALibrary} from './character-dna-store.js';
 import { stripTextEffectTags } from '../../shared/text-effects.js';
 import {formatCharacterDNAToPromptClause, isCharacterActiveOnBranch, type CharacterDNA} from '../../shared/character-dna.js';
@@ -102,28 +103,16 @@ export type StoredChatState = {
   updatedAt: string;
 };
 
-const writeTails = new Map<string, Promise<void>>();
+const writeMutex = new StorageMutex();
 
-export function safeSegment(value: string): string {
-  const encoded = encodeURIComponent(value).replaceAll("%", "_");
-  if (encoded === "." || encoded === "..") return `_dot_${encoded.length}`;
-  return encoded;
-}
+export const safeSegment = safeStorageSegment;
 
 function scopedKey(userId: string | undefined, path: string): string {
-  return `${userId ?? "owner"}:${path}`;
+  return scopedStorageKey(userId, path);
 }
 
 async function serializedWrite(taskKey: string, writer: () => Promise<void>): Promise<void> {
-  const previous = writeTails.get(taskKey) ?? Promise.resolve();
-  const current = previous.then(writer, writer);
-  const tail = current.then(() => undefined, () => undefined);
-  writeTails.set(taskKey, tail);
-  try {
-    await current;
-  } finally {
-    if (writeTails.get(taskKey) === tail) writeTails.delete(taskKey);
-  }
+  await writeMutex.run(taskKey, writer);
 }
 
 function userOptions(userId?: string): { userId: string } | undefined {
