@@ -1,4 +1,4 @@
-import {parseDocument} from "yaml";
+import { parseTrackerYaml } from "./tracker-yaml.js";
 import { normalizeTrackerMappings, readMappedTrackerValues, type TrackerMappings } from "../../shared/tracker-mappings.js";
 import type { WorldAtmosphereSnapshot } from "../../shared/contracts.js";
 export type TrackerMessage = { id: string; content: string; swipe_id?: number | string | null };
@@ -254,8 +254,7 @@ function trackerBlocks(content: string) {
 function parsePayload(raw:string):Record<string,unknown>{
  const cleaned=raw.trim().replace(/([:\[,])\s*\+(\d+(?:\.\d+)?)/g,'$1 $2');
  try{return object(JSON.parse(cleaned));}catch(error){if(/^[{[]/.test(cleaned))throw error;}
- const doc=parseDocument(cleaned,{uniqueKeys:true,strict:true});if(doc.errors.length)throw new Error('Malformed tracker YAML.');
- return object(doc.toJS({maxAliasCount:10}));
+ return object(parseTrackerYaml(cleaned));
 }
 function trackerCast(parsed:Record<string,unknown>):unknown[]{
  const p = lowerRecord(parsed);
