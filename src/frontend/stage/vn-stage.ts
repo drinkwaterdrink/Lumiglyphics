@@ -25,7 +25,7 @@ import { inferredSceneOutfits, type StoryDnaRequester, type StoryDNASet } from "
 import type { LocationArtAction, LocationArtLibrary } from "../../shared/stage-assets.js";
 import { findCharacterDNA, type CharacterDNA } from "../../shared/character-dna.js";
 import { gameMoveKey, type GameMoveSnapshot } from '../../shared/game-moves.js';
-import { hasSteeringNote, mergeInteractionDraft, STORY_STEERING_CHIPS, toggleSteeringNote } from '../../shared/scene-interactions.js';
+import { buildContextStoryChoices, hasSteeringNote, mergeInteractionDraft, STORY_STEERING_CHIPS, toggleSteeringNote } from '../../shared/scene-interactions.js';
 import { ReplyDraftEditor } from './interaction-tray.js';
 import {
   escapeHtml,
@@ -298,6 +298,9 @@ export class VnStage {
   private readonly inputForm: HTMLFormElement;
   private readonly steeringBar: HTMLElement;
   private readonly steeringButtons: Array<{ chip: (typeof STORY_STEERING_CHIPS)[number]; button: HTMLButtonElement }> = [];
+  private readonly contextChoicesBar: HTMLElement;
+  private turnPresentation: TurnView["presentation"] | undefined;
+  private contextChoicesSignature = "";
   private readonly input: HTMLTextAreaElement;
   private readonly submitButton: HTMLButtonElement;
   private readonly exitButton: HTMLButtonElement;
@@ -514,6 +517,12 @@ export class VnStage {
       this.steeringBar.append(btn);
       this.steeringButtons.push({ chip, button: btn });
     }
+    this.contextChoicesBar = document.createElement("div");
+    this.contextChoicesBar.dataset.vnContextChoices = "";
+    this.contextChoicesBar.setAttribute("role", "group");
+    this.contextChoicesBar.setAttribute("aria-label", "Suggested story actions");
+    this.contextChoicesBar.hidden = true;
+    this.inputForm.insertBefore(this.contextChoicesBar, this.input);
     this.inputForm.insertBefore(this.steeringBar, this.input);
     this.submitButton = queryRequired(this.themeRoot, "[data-vn-submit]");
     this.moveDraftEditor=new ReplyDraftEditor(()=>this.state.draft,(text,mode)=>{
@@ -1405,6 +1414,7 @@ export class VnStage {
     if (this.destroyed) return;
     if (this.isTyping) this.completeTypewriter();
     this.dossiers.refresh(this.state.currentParagraphIndex);
+    this.renderContextChoices();
     const shell = this.outerRoot.querySelector<HTMLElement>("[data-vn-shell]");
     if (shell) shell.dataset.vnDossierOpen = "true";
     this.dossiers.openEntityFromStage(id, trigger ?? this.root);
@@ -1577,6 +1587,8 @@ export class VnStage {
 
   reset(): void {
     this.pendingChoiceId = null;
+    this.turnPresentation = undefined;
+    this.renderContextChoices();
     this.bondBranch = undefined;
     this.bondAffinities.clear();
     this.bondSnapshots.clear();
@@ -1626,6 +1638,8 @@ export class VnStage {
 
   loadTurn(turn: VnTurnInput): void {
     this.pendingChoiceId = null;
+    this.turnPresentation = undefined;
+    this.renderContextChoices();
     // A new reply/branch must not inherit another turn's read flags or backlog.
     this.readParagraphIds.clear();this.backlogEntries.length=0;this.currentRenderedParagraphId="";this.currentRenderedFormatted="";
     this.lastScrubberKey = "";
@@ -1651,6 +1665,7 @@ export class VnStage {
     this.dismissedErrors.clear();
     this.castStage.set(null,0);
     this.dossiers.setTurnMedia(null);this.dossiers.setContext(turn.presentation,turn.paragraphs.map(p=>p.text),turn.referenceHistory);
+    this.turnPresentation = turn.presentation;
     if(turn.documentAssets)this.dossiers.setDocumentAssets(turn.documentAssets);
     if (turn.rpgMode !== undefined) this.rpgMode = turn.rpgMode;
     this.rpgState = turn.rpgState ?? null;
@@ -1762,6 +1777,10 @@ export class VnStage {
       }
     }
     const paragraphs=this.state.paragraphs.map(p=>p.text);
+    if (patch.presentation !== undefined) {
+      this.turnPresentation = patch.presentation;
+      this.renderContextChoices();
+    }
     this.dossiers.patchLore(patch.presentation,paragraphs,patch.referenceHistory);
     this.renderSceneHud();
     const sceneSpan=this.themeRoot.querySelector<HTMLElement>("[data-vn-caption-scene]");
@@ -3284,6 +3303,8 @@ export class VnStage {
     } catch (error) {
       if (this.state.paragraphs === paragraphs && this.state.phase === "submitting") {
         this.pendingChoiceId = null;
+    this.turnPresentation = undefined;
+    this.renderContextChoices();
         this.dispatch({ type: "submit-failed", error: errorMessage(error) });
         [...this.choiceList.querySelectorAll<HTMLButtonElement>("[data-vn-choice]")]
           .find(button => button.dataset.vnChoiceId === choice.id)?.focus({ preventScroll: true });
@@ -3373,6 +3394,42 @@ export class VnStage {
       this.activeSteeringIds.clear();
     } catch (error) {
       this.dispatch({ type: "submit-failed", error: errorMessage(error) });
+    }
+  }
+
+  private renderContextChoices(): void {
+    const view = selectVnStageView(this.state);
+    if (!view.showStandardInput || this.state.isUserTurn || !this.turnPresentation) {
+      this.contextChoicesBar.hidden = true;
+      if (this.contextChoicesSignature !== "") {
+        this.contextChoicesBar.replaceChildren();
+        this.contextChoicesSignature = "";
+      }
+      return;
+    }
+    const choices = buildContextStoryChoices(this.turnPresentation, this.state.currentParagraphIndex, { maxChoices: 3 });
+    const signature = JSON.stringify(choices.map((c) => [c.id, c.label, c.draft]));
+    if (signature === this.contextChoicesSignature) {
+      this.contextChoicesBar.hidden = choices.length === 0;
+      return;
+    }
+    this.contextChoicesSignature = signature;
+    this.contextChoicesBar.replaceChildren();
+    this.contextChoicesBar.hidden = choices.length === 0;
+    for (const choice of choices) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.vnContextChoice = choice.id;
+      btn.title = "Insert into your reply (editable before sending)";
+      btn.textContent = `${choice.icon} ${choice.label}`;
+      btn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const merged = mergeInteractionDraft(this.state.draft, choice.draft, "insert");
+        if (merged === null || !this.storeReplyDraft(merged)) return;
+        this.input.focus();
+        this.input.setSelectionRange?.(merged.length, merged.length);
+      });
+      this.contextChoicesBar.append(btn);
     }
   }
 
@@ -3669,6 +3726,7 @@ export class VnStage {
       }
     }
     this.dossiers.refresh(this.state.currentParagraphIndex);
+    this.renderContextChoices();
     this.renderSceneHud();
     this.renderScrubber();
     this.speechReadAlong.invalidateWords();

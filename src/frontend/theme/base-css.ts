@@ -1121,6 +1121,53 @@ button[data-vn-badge]:active {
   outline-offset: 2px;
 }
 
+[data-vn-context-choices] {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding: 0.05rem 0;
+}
+
+[data-vn-context-choices]::-webkit-scrollbar {
+  display: none;
+}
+
+[data-vn-context-choice] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  flex: 0 0 auto;
+  min-height: 2rem;
+  padding: 0.3rem 0.68rem;
+  border: 1px solid color-mix(in srgb, var(--vn-accent) 34%, var(--vn-chrome-border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--vn-accent) 10%, var(--vn-chrome-bg, rgba(255, 255, 255, 0.06)));
+  color: var(--vn-text);
+  font: 600 0.78rem/1.2 var(--vn-font-family, system-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 120ms ease;
+}
+
+[data-vn-context-choice]:hover:not(:disabled) {
+  border-color: var(--vn-accent);
+  background: color-mix(in srgb, var(--vn-accent) 18%, var(--vn-chrome-bg, rgba(255, 255, 255, 0.08)));
+}
+
+[data-vn-context-choice]:focus-visible {
+  outline: 2px solid var(--vn-focus-ring);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  [data-vn-context-choice] {
+    min-height: 44px;
+  }
+}
+
 [data-vn-steering-chip]:disabled {
   cursor: not-allowed;
   opacity: 0.45;

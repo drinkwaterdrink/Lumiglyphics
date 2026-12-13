@@ -1,5 +1,7 @@
 import type { TurnKey } from './contracts.js';
-import type { PresentationEntity, PresentationSnapshot } from './presentation-entities.js';
+import { samePresentationTurn, type PresentationEntity, type PresentationSnapshot, type ReaderPresentation } from './presentation-entities.js';
+import { selectPresentationSnapshot } from './presentation-selectors.js';
+import { visibleStoryDocuments } from './story-documents.js';
 export type InteractionVerb = 'ask'|'examine'|'approach'|'use'|'custom';
 export type InteractionDraft = {entityId:string;verb:InteractionVerb;text:string;origin:'local';key:TurnKey;paragraphIndex:number};
 export type DraftMergeMode = 'insert'|'replace';
@@ -117,4 +119,139 @@ export function toggleSteeringNote(draft: string, note: string): string {
  const trimmed = draft.trim();
  const next = trimmed ? `${trimmed}\n\n${cleanNote}` : cleanNote;
  return next.length <= 12000 ? next : draft;
+}
+
+export type ContextStoryChoice = {
+ readonly id: string;
+ readonly icon: string;
+ readonly label: string;
+ readonly draft: string;
+ readonly kind: 'document' | 'npc-document' | 'object' | 'npc' | 'place';
+ readonly entityId: string;
+};
+
+function cleanChoiceName(raw: string): string {
+ return raw.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function truncateChoiceLabel(label: string, max = 38): string {
+ return label.length > max ? `${label.slice(0, max - 1).trimEnd()}…` : label;
+}
+
+/**
+ * Derive up to 3 spoiler-safe, editable reply suggestions grounded strictly in
+ * entities and documents revealed at or before `paragraphIndex`. Never auto-submits.
+ */
+export function buildContextStoryChoices(
+ presentation: ReaderPresentation | undefined,
+ paragraphIndex: number,
+ options?: { turnKey?: TurnKey; maxChoices?: number },
+): ContextStoryChoice[] {
+ if (!presentation || !Number.isInteger(paragraphIndex) || paragraphIndex < 0) return [];
+ const snapshot = selectPresentationSnapshot(presentation, paragraphIndex);
+ if (!snapshot) return [];
+ if (options?.turnKey && !samePresentationTurn(snapshot.at.key, options.turnKey)) return [];
+ const maxChoices = Math.max(0, Math.min(3, options?.maxChoices ?? 3));
+ if (maxChoices === 0) return [];
+
+ const choices: ContextStoryChoice[] = [];
+ const seenIds = new Set<string>();
+ const pushChoice = (choice: ContextStoryChoice): void => {
+  if (choices.length >= maxChoices || seenIds.has(choice.id)) return;
+  seenIds.add(choice.id);
+  choices.push(choice);
+ };
+
+ const presentNpcs = snapshot.entities
+  .filter((entity) =>
+   entity.kind === 'npc'
+   && entity.firstParagraph <= paragraphIndex
+   && snapshot.presentEntityIds.includes(entity.id)
+   && snapshot.stateByEntity[entity.id]?.presence !== 'absent',
+  )
+  .sort((a, b) => Number(b.id === snapshot.speakerEntityId) - Number(a.id === snapshot.speakerEntityId));
+
+ const docs = visibleStoryDocuments(presentation.documents ?? [], paragraphIndex)
+  .slice()
+  .sort((a, b) => b.paragraphIndex - a.paragraphIndex);
+ const docNames = new Set(docs.map((doc) => cleanChoiceName(doc.name).toLocaleLowerCase()));
+
+ let askedNpcId: string | null = null;
+ for (const doc of docs) {
+  if (choices.length >= maxChoices) break;
+  const docName = cleanChoiceName(doc.name);
+  if (!docName) continue;
+  pushChoice({
+   id: `doc:${doc.id}`,
+   icon: '📜',
+   label: truncateChoiceLabel(`Examine ${docName}`),
+   draft: `I examine ${docName} closely, studying its details and wording.`,
+   kind: 'document',
+   entityId: doc.id,
+  });
+  const npc = presentNpcs[0];
+  if (npc) {
+   const npcName = cleanChoiceName(npc.name);
+   if (npcName) {
+    askedNpcId = npc.id;
+    pushChoice({
+     id: `ask-doc:${npc.id}:${doc.id}`,
+     icon: '💬',
+     label: truncateChoiceLabel(`Ask ${npcName} about ${docName}`),
+     draft: `I ask ${npcName} about ${docName}.`,
+     kind: 'npc-document',
+     entityId: doc.id,
+    });
+   }
+  }
+ }
+
+ for (const entity of snapshot.entities) {
+  if (choices.length >= maxChoices) break;
+  if (entity.kind !== 'object' || entity.firstParagraph > paragraphIndex) continue;
+  const name = cleanChoiceName(entity.name);
+  if (!name || docNames.has(name.toLocaleLowerCase())) continue;
+  pushChoice({
+   id: `obj:${entity.id}`,
+   icon: '🔍',
+   label: truncateChoiceLabel(`Inspect ${name}`),
+   draft: `I inspect ${name} closely.`,
+   kind: 'object',
+   entityId: entity.id,
+  });
+ }
+
+ const sortedNpcs = presentNpcs.slice().sort(
+  (a, b) => Number(a.id === askedNpcId) - Number(b.id === askedNpcId),
+ );
+ for (const npc of sortedNpcs) {
+  if (choices.length >= maxChoices) break;
+  const name = cleanChoiceName(npc.name);
+  if (!name) continue;
+  pushChoice({
+   id: `npc:${npc.id}`,
+   icon: '🗣️',
+   label: truncateChoiceLabel(`Speak with ${name}`),
+   draft: `I turn to ${name} and ask `,
+   kind: 'npc',
+   entityId: npc.id,
+  });
+ }
+
+ for (const entity of snapshot.entities) {
+  if (choices.length >= maxChoices) break;
+  if (entity.kind !== 'place' || entity.firstParagraph > paragraphIndex) continue;
+  const name = cleanChoiceName(entity.name);
+  if (!name) continue;
+  pushChoice({
+   id: `place:${entity.id}`,
+   icon: '🧭',
+   label: truncateChoiceLabel(`Look around ${name}`),
+   draft: `I look around ${name} for anything I missed.`,
+   kind: 'place',
+   entityId: entity.id,
+  });
+ }
+
+ return choices;
 }
