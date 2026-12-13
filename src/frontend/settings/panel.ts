@@ -370,7 +370,7 @@ label[data-check] small { margin-top: .1rem; }
 [data-home-shortcuts] { display: flex; flex-wrap: wrap; gap: .42rem; margin: .85rem 0 .25rem; }
 [data-home-shortcuts] button { min-height: 2.2rem; padding: .34rem .78rem; border: 1px solid var(--set-border); border-radius: 999px; background: color-mix(in srgb, var(--set-accent) 9%, var(--set-field)); color: var(--set-text); font: 600 .8rem/1.2 inherit; cursor: pointer; }
 [data-home-shortcuts] button:hover { border-color: var(--set-accent); background: color-mix(in srgb, var(--set-accent) 18%, var(--set-field)); }
-[data-typography-preview-grid] { display: grid; grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: .45rem; margin-top: .5rem; max-height: 14rem; overflow-y: auto; padding-right: .2rem; }
+[data-typography-preview-grid] { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(11.5rem, 100%), 1fr)); gap: .45rem; margin-top: .5rem; max-height: 14rem; overflow-y: auto; padding-right: .2rem; }
 [data-typography-card] { display: grid; gap: .2rem; text-align: left; padding: .5rem .68rem; min-height: 3.4rem; border: 1px solid var(--set-border); border-radius: .6rem; background: var(--set-field); color: var(--set-text); cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease; }
 [data-typography-card]:hover { border-color: color-mix(in srgb, var(--set-accent) 65%, transparent); }
 [data-typography-card][aria-pressed="true"] { border-color: var(--set-accent); background: color-mix(in srgb, var(--set-accent) 16%, var(--set-field)); box-shadow: inset 2px 0 0 var(--set-accent); }
@@ -390,7 +390,9 @@ label[data-check] small { margin-top: .1rem; }
 input, select, textarea, button { scroll-margin: 4.5rem 0 8.5rem; }
 
 @media (pointer: coarse) {
-  :is([data-jump], [data-text-fx-code], [data-sample-label]) button { min-height: 2.75rem; }
+  :is([data-jump], [data-text-fx-code], [data-sample-label], [data-home-shortcuts], [data-audio-audition-row]) button,
+  [data-style-category-tab],
+  .settings-sub-btn { min-height: 2.75rem; min-width: 2.75rem; }
 }
 @container (max-width: 520px) {
   [data-row] { grid-template-columns: 1fr; }

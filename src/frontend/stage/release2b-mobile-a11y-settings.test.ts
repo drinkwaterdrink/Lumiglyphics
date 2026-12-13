@@ -26,4 +26,18 @@ describe("Release 2B: mobile layout, focus return, and settings save clarity", (
     expect(src).toContain("<span data-autosave-chip>Auto-saves</span>");
     expect(src).toContain("<span data-apply-chip>Save changes</span>");
   });
+
+  test("Settings CSS preserves Apply badge, removes dead overrides, enforces 44px coarse targets, and clamps narrow grids", () => {
+    const workspaceCss = readFileSync("src/frontend/settings/workspace-css.ts", "utf8");
+    const panelSrc = readFileSync("src/frontend/settings/panel.ts", "utf8");
+
+    expect(workspaceCss).not.toContain("[data-apply-chip]{display:none}");
+    expect(workspaceCss).not.toContain("[data-check]{border:0!important");
+    expect(workspaceCss).toContain("env(safe-area-inset-bottom,0px)");
+    expect(workspaceCss).toContain("[data-draft-bar] [data-actions]{width:100%}");
+
+    expect(panelSrc).toContain("minmax(min(11.5rem, 100%), 1fr)");
+    expect(panelSrc).toContain("[data-style-category-tab]");
+    expect(panelSrc).toContain(".settings-sub-btn { min-height: 2.75rem; min-width: 2.75rem; }");
+  });
 });
