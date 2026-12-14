@@ -38,8 +38,8 @@ try{
   const card=page.getByRole('dialog',{name:'About observatory',exact:true});
   await card.getByText('Local display note',{exact:true}).click();await card.locator('textarea[maxlength="600"]').fill('Local unsaved reference note');
   await go(page,'artwork',viewport.width);
-  await page.locator('[data-image-studio] [data-tab="prompt"]').click();
-  const prompt=page.locator('[data-image-studio] [data-positive]');await prompt.fill('An unsent, locally edited picture prompt');
+  await page.locator('[data-image-studio] [data-tab="picture"]').click();
+  const prompt=page.locator('[data-image-studio] [data-positive]');await prompt.evaluate((el)=>{const d=el.closest('details');if(d)d.open=true;});await prompt.fill('An unsent, locally edited picture prompt');
   if(viewport.width<=760){
    await page.evaluate(()=>{Object.defineProperty(visualViewport!,'height',{configurable:true,value:420});visualViewport!.dispatchEvent(new Event('resize'));});await settled(page);
    const footer=await page.locator('[data-image-studio] [data-studio-footer]').boundingBox(),header=await page.locator('[data-workspace-heading]').boundingBox()??await page.locator('[data-vn-reader-header]').boundingBox();assert.ok(footer&&header&&footer.y+footer.height<=420.5&&header.y+header.height<=420.5,'workspace actions and header clear the simulated keyboard');

@@ -230,6 +230,7 @@ export class SpeechDock {
   private enabled = false;
   private overlayActive = false;
   private playing = false;
+  private speedButtons: HTMLButtonElement[] = [];
   private popoverOpen = false;
   private lastStatus: SpeechStatus = { kind: "off" };
 
@@ -317,6 +318,7 @@ export class SpeechDock {
     speedRow.appendChild(speedLabel);
     const speedRates = [0.85, 1, 1.15, 1.3, 1.5, 1.75, 2];
     const speedButtons: HTMLButtonElement[] = [];
+    this.speedButtons = speedButtons;
     for (const rate of speedRates) {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -477,6 +479,14 @@ export class SpeechDock {
       this.host.shadowRoot?.querySelector<HTMLElement>(focusSelector)?.focus({ preventScroll: true });
     } else {
       this.playButton.focus({ preventScroll: true });
+    }
+  }
+
+  public setPlaybackRate(rate: number): void {
+    const target = Number.isFinite(rate) ? rate : 1;
+    for (const btn of this.speedButtons) {
+      const btnRate = Number(btn.dataset.ttsSpeed);
+      btn.setAttribute("aria-pressed", Math.abs(btnRate - target) < 0.01 ? "true" : "false");
     }
   }
 

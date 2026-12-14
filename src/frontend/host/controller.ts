@@ -40,7 +40,7 @@ import { GameBridge } from "./game-bridge.js";
 import { connectImageBridge } from "./image-bridge.js";
 import { PanelDock } from "../stage/panel-dock.js";
 import { sceneImageCandidatesFor, sceneImageUrlFor } from "../stage/image-loader.js";
-import { stagingContext, supportsVisualNovelOverlay, type ComponentOverrideHandle } from "./staging-context.js";
+import { getRegisterComponentOverride, stagingContext, supportsVisualNovelOverlay, type ComponentOverrideHandle } from "./staging-context.js";
 import { presentAmbient, presentEffect } from "./effect-presentation.js";
 import {
   describeImageFailure,
@@ -73,6 +73,50 @@ function base64FromBytes(bytes: Uint8Array): string {
  * read image bytes itself). Always replies exactly once, with `dataUrl` or
  * `error`; no UI is involved and the base64 body is never logged.
  */
+const REFERENCE_RELAY_SOFT_BYTES = 2_500_000;
+
+async function downscaleReferenceBlobIfNeeded(blob: Blob): Promise<Blob> {
+  if (blob.size <= REFERENCE_RELAY_SOFT_BYTES) return blob;
+  if (typeof createImageBitmap !== "function") return blob;
+  try {
+    const bitmap = await createImageBitmap(blob);
+    try {
+      const maxEdge = 1280;
+      const scale = Math.min(1, maxEdge / Math.max(1, bitmap.width, bitmap.height));
+      const width = Math.max(1, Math.round(bitmap.width * scale));
+      const height = Math.max(1, Math.round(bitmap.height * scale));
+      if (typeof OffscreenCanvas === "function") {
+        const canvas = new OffscreenCanvas(width, height);
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(bitmap, 0, 0, width, height);
+          for (const [mime, quality] of [["image/webp", 0.86], ["image/jpeg", 0.85]] as const) {
+            const encoded = await canvas.convertToBlob({ type: mime, quality }).catch(() => null);
+            if (encoded && encoded.size > 0 && encoded.size < blob.size) return encoded;
+          }
+        }
+      } else if (typeof document !== "undefined") {
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(bitmap, 0, 0, width, height);
+          for (const [mime, quality] of [["image/webp", 0.86], ["image/jpeg", 0.85]] as const) {
+            const encoded = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mime, quality));
+            if (encoded && encoded.size > 0 && encoded.size < blob.size) return encoded;
+          }
+        }
+      }
+    } finally {
+      bitmap.close?.();
+    }
+  } catch {
+    // Headless or unsupported image format: keep original blob.
+  }
+  return blob;
+}
+
 export async function relayReferenceFetch(
   message: { requestId: string; imageId: string },
   fetchImpl: (input: string, init?: RequestInit) => Promise<Response>,
@@ -81,10 +125,12 @@ export async function relayReferenceFetch(
   try {
     const response = await fetchImpl(`/api/v1/images/${encodeURIComponent(message.imageId)}`, { credentials: "same-origin" });
     if (!response.ok) throw new Error(`Image fetch failed (${response.status}).`);
-    const blob = await response.blob();
-    if (blob.size > REFERENCE_IMAGE_MAX_BYTES) throw new Error("Reference image exceeds the 8 MiB relay limit.");
-    const mimeType = blob.type.toLowerCase();
-    if (!REFERENCE_IMAGE_MIMES.has(mimeType)) throw new Error("Reference asset is not a supported image.");
+    const rawBlob = await response.blob();
+    if (rawBlob.size > REFERENCE_IMAGE_MAX_BYTES) throw new Error("Reference image exceeds the 8 MiB relay limit.");
+    const rawMime = rawBlob.type.toLowerCase();
+    if (!REFERENCE_IMAGE_MIMES.has(rawMime)) throw new Error("Reference asset is not a supported image.");
+    const blob = await downscaleReferenceBlobIfNeeded(rawBlob);
+    const mimeType = (blob.type || rawMime).toLowerCase();
     const bytes = new Uint8Array(await blob.arrayBuffer());
     send({ type: "vn_reference_image", requestId: message.requestId, dataUrl: `data:${mimeType};base64,${base64FromBytes(bytes)}` });
   } catch (error) {
@@ -1006,7 +1052,10 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     onPlay: () => { void speech.playCurrent(); },
     onPause: () => { stage.toggleAutoPlay(false); speech.pause(); },
     onStop: () => { stage.toggleAutoPlay(false); speech.stop("user-stop"); },
-    onSpeedChange: (rate) => { speech.setPlaybackRate(rate); },
+    onSpeedChange: (rate) => {
+      speech.setPlaybackRate(rate);
+      try { globalThis.localStorage?.setItem("lumiglyphics.speech.playbackRate", String(speech.getPlaybackRate())); } catch {}
+    },
     onSpeechTag: marker => stage.setSpeechTag(marker),
     onAudition: (mode) => { void speech.playCurrent({ deliveryOverride: mode }); },
     onSetupSceneDirected: () => {
@@ -1081,6 +1130,13 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       }
     },
   });
+  try {
+    const savedRate = Number(globalThis.localStorage?.getItem("lumiglyphics.speech.playbackRate"));
+    if (Number.isFinite(savedRate) && savedRate >= 0.5 && savedRate <= 2) {
+      speech.setPlaybackRate(savedRate);
+      speechDock.setPlaybackRate(savedRate);
+    }
+  } catch {}
 
   gameBridge = new GameBridge(window, syncGameChoices);
   const imageBridge = connectImageBridge(window, chatId, (request) => ctx.sendToBackend(request), (chatId, requestId) => externalReview.result(chatId, requestId));
@@ -1501,9 +1557,10 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   }
 
   function registerOverrides(): void {
-    if (!ctx.ui.registerComponentOverride || overrideHandles.length > 0) return;
+    const registerFn = getRegisterComponentOverride(ctx);
+    if (!registerFn || overrideHandles.length > 0) return;
     const hiddenComponent = () => null;
-    overrideHandles = (["BubbleMessage", "MinimalMessage", "InputArea"] as const).map((host) => ctx.ui.registerComponentOverride!({
+    overrideHandles = (["BubbleMessage", "MinimalMessage", "InputArea"] as const).map((host) => registerFn({
       host,
       mode: "replace",
       priority: 10,

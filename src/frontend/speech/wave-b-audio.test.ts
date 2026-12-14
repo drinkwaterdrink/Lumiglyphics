@@ -152,6 +152,72 @@ describe("Wave B — Zero-Gap Audiobook, Procedural Audio & Auto-Cast", () => {
     controller.dispose();
   });
 
+  test("Wave 1D: SpeechController re-applies playbackRate when audio.src resets rate on next message", async () => {
+    let playbackRate = 1;
+    let defaultPlaybackRate = 1;
+    let currentSrc = "";
+    const audio: SpeechAudioElement = {
+      get src() { return currentSrc; },
+      set src(val: string) {
+        currentSrc = val;
+        // Simulate HTML5 <audio> resetting playbackRate to defaultPlaybackRate on new media load
+        playbackRate = 1;
+      },
+      volume: 1,
+      get playbackRate() { return playbackRate; },
+      set playbackRate(v: number) { playbackRate = v; },
+      get defaultPlaybackRate() { return defaultPlaybackRate; },
+      set defaultPlaybackRate(v: number) { defaultPlaybackRate = v; },
+      currentTime: 0,
+      play: async () => {},
+      pause: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    let urls = 0;
+    const controller = new SpeechController({
+      transport: {
+        listProfiles: async () => [],
+        listVoices: async () => [],
+        getProfile: async (connectionId) => ({
+          id: connectionId,
+          name: "Narrator",
+          provider: "openrouter_tts",
+          model: "gemini-2.5-flash-tts",
+          voice: "v1",
+          isDefault: false,
+          updatedAt: "rev-1",
+          parametersFingerprint: "p1",
+        }),
+        synthesize: async (input) => new Blob([input.text], { type: "audio/mpeg" }),
+      },
+      createAudio: () => audio,
+      createObjectUrl: () => `blob:mock-${++urls}`,
+      revokeObjectUrl: () => {},
+    });
+    controller.setSettings({
+      ...DEFAULT_SPEECH_SETTINGS,
+      enabled: true,
+      narrator: { connectionId: "conn-1", voice: "v1" },
+    });
+    controller.setActive(true);
+    controller.setVisible(true);
+    controller.setPlaybackRate(1.5);
+
+    controller.setCursor(makeCursor(0, "Message one."));
+    await controller.playCurrent();
+    expect(audio.playbackRate).toBe(1.5);
+    expect(audio.defaultPlaybackRate).toBe(1.5);
+
+    // Move to a brand-new messageId (next message): src assignment resets playbackRate=1, controller must restore 1.5
+    controller.setCursor({ ...makeCursor(0, "Message two."), messageId: "msg-2", sourceFingerprint: "fp-2" }, { autoplay: true });
+    await new Promise((r) => setTimeout(r, 25));
+    expect(audio.playbackRate).toBe(1.5);
+    expect(audio.defaultPlaybackRate).toBe(1.5);
+
+    controller.dispose();
+  });
+
   test("AmbientSynth normalizes presets, handles indoor muffling, and no-ops safely without AudioContext", () => {
     expect(normalizeAmbientPreset("Heavy Rain")).toBe("heavy_rain");
     expect(normalizeAmbientPreset("Thunderstorm")).toBe("storm");

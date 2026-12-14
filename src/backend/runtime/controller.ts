@@ -896,13 +896,13 @@ export async function turnViewWithAudio(spindle: SpindleAPI, record: StoredTurnR
     ? record.plan.audioCues
     : record.plan.visualCues.filter((cue) => Boolean(cue.bgm || cue.sfx));
   try {
-    await preloadAudioForCues(spindle, cues);
+    await preloadAudioForCues(spindle, cues, userId);
   } catch {
     // Audio is best-effort: a failed preload only mutes the cue.
   }
   const effectiveConfig=await loadConfig(spindle,userId).catch(()=>null);
   const companionProposals=activeCompanionProposals(userId,record.plan.key.chatId,effectiveConfig??undefined);
-  const view=turnView(record,companionProposals);
+  const view=turnView(record,companionProposals,userId);
   const config=await decorateCastAssets(spindle,record,view.assets,userId);
   if(effectiveConfig?.showReplyCost&&record.plan.replyUsage){
     const imagesGenerated=record.jobs.filter(j=>(j.status==='generated'||j.status==='browser_ready')&&j.provider!=='cache').length;
@@ -1012,15 +1012,15 @@ function activeCompanionProposals(
   return contextSourceSession.getProposals(userId ?? "owner", chatId);
 }
 
-export function turnView(record: StoredTurnRecord, companionProposals?: readonly ContextProposal[]): TurnView {
+export function turnView(record: StoredTurnRecord, companionProposals?: readonly ContextProposal[], userId?: string): TurnView {
   const swipe = record.plan.key.swipeId;
   // Prefer the dedicated audio cue list (added so audio survives the image-cue
   // limit); fall back to bgm/sfx on visual cues for turns planned before this
   // field existed.
   const toAudioView = (cue: { paragraphIndex: number; bgm?: string | null | undefined; sfx?: string | null | undefined }) => ({
     paragraphIndex: cue.paragraphIndex,
-    ...(cue.bgm ? { bgm: cue.bgm, bgmUrl: resolveAudioUrl(cue.bgm, "bgm") } : {}),
-    ...(cue.sfx ? { sfx: cue.sfx, sfxUrl: resolveAudioUrl(cue.sfx, "sfx") } : {}),
+    ...(cue.bgm ? { bgm: cue.bgm, bgmUrl: resolveAudioUrl(cue.bgm, "bgm", userId) } : {}),
+    ...(cue.sfx ? { sfx: cue.sfx, sfxUrl: resolveAudioUrl(cue.sfx, "sfx", userId) } : {}),
   });
   const audioCues = (record.plan.audioCues?.length
     ? record.plan.audioCues
@@ -2990,22 +2990,28 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
             }
           }
         }
-        if (set.thoughtCabinet && filtered.thoughtCabinet) {
-          set.thoughtCabinet = filtered.thoughtCabinet;
+        if (set.thoughtCabinet) {
+          set.thoughtCabinet = set.thoughtCabinet.filter((entry) => {
+            if (entry.authored) return true;
+            if (entry.id.startsWith('lore:')) return false;
+            return !entry.seenInSwipes?.length || entry.seenInSwipes.some((tag) => activeTags.has(tag));
+          });
         }
         if (set.chapterCodex && filtered.chapterCodex) {
           set.chapterCodex = filtered.chapterCodex;
         }
         if (set.npcBeliefs) {
-          for (const [id] of Object.entries(set.npcBeliefs)) {
-            if (!filtered.npcBeliefs?.[id]) delete set.npcBeliefs[id];
+          for (const [id, entries] of Object.entries(set.npcBeliefs)) {
+            const surviving = entries.filter((entry) => !entry.seenInSwipes?.length || entry.seenInSwipes.some((tag) => activeTags.has(tag)));
+            if (surviving.length > 0) set.npcBeliefs[id] = surviving;
+            else delete set.npcBeliefs[id];
           }
         }
         if (set.loreEvents) {
           set.loreEvents = filtered.loreEvents ?? [];
         }
-        if (set.loreHeads && filtered.loreHeads) {
-          set.loreHeads = filtered.loreHeads;
+        if (set.loreHeads) {
+          set.loreHeads = set.loreHeads.filter((head) => activeTags.has(swipeTurnTag(head.assistantMessageId, Number(head.swipeId ?? 0) || 0)));
         }
       });
 
@@ -3072,6 +3078,7 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
               path: activePath,
               turnKey: activeRec.plan.key,
               intakeEpoch: intakeEpochs.get(runtimeKey(userId, request.chatId)) ?? 0,
+              forceRescan: true,
               config,
               paragraphs: strippedParagraphs,
               ...(activeRec.cardRole ? { cardRole: activeRec.cardRole } : {}),
@@ -3638,7 +3645,7 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
       rememberDebugFlag(userId, config);
       dbg(spindle, userId, `config saved (${Object.keys(request.patch).length} field(s) in patch)`);
       if (request.patch.audioDirectory !== undefined) {
-        void scanAudioCatalog(spindle, config.audioDirectory);
+        void scanAudioCatalog(spindle, config.audioDirectory, userId);
       }
       spindle.sendToFrontend({ type: "vn_config", config, requestId: request.requestId }, userId);
       return;
@@ -3646,8 +3653,8 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
     case "vn_scan_audio": {
       const config = await loadConfig(spindle, userId);
       const dir = request.directory?.trim() || config.audioDirectory;
-      clearAudioCatalogCache();
-      const catalog = await scanAudioCatalog(spindle, dir);
+      clearAudioCatalogCache(userId);
+      const catalog = await scanAudioCatalog(spindle, dir, userId);
       spindle.sendToFrontend({
         type: "vn_audio_scanned",
         bgmCount: catalog.bgm.length,
@@ -3675,12 +3682,12 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
         const bytes = Uint8Array.from(atob(dataBase64), (character) => character.charCodeAt(0));
         const directory = target.split("/").slice(0, -1).join("/");
         const userStore = spindle.userStorage as unknown as {
-          mkdir?: (dir: string, opts?: { userId?: string }) => Promise<void>;
-          writeBinary?: (path: string, data: Uint8Array, opts?: { userId?: string }) => Promise<void>;
+          mkdir?: (dir: string, userId?: string) => Promise<void>;
+          writeBinary?: (path: string, data: Uint8Array, userId?: string) => Promise<void>;
         } | undefined;
         if (userStore && typeof userStore.writeBinary === "function") {
-          if (directory && typeof userStore.mkdir === "function") await userStore.mkdir(directory, userId ? { userId } : undefined).catch(() => {});
-          await userStore.writeBinary(target, bytes, userId ? { userId } : undefined);
+          if (directory && typeof userStore.mkdir === "function") await userStore.mkdir(directory, userId).catch(() => {});
+          await userStore.writeBinary(target, bytes, userId);
         } else {
           if (directory) await spindle.storage.mkdir(directory).catch(() => {});
           await spindle.storage.writeBinary(target, bytes);
