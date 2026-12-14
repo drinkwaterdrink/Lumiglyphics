@@ -163,7 +163,7 @@ export async function rewriteImagePrompt(spindle:SpindleAPI,request:ImageGenerat
  const isIdeogram=dialect==='ideogram-v4';
  const isFluxKlein=dialect==='flux3-klein';
  request={...request,promptProfile:profile};
- const maximum=profile.maxCharacters;
+ const maximum=request.promptProfileV2?.hardMaxCharacters ?? profile.maxCharacters;
 
  const baseTargets=promptBudgetTargets(profile);
  const userBudget=config.imagePromptBudgetOverride&&typeof config.imagePromptBudget==='number'&&config.imagePromptBudget>0

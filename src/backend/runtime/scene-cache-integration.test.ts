@@ -1726,3 +1726,23 @@ test('cast admission counts an exact temporary background cache hit as free',asy
  expect(jobs.filter(j=>j.provider===CACHE_JOB_PROVIDER)).toHaveLength(1);expect(jobs.filter(j=>j.provider!==CACHE_JOB_PROVIDER)).toHaveLength(1);
  expect(second.visualCues.map(c=>c.imageTemplate?.category)).toEqual(['environment','portrait']);expect(f.generateCalls).toHaveLength(1);
 });
+
+test('Wave 1A IMG-04: sceneImageIdentityFor invalidates on V2 settings and DNA reference URL changes',async()=>{
+ const {createEmptyCharacterDNA}=await import('../../shared/character-dna.js');
+ const {templateSnapshot}=await import('../../shared/image-templates.js');
+ const {sceneImageIdentityFor}=await import('./images.js');
+ const scene=makeScene();
+ const portrait=templateSnapshot(DEFAULT_CONFIG.imageTemplates.find(t=>t.id==='portrait')!);
+ const cue=makeCue({imageTemplate:portrait});
+ const baseConfig={...DEFAULT_CONFIG,imagePromptEngineVersion:2 as const,imageModel:'ideogram/v4/instant',referenceAnchoring:true};
+ const baseDna={...createEmptyCharacterDNA('mira','Mira'),referenceImageUrl:'/api/v1/images/ref-v1'};
+ const dnaV1={'mira':baseDna};
+ const dnaV2={'mira':{...baseDna,referenceImageUrl:'/api/v1/images/ref-v2'}};
+ const idBase=sceneImageIdentityFor(baseConfig,scene,cue,undefined,'nanogpt',undefined,undefined,dnaV1);
+ const idDetail=sceneImageIdentityFor({...baseConfig,imagePromptDetail:'compact'},scene,cue,undefined,'nanogpt',undefined,undefined,dnaV1);
+ const idMode=sceneImageIdentityFor({...baseConfig,ideogramPromptMode:'structured-prose'},scene,cue,undefined,'nanogpt',undefined,undefined,dnaV1);
+ const idRef=sceneImageIdentityFor(baseConfig,scene,cue,undefined,'nanogpt',undefined,undefined,dnaV2);
+ expect(sceneImageCacheKey(idBase,'exact')).not.toBe(sceneImageCacheKey(idDetail,'exact'));
+ expect(sceneImageCacheKey(idBase,'exact')).not.toBe(sceneImageCacheKey(idMode,'exact'));
+ expect(sceneImageCacheKey(idBase,'exact')).not.toBe(sceneImageCacheKey(idRef,'exact'));
+});

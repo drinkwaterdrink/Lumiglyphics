@@ -268,8 +268,8 @@ export const HISTORICAL_UNTOUCHED_ANIME_PREFIX = 'masterpiece, best quality, ani
 const BUILTIN_STYLE_DEFAULT_AFFIXES: Readonly<Record<string, { positive: string; suffix: string }>> = {
   'builtin-style:neutral': { positive: '', suffix: '' },
   'builtin-style:anime': {
-    positive: 'A polished 2D anime illustration.',
-    suffix: 'Precise ink contours, flat cel-shaded color regions, expressive but consistent facial construction, and carefully painted background details. Let the scene\'s lighting determine the palette and shadows.'
+    positive: 'A polished theatrical 2D Japanese anime illustration with crisp tapered ink linework and luminous cel shading.',
+    suffix: 'Clean expressive facial construction with clear eye highlights, disciplined two-tone cel shadows with subtle bounced rim light, tactile hair and clothing folds, and richly painted atmospheric background layers. Let the scene\'s lighting determine the palette and shadows.'
   },
   'builtin-style:hunter-hand-drawn': {
     positive: 'A Hunter x Hunter-inspired hand-drawn adventure anime illustration.',
@@ -300,16 +300,16 @@ const BUILTIN_STYLE_DEFAULT_AFFIXES: Readonly<Record<string, { positive: string;
     suffix: 'A believable witness viewpoint, purposeful but unposed framing, authentic surface detail and restrained color correction. Keep the setting legible with moderate depth of field; preserve the scene\'s actual light and the subject\'s established appearance.'
   },
   'builtin-style:film': {
-    positive: 'A natural color photograph captured on 35 mm film.',
-    suffix: 'Fine organic grain, gentle highlight rolloff, restrained color separation and subtle optical softness. Plausible photographic perspective and natural textures. Preserve the scene\'s lighting, time and mood rather than imposing a new color cast.'
+    positive: 'A natural color photograph shot on fine-grain 35 mm photochemical film.',
+    suffix: 'Organic silver-halide film grain, smooth highlight rolloff with subtle warm halation around bright practicals, rich uncrushed shadow detail, truthful skin and fabric texture, and natural optical micro-contrast. Preserve the scene\'s lighting, time and mood without imposing artificial color casts.'
   },
   'builtin-style:watercolor': {
-    positive: 'A hand-painted watercolor illustration on textured paper.',
-    suffix: 'Transparent layered washes, subtle pigment pooling, softly broken edges and fine pencil or ink accents around important details. Use the scene\'s colors and light, leaving intentional areas of untouched paper. Retain recognizable subject and object shapes.'
+    positive: 'A luminous hand-painted watercolor illustration on cold-pressed cotton paper.',
+    suffix: 'Transparent layered washes, organic wet-on-wet pigment blooms and mineral granulation, softly broken edges, crisp graphite or fine sepia-ink accents defining faces and key objects, and intentional untouched paper highlights. Follow the scene\'s light and keep subject silhouettes legible.'
   },
   'builtin-style:painterly': {
-    positive: 'A hand-painted narrative illustration in gouache.',
-    suffix: 'Opaque layered pigment, visible but controlled brushwork, simplified value shapes and carefully rendered focal details. Keep the scene\'s established mood, clothing and objects; use its lighting to organize depth and color.'
+    positive: 'A rich hand-painted narrative illustration in opaque matte gouache and expressive alla prima brushwork.',
+    suffix: 'Layered opaque pigment, visible confident brush planes carving light and form, deliberate warm-key versus cool-shadow temperature contrast, simplified atmospheric background masses and finely rendered focal details on faces and hands. Keep the scene\'s established mood, clothing and objects coherent.'
   },
   'builtin-style:fullmetal-alchemy': {
     positive: 'A Fullmetal Alchemist-inspired high-budget 2000s Japanese studio anime frame with crisp dark sepia ink linework and sculpted cel shading.',

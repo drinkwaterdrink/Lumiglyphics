@@ -53,7 +53,7 @@ import { renderImageTemplate, templateSnapshot, type ImagePromptMetadata } from 
 import {adaptImagePrompt} from './prompt-adaptation.js';
 import {sharedStyleSnapshot} from '../../shared/shared-style-snapshot.js';
 import { buildVisualBrief, resolveTemplateIdentity } from "./visual-brief.js";
-import type { CharacterDNA, CharacterDNALibrary } from "../../shared/character-dna.js";
+import { findCharacterDNA, type CharacterDNA, type CharacterDNALibrary } from "../../shared/character-dna.js";
 import { loadCharacterDNALibrary } from "./character-dna-store.js";
 import { loadStoryDNASet } from "./story-dna-store.js";
 import type { StoryDNASet } from "../../shared/story-dna.js";
@@ -489,7 +489,7 @@ export function computeDeterministicV2Plan(input: {
   // Display provenance does not change the rendered image or invalidate saved art.
   delete brief.subjectPreparation;
   const smartFraming = selectSmartFramingRatio({
-    globalAspectRatio: config.imageOutputAspectRatio,
+    globalAspectRatio: (cue.preferredAspectRatio as VisualNovelConfig['imageOutputAspectRatio'] | undefined) || config.imageOutputAspectRatio,
     templateAspectRatio: cue.imageTemplate?.outputAspectRatio,
     templateCategory: cue.imageTemplate?.category,
     templateId: cue.imageTemplate?.id,
@@ -500,6 +500,7 @@ export function computeDeterministicV2Plan(input: {
   const baseOutputPlan = resolveImageOutputPlan({
     requestedRatio: smartFraming.requestedRatio,
     modelId: config.imageModel,
+    resolutionPreference: config.imageResolutionPreference,
   });
   const outputPlan = {
     ...baseOutputPlan,
@@ -507,9 +508,12 @@ export function computeDeterministicV2Plan(input: {
     framingReason: smartFraming.reason,
     ...(smartFraming.uncertain ? { uncertain: true } : {}),
   };
+  const effectiveStyleId = (config.presentationRulesAllowStyleOverride && cue.preferredStyleId)
+    ? cue.preferredStyleId
+    : config.selectedSharedStyleId;
   const styleDNA = resolveStyleDNA(
     config,
-    cue.imageTemplate?.cameraPolicy === 'fixed' ? cue.imageTemplate.id : config.selectedSharedStyleId,
+    cue.imageTemplate?.cameraPolicy === 'fixed' ? cue.imageTemplate.id : effectiveStyleId,
   ).styleDNA;
   const shotSpec = resolveShotSpec({
     brief,
@@ -529,6 +533,23 @@ export function computeDeterministicV2Plan(input: {
         characterDNALibrary,
       })
     : undefined;
+  const rawDnaRefUrls = (() => {
+    if (!anchoring || !characterDNALibrary) return [];
+    const rawMap = ('characters' in characterDNALibrary && characterDNALibrary.characters && typeof characterDNALibrary.characters === 'object')
+      ? (characterDNALibrary as CharacterDNALibrary).characters
+      : characterDNALibrary as Record<string, CharacterDNA>;
+    const names = [cue.character, ...(cue.ensembleSubjects?.map(s => s.name) ?? [])]
+      .filter((n): n is string => Boolean(n && n.trim()));
+    return names.map((name) => {
+      const dna = findCharacterDNA(rawMap, name);
+      if (!dna) return null;
+      return {
+        id: dna.id,
+        primary: dna.referenceImageUrl ?? null,
+        secondary: dna.secondaryReferenceImageUrl ?? null,
+      };
+    }).filter(Boolean);
+  })();
   const referencePlanDigest = cyrb53(
     canonicalJson({
       refs: (referencePlan?.references ?? []).map((ref) => ({
@@ -537,9 +558,20 @@ export function computeDeterministicV2Plan(input: {
         subject: ref.subject ?? null,
         wireIndex: ref.wireIndex ?? null,
       })),
+      dnaRefs: rawDnaRefUrls,
       anchor: anchoring ? (input.reference ?? { source: 'none' }) : null,
     }),
   );
+  const v2SettingsSignature = {
+    imagePromptDetail: config.imagePromptDetail ?? null,
+    imageResolutionPreference: config.imageResolutionPreference ?? null,
+    spatialFrustumEnabled: config.spatialFrustumEnabled ?? null,
+    ideogramPromptMode: config.ideogramPromptMode ?? null,
+    flux3KleinPromptMode: config.flux3KleinPromptMode ?? null,
+    originalReference: config.originalReference ?? null,
+    originalCreationName: config.originalCreationName ?? null,
+    preferredFraming: cue.preferredFraming ?? null,
+  };
   const continuityDigest = cyrb53(canonicalJson(scene.continuity ?? null));
   return {
     compiled,
@@ -550,7 +582,7 @@ export function computeDeterministicV2Plan(input: {
     referencePlan,
     shotSpecDigest: cyrb53(canonicalJson(shotSpec)),
     styleDnaDigest: cyrb53(canonicalJson(styleDNA)),
-    outputPlanDigest: cyrb53(canonicalJson(outputPlan)),
+    outputPlanDigest: cyrb53(canonicalJson({ outputPlan, v2SettingsSignature })),
     referencePlanDigest,
     continuityDigest,
     ...(typeof input.relightRevision === 'number' && input.relightRevision > 0 ? { relightRevision: input.relightRevision } : {}),
@@ -830,7 +862,7 @@ export async function resolveCacheCues(
         const captured = compatiblePortrait(candidatePortraits[visual.characterKey], portraitIdentityFingerprint(visual.characterName, visual.baseIdentity, config, provider));
         reference = captured ? { source: "captured", imageId: captured.imageId } : { source: "none" };
       }
-      const cacheIdentity = sceneImageIdentityFor(config, scene, cue, characterAppearance, provider, reference, profile.cacheProfile, characterDNALibrary, storyDNASet);
+      const cacheIdentity = sceneImageIdentityFor(config, scene, cue, characterAppearance, provider, reference, profile.cacheProfile, characterDNALibrary, storyDNASet, candidatePortraits);
       const reusePolicy = config.imageReusePolicy === "off" ? "exact" : config.imageReusePolicy;
       key = sceneImageCacheKey(cacheIdentity, reusePolicy);
       keyDigest = sceneIdentityDigest(cacheIdentity, reusePolicy);
@@ -1091,6 +1123,13 @@ export async function prepareAssetJobs(
       const identity=place??cast;
       const art=place?await findLocationArt(spindle,plan.key.chatId,place,userId).catch(()=>null):cast?await findCastArt(spindle,plan.key.chatId,cast,userId).catch(()=>null):null;
       if(art&&identity){selected.push(locationArtJob(plan,cue,art,identity.requestFingerprint));admitted.push(cue);continue;}
+      if(config.imageGenerationTrigger==="scene-change"||(config.persistentLocationArt&&cue.imageTemplate?.subjectMode==="none")){
+        const bd=backdropDigestForCue(effective,scene,cue,characterAppearance,profile.provider,profile.cacheProfile,characterDNALibrary,storyDNASet);
+        const persisted=await findBackdropArt(spindle,plan.key.chatId,bd,userId).catch(()=>null);
+        if(persisted){selected.push(locationArtJob(plan,cue,persisted,bd));admitted.push(cue);continue;}
+        const approvedLook=scene?.environment?.location?await findApprovedLocationArt(spindle,plan.key.chatId,scene.environment.location,userId).catch(()=>null):null;
+        if(approvedLook?.status==="ready"&&approvedLook.mode==="reuse"){selected.push(locationArtJob(plan,cue,approvedLook,bd));admitted.push(cue);continue;}
+      }
       const hit=warmById.get(cue.assetJobId);if(hit){selected.push(hit);admitted.push(cue);continue;}
       if(slots>=limit||(identity&&seen.has(identity.requestFingerprint))){remaining.push(cue);continue;}
       slots++;if(identity)seen.add(identity.requestFingerprint);admitted.push(cue);selected.push(queued.find(j=>j.jobId===cue.assetJobId)!);
@@ -1690,7 +1729,8 @@ export async function generateAssets(
               cardSource ? cardReferenceForCache(cardPortrait, portrait) : cue.imageTemplate ? portrait ? { source: "captured", imageId: portrait.imageId } : { source: "none" } : undefined,
               profile.cacheProfile,
               characterDNALibrary,
-              storyDNASet
+              storyDNASet,
+              portraits
             );
             const reusePolicy = config.imageReusePolicy === "off" ? "exact" : config.imageReusePolicy;
             cacheKey = sceneImageCacheKey(cacheIdentity, reusePolicy);
@@ -1940,7 +1980,8 @@ export async function generateAssets(
           if(!config.reviewImages && !cacheOptions.skipAutomaticPromptRepair && (frozen.promptProfileV2 || frozen.promptProfile)) {
             const maxAllowed = frozen.promptProfileV2?.hardMaxCharacters ?? frozen.promptProfile?.maxCharacters ?? 3000;
             const negMode = frozen.promptProfileV2 ? (frozen.promptProfileV2.negativePolicy === 'positive-only' ? 'positive-only' : 'dual') : (frozen.promptProfile?.negativeMode ?? 'dual');
-            if (frozen.prompt.length + (frozen.negativePrompt?.length ?? 0) > maxAllowed || (negMode === 'positive-only' && Boolean(frozen.negativePrompt?.trim()))) {
+            const isStructuredJsonPrompt = frozen.promptProfileV2?.dialect === 'ideogram-v4' && frozen.prompt.trim().startsWith('{');
+            if (!isStructuredJsonPrompt && (frozen.prompt.length + (frozen.negativePrompt?.length ?? 0) > maxAllowed || (negMode === 'positive-only' && Boolean(frozen.negativePrompt?.trim())))) {
               const autoFitted = fitPromptToBudget(frozen.prompt, frozen.negativePrompt ?? '', maxAllowed, negMode);
               frozen = applyImageEdits({ ...frozen, prompt: autoFitted.prompt, negativePrompt: autoFitted.negativePrompt }, {});
             }
@@ -2155,7 +2196,7 @@ export async function generateAssets(
           } else {
             const resolvedProvider = (approved.connection_id && approved.connection_id !== selected?.id && typeof spindle.imageGen?.getConnection === 'function' ? (await spindle.imageGen.getConnection(approved.connection_id, userId))?.provider?.trim().toLowerCase() : undefined) ?? selected?.provider ?? provider;
             approved.promptProfile = await loadImagePromptProfile(spindle, config, resolvedProvider, approved.model);
-            approved.promptProfileV2 = resolveImagePromptProfileV2(resolvedProvider, approved.model);
+            approved.promptProfileV2 = resolveImagePromptProfileV2(resolvedProvider, approved.model, config, undefined, undefined, approved.parameters);
           }
           assertPromptLengths(approved.prompt, approved.negativePrompt, approved.promptProfileV2 ?? approved.promptProfile);
           assertEffectivePromptBudget(approved);

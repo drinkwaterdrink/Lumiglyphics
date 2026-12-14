@@ -236,3 +236,51 @@ test('Grok Imagine 2 keeps subject first with style prefix, empty scenes strip s
   expect(flux3Empty.prompt).toContain('architectural focal points');
   expect(flux3Empty.prompt).not.toContain('50mm lens');
 });
+
+test('Wave 1A: built-in styles avoid double affix injection, Ideogram Mode B avoids double prefix/suffix, and isPositiveOnlyModel covers all positive-only families', async () => {
+  const { BUILTIN_SHARED_STYLES } = await import('../../../shared/image-styles.js');
+  const { resolveStyleDNA } = await import('../../../shared/style-dna.js');
+  const { isPositiveOnlyModel } = await import('../../../shared/image-payload-sanitizer.js');
+  const { DEFAULT_CONFIG } = await import('../../../config.js');
+
+  for (const preset of BUILTIN_SHARED_STYLES) {
+    const resolved = resolveStyleDNA({
+      ...DEFAULT_CONFIG,
+      selectedSharedStyleId: preset.id,
+      promptPrefix: preset.positive,
+      promptSuffix: preset.suffix,
+    });
+    expect(resolved.styleDNA.prefix).toBeUndefined();
+    expect(resolved.styleDNA.suffix).toBeUndefined();
+  }
+
+  for (const model of ['flux-3/pro', 'gpt-image-2.5', 'grok-imagine-2', 'seedream-5', 'z-image-turbo', 'anima', 'muse']) {
+    expect(isPositiveOnlyModel(model)).toBe(true);
+  }
+  expect(isPositiveOnlyModel('qwen-image-3')).toBe(false);
+
+  const brief = {
+    scene: 'Quiet conservatory, rain on glass',
+    subjects: 'Mira: silver hair, violet eyes; wearing green coat',
+    action: 'Mira gazes through the misty panes.',
+    composition: 'medium shot',
+    lighting: 'cool overcast daylight',
+    subjectMode: 'one' as const,
+    framing: 'upper body' as const,
+    referencePolicy: 'none' as const,
+    sources: [],
+    conflicts: [],
+  };
+  const outputPlan = resolveImageOutputPlan({ modelId: 'ideogram/v4/instant', requestedRatio: '16:9' });
+  const shotSpec = resolveShotSpec({ brief, outputPlan, dialogueSafeAreaSetting: 'off' });
+  const profile = resolveImagePromptProfileV2('nanogpt', 'ideogram/v4/instant', { ideogramPromptMode: 'structured-prose' });
+  const compiled = compileModelPrompt({
+    brief,
+    outputPlan,
+    shotSpec,
+    styleDNA: { prefix: 'Editorial ink illustration', suffix: 'Crisp crosshatching' },
+    profile,
+  });
+  expect(compiled.prompt.match(/Editorial ink illustration/g)?.length ?? 0).toBe(1);
+  expect(compiled.prompt.match(/Crisp crosshatching/g)?.length ?? 0).toBe(1);
+});

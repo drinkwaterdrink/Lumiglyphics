@@ -25,7 +25,7 @@ export function serializeQwenImage3(input: SerializerInput): SerializerResult {
     if (brief.subjectMode === 'none') {
       subjectText = `${cue?.visualFocus || brief.action || 'scenic view'}, no people`;
     } else if (brief.subjectMode === 'ensemble') {
-      subjectText = `${subjects.length} characters (${subjects.map(s => `${s.name}: ${s.appearance}`).join(', ')}), ${brief.action || ''}`.trim();
+      subjectText = `${subjects.length} characters (${subjects.map(s => `${s.name}: ${s.appearance}${s.attire ? `, wearing ${s.attire}` : ''}`).join(', ')}), ${brief.action || ''}`.trim();
     } else {
       const main = subjects[0];
       const attire = main?.attire ? `, wearing ${main.attire}` : '';

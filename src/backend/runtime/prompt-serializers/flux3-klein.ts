@@ -293,7 +293,7 @@ export function serializeFlux3Klein(input: SerializerInput): SerializerResult {
     });
 
     if (subjects.length > 3) {
-      const backgroundNames = subjects.slice(3).map(s => `${s.name}${s.attire ? ` in ${s.attire}` : ''}`).join(', ');
+      const backgroundNames = subjects.slice(3).map(s => `${s.name} (${s.appearance}${s.attire ? `, wearing ${s.attire}` : ''})`).join('; ');
       ensembleClauses.push(`Background group further back in the scene: ${backgroundNames}`);
     }
 

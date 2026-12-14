@@ -248,7 +248,8 @@ export function compileModelPrompt(input: ModelPromptCompilerInput): ModelPrompt
   const cleanPrefix = profile.dialect === 'flux3-klein'
     ? rawPrefix.replace(/\bphotorealistic\b/gi, 'lifelike natural')
     : rawPrefix;
-  const isIdeogramJson = profile.dialect === 'ideogram-v4' && profile.ideogramMode !== 'structured-prose';
+  const isIdeogramDialect = profile.dialect === 'ideogram-v4';
+  const isIdeogramJson = isIdeogramDialect && profile.ideogramMode !== 'structured-prose';
   const isSubjectFirstDialect = profile.dialect === 'grok-imagine-2';
   const insertAfterLeadingP0 = (list: PromptSection[], section: PromptSection): PromptSection[] => {
     const firstNonP0 = list.findIndex(s => s.priority !== 0);
@@ -258,7 +259,7 @@ export function compileModelPrompt(input: ModelPromptCompilerInput): ModelPrompt
 
   const kleinConsumedPrefix = profile.dialect === 'flux3-klein' && sections.some(s => s.id === 'medium-optics-opening' && s.text.toLowerCase().startsWith(cleanPrefix.toLowerCase()));
   let prefixPrependedAtZero = false;
-  if (cleanPrefix && !isIdeogramJson && !kleinConsumedPrefix) {
+  if (cleanPrefix && !isIdeogramDialect && !kleinConsumedPrefix) {
     const prefixText = isTagDialect ? cleanPrefix.replace(/[,;:\s]+$/, '') : formatProseSentence(cleanPrefix, false);
     if (prefixText) {
       const prefixSection: PromptSection = {
@@ -325,7 +326,7 @@ export function compileModelPrompt(input: ModelPromptCompilerInput): ModelPrompt
   const cleanSuffix = profile.dialect === 'flux3-klein'
     ? rawSuffix.replace(/\bphotorealistic\b/gi, 'lifelike natural')
     : rawSuffix;
-  if (cleanSuffix && !isIdeogramJson) {
+  if (cleanSuffix && !isIdeogramDialect) {
     const suffixText = isTagDialect ? cleanSuffix.replace(/^[,;:\s]+/, '').replace(/[,;:\s]+$/, '') : formatProseSentence(cleanSuffix, false);
     if (suffixText) {
       const constraintsIdx = sections.findIndex(s => s.id === 'constraints' || s.id === 'sec-constraints' || s.id === 'references');

@@ -65,11 +65,24 @@ function resolveSeparator(dialect: PromptDialectId, sections: PromptSection[]): 
   if (dialect === 'anima' || dialect === 'generic-tags' || dialect === 'novelai') {
     return ', ';
   }
+  if (dialect === 'qwen-image-3' && sections.some(s => s.id === 'subject-action-compact')) {
+    return ', ';
+  }
   if (dialect === 'gpt-image-2.5' || dialect === 'nano-banana-2.1') {
     const hasLabeledSections = sections.some(s => s.text.includes('\n'));
     if (hasLabeledSections) return '\n\n';
   }
   return ' ';
+}
+
+function joinSections(sections: PromptSection[], separator: string, dialect: PromptDialectId): string {
+  if (dialect === 'qwen-image-3' && separator === ', ') {
+    return assemblePromptSections(
+      sections.map(s => ({ ...s, text: s.text.replace(/[.]+$/, '') })),
+      separator
+    );
+  }
+  return assemblePromptSections(sections, separator);
 }
 
 /**
@@ -85,7 +98,7 @@ export function fitPromptDocumentToBudget(
   const separator = resolveSeparator(document.dialect, document.sections);
 
   let currentSections = [...document.sections];
-  let prompt = assemblePromptSections(currentSections, separator);
+  let prompt = joinSections(currentSections, separator, document.dialect);
 
   if (prompt.length <= maxBudget) {
     return {
@@ -100,7 +113,7 @@ export function fitPromptDocumentToBudget(
   const hadP3 = currentSections.some(s => s.priority === 3);
   if (hadP3) {
     currentSections = currentSections.filter(s => s.priority !== 3);
-    prompt = assemblePromptSections(currentSections, separator);
+    prompt = joinSections(currentSections, separator, document.dialect);
     if (prompt.length <= maxBudget) {
       warnings.push(`Prompt fitted by removing non-essential decorative detail (${prompt.length}/${maxBudget} chars).`);
       return {
@@ -136,7 +149,7 @@ export function fitPromptDocumentToBudget(
         sec.text = compacted;
       }
     }
-    const candidatePrompt = assemblePromptSections(adjusted, separator);
+    const candidatePrompt = joinSections(adjusted, separator, document.dialect);
     if (candidatePrompt.length <= maxBudget) {
       warnings.push(`Prompt fitted by condensing oversized environment or secondary details while preserving style and lighting (${candidatePrompt.length}/${maxBudget} chars).`);
       return {
@@ -154,7 +167,7 @@ export function fitPromptDocumentToBudget(
   const nonStyleP2 = currentSections.filter(s => !(s.priority === 2 && s.compressible && !PROTECTED_STYLE_IDS.has(s.id)));
   if (nonStyleP2.length < currentSections.length) {
     currentSections = nonStyleP2;
-    prompt = assemblePromptSections(currentSections, separator);
+    prompt = joinSections(currentSections, separator, document.dialect);
     if (prompt.length <= maxBudget) {
       warnings.push(`Prompt fitted by compressing secondary visual treatment while preserving primary style (${prompt.length}/${maxBudget} chars).`);
       return {
@@ -173,7 +186,7 @@ export function fitPromptDocumentToBudget(
     const trimmedStyle = deduplicateAndBoundText(styleSec.text, Math.max(100, styleSec.text.length - (prompt.length - maxBudget) - 8));
     if (trimmedStyle && trimmedStyle.length < styleSec.text.length) {
       currentSections = currentSections.map((s, idx) => idx === longStyleIdx ? { ...s, text: trimmedStyle } : s);
-      prompt = assemblePromptSections(currentSections, separator);
+      prompt = joinSections(currentSections, separator, document.dialect);
       if (prompt.length <= maxBudget) {
         warnings.push(`Prompt fitted by condensing style phrasing to stay within budget (${prompt.length}/${maxBudget} chars).`);
         return {
@@ -191,7 +204,7 @@ export function fitPromptDocumentToBudget(
   const withoutUnprotectedP2 = currentSections.filter(s => s.priority !== 2 || PROTECTED_STYLE_IDS.has(s.id));
   if (withoutUnprotectedP2.length < currentSections.length) {
     currentSections = withoutUnprotectedP2;
-    prompt = assemblePromptSections(currentSections, separator);
+    prompt = joinSections(currentSections, separator, document.dialect);
     if (prompt.length <= maxBudget) {
       warnings.push(`Prompt fitted by removing non-essential secondary sections while preserving primary style (${prompt.length}/${maxBudget} chars).`);
       return {
@@ -203,11 +216,38 @@ export function fitPromptDocumentToBudget(
     }
   }
 
-  // Stage 4: Drop compressible P1 sections (camera/environment extras) before style
-  const withoutCompressibleP1 = currentSections.filter(s => !(s.priority === 1 && s.compressible && !PROTECTED_STYLE_IDS.has(s.id)));
+  // Stage 4: Drop compressible optional P1 sections (camera/environment extras) before style
+  const withoutCompressibleP1 = currentSections.filter(s => !(s.priority === 1 && s.compressible && !s.required && !PROTECTED_STYLE_IDS.has(s.id)));
   if (withoutCompressibleP1.length < currentSections.length) {
     currentSections = withoutCompressibleP1;
-    prompt = assemblePromptSections(currentSections, separator);
+    prompt = joinSections(currentSections, separator, document.dialect);
+    if (prompt.length <= maxBudget) {
+      warnings.push(`Prompt fitted by condensing camera and environment details while preserving primary style (${prompt.length}/${maxBudget} chars).`);
+      return {
+        document: { ...document, sections: currentSections, warnings },
+        prompt,
+        fitted: true,
+        warnings
+      };
+    }
+  }
+
+  // Stage 4.1: Condense required P1 sections (e.g. medium-optics-opening) before falling back to P0-only
+  const requiredP1Floor = Math.max(80, Math.floor(maxBudget * 0.22));
+  let condensedRequiredP1 = false;
+  currentSections = currentSections.map(s => {
+    if (s.priority === 1 && s.compressible && s.required && !PROTECTED_STYLE_IDS.has(s.id) && s.text.length > requiredP1Floor) {
+      const targetLen = Math.max(requiredP1Floor, s.text.length - Math.max(0, prompt.length - maxBudget) - 8);
+      const condensed = deduplicateAndBoundText(s.text, targetLen);
+      if (condensed && condensed.length < s.text.length) {
+        condensedRequiredP1 = true;
+        return { ...s, text: condensed };
+      }
+    }
+    return s;
+  });
+  if (condensedRequiredP1) {
+    prompt = joinSections(currentSections, separator, document.dialect);
     if (prompt.length <= maxBudget) {
       warnings.push(`Prompt fitted by condensing camera and environment details while preserving primary style (${prompt.length}/${maxBudget} chars).`);
       return {
@@ -227,7 +267,7 @@ export function fitPromptDocumentToBudget(
     const trimmedStyle = deduplicateAndBoundText(styleSec.text, Math.max(minStyleSlice, styleSec.text.length - (prompt.length - maxBudget) - 8));
     if (trimmedStyle && trimmedStyle.length < styleSec.text.length) {
       currentSections = currentSections.map((s, idx) => idx === reservedStyleIdx ? { ...s, text: trimmedStyle } : s);
-      prompt = assemblePromptSections(currentSections, separator);
+      prompt = joinSections(currentSections, separator, document.dialect);
       if (prompt.length <= maxBudget) {
         warnings.push(`Prompt fitted with reserved style slice (${prompt.length}/${maxBudget} chars).`);
         return {
@@ -242,7 +282,7 @@ export function fitPromptDocumentToBudget(
 
   // Stage 4.5: Drop unprotected P2 style sections only as a last resort before P0
   currentSections = currentSections.filter(s => s.priority !== 2);
-  prompt = assemblePromptSections(currentSections, separator);
+  prompt = joinSections(currentSections, separator, document.dialect);
   if (prompt.length <= maxBudget) {
     warnings.push(`Prompt fitted by removing remaining secondary style sections (${prompt.length}/${maxBudget} chars).`);
     return {
@@ -255,7 +295,7 @@ export function fitPromptDocumentToBudget(
 
   // Stage 5: Retain only P0 required sections
   currentSections = currentSections.filter(s => s.priority === 0);
-  prompt = assemblePromptSections(currentSections, separator);
+  prompt = joinSections(currentSections, separator, document.dialect);
 
   if (prompt.length <= maxBudget) {
     warnings.push(`Prompt fitted to essential core identity, cast, and action only (${prompt.length}/${maxBudget} chars).`);

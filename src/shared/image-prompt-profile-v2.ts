@@ -534,7 +534,7 @@ export function resolveImagePromptProfileV2(
     flux3: 6000,
     'gpt-image-2.5': 32000,
     'grok-imagine-2': 8000,
-    'qwen-image-3': 800,
+    'qwen-image-3': resolution.promptExpansion?.enabled === false ? 2000 : 800,
     'nano-banana-2.1': 50000,
     'seedream-5': /lite/i.test(rawModel) ? 3000 : 5000,
     'recraft-v4': 10000,

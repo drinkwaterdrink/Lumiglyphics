@@ -173,4 +173,20 @@ describe('FLUX.3 Image Klein Native Prompting Engine', () => {
     expect(result.prompt).toContain('Aleister');
     expect(result.prompt).toContain('Marseline');
   });
+
+  it('preserves physical appearance and attire for 4+ ensemble background cast (IMG-01)', () => {
+    const input = createMockInput();
+    input.brief.subjectMode = 'ensemble';
+    input.brief.subjects = [
+      'Aleister: strawberry-blonde hair; wearing dark coat',
+      'Marseline: black raven hair; wearing crimson gown',
+      'Brida: silver-streaked black braid, amber eyes; wearing sailor wool sweater',
+      'Tavi: wire-thin build, chopped black hair, green eyes; wearing frayed linen tunic'
+    ].join('\n');
+    const result = serializeFlux3Klein(input);
+
+    expect(result.prompt).toContain('Tavi');
+    expect(result.prompt).toContain('wire-thin build, chopped black hair, green eyes');
+    expect(result.prompt).toContain('frayed linen tunic');
+  });
 });
