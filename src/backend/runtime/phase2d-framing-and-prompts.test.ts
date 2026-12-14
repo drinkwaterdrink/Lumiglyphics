@@ -7,24 +7,30 @@ import { createEmptyCharacterDNA, formatCharacterDNAForImagePrompt } from "../..
 import { ContinuityStateSchema, SceneStateSchema } from "../../shared/contracts.js";
 import { resolveImagePromptProfileV2 } from "../../shared/image-prompt-profile-v2.js";
 import { directTurnFramingAsync } from "./framing-director.js";
+import { planTurn } from "./planner.js";
+import { emptySingleCharacter } from "../core/visual-state.js";
 import { resolveImageOutputPlan } from "./image-output-plan.js";
 import { parseSubjectsFromBrief } from "./prompt-serializers/helpers.js";
 import { saveBackdropArt, loadSceneArtIndex } from "./scene-art-index.js";
 import { resolveShotSpec } from "./shot-director.js";
 import { buildVisualBrief } from "./visual-brief.js";
 
-test("Phase 2D IMG-10/CIN-03: directTurnFramingAsync respects toggle and returns validated shotHints", async () => {
+test("Phase 2D IMG-10/CIN-03: directTurnFramingAsync respects toggle, validates enabledTemplates, and returns shotHints", async () => {
   let called = 0;
+  let capturedUserPayload: Record<string, unknown> | null = null;
   const spindle = {
     connections: { list: async () => [{ id: "text", provider: "openai", model: "gpt-5", is_default: true }] },
     generate: {
-      raw: async () => {
+      raw: async (req: { messages: Array<{ content: string }> }) => {
         called += 1;
+        capturedUserPayload = JSON.parse(req.messages[1]!.content.split("\n\n<untrusted_story_paragraphs>")[0]!);
         return {
           content: JSON.stringify({
             cues: [
               {
                 paragraphIndex: 0,
+                templateId: "ensemble",
+                templateReason: "Two characters interacting face-to-face across the table",
                 shotHint: {
                   intent: "two-shot",
                   focalSubject: "Mira",
@@ -35,6 +41,13 @@ test("Phase 2D IMG-10/CIN-03: directTurnFramingAsync respects toggle and returns
                   sceneStagingNote: "Over-the-shoulder tension",
                 },
               },
+              {
+                paragraphIndex: 1,
+                templateId: "nonexistent-disabled-template",
+                shotHint: {
+                  preferredAngle: "low-angle",
+                },
+              },
             ],
           }),
         };
@@ -42,33 +55,120 @@ test("Phase 2D IMG-10/CIN-03: directTurnFramingAsync respects toggle and returns
     },
   } as unknown as SpindleAPI;
 
-  const cue = {
-    cueId: "cue-1",
-    paragraphIndex: 0,
-    sceneId: "s1",
-    sceneRevision: 1,
-    kind: "flattened_scene" as const,
-    visualDescription: "Mira faces Kael across the table.",
-    promptDelta: "",
-    assetJobId: "a1",
-  } as any;
+  const cues = [
+    {
+      cueId: "cue-1",
+      paragraphIndex: 0,
+      sceneId: "s1",
+      sceneRevision: 1,
+      kind: "flattened_scene" as const,
+      visualDescription: "Mira faces Kael across the table.",
+      promptDelta: "",
+      assetJobId: "a1",
+    } as any,
+    {
+      cueId: "cue-2",
+      paragraphIndex: 1,
+      sceneId: "s1",
+      sceneRevision: 1,
+      kind: "flattened_scene" as const,
+      visualDescription: "Kael stands up sharply.",
+      promptDelta: "",
+      assetJobId: "a2",
+    } as any,
+  ];
 
   const offResult = await directTurnFramingAsync(spindle, {
     config: { ...DEFAULT_CONFIG, imageFramingDirector: false },
-    paragraphs: [{ index: 0, text: "Mira faces Kael across the table." }],
-    cues: [cue],
+    paragraphs: [{ index: 0, text: "Mira faces Kael across the table." }, { index: 1, text: "Kael stands up sharply." }],
+    cues,
   });
   assert.equal(offResult.size, 0);
   assert.equal(called, 0);
 
   const onResult = await directTurnFramingAsync(spindle, {
     config: { ...DEFAULT_CONFIG, imageFramingDirector: true, parserConnectionId: "text" },
-    paragraphs: [{ index: 0, text: "Mira faces Kael across the table." }],
-    cues: [cue],
+    paragraphs: [{ index: 0, text: "Mira faces Kael across the table." }, { index: 1, text: "Kael stands up sharply." }],
+    cues,
   });
   assert.equal(called, 1);
-  assert.equal(onResult.get(0)?.preferredAngle, "over-the-shoulder");
-  assert.equal(onResult.get(0)?.preferredShotSize, "medium-close-up");
+  assert.ok(Array.isArray((capturedUserPayload as any)?.enabledTemplates));
+  assert.equal(onResult.get(0)?.templateId, "ensemble");
+  assert.equal(onResult.get(0)?.templateReason, "Two characters interacting face-to-face across the table");
+  assert.equal(onResult.get(0)?.shotHint?.preferredAngle, "over-the-shoulder");
+  assert.equal(onResult.get(0)?.shotHint?.preferredShotSize, "medium-close-up");
+  assert.equal(onResult.get(1)?.templateId, undefined);
+  assert.equal(onResult.get(1)?.shotHint?.preferredAngle, "low-angle");
+});
+
+test("Phase 2D: planTurn runs AI Framing Director before cue materialization so chosen template applies", async () => {
+  const plannerJson = {
+    scenes: [{
+      startParagraph: 0,
+      boundary: { claimedNewScene: true, reason: "initial", location: "Study", timeOfDay: "evening", majorTimeJump: false, environmentReplacement: false, forced: false },
+      environment: { location: "Study", timeOfDay: "evening", weather: null, lighting: "lamplight", description: "A candlelit study.", persistentElements: ["oak desk"] },
+      cast: ["Mira", "Kael"],
+      character: "Mira",
+      basePrompt: "candlelit study, oak desk",
+      compositionLock: "Mira at desk",
+    }],
+    cues: [
+      { paragraphIndex: 0, character: "Mira", visibleCharacters: ["Mira", "Kael"], visualDescription: "Mira and Kael lean over the map.", expression: "serious" },
+    ],
+    choices: [],
+    characters: [
+      { name: "Mira", description: "silver hair, violet eyes" },
+      { name: "Kael", description: "dark hair, amber eyes" },
+    ],
+  };
+  let callIndex = 0;
+  const spindle = {
+    connections: { list: async () => [{ id: "text", provider: "openai", model: "gpt-5", is_default: true }] },
+    chats: { get: async () => ({ id: "c1", character_id: "char1" }) },
+    characters: { get: async () => ({ id: "char1", name: "Mira", description: "silver hair, violet eyes", tags: [] }) },
+    personas: { getActive: async () => null },
+    world_books: { getActivated: async () => [] },
+    chat: { getMessages: async () => [] },
+    generate: {
+      raw: async () => {
+        callIndex += 1;
+        if (callIndex === 1) return { content: JSON.stringify(plannerJson) };
+        return {
+          content: JSON.stringify({
+            cues: [{
+              paragraphIndex: 0,
+              templateId: "ensemble",
+              templateReason: "Both Mira and Kael examine the map together",
+              shotHint: { preferredShotSize: "medium-wide", preferredAngle: "three-quarter" },
+            }],
+          }),
+        };
+      },
+    },
+    log: { warn() {}, info() {} },
+  } as unknown as SpindleAPI;
+
+  const result = await planTurn(spindle, {
+    chatId: "c1",
+    message: {
+      id: "m1", chat_id: "c1", index_in_chat: 1, is_user: false, name: "Mira",
+      content: "Mira and Kael lean over the map.", send_date: 1, swipe_id: 0, swipes: [], swipe_dates: [],
+      extra: {}, parent_message_id: null, branch_id: null, created_at: 1, role: "assistant",
+    },
+    content: "Mira and Kael lean over the map.",
+    previousScene: null,
+    previousContinuity: ContinuityStateSchema.parse({ revision: 1, characters: {}, facts: {} }),
+    recentMessages: [],
+    config: { ...DEFAULT_CONFIG, imageFramingDirector: true, parserConnectionId: "text" },
+    singleCharacter: emptySingleCharacter(),
+    characterAppearance: {},
+  });
+
+  assert.equal(callIndex, 2);
+  assert.equal(result.plan.visualCues[0]?.imageTemplate?.id, "ensemble");
+  assert.equal(result.plan.visualCues[0]?.imageTemplateReason, "Both Mira and Kael examine the map together");
+  assert.equal(result.plan.visualCues[0]?.shotHint?.preferredAngle, "three-quarter");
+  assert.ok((result.plan.visualCues[0]?.ensembleSubjects?.length ?? 0) >= 2);
 });
 
 test("Phase 2D IMG-10: cue.shotHint overrides styleDNA.cameraHints and findSubjectClue splits compound clauses", () => {

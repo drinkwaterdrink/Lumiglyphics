@@ -2660,6 +2660,28 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
   // add a provider request: only an exact-compatible cached image can turn one
   // into an extra swap (see runtime/images.ts resolveCacheCues).
   const cacheCandidates = peakSelection ? peakSelection.overflow.slice(0, MAX_CACHE_CUES_PER_TURN) : [];
+  if (input.config.imageFramingDirector === true && !useContinuation && selectedCues.length > 0 && !input.signal?.aborted) {
+    const directed = await directTurnFramingAsync(spindle, {
+      config: input.config,
+      paragraphs: promptParagraphs,
+      cues: selectedCues,
+      userId: input.userId,
+      signal: input.signal,
+    });
+    if (directed.size > 0) {
+      for (let i = 0; i < selectedCues.length; i++) {
+        const cue = selectedCues[i]!;
+        const dir = directed.get(cue.paragraphIndex);
+        if (!dir) continue;
+        selectedCues[i] = {
+          ...cue,
+          ...(dir.templateId ? { templateId: dir.templateId } : {}),
+          ...(dir.templateReason ? { templateReason: dir.templateReason } : {}),
+          ...(dir.shotHint ? { shotHint: { ...(cue.shotHint ?? {}), ...dir.shotHint } } : {}),
+        };
+      }
+    }
+  }
   const castRoster = [...Object.values(registry), ...(personaName ? [{ name: personaName, aliases: ["User", "Player", "Persona"] }] : [])];
   const materializeCue = (cue: typeof distinctCues[number], index: number) => {
       const scene = sceneForParagraph(scenes, cue.paragraphIndex);
@@ -2672,7 +2694,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
       const pose = cueIsUser
         ? selectPoseExpression(POSE_EXPRESSION_CATALOGUE, cue.paragraphIndex, "", "listen")
         : selectPoseExpression(POSE_EXPRESSION_CATALOGUE, cue.paragraphIndex, paragraph?.text ?? "", cue.expression);
-      let selection = resolveImageTemplate(input.config, input.config.dynamicImageTemplates ? cue.templateId : undefined);
+      let selection = resolveImageTemplate(input.config, (input.config.dynamicImageTemplates || input.config.imageFramingDirector) ? cue.templateId : undefined);
       if (input.config.dynamicImageTemplates && input.config.readerPreferences?.directorAi !== false && !cue.templateId) {
         const pLower = `${paragraph?.text ?? ""} ${cue.visualDescription ?? ""}`.toLowerCase();
         const visibleCount = stagedCast.length;
@@ -2749,7 +2771,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
         sceneRevision: scene.revision,
         kind: "flattened_scene",
         imageTemplate: selection.template,
-        imageTemplateReason: (selection.fallbackReason ?? (input.config.dynamicImageTemplates ? cue.templateReason || "Selected from story context" : "Default template; dynamic selection is off")).slice(0, 300),
+        imageTemplateReason: (selection.fallbackReason ?? ((input.config.dynamicImageTemplates || input.config.imageFramingDirector) ? cue.templateReason || "Selected from story context" : "Default template; dynamic selection is off")).slice(0, 300),
         visualDescription: cue.visualDescription ?? "",
         visualFocus: cue.visualFocus ?? "",
         ensembleSubjects: ensembleSubjects.length <= 16 ? ensembleSubjects : [...ensembleSubjects.filter(item => !item.persona).slice(0, ensembleSubjects.some(item => item.persona) ? 15 : 16), ...ensembleSubjects.filter(item => item.persona).slice(0, 1)].slice(0,16),
@@ -2791,29 +2813,6 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
     });
   }
   const cacheCues = cacheCandidates.map((cue, index) => materializeCue(cue, selectedCues.length + index));
-
-  if (input.config.imageFramingDirector === true && !useContinuation && cues.length > 0 && !input.signal?.aborted) {
-    const directed = await directTurnFramingAsync(spindle, {
-      config: input.config,
-      paragraphs: promptParagraphs,
-      cues,
-      userId: input.userId,
-      signal: input.signal,
-    });
-    if (directed.size > 0) {
-      cues = cues.map((cue) => {
-        const hint = directed.get(cue.paragraphIndex);
-        if (!hint) return cue;
-        return {
-          ...cue,
-          shotHint: {
-            ...(cue.shotHint ?? {}),
-            ...hint,
-          },
-        };
-      });
-    }
-  }
 
   const audioCues = planner.cues
     .filter((cue) => Boolean(cue.bgm || cue.sfx))
