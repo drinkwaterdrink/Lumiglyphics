@@ -82,6 +82,8 @@ export type ReaderPreferences = {
   cameraMotionIntensity?: ("gentle" | "full") | undefined;
   confidantCutInsEnabled?: boolean | undefined;
   adaptiveTint?: boolean | undefined;
+  cinemaLetterbox?: boolean | undefined;
+  rememberStoryTheme?: boolean | undefined;
   stageCrops?: Record<string, StageCropPoint> | undefined;
 };
 export const DEFAULT_READER_PREFERENCES: ReaderPreferences = {
@@ -141,6 +143,8 @@ export function normalizeReaderPreferences(value: unknown): ReaderPreferences {
     virtualCameraEnabled: input.virtualCameraEnabled !== undefined ? input.virtualCameraEnabled === true : (DEFAULT_READER_PREFERENCES.virtualCameraEnabled ?? true),
     confidantCutInsEnabled: input.confidantCutInsEnabled !== undefined ? input.confidantCutInsEnabled === true : (DEFAULT_READER_PREFERENCES.confidantCutInsEnabled ?? true),
     adaptiveTint: input.adaptiveTint !== undefined ? input.adaptiveTint === true : (DEFAULT_READER_PREFERENCES.adaptiveTint ?? true),
+    ...(input.cinemaLetterbox !== undefined ? { cinemaLetterbox: input.cinemaLetterbox === true } : {}),
+    ...(input.rememberStoryTheme !== undefined ? { rememberStoryTheme: input.rememberStoryTheme === true } : {}),
     ...(Object.keys(stageCrops).length ? { stageCrops } : {}),
   };
 }

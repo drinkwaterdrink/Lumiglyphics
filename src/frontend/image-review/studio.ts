@@ -1025,8 +1025,6 @@ export class ImageStudio {
     const panelPicture = document.createElement('div');
     panelPicture.className = 'studio-tab-panel';
     panelPicture.dataset.tabPanel = 'picture';
-    const hubBox = document.createElement('div');
-    hubBox.dataset.studioHub = '';
     const hubBatchBar = document.createElement('div');
     hubBatchBar.className = 'studio-hub-batch';
     hubBatchBar.dataset.hubBatch = '';
@@ -1045,77 +1043,6 @@ export class ImageStudio {
     const hubStopPending = mkHubBatchBtn('data-hub-stop-pending', 'Stop pending', () => this.el<HTMLButtonElement>('[data-stop-images]').click());
     const hubClearQueue = mkHubBatchBtn('data-hub-clear-queue', 'Clear queued retries', () => this.el<HTMLButtonElement>('[data-clear-retries]').click());
     hubBatchBar.append(hubBatchApprove, hubRetryUnfinished, hubStopPending, hubClearQueue);
-    const costLegend = document.createElement('div');
-    costLegend.className = 'studio-cost-legend';
-    costLegend.dataset.costLegend = '';
-    for (const [tier, tag, hint] of [
-      ['free', 'Free draft', 'Camera, Style, Edits'],
-      ['text', 'Text tokens', 'AI Rewrite / Enrich'],
-      ['image', 'Image request', 'Generate / Regen']
-    ] as const) {
-      const pill = document.createElement('span');
-      pill.className = 'studio-cost-pill';
-      pill.dataset.tier = tier;
-      pill.textContent = tag;
-      pill.title = hint;
-      costLegend.append(pill);
-    }
-    const hubHeading = document.createElement('div');
-    hubHeading.className = 'studio-hub-heading';
-    hubHeading.textContent = 'What do you want to adjust?';
-    const hubGrid = document.createElement('div');
-    hubGrid.className = 'studio-hub-grid';
-    for (const [tabId, titleText, subText, tier, tierLabel] of [
-      ['camera', '📐 Camera', 'Auto framing', 'free', 'Free draft'],
-      ['style', '🎨 Style', 'Neutral / scene', 'free', 'Free draft'],
-      ['prompt', '📝 Edit Wording', 'Clauses & prompt', 'free', 'Free draft'],
-      ['model', '⚡ Model & Retry', 'Active default', 'image', 'Image request']
-    ] as const) {
-      const tile = document.createElement('button');
-      tile.type = 'button';
-      tile.className = 'studio-hub-tile';
-      tile.dataset.hubTile = tabId;
-      const tileTop = document.createElement('div');
-      tileTop.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%';
-      const tileTitle = document.createElement('span');
-      tileTitle.className = 'studio-hub-tile-title';
-      tileTitle.textContent = titleText;
-      const costPill = document.createElement('span');
-      costPill.className = 'studio-cost-pill';
-      costPill.dataset.tier = tier;
-      costPill.textContent = tierLabel;
-      tileTop.append(tileTitle, costPill);
-      const tileSub = document.createElement('span');
-      tileSub.className = 'studio-hub-tile-sub';
-      tileSub.dataset.hubSub = tabId;
-      tileSub.textContent = subText;
-      tile.append(tileTop, tileSub);
-      tile.onclick = () => this.switchTab(tabId);
-      hubGrid.append(tile);
-    }
-    const hubSecondary = document.createElement('div');
-    hubSecondary.className = 'studio-hub-secondary';
-    const quickEnrichBtn = document.createElement('button');
-    quickEnrichBtn.type = 'button';
-    quickEnrichBtn.dataset.hubQuickEnrich = '';
-    quickEnrichBtn.append(document.createTextNode('✨ Quick Enrich Wording '));
-    const enrichCost = document.createElement('span');
-    enrichCost.className = 'studio-cost-pill';
-    enrichCost.dataset.tier = 'text';
-    enrichCost.textContent = 'Text tokens';
-    quickEnrichBtn.append(enrichCost);
-    quickEnrichBtn.onclick = () => {
-      this.switchTab('prompt');
-      const input = this.root.querySelector<HTMLInputElement>('[data-enrich-guidance]');
-      input?.focus({ preventScroll: false });
-    };
-    const historyHubBtn = document.createElement('button');
-    historyHubBtn.type = 'button';
-    historyHubBtn.dataset.hubTile = 'history';
-    historyHubBtn.textContent = '🕒 History, Brief & Logs';
-    historyHubBtn.onclick = () => this.switchTab('history');
-    hubSecondary.append(quickEnrichBtn, historyHubBtn);
-    hubBox.append(hubBatchBar, costLegend, hubHeading, hubGrid, hubSecondary);
 
     let heroSwipeOrigin: { x: number; y: number } | null = null;
     const stepHeroAsset = (delta: number) => {

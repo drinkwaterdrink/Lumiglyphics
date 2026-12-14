@@ -32,11 +32,6 @@ aside[data-vn-workspace] { position:absolute;right:var(--reader-gap);top:calc(va
 [data-workspace-content] { position:relative;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--vn-shell-border) transparent; }
 [data-workspace-content]>[data-vn-workspace-tool] { position:relative;inset:auto;width:100%;height:100%;display:block;pointer-events:auto;min-height:0; }
 [data-workspace-empty] { margin:24px;font-size:14px;line-height:1.8;color:var(--vn-shell-muted); }
-[data-reader-more] { padding:8px 20px; }
-[data-reader-more] button { display:flex;align-items:center;gap:14px;min-height:76px;text-align:left;background:none;color:var(--vn-shell-text);width:100%;border:0;border-bottom:1px solid var(--vn-shell-border);padding:12px 0;cursor:pointer;font:600 15px/1.5 var(--vn-shell-family); }
-[data-reader-more] svg { width:22px;height:22px;color:var(--vn-shell-accent);flex:none; }
-[data-reader-more] small { display:block;color:var(--vn-shell-muted);font-size:12px;font-weight:400; }
-[data-reader-more] p { color:var(--vn-shell-muted);font-size:12px;line-height:1.8;margin-top:24px; }
 [data-reader-command] { width:min(580px,calc(100% - 24px));max-height:85dvh;box-sizing:border-box;overflow:auto;padding:20px;border:1px solid var(--vn-shell-border);border-radius:14px;background:var(--vn-shell-panel);color:var(--vn-shell-text);font:14px/1.5 var(--vn-shell-family);box-shadow:0 24px 100px #0006; }
 [data-reader-command]::backdrop { background:#0009; }
 [data-reader-command] header { display:flex;align-items:center;justify-content:space-between;gap:12px; }

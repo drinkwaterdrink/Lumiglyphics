@@ -750,7 +750,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   const stage = new VnStage({
     mount: app.root,
     themePreset: configRef.current?.themePreset ?? "lumiverse",
-    isAutoAdvanceHeld: () => isSpeechHoldingAuto()||imageLibraryOpen||imageStudioOpen||readerPictureReviewOpen||externalReviewOpen||quickDirector?.isOpen()===true,
+    isAutoAdvanceHeld: () => isSpeechHoldingAuto()||imageLibraryOpen||imageStudioOpen||readerPictureReviewOpen||externalReviewOpen||quickDirector?.isOpen()===true||quickTuner?.isOpen()===true,
     isTypewriterAudioMuted: () => {
       const kind = speech?.getStatus().kind;
       return kind === "loading" || kind === "playing";
@@ -1606,6 +1606,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     directorScope = null;
     directorDnaChat = null;
     quickDirector?.close(false);
+    quickTuner?.close(false);
     // Tell the backend this chat's view closed so it stops paying for the
     // in-flight batch and skips upcoming replies. Only when actually open;
     // repeats would be harmless (the backend close is idempotent).
@@ -1938,11 +1939,17 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       configRef.current = message.config;
       syncQuickDirectorNote();
       try {
-        if (globalThis.localStorage?.getItem("lumiglyphics.rememberStoryTheme") !== "false") {
+        const rememberStory = configRef.current.readerPreferences?.rememberStoryTheme !== undefined
+          ? configRef.current.readerPreferences.rememberStoryTheme
+          : globalThis.localStorage?.getItem("lumiglyphics.rememberStoryTheme") !== "false";
+        if (rememberStory) {
           const rememberedPreset = globalThis.localStorage?.getItem(`lumiglyphics.storyTheme.${message.chatId}`);
           if (rememberedPreset && rememberedPreset !== configRef.current.themePreset) {
             configRef.current = { ...configRef.current, themePreset: rememberedPreset as VisualNovelConfig["themePreset"] };
           }
+        }
+        if (configRef.current.readerPreferences?.cinemaLetterbox !== undefined) {
+          stage.setCinemaLetterbox(configRef.current.readerPreferences.cinemaLetterbox);
         }
       } catch {}
       savedReadingPosition = message.readingPosition ?? null;
@@ -2300,6 +2307,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     directorScope = null;
     directorDnaChat = null;
     quickDirector?.close(false);
+    quickTuner?.close(false);
     characterFolio.setContext(null);
     dnaRequests.clear();
     dnaTurnToken = "";

@@ -572,7 +572,7 @@ export class VnStage {
     this.dossiers=new StageDossiers(this.root,this.dialogueText,queryRequired(this.themeRoot,"[data-vn-controls]"),()=>{this.toggleSkip(false);this.holdAutoPlay();},()=>this.checkAutoPlay(),prefs=>this.callbacks.onTooltipPreferencesChange?.(prefs),{
       current:()=>this.state.draft,
       apply:text=>this.storeReplyDraft(text),
-      focus:()=>{this.syncComposeUi();if(selectVnStageView(this.state).showStandardInput)this.input.focus();else{const p=this.state.draft.trim().slice(0,36);this.setActivity(p?`Drafted: "${p}…" (tap ✎ to edit/send)`:'Action saved to Reply Draft (tap ✎ to edit).','success');this.focus();}}
+      focus:()=>{this.syncComposeUi();if(selectVnStageView(this.state).showStandardInput)this.input.focus();else{const p=this.state.draft.trim().slice(0,36);this.setActivity(p?`Drafted: "${p}…" (tap the message bar to edit/send)`:'Action saved to Reply Draft (tap the message bar to edit).','success');this.focus();}}
     },onDocumentToggle,onDossierToggle,()=>null);
     this.dossiers.connectWorkspace(this.workspace, shell);
     this.dossiers.setParagraphJumper((idx) => { this.jumpToParagraph(idx); this.focus(); });

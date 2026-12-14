@@ -353,7 +353,11 @@ export class ImageLibrary{
   if(this.mode==='story'&&this.pageIndex===0&&this.currentSceneEntries.length>0){
    const currentCard=document.createElement('article');currentCard.dataset.reply='';currentCard.dataset.currentSceneBacklog='';
    const heading=document.createElement('h3');heading.textContent='Current Scene · Reading Backlog';currentCard.append(heading);
+   const searchWrap=document.createElement('div');searchWrap.style.cssText='margin:6px 0 8px;';
+   const searchInput=document.createElement('input');searchInput.type='search';searchInput.dataset.historyPassageSearch='';searchInput.placeholder='Filter passages in this reply…';searchInput.setAttribute('aria-label','Filter passages in this reply');searchInput.style.cssText='width:100%;min-height:44px;box-sizing:border-box;padding:8px 10px;border-radius:10px;border:1px solid var(--vn-shell-border,rgba(255,255,255,0.2));background:var(--vn-shell-field,rgba(0,0,0,0.2));color:inherit;font:inherit;';
+   searchWrap.append(searchInput);currentCard.append(searchWrap);
    const list=document.createElement('div');
+   const rows:Array<{row:HTMLElement;haystack:string}>=[];
    for(const item of this.currentSceneEntries){
     const row=document.createElement('div');row.dataset.currentSceneItem='';
     const isCurrent=typeof item.paragraphIndex==='number'&&item.paragraphIndex===this.cursor;
@@ -368,7 +372,12 @@ export class ImageLibrary{
     }
     const copy=document.createElement('p');copy.dataset.replyPreview='';copy.style.webkitLineClamp='unset';copy.textContent=stripUnknownPresetTags(item.text);
     row.append(head,copy);list.append(row);
+    rows.push({row,haystack:`${item.speaker??'Narrator'} ${copy.textContent??''}`.toLocaleLowerCase()});
    }
+   searchInput.addEventListener('input',()=>{
+    const q=searchInput.value.trim().toLocaleLowerCase();
+    for(const entry of rows){entry.row.hidden=Boolean(q&&!entry.haystack.includes(q));}
+   });
    currentCard.append(list);grid.append(currentCard);
   }
   if(this.mode==='story'&&this.page?.replies.length){

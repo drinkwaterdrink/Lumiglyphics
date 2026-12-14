@@ -73,6 +73,21 @@ describe("Wave C — Reader Craft, Chromatic Rim, Constellation & Quick Tuner", 
     rim.dispatchEvent({ type: "change", bubbles: true } as any);
     expect(patches.some((p) => p.readerPreferences?.adaptiveTint === false)).toBe(true);
 
+    // Wave 2A-2 UX-07: cinemaLetterbox & rememberStoryTheme sync from config & patch readerPreferences
+    expect(normalizeReaderPreferences({ cinemaLetterbox: true, rememberStoryTheme: false })).toMatchObject({
+      cinemaLetterbox: true,
+      rememberStoryTheme: false,
+    });
+    const letterbox = shadow.querySelector("[data-tuner-letterbox]") as HTMLInputElement;
+    letterbox.checked = true;
+    letterbox.dispatchEvent({ type: "change", bubbles: true } as any);
+    expect(patches.some((p) => p.readerPreferences?.cinemaLetterbox === true)).toBe(true);
+
+    const storyMem = shadow.querySelector("[data-tuner-story-memory]") as HTMLInputElement;
+    storyMem.checked = false;
+    storyMem.dispatchEvent({ type: "change", bubbles: true } as any);
+    expect(patches.some((p) => p.readerPreferences?.rememberStoryTheme === false)).toBe(true);
+
     // Escape closes
     const sheet = shadow.querySelector(".tuner-sheet") as HTMLElement;
     sheet.dispatchEvent({ type: "keydown", key: "Escape", bubbles: true, preventDefault() {}, stopPropagation() {} } as any);
