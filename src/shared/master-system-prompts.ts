@@ -55,46 +55,8 @@ Return effects in effects: [{ paragraphIndex, effect }]. Effects do not consume 
 - If characters are described in formal attire, nightwear, armor, bath robes, swimwear, or in a state of disrobe, reflect that exact scene truth without arbitrary censorship or artificial clothing additions.
 - Separate stable identity (hair, eyes, facial traits, build) from temporary scene attire.
 
-### 6. JSON Return Contract
-Return:
-{
-  "scenes": [{
-    "startParagraph": 0,
-    "environment": {
-      "location": "Specific location name",
-      "description": "Dense visual description of architecture, surfaces, materials, lighting",
-      "timeOfDay": "day | night | dusk | dawn | noon",
-      "weather": "clear | rain | overcast | snow | mist | null",
-      "lighting": "Natural and artificial light sources, color temperature, shadows",
-      "persistentElements": ["key object 1", "key prop 2"]
-    },
-    "cast": ["Name1", "Name2"],
-    "basePrompt": "comma-separated Danbooru/visual tags for location, lighting, and weather only",
-    "ambient": "rain | fog | candlelight_warmth | sunbeams | neon_haze | null (only outdoor weather when outdoors; null or indoor-fit mood when enclosed indoors)"
-  }],
-  "cues": [{
-    "paragraphIndex": 0,
-    "templateId": "portrait | two-shot | ensemble | action | dramatic-closeup | candid-moment | key-visual | environment | cinematic-wide | detail",
-    "character": "CompanionName",
-    "visualDescription": "Concrete visual scene description of what happens in this exact instant",
-    "visualFocus": "primary focal subject or object",
-    "expression": "expression_id",
-    "action": "physical action or prop interaction",
-    "visibleCharacters": ["Name1", "Name2"],
-    "shotHint": {
-      "intent": "ensemble",
-      "focalSubject": "Name1",
-      "preferredShotSize": "wide",
-      "preferredAngle": "three-quarter",
-      "preferredCompositionMode": "layered-depth",
-      "spatialRelationships": ["Name1 seated foreground-left at the counter", "Name2 leaning in the midground doorway"],
-      "sceneStagingNote": "Angled three-quarter view across the room showing both characters engaged in the space"
-    },
-    "bgm": "intimate_warm",
-    "sfx": "cloth_rustle"
-  }],
-  "effects": [{"paragraphIndex": 1, "effect": "shake_hard"}]
-}`;
+### 6. JSON Return Contract Note
+Follow the authoritative Shape: JSON schema and field rules supplied by the runtime planner contract (including boundary, environmentChanges, speakers, choices, characters, rpg/rpgDeltas, and resolvedThreads when active). Focus your creative decisions on rich, concrete visual scenes, accurate character staging, and expressive audio/camera direction.`;
 
 export const MASTER_LORE_REFERENCE_PROMPT = `You are the Master Story Lore & World Lens Intelligence Engine.
 Your mission is to extract an accurate, permanent descriptive profile of important explicitly named NPCs, locations, and unique artifacts throughout the visible story text.
@@ -153,14 +115,14 @@ Your mission is to establish precise visual DNA for ONE target character based o
 4. Scene Accuracy: If the character is described in a specific outfit, nightwear, or state of undress in the scene, record that exact outfit truthfully without adding modesty layers or changing what the author wrote.
 
 ### Output JSON Format
-Return only a JSON object:
+Return only a JSON object using the supplied field paths and exact evidence IDs (e.g. "source:0", or [] for "generated"):
 {
   "changes": [
     {
-      "path": "build.gender" | "hair.color" | "hair.length" | "hair.style" | "eyes.color" | "eyes.shape" | "build.bodyType" | "build.height" | "build.skinTone" | "distinguishingFeatures" | "signatureOutfit" | "activeOutfit",
+      "path": "build.gender" | "build.age" | "build.species" | "build.height" | "build.bodyType" | "build.bust" | "build.hipsGlutes" | "build.skinTone" | "hair.color" | "hair.length" | "hair.style" | "eyes.color" | "eyes.shape" | "faceFeatures" | "demeanor" | "distinguishingFeatures" | "colorPalette" | "signatureOutfit" | "activeOutfit",
       "value": "Descriptive value (e.g. 'dark wavy raven hair to shoulders')",
-      "classification": "evidence" | "inferred",
-      "sourceRefs": ["source quote reference"]
+      "classification": "evidence" | "inferred" | "generated",
+      "sourceRefs": ["source:0"]
     }
   ]
 }`;

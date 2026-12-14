@@ -282,3 +282,31 @@ test('ensureFluxKleinTags tags missing ensemble characters even when another cha
   expect(tagged).toContain('<character_brida_kessel> Brida Kessel');
   expect(tagged).toContain('<character_aleister_crowley> Aleister Crowley');
 });
+
+test('Wave 1B AI-03: rewriteImagePrompt retry merges feedback into single user message without consecutive user roles', async () => {
+  const { rewriteImagePrompt } = await import('./prompt-rewrite.js');
+  const { normalizeConfig } = await import('../../config.js');
+  const seenRoles: string[][] = [];
+  let attempt = 0;
+  const spindle: any = {
+    connections: { list: async () => [{ id: 'c1', provider: 'anthropic', model: 'claude-sonnet', is_default: true }] },
+    generate: {
+      raw: async (req: any) => {
+        attempt++;
+        seenRoles.push(req.messages.map((m: any) => m.role));
+        if (attempt === 1) return { content: 'not valid json' };
+        return { content: JSON.stringify({ prompt: 'A quiet lantern-lit courtyard in rain.', negativePrompt: '' }) };
+      },
+    },
+  };
+  const req: any = {
+    prompt: 'Rain falls across a quiet lantern-lit courtyard.',
+    negativePrompt: '',
+    model: 'flux-3/klein',
+    promptProfile: { version: 1, family: 'generic', maxCharacters: 3000, source: 'manual', manualBudget: 3000, format: 'description', negativeMode: 'positive-only', guidance: '' },
+  };
+  const res = await rewriteImagePrompt(spindle, req, undefined, normalizeConfig({}), 'u', new AbortController().signal, 'fit');
+  expect(attempt).toBe(2);
+  expect(seenRoles).toEqual([['system', 'user'], ['system', 'user']]);
+  expect(res.prompt).toContain('courtyard');
+});

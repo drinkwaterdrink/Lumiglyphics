@@ -200,12 +200,13 @@ function plannerInstruction(
   _paragraphCount = 0,
   _previousRpgState?: RpgState | null,
   includeLoreExtraction = true,
+  userId?: string,
 ): string {
-  const audioCatalog = getAudioCatalog();
+  const audioCatalog = getAudioCatalog(userId);
   const hasAudio = audioCatalog.all.length > 0;
   const audioInstructions: string[] = [];
   if (hasAudio) {
-    const { bgmLines, sfxSamples } = getAudioCatalogPromptSummary();
+    const { bgmLines, sfxSamples } = getAudioCatalogPromptSummary(userId);
     audioInstructions.push(
       "Audio & Atmosphere (BGM & SFX):",
       "- Assign or change 'bgm' whenever the emotional tone or intimacy shifts across paragraphs (e.g. from calm conversation to romantic intimacy, tension, or melancholy). Specify a mood (e.g. 'peaceful', 'romantic', 'intimate', 'playful', 'tense', 'melancholy') or a catalog track name.",
@@ -261,9 +262,9 @@ function plannerInstruction(
     "action: When the visible character interacts with a prominent visible prop or performs a bounded physical gesture, specify 'action' (e.g. 'holding brass key in right raised hand', or {action:'holding',object:'brass key',relationship:'in right raised hand'}); otherwise null. Free-form prose and injection tokens are forbidden.",
     "speakers: Attribute EVERY paragraph index to its literal on-screen nameplate name. Use the character's actual name for their dialogue and actions. When the text is written from the player's first-person point of view, use the player/persona name. Use \"Narrator\" for omniscient scene narration that belongs to no character. Never use the story or scenario card title as a speaker name.",
     hasAudio ? audioInstructions.join("\n") : "",
-    `Shape: {effects:[{paragraphIndex,effect}],scenes:[{startParagraph,boundary:{claimedNewScene,reason,location,timeOfDay,majorTimeJump,environmentReplacement,forced},environment:{location,timeOfDay,weather,lighting,description,persistentElements,removedElements?},environmentChanges?:{description?,lighting?,timeOfDay?,weather?,addElements?,removeElements?,replaceElements?:[{from,to}],clearElements?,clearLighting?,clearWeather?},cast,character?,characterId?,attire?,ambient?,basePrompt,compositionLock}],cues:[{paragraphIndex,templateId,templateReason,visualDescription,visualFocus?,visibleCharacters?,expression,action?,character?,characterId?,attire?,shotHint?:{intent?,focalSubject?,preferredShotSize?,preferredAngle?,preferredCompositionMode?,spatialRelationships?,sceneStagingNote?},effect?${hasAudio ? ",bgm?,sfx?" : ""}}],choices:[{label,submission}],characters:[{name,description,species?,anatomy?,characterId?,aliases?,subjectCategory?}],speakers:[{paragraphIndex,name}]}`,
     config.customPlannerInstructions ? config.customPlannerInstructions.trim() : "",
-    buildRpgStaticRules(config.rpgMode)
+    buildRpgStaticRules(config.rpgMode),
+    `Shape: {effects:[{paragraphIndex,effect}],scenes:[{startParagraph,boundary:{claimedNewScene,reason,location,timeOfDay,majorTimeJump,environmentReplacement,forced},environment:{location,timeOfDay,weather,lighting,description,persistentElements,removedElements?},environmentChanges?:{description?,lighting?,timeOfDay?,weather?,addElements?,removeElements?,replaceElements?:[{from,to}],clearElements?,clearLighting?,clearWeather?},cast,character?,characterId?,attire?,ambient?,basePrompt,compositionLock}],cues:[{paragraphIndex,templateId,templateReason,visualDescription,visualFocus?,visibleCharacters?,expression,action?,character?,characterId?,attire?,shotHint?:{intent?,focalSubject?,preferredShotSize?,preferredAngle?,preferredCompositionMode?,spatialRelationships?,sceneStagingNote?},effect?${hasAudio ? ",bgm?,sfx?" : ""}}],choices:[{label,submission}],characters:[{name,description,species?,anatomy?,characterId?,aliases?,subjectCategory?}],speakers:[{paragraphIndex,name}]}`
   ].filter(Boolean).join("\n");
 }
 
@@ -1021,6 +1022,29 @@ export function buildOutboundDramaticBrief(params: {
   return `${joined.slice(0, Math.max(0, maxChars - 1)).trimEnd()}…`;
 }
 
+/**
+ * Build non-JSON text generation parameters with Google Gemini thinking suppressed
+ * so concise plain-text calls never exhaust their token budget on hidden thought tokens.
+ */
+export function nonReasoningParametersFor(
+  connection: ResolvedPlannerConnection | null | undefined,
+  maxTokens: number,
+): Record<string, unknown> {
+  const params: Record<string, unknown> = { max_tokens: maxTokens };
+  const provider = connection?.provider?.toLowerCase();
+  const model = connection?.model ?? "";
+  if (provider === "google") {
+    if (/gemini-3\.8/i.test(model)) {
+      params.thinkingConfig = { thinkingLevel: "low" };
+    } else if (/gemini-3/i.test(model)) {
+      params.thinkingConfig = { thinkingLevel: "minimal" };
+    } else if (/gemini-2\.5-(?:flash|lite)/i.test(model)) {
+      params.thinkingConfig = { thinkingBudget: 0 };
+    }
+  }
+  return params;
+}
+
 export function structuredJsonParametersFor(
   connection: ResolvedPlannerConnection | null | undefined,
   maxTokens: number,
@@ -1082,7 +1106,7 @@ async function requestPlannerOutput(
   const scaledMaxTokens = paragraphCount <= 12
     ? 16000
     : Math.min(32000, 16000 + (paragraphCount - 12) * 800);
-  const parameters = structuredJsonParametersFor(connection, scaledMaxTokens, input.config.parserParameters);
+  const parameters = structuredJsonParametersFor(connection, scaledMaxTokens, input.config.parserParameters, input.config.plannerReasoning ?? "off");
 
   const activeCast = [input.previousScene?.character, ...(input.previousScene?.cast ?? [])].filter((c): c is string => Boolean(c));
   const personaName = visualContext.personaIdentity?.name?.trim() || "the User";
@@ -1098,7 +1122,7 @@ async function requestPlannerOutput(
     messages: [
       {
         role: "system",
-        content: plannerInstruction(input.config, visualContext, promptProfile, paragraphCount, input.previousRpgState, !input.splitHorizonLore)
+        content: plannerInstruction(input.config, visualContext, promptProfile, paragraphCount, input.previousRpgState, !input.splitHorizonLore, input.userId)
       },
       {
         role: "user",
@@ -3026,6 +3050,7 @@ export interface SidecarNpcBelief {
   topic: string;
   belief: string;
   status: "knows" | "suspects" | "unaware";
+  isSecret?: boolean;
   paragraphIndex?: number;
 }
 
@@ -3084,8 +3109,11 @@ function parseSidecarNpcBeliefs(raw: unknown): SidecarNpcBelief[] {
     const belief = typeof rec.belief === "string" ? rec.belief.trim().slice(0, 400) : "";
     const status = rec.status;
     if (status !== "knows" && status !== "suspects" && status !== "unaware") continue;
+    const isSecret = typeof rec.isSecret === "boolean"
+      ? rec.isSecret
+      : (typeof rec.knowsSecret === "boolean" ? rec.knowsSecret : undefined);
     const pIdx = typeof rec.paragraphIndex === "number" && Number.isInteger(rec.paragraphIndex) && rec.paragraphIndex >= 0 ? rec.paragraphIndex : undefined;
-    if (npc && topic && belief) out.push({ npc, topic, belief, status, ...(pIdx !== undefined ? { paragraphIndex: pIdx } : {}) });
+    if (npc && topic && belief) out.push({ npc, topic, belief, status, ...(isSecret !== undefined ? { isSecret } : {}), ...(pIdx !== undefined ? { paragraphIndex: pIdx } : {}) });
   }
   return out;
 }
@@ -3178,7 +3206,7 @@ export function buildSidecarSystemPrompt(
     storyDocuments: "Up to 12 important, specifically named/titled, or explicitly read/inspected documents with visible text. Skip casual background mentions (e.g. 'his phone', 'a sign on the wall', 'a book on the shelf', 'a note'). Anchor names, aliases, observations and sections to numbered paragraphs. Copy section wording verbatim. Shape: [{name,kind:"
       + JSON.stringify(STORY_DOCUMENT_KINDS) + ",paragraphIndex,aliases?,visualDetails?,observations?:[{paragraphIndex,summary?,material?,condition?,visualDetails?,evidence}],sections:[{paragraphIndex,text,evidence}]}].",
     suppressedDocumentNouns: "A list of document-like nouns used figuratively or casually rather than as readable artifacts.",
-    npcBeliefs: 'Only explicitly stated knowledge anchored to the paragraph where it is revealed. Shape: [{npc,topic,belief,status:"knows"|"suspects"|"unaware",paragraphIndex}].',
+    npcBeliefs: 'Only explicitly stated knowledge anchored to the paragraph where it is revealed. Set isSecret:true when the fact or suspicion is hidden from other characters or kept private. Shape: [{npc,topic,belief,status:"knows"|"suspects"|"unaware",isSecret?:boolean,paragraphIndex}].',
     threadUpdates: 'Only meaningful narrative threads anchored to the paragraph where they change. Shape: [{title,action:"open"|"advance"|"resolve",summary?,paragraphIndex}].',
     wardrobeDeltas: "Only visible outfit changes anchored to the exact paragraph where the change appears. Shape: [{character,activeOutfit,paragraphIndex}].",
     speechDirections: "Act as an expressive Gemini Voice Director. Scan each passage for emotional delivery shifts and genuine vocal reactions. Return [{paragraphIndex,anchor,event,position}] (up to 2 non-overlapping cues per dramatic passage; 0 for neutral narration). Copy an exact unique phrase from the Speech transcript as anchor. Set position: \"before\" for delivery/tone modifiers that color the spoken clause (e.g. whispers, sarcastic, trembling, shout, softly, hesitantly, warmly, coldly, urgent, amazed, curious) so the tag precedes the phrase; set position: \"after\" for pauses or vocal reactions (e.g. short pause, long pause, sigh, gasp, chuckle, laugh, groan) that land immediately after the phrase. Use ONLY " + JSON.stringify(SPEECH_EVENTS) + ". Example: [{\"paragraphIndex\":0,\"anchor\":\"Stay quiet,\",\"event\":\"whispers\",\"position\":\"before\"},{\"paragraphIndex\":0,\"anchor\":\"they're right outside.\",\"event\":\"gasp\",\"position\":\"after\"}]. Do NOT spam breath on ordinary lines.",

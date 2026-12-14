@@ -11,9 +11,12 @@ import type { SceneState } from "../../shared/contracts.js";
 import type { RpgState } from "../../shared/rpg-state.js";
 import type { StoryDNASet } from "../../shared/story-dna.js";
 import { resolvePlannerConnection } from "./connections.js";
-import { buildOutboundDramaticBrief } from "./planner.js";
-import { loadChatState, loadConfig, loadTurnRecord, type StoredTurnRecord } from "./storage.js";
+import { activeBranchSwipeTags } from "./character-dna-workflow.js";
+import { buildOutboundDramaticBrief, nonReasoningParametersFor } from "./planner.js";
+import { loadChatState, loadConfig, loadReadingPosition, loadTurnRecord, type StoredTurnRecord } from "./storage.js";
+import { filterStoryDnaForActiveBranch } from "./story-dna-projection.js";
 import { loadStoryDNASet } from "./story-dna-store.js";
+import { clockFingerprints } from "./world-clock-workflow.js";
 
 const DIRECTOR_HEADER = "[Lumiglyphics Narrative Director — Continuity & Pacing Note]";
 const DIRECTOR_BREAKDOWN_NAME = "Lumiglyphics Narrative Director";
@@ -276,7 +279,7 @@ export async function polishDirectorBriefWithAi(
       ...(connection
         ? { provider: connection.provider, model: connection.model, connection_id: connection.id }
         : {}),
-      parameters: { max_tokens: 180 },
+      parameters: nonReasoningParametersFor(connection, 5000),
       reasoning: { source: "off" as const },
       signal: controller.signal,
       ...(params.userId ? { userId: params.userId } : {}),
@@ -320,14 +323,37 @@ export function createNarrativeDirectorInterceptor(spindle: SpindleAPI): Interce
       return messages;
     }
 
-    const [chatState, storyDNASet] = await Promise.all([
+    const [chatState, rawStoryDNASet, chatMessages, readingPosition] = await Promise.all([
       loadChatState(spindle, context.chatId, context.userId).catch(() => null),
       loadStoryDNASet(spindle, context.chatId, context.userId).catch(() => null),
+      typeof spindle.chat?.getMessages === "function"
+        ? spindle.chat.getMessages(context.chatId).catch(() => [])
+        : Promise.resolve([]),
+      loadReadingPosition(spindle, context.chatId, context.userId).catch(() => null),
     ]);
 
     const record = chatState?.activeTurnPath
       ? await loadTurnRecord(spindle, chatState.activeTurnPath, context.userId).catch(() => null)
       : null;
+
+    const hasChatMessages = Array.isArray(chatMessages) && chatMessages.length > 0;
+    const effectiveReader = readingPosition ?? (
+      record?.status === "ready"
+        ? {
+            version: 1 as const,
+            key: record.plan.key,
+            paragraphIndex: Math.max(0, record.plan.paragraphs.length - 1),
+          }
+        : undefined
+    );
+    const storyDNASet = rawStoryDNASet && hasChatMessages
+      ? filterStoryDnaForActiveBranch(
+          rawStoryDNASet,
+          activeBranchSwipeTags(chatMessages as Parameters<typeof activeBranchSwipeTags>[0]),
+          effectiveReader,
+          clockFingerprints(chatMessages as Parameters<typeof clockFingerprints>[0]),
+        )
+      : rawStoryDNASet;
 
     const deterministicBrief = buildPreTurnDirectorBrief({
       record,

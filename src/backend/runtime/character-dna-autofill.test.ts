@@ -95,3 +95,34 @@ it('sanitizes generic everyday casual attire fallbacks during proposal', async (
   expect(result.changes.find(c => c.path === 'signatureOutfit')?.value).toBe('');
   expect(result.changes.find(c => c.path === 'activeOutfit')?.value).toBe('');
 });
+
+it('Wave 1B AI-01: characterDnaPromptOverride preserves immutable_output_contract with source:0 IDs', async () => {
+  const { proposeCharacterDna } = await import('./character-dna-autofill.js');
+  const { createEmptyCharacterDNA } = await import('../../shared/character-dna.js');
+  const { MASTER_CHARACTER_DNA_PROMPT } = await import('../../shared/master-system-prompts.js');
+  let capturedSystem = '';
+  const target = createEmptyCharacterDNA('mira', 'Mira');
+  const s: any = {
+    connections: { list: async () => [{ id: 'text', provider: 'openai', model: 'gpt-5', is_default: true }] },
+    generate: {
+      raw: async (req: any) => {
+        capturedSystem = req.messages[0].content;
+        return {
+          content: JSON.stringify({
+            changes: [{ path: 'hair.color', value: 'silver hair', classification: 'evidence', sourceRefs: ['source:0'] }],
+          }),
+        };
+      },
+    },
+  };
+  const result = await proposeCharacterDna(s, {
+    chatId: 'c', userId: 'u', target,
+    config: { plannerConnectionId: 'text', characterDnaPromptOverride: MASTER_CHARACTER_DNA_PROMPT } as any,
+    signal: new AbortController().signal, revision: 0,
+    evidence: { evidence: [{ id: 'source:0', label: 'Paragraph 0', text: 'Mira has silver hair.', kind: 'passage' }] as any, statuses: [] },
+    fields: ['hair.color'],
+  });
+  expect(capturedSystem).toContain('<immutable_output_contract>');
+  expect(MASTER_CHARACTER_DNA_PROMPT).toContain('"source:0"');
+  expect(result.changes[0]?.value).toBe('silver hair');
+});

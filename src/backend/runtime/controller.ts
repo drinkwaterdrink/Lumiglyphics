@@ -3105,9 +3105,35 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
           ...(p.sourceIndex !== undefined ? { sourceIndex: p.sourceIndex } : {}),
           text: stripTextEffectTags(p.text),
         }));
+        const [storyDna, characterDna, resolvedCardRole] = await Promise.all([
+          loadStoryDNASet(spindle, request.chatId, userId).catch(() => null),
+          loadCharacterDNALibrary(spindle, request.chatId, userId).catch(() => null),
+          loaded.cardRole
+            ? Promise.resolve(loaded.cardRole)
+            : loaded.cardId
+              ? loadCardRole(spindle, request.chatId, loaded.cardId, userId).catch(() => undefined)
+              : Promise.resolve(undefined),
+        ]);
+        const cardRole = resolvedCardRole;
+        const openDocumentTitles = Object.values(storyDna?.documents ?? {})
+          .map((d) => (d as { name?: string }).name ?? '')
+          .filter(Boolean);
+        const customLexiconTerms = (storyDna?.customLexicon ?? [])
+          .map((entry: { term?: string; kind?: string }) => entry.term ? (entry.kind ? `${entry.term} (${entry.kind})` : entry.term) : '')
+          .filter(Boolean);
+        const knownCast = Array.from(new Set([
+          ...Object.values(characterDna ?? {}).map((c) => (c as { name?: string }).name ?? ''),
+          ...(loaded.plan.paragraphSpeakers ?? []),
+        ].filter((s): s is string => typeof s === 'string' && s.length > 0)));
+        const previousLocation = loaded.plan.scenes.at(-1)?.environment.location ?? null;
         const lore = await extractTurnLoreAsync(spindle, {
           config,
           paragraphs: strippedParagraphs,
+          ...(cardRole ? { cardRole } : {}),
+          ...(previousLocation !== undefined ? { previousLocation } : {}),
+          ...(knownCast.length > 0 ? { knownCast } : {}),
+          ...(openDocumentTitles.length > 0 ? { openDocumentTitles } : {}),
+          ...(customLexiconTerms.length > 0 ? { customLexiconTerms } : {}),
           ...(loaded.plan.paragraphSpeakers ? { paragraphSpeakers: loaded.plan.paragraphSpeakers } : {}),
           onlyChannels: [request.channel],
           ...(userId ? { userId } : {}),
@@ -3175,7 +3201,7 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
               sourceFingerprint: request.sourceFingerprint,
               revision: request.revision,
               ...(retryChannel === 'speechDirections' ? { speechDirections: lore.speechDirections } : {}),
-              ...(retryChannel === 'textEffectAnnotations' ? { paragraphTexts: refreshed.plan.paragraphs.map((p) => p.text) } : {}),
+              ...(retryChannel === 'textEffectAnnotations' ? { paragraphTexts: refreshed.plan.paragraphs.map((p) => ({ index: p.index, text: p.text })) } : {}),
             }, userId);
           }
         }

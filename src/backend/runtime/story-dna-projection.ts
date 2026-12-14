@@ -117,11 +117,11 @@ export function filterStoryDnaForActiveBranch(
     }];
   });
   for (const event of loreEvents) {
-    for (const { npc, topic, belief, status } of event.npcBeliefs) {
+    for (const { npc, topic, belief, status, isSecret } of event.npcBeliefs) {
       const npcKey = Object.keys(npcBeliefs).find(name => name.toLowerCase() === npc.toLowerCase()) ?? npc;
       const previous = (npcBeliefs[npcKey] ?? []).filter(item => item.topic.toLowerCase() !== topic.toLowerCase());
       npcBeliefs[npcKey] = [...previous, {
-        topic, belief, ...(status !== undefined ? { knowledgeStatus: status } : {}), knowsSecret: false, updatedAt: 0,
+        topic, belief, ...(status !== undefined ? { knowledgeStatus: status } : {}), knowsSecret: Boolean(isSecret), updatedAt: 0,
         seenInSwipes: [sourceSwipeTag(event.key)],
       }].slice(-12);
     }

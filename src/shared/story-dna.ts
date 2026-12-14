@@ -132,6 +132,7 @@ export const StoryLoreEventSchema = z.object({
   npcBeliefs: z.array(z.object({
     npc: z.string().trim().min(1).max(120), topic: z.string().trim().min(1).max(120),
     belief: z.string().trim().min(1).max(400), status: z.enum(['knows', 'suspects', 'unaware']).optional(),
+    isSecret: z.boolean().optional(),
     paragraphIndex: z.number().int().nonnegative().optional(),
   }).strict()).max(24),
   threadUpdates: z.array(z.object({
