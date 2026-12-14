@@ -612,16 +612,21 @@ export async function migrateCharacterAppearanceStates(
   userId?: string
 ): Promise<CharacterAppearanceMap> {
   const markerPath = appearanceMigrationMarkerPath();
-  let marked = false;
-  try {
-    marked = await spindle.userStorage.getJson<boolean>(markerPath, {
-      fallback: false,
-      ...(userOptions(userId) ?? {})
-    });
-  } catch {
-    marked = false;
-  }
-  if (marked) return base;
+  let result: CharacterAppearanceMap = base;
+  await serializedWrite(scopedKey(userId, markerPath), async () => {
+    let marked = false;
+    try {
+      marked = await spindle.userStorage.getJson<boolean>(markerPath, {
+        fallback: false,
+        ...(userOptions(userId) ?? {})
+      });
+    } catch {
+      marked = false;
+    }
+    if (marked) {
+      result = base;
+      return;
+    }
 
   let chatPaths: string[] = [];
   if (typeof spindle.userStorage.list === "function") {
@@ -689,11 +694,13 @@ export async function migrateCharacterAppearanceStates(
   if (JSON.stringify(next) !== JSON.stringify(base)) {
     await saveCharacterAppearance(spindle, next, userId);
   }
-  await serializedWrite(scopedKey(userId, markerPath), () => spindle.userStorage.setJson(markerPath, true, {
+  await spindle.userStorage.setJson(markerPath, true, {
     indent: 2,
     ...(userOptions(userId) ?? {})
-  }));
-  return next;
+  });
+  result = next;
+  });
+  return result;
 }
 
 export async function loadConfig(spindle: SpindleAPI, userId?: string): Promise<VisualNovelConfig> {

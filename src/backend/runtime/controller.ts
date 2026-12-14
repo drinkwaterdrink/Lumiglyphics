@@ -81,6 +81,7 @@ import {
 } from "../../shared/contracts.js";
 import type { FrontendRequest, AssetView, TurnView } from "../../protocol.js";
 import { resolvePanelTemplate } from "./panel-templates.js";
+import { safeStorageSegment } from "../core/storage-mutex.js";
 import { ViewRegistry } from "./view-registry.js";
 import { isFrontendRequest } from "../../protocol.js";
 import { compareTurnKeys, turnKeyEquals } from "../core/guards.js";
@@ -413,11 +414,14 @@ export function scheduleSplitHorizonLore(
         ...(lore.speechDirections.length ? { speechDirections: lore.speechDirections } : {}),
         ...(patchedParagraphTexts.length ? { paragraphTexts: patchedParagraphTexts } : {}),
       }, params.userId);
-      if (!config.useNativeCardImages && config.generateImages && !config.dataSaverMode && config.documentImageMode === "auto" && updated.plan.storyDocuments?.length) {
+      if (!config.useNativeCardImages && config.generateImages && !config.dataSaverMode && !config.reviewImages && config.documentImageMode === "auto" && updated.plan.storyDocuments?.length) {
         const remainingSlots = Math.max(0, 3 - previousDocIds.size);
         const newDocs = updated.plan.storyDocuments.filter((d) => !previousDocIds.has(d.id)).slice(0, remainingSlots);
         for (const doc of newDocs) {
           if (!isCurrent()) break;
+          const docKey = `${params.chatId}:${doc.id}`;
+          if (inFlightDocumentArt.has(docKey)) continue;
+          inFlightDocumentArt.add(docKey);
           try {
             const art = await generateDocumentPropArtwork({
               spindle,
@@ -442,7 +446,9 @@ export function scheduleSplitHorizonLore(
               imageId: art.imageId,
               imageUrl: art.imageUrl,
             }, params.userId);
-          } catch {}
+          } catch {} finally {
+            inFlightDocumentArt.delete(docKey);
+          }
         }
       }
     } catch (error) {
@@ -759,6 +765,54 @@ const debugFlags = new Map<string, boolean>();
  * pending write before rescanning the catalog.
  */
 const pendingAudioImports = new Map<string, Promise<void>[]>();
+const inFlightDocumentArt = new Set<string>();
+
+async function requireChatOwnership(spindle: SpindleAPI, chatId: string, userId?: string): Promise<boolean> {
+  if (!chatId) return false;
+  if (typeof spindle.chats?.get !== "function") return true;
+  const chat = await spindle.chats.get(chatId, userId).catch(() => null);
+  return Boolean(chat);
+}
+
+const FORK_CLONE_FILES = [
+  "character-dna.json",
+  "story-dna.json",
+  "portraits.json",
+  "location-art.json",
+  "cast-art.json",
+  "scene-art-index.json",
+  "visual-state.json",
+  "state.json",
+] as const;
+
+export async function cloneChatVisualStateOnFork(
+  spindle: SpindleAPI,
+  sourceChatId: string,
+  targetChatId: string,
+  userId?: string,
+): Promise<number> {
+  if (!sourceChatId || !targetChatId || sourceChatId === targetChatId) return 0;
+  if (typeof spindle.userStorage?.getJson !== "function" || typeof spindle.userStorage?.setJson !== "function") return 0;
+  const srcSeg = safeStorageSegment(sourceChatId);
+  const dstSeg = safeStorageSegment(targetChatId);
+  const opts = userId ? { userId } : {};
+  let copied = 0;
+  for (const file of FORK_CLONE_FILES) {
+    const srcPath = `chats/${srcSeg}/${file}`;
+    const dstPath = `chats/${dstSeg}/${file}`;
+    try {
+      const existingTarget = await spindle.userStorage.getJson<unknown>(dstPath, { fallback: null, ...opts });
+      if (existingTarget !== null && existingTarget !== undefined) continue;
+      const srcData = await spindle.userStorage.getJson<unknown>(srcPath, { fallback: null, ...opts });
+      if (srcData === null || srcData === undefined) continue;
+      await spindle.userStorage.setJson(dstPath, srcData, opts);
+      copied += 1;
+    } catch {
+      // Best-effort clone per file
+    }
+  }
+  return copied;
+}
 
 import { acceptAudioImportChunk, clearAudioImportBuffers, MAX_AUDIO_IMPORT_BASE64 } from "./audio-import.js";
 export { acceptAudioImportChunk, clearAudioImportBuffers, MAX_AUDIO_IMPORT_BASE64 };
@@ -2059,11 +2113,14 @@ async function processAssistantMessage(
       paragraphSpeakers: record.plan.paragraphSpeakers,
       messages,
     });
-    if (!config.useNativeCardImages && config.generateImages && !config.dataSaverMode && config.documentImageMode === "auto" && record.plan.storyDocuments?.length) {
+    if (!config.useNativeCardImages && config.generateImages && !config.dataSaverMode && !config.reviewImages && config.documentImageMode === "auto" && record.plan.storyDocuments?.length) {
       const autoDocs = record.plan.storyDocuments.slice(0, 3);
       void (async () => {
         for (const doc of autoDocs) {
           if (operation.controller.signal.aborted || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch) return;
+          const docKey = `${chatId}:${doc.id}`;
+          if (inFlightDocumentArt.has(docKey)) continue;
+          inFlightDocumentArt.add(docKey);
           try {
             const art = await generateDocumentPropArtwork({
               spindle,
@@ -2088,7 +2145,9 @@ async function processAssistantMessage(
               imageId: art.imageId,
               imageUrl: art.imageUrl,
             }, userId);
-          } catch {}
+          } catch {} finally {
+            inFlightDocumentArt.delete(docKey);
+          }
         }
       })();
     }
@@ -2484,6 +2543,7 @@ async function handleDeleteImage(
   userId?: string
 ): Promise<void> {
   const request = DeleteImageRequestSchema.parse(rawRequest);
+  if (!await requireChatOwnership(spindle, request.chatId, userId)) throw new Error('This chat is unavailable.');
   const match = request.imageUrl ? /\/api\/v1\/images\/([^/?#]+)/.exec(request.imageUrl) : null;
   const matchId = match && match[1] ? match[1] : undefined;
   const imageId = request.imageId || (matchId ? decodeURIComponent(matchId) : undefined);
@@ -2927,6 +2987,7 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
       return;
     }
     case 'vn_cleanup_chat_lore': {
+      if (!await requireChatOwnership(spindle, request.chatId, userId)) throw new Error('This chat is unavailable.');
       const messages = (await spindle.chat.getMessages(request.chatId).catch(() => [])) as NormalizedChatMessage[];
       const activeTags = activeBranchSwipeTags(messages);
       const liveCorpus = messages.map((m) => (typeof m.content === 'string' ? m.content : '')).join('\n').toLowerCase();
@@ -3492,6 +3553,7 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
       return;
     case "vn_get_turn_snapshot": {
       if (typeof request.chatId !== "string" || !request.chatId || typeof request.messageId !== "string" || !request.messageId) return;
+      if (!await requireChatOwnership(spindle, request.chatId, userId)) return;
       const swipeId = typeof request.swipeId === "number" ? request.swipeId : 0;
       const snapshotPath = turnPath(request.chatId, request.messageId, swipeId);
       const snapshotRecord = await loadTurnRecord(spindle, snapshotPath, userId).catch(() => null);
@@ -3509,6 +3571,7 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
     }
     case "vn_reading_position": {
       const { position } = request;
+      if (!await requireChatOwnership(spindle, position.key.chatId, userId)) return;
       const state = await loadChatState(spindle, position.key.chatId, userId);
       const record = await loadTurnRecord(spindle, state.activeTurnPath, userId);
       if (!record || record.plan.key.chatId !== position.key.chatId
@@ -3832,6 +3895,7 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
       return;
     }
     case "vn_retry_turn": {
+      if (!await requireChatOwnership(spindle, request.chatId, userId)) throw new Error("This chat is unavailable.");
       // Retries only come from the open view; never gate explicit user actions.
       openView(spindle, userId, request.chatId);
       const messages = await spindle.chat.getMessages(request.chatId) as NormalizedChatMessage[];
@@ -4029,8 +4093,27 @@ export function registerVisualNovelBackend(spindle: SpindleAPI): BackendSession 
   }));
   disposers.push(spindle.on("MESSAGE_SWIPED", (payload: MessageSwipedPayloadDTO, userId) => {
     dbg(spindle, userId, "event MESSAGE_SWIPED");
+    const rec = payload as { action?: unknown; chatId?: unknown; messageId?: unknown; previousSwipeId?: unknown; deletedSwipeId?: unknown; message?: { id?: unknown } };
+    if (rec?.action === "deleted" && typeof rec.chatId === "string") {
+      const msgId = typeof rec.messageId === "string" ? rec.messageId : typeof rec.message?.id === "string" ? rec.message.id : "";
+      const delSwipe = typeof rec.deletedSwipeId === "number" ? rec.deletedSwipeId : typeof rec.previousSwipeId === "number" ? rec.previousSwipeId : undefined;
+      if (msgId && delSwipe !== undefined && typeof (spindle.userStorage as { delete?: unknown })?.delete === "function") {
+        void (spindle.userStorage as { delete: (p: string, o?: { userId?: string }) => Promise<void> })
+          .delete(turnPath(rec.chatId, msgId, delSwipe), userId ? { userId } : undefined)
+          .catch(() => {});
+      }
+    }
     reconcileMessageEvent(spindle, payload, userId);
   }));
+  disposers.push(spindle.on("CHAT_FORKED" as never, ((payload: unknown, userId?: string) => {
+    const rec = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
+    const src = [rec.sourceChatId, rec.fromChatId, rec.parentChatId].find((v): v is string => typeof v === "string" && v.length > 0);
+    const dst = [rec.newChatId, rec.targetChatId, rec.chatId].find((v): v is string => typeof v === "string" && v.length > 0);
+    if (src && dst && src !== dst) {
+      dbg(spindle, userId, `event CHAT_FORKED ${src} -> ${dst}`);
+      void cloneChatVisualStateOnFork(spindle, src, dst, userId).catch(() => {});
+    }
+  }) as never));
   disposers.push(spindle.on("SWIPE_EDITED", (payload: SwipeEditedPayloadDTO, userId) => {
     dbg(spindle, userId, "event SWIPE_EDITED");
     reconcileMessageEvent(spindle, payload, userId);
@@ -4107,6 +4190,13 @@ export function registerVisualNovelBackend(spindle: SpindleAPI): BackendSession 
       }
       activeTurnKeys.clear();
       generatingChats.clear();
+      pendingAudioImports.clear();
+      inFlightDocumentArt.clear();
+      intakeEpochs.clear();
+      imageRetryEpochs.clear();
+      recoveringImageBatches.clear();
+      preparingSingleImages.clear();
+      imageReviewGates.clear();
     }
   };
 }

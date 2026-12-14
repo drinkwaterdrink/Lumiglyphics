@@ -64,10 +64,25 @@ export function formatSystemOneCoverage(coverage: SystemOneCoverage): string {
 
 export const SYSTEM_ONE_KEY = "system_one_api_key";
 
+function isPrivateOrMetadataHost(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (host === "localhost" || host === "127.0.0.1" || host === "::1") return false;
+  if (host === "0.0.0.0" || host.endsWith(".local") || host.endsWith(".internal")) return true;
+  if (/^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)) return true;
+  const match172 = host.match(/^172\.(\d{1,3})\./);
+  if (match172 && Number(match172[1]) >= 16 && Number(match172[1]) <= 31) return true;
+  if (/^(?:fc|fd)[0-9a-f]{2}:/i.test(host) || /^fe80:/i.test(host)) return true;
+  return false;
+}
+
 export function systemOneEndpoint(apiUrl: string): string {
   const base = new URL(apiUrl.trim());
-  if (base.protocol !== "https:" && !(base.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname))) {
+  const isLoopback = ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname);
+  if (base.protocol !== "https:" && !(base.protocol === "http:" && isLoopback)) {
     throw new Error("System One URL must use HTTPS or local HTTP");
+  }
+  if (!isLoopback && isPrivateOrMetadataHost(base.hostname)) {
+    throw new Error("System One URL cannot target private or link-local network addresses");
   }
   if (base.username || base.password) throw new Error("System One URL cannot contain credentials");
   const path = base.pathname.replace(/\/+$/, "");

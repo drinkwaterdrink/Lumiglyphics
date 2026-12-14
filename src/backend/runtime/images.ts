@@ -2234,7 +2234,41 @@ export async function generateAssets(
           let providerSettled=false;const onProviderAbort=()=>{if(!providerSettled)recordActivity('cancel-unknown');};
           jobSignal.addEventListener('abort',onProviderAbort,{once:true});dispatchedJobs.add(scheduledJob.jobId);recordActivity('provider-start');
           let result:Awaited<ReturnType<SpindleAPI['imageGen']['generate']>>;
-          try{result=await spindle.imageGen.generate({ ...providerRequest, parameters: safeParams });providerSettled=true;recordActivity(result.imageId?'provider-success':'provider-failure');}
+          try{
+            const canStream = (activeProvider === 'comfyui' || activeProvider === 'swarmui') && typeof spindle.imageGen?.generateStream === 'function';
+            if (canStream) {
+              let streamedResult: Awaited<ReturnType<SpindleAPI['imageGen']['generate']>> | undefined;
+              let fallbackToSync = false;
+              try {
+                for await (const ev of spindle.imageGen.generateStream({ ...providerRequest, parameters: safeParams, signal: jobSignal })) {
+                  if (jobSignal.aborted) break;
+                  const evRec = ev as { type?: unknown; result?: Awaited<ReturnType<SpindleAPI['imageGen']['generate']>>; imageId?: unknown; imageUrl?: unknown; imageDataUrl?: unknown };
+                  if (evRec?.type === 'done' && evRec.result) {
+                    streamedResult = evRec.result;
+                  } else if (evRec?.type === 'done' && typeof evRec.imageId === 'string') {
+                    streamedResult = evRec as Awaited<ReturnType<SpindleAPI['imageGen']['generate']>>;
+                  }
+                }
+              } catch (streamErr) {
+                if (!jobSignal.aborted && !streamedResult && /not supported|websocketPreviewStreaming|unsupported/i.test(streamErr instanceof Error ? streamErr.message : String(streamErr))) {
+                  fallbackToSync = true;
+                } else {
+                  throw streamErr;
+                }
+              }
+              if (jobSignal.aborted) throw abortError(jobSignal);
+              if (streamedResult) {
+                result = streamedResult;
+              } else if (fallbackToSync) {
+                result = await spindle.imageGen.generate({ ...providerRequest, parameters: safeParams });
+              } else {
+                throw new Error('The image stream ended without a completed image.');
+              }
+            } else {
+              result = await spindle.imageGen.generate({ ...providerRequest, parameters: safeParams });
+            }
+            providerSettled=true;recordActivity(result.imageId?'provider-success':'provider-failure');
+          }
           catch(error){providerSettled=true;recordActivity(jobSignal.aborted?'cancel-unknown':'provider-failure');throw error;}
           finally{jobSignal.removeEventListener('abort',onProviderAbort);}
 
