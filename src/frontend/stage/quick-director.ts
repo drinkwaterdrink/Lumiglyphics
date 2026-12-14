@@ -639,8 +639,6 @@ export class QuickDirectorPopover {
     this.host.dataset.vnPreset = preset;
   }
 
-  setRehearsalScene(_scene: unknown, _preferences?: unknown): void {}
-
   isOpen(): boolean {
     return this.openState;
   }

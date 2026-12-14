@@ -194,18 +194,6 @@ const sampleStoryDna = {
       { topic: "Traitor", belief: "Secretly sabotaged the lock", knowsSecret: true, knowledgeStatus: "knows" },
     ],
   },
-  worldClocks: {
-    clocks: [{ id: "c1", title: "Storm Wall", kind: "deadline", steps: 4, paused: false }],
-    events: [{
-      id: "e1",
-      clockId: "c1",
-      position: { version: 1, key: sampleTurnKey, paragraphIndex: 0 },
-      rawFingerprint: "fp-12345678",
-      kind: "correct",
-      value: 3,
-      note: "rising",
-    }],
-  },
 };
 
 let activeSession: BackendSession | null = null;
@@ -251,7 +239,6 @@ describe("Release 4A: Opt-In Pre-Turn Narrative Director", () => {
     const injected = String(result.messages[2]?.content);
     expect(injected).toContain("Current Scene: Observatory Dome");
     expect(injected).toContain("Present Cast: Mira, Kael");
-    expect(injected).toContain("Active World Clocks: [deadline] Storm Wall (3/4)");
     expect(injected).toContain("Open Storylets: [active] Cracked Astrolabe");
     expect(injected).toContain("Open Quests: Seal the Rift: Align the brass rings");
     expect(injected).toContain("Thinks the brass ring is jammed");

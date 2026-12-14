@@ -424,9 +424,6 @@ export class StageDossiers {
       events.push({id:`item:${e.id}`,kind:'item',label:e.name,detail:e.facts[0]?.value??'',paragraphIndex:e.firstParagraph??0,sourceFingerprint:snapshot.at.key.sourceFingerprint,revision:snapshot.at.key.revision});
      }
     }
-    for(const clock of Object.values(this.storyDna.worldClocks?.clocks??{})){
-     events.push({id:`thread:${clock.id}`,kind:'thread',label:clock.title,detail:`${clock.kind} · ${clock.steps} steps${clock.paused?' (paused)':''}`,paragraphIndex:0,sourceFingerprint:snapshot.at.key.sourceFingerprint,revision:snapshot.at.key.revision});
-    }
     const changesSinceLastVisit=computeWorldLensChanges(events,this.worldLensCheckpoints.get(chatId),currentIdx,branchKey);
     this.pendingWorldLensVisit={chatId,checkpoint:advanceWorldLensCheckpoint(chatId,branchKey,currentIdx,events)};
     return {

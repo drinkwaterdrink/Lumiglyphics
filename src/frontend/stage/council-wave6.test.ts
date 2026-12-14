@@ -186,11 +186,8 @@ describe("Council Wave 6: Split-Horizon Lore Patch, One-Thumb Stage, Theme Bridg
 
       shell.querySelector('[data-aperture-open]')!.click();
       shell.querySelector('[data-aperture-route="world"]')!.click();
-      (workspace as unknown as { openMore: () => void }).openMore();
       workspace.setCaption("Kael · 2 / 4");
       expect(shell.querySelector("[data-reader-caption-strong]")!.textContent).toBe("Kael");
-      expect(shell.querySelector("[data-workspace-scene-title]")!.textContent).toBe("Kael");
-      expect(shell.querySelector("[data-workspace-scene-sub]")!.textContent).toBe("2 / 4");
       expect(shell.querySelector("[data-aperture-chapter]")!.textContent).toBe("KAEL");
 
       let castEvents = 0;

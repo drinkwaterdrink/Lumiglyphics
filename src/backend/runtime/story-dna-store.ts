@@ -20,8 +20,8 @@ const pathFor = (chatId: string) => `chats/${safeStorageSegment(chatId)}/story-d
 const mutexFor = createScopedStorageMutex();
 
 function phase1RollbackCopy(set: StoryDNASet): StoryDNASet | null {
-  const { loreEvents, loreHeads, hiddenLoreThreads, worldClocks, ...base } = set;
-  const needsCopy = loreEvents || loreHeads || hiddenLoreThreads || worldClocks ||
+  const { loreEvents, loreHeads, hiddenLoreThreads, ...base } = set;
+  const needsCopy = loreEvents || loreHeads || hiddenLoreThreads ||
     base.thoughtCabinet?.some(entry => entry.authored !== undefined) ||
     Object.values(base.documents ?? {}).some(doc => doc.appearances || doc.sections.some(section => section.sourceTurn) ||
       doc.observations?.some(observation => observation.sourceTurn)) ||

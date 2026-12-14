@@ -16,7 +16,6 @@ import { buildOutboundDramaticBrief, nonReasoningParametersFor } from "./planner
 import { loadChatState, loadConfig, loadReadingPosition, loadTurnRecord, type StoredTurnRecord } from "./storage.js";
 import { filterStoryDnaForActiveBranch } from "./story-dna-projection.js";
 import { loadStoryDNASet } from "./story-dna-store.js";
-import { clockFingerprints } from "./world-clock-workflow.js";
 
 const DIRECTOR_HEADER = "[Lumiglyphics Narrative Director — Continuity & Pacing Note]";
 const DIRECTOR_BREAKDOWN_NAME = "Lumiglyphics Narrative Director";
@@ -351,7 +350,6 @@ export function createNarrativeDirectorInterceptor(spindle: SpindleAPI): Interce
           rawStoryDNASet,
           activeBranchSwipeTags(chatMessages as Parameters<typeof activeBranchSwipeTags>[0]),
           effectiveReader,
-          clockFingerprints(chatMessages as Parameters<typeof clockFingerprints>[0]),
         )
       : rawStoryDNASet;
 

@@ -25,7 +25,6 @@ import { AudioEngine, VnStage, isAmbientEffect, isStageEffect } from "../stage/i
 import { QuickTunerDrawer } from "../stage/quick-tuner.js";
 import { QuickDirectorPopover } from "../stage/quick-director.js";
 import { FullscreenLightbox } from "../stage/fullscreen-lightbox.js";
-import { RehearsalRequestSchema } from "../../shared/rehearsal-presets.js";
 import type { ReaderPreferences } from "../../shared/reader-preferences.js";
 import type { AmbientEffect, StageEffect } from "../store/index.js";
 import { VisualNovelSettingsPanel } from "../settings/panel.js";
@@ -615,15 +614,6 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     timer: ReturnType<typeof setTimeout>;
   }>();
   const pendingStoryDnaWrites = new Set<string>();
-  const clockRequests = new Map<string, { finish: (error?: string) => void; timer: ReturnType<typeof setTimeout> }>();
-  function finishClockRequest(requestId: string, error?: string): boolean {
-    const pending = clockRequests.get(requestId);
-    if (!pending) return false;
-    clockRequests.delete(requestId);
-    clearTimeout(pending.timer);
-    pending.finish(error);
-    return true;
-  }
   function saveCursor(paragraphIndex: number, immediate = false): void {
     if (stage.isReadingUserParagraph()) return;
     const position = loadedReadingCursor.position(paragraphIndex);
@@ -694,9 +684,9 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
 
   let currentBgm: string | null = null;
   let turnOpeningBgm: string | null = null;
-  let turnOpeningLocation:string|null=null,manualMusicTrack:string|null=null,musicScope='';
+  let turnOpeningLocation:string|null=null,musicScope='';
   const musicScopeFor=(view:TurnView)=>JSON.stringify([view.chatId,view.messageId,view.swipeId,view.sourceFingerprint]);
-  function syncMusicChoices(view:TurnView,index:number):boolean{const changed=musicScope!==musicScopeFor(view);if(changed){musicScope=musicScopeFor(view);manualMusicTrack=null;}const tracks:Array<{url:string;label:string}>=[];for(const cue of view.audioCues??[]){if(cue.paragraphIndex>index)continue;const url=cue.bgmUrl||cue.bgm;if(url&&!tracks.some(track=>track.url===url)&&tracks.length<32)tracks.push({url,label:cue.bgm?.split(/[\\/]/).at(-1)?.slice(0,160)||`Track ${tracks.length+1}`});}if(manualMusicTrack&&!tracks.some(track=>track.url===manualMusicTrack))manualMusicTrack=null;stage.workspace.setMusicTracks(tracks,manualMusicTrack);return changed;}
+  function syncMusicChoices(view:TurnView,_index:number):boolean{const changed=musicScope!==musicScopeFor(view);if(changed){musicScope=musicScopeFor(view);}return changed;}
 
   function paragraphArtStatesForTurn(activeTurn: TurnView): Record<number, "ready" | "generating" | "none"> {
     const out: Record<number, "ready" | "generating" | "none"> = {};
@@ -730,7 +720,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       audioEngine.setAtmosphere(ambientCue ?? atmo?.weather ?? sceneLocation ?? (atmo?.indoor ? "room_tone" : null), { indoor: Boolean(atmo?.indoor) });
     }
     stage.setSharedAudioContext(audioEngine.getSharedAudioContext());
-    const bgmSrc=musicTrackForPosition({turn:activeTurn,index:paragraphIndex,policy:configRef.current?.musicTransitionPolicy??'cue',openingTrack:turnOpeningBgm,openingLocation:turnOpeningLocation,manualTrack:manualMusicTrack});
+    const bgmSrc=musicTrackForPosition({turn:activeTurn,index:paragraphIndex,policy:configRef.current?.musicTransitionPolicy??'cue',openingTrack:turnOpeningBgm,openingLocation:turnOpeningLocation,manualTrack:null});
     if(bgmSrc!==currentBgm){currentBgm=bgmSrc;if(bgmSrc)audioEngine.playBgm(bgmSrc);else audioEngine.stopBgm();}
     const cue=activeTurn.audioCues?.find(c=>c.paragraphIndex===paragraphIndex);
     if(!playSfx||!cue)return;
@@ -913,10 +903,6 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
 
   let directorDnaChat: string | null = null;
   let directorScope: { token: string; paragraphIndex: number; jobId: string; imageId: string } | null = null;
-  let rehearsalWrite: {
-    id: string; chatId: string; apply: boolean; timer: ReturnType<typeof setTimeout>;
-    finish: (preferences?: ReaderPreferences, error?: string) => void;
-  } | null = null;
   const directorAssets = (source: TurnView, index: number) => source.assets.filter(asset => asset.paragraphIndex === index);
   const directorSubject = (source: TurnView, jobId: string) => {
     const brief = source.imageRequests?.filter(request => request.jobId === jobId && (request.state === "approved" || request.state === "prepared")).at(-1)?.imagePromptMetadata?.brief;
@@ -1030,7 +1016,6 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       });
       director.setOutfits([]);
     }
-    director.setRehearsalScene(stage.sceneForRehearsal(), configRef.current?.readerPreferences);
     director.open(opener);
   };
   stage.panelMount.closest("[data-vn-shell]")?.addEventListener("lumiglyphics:quick-director", onQuickDirectorEvent, { signal: uiAbort.signal });
@@ -1157,7 +1142,6 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   imageLibrary.onReadingHistoryRefresh=()=>{syncReadingHistory();};
   imageLibrary.onReadingHistoryHidden=()=>{};
 
-  stage.workspace.onMusicSelection=track=>{manualMusicTrack=track;if(turn&&active)syncAudioForParagraph(turn,stage.getState().currentParagraphIndex,false);};
   stage.historyOpener=opener=>{imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(),(idx)=>seekLoadedHistory(idx));imageLibrary.open('story',opener);};
   const imageStudio = new ImageStudio(stage.panelMount, (request) => ctx.sendToBackend(request), (enabled) => {
     ctx.sendToBackend({ type: "vn_set_config", patch: { reviewImages: enabled }, chatId: chatId() ?? "" });
@@ -1201,16 +1185,13 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       ? result : { error: "The reading position changed. Run autofill again." });
     return true;
   }
-  const sendStoryDna: StoryDnaRequester = (body, onReview, onClockResult) => {
+  const sendStoryDna: StoryDnaRequester = (body, onReview) => {
     const owner = chatId();
-    const isAutofill = body.action === "review_autofill" || body.action === "apply_autofill";
-    const clockNeedsPassage = body.action === 'world_clock' && (body.command.kind === 'advance' || body.command.kind === 'correct');
-    const needsPassage = isAutofill || clockNeedsPassage;
-    const position = needsPassage && active && (!clockNeedsPassage || !stage.isReadingUserParagraph())
+    const needsPassage = body.action === "review_autofill" || body.action === "apply_autofill";
+    const position = needsPassage && active
       ? loadedReadingCursor.position(stage.getState().currentParagraphIndex) : null;
     if (!owner || (needsPassage && !position)) {
       onReview?.({ error: "Open a prepared passage first." });
-      onClockResult?.("Open a prepared passage first.");
       return;
     }
     const requestId = createUiId();
@@ -1218,8 +1199,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       ...(position ? { readingPosition: position } : {}) });
     if (!checked.success) {
       const error = checked.error.issues[0]?.message ?? 'Invalid location or item DNA field.';
-      if (onClockResult) onClockResult(error);
-      else if (onReview) onReview({ error });
+      if (onReview) onReview({ error });
       else stage.setStoryDnaError(error);
       return;
     }
@@ -1229,22 +1209,16 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
         : "Autofill timed out. Run it again to retry.";
       const timer = setTimeout(() => finishStoryAutofill(requestId, { error: timeoutMessage }), 60_000);
       storyAutofillRequests.set(requestId, { position, finish: onReview, timer });
-    } else if (body.action === 'world_clock' && onClockResult) {
-      const timer = setTimeout(() => {
-        if (finishClockRequest(requestId, 'The save did not respond. Check the clock before retrying.')) refreshStoryLore();
-      }, 15_000);
-      clockRequests.set(requestId, { timer, finish: onClockResult });
     } else if (body.action === 'list') latestStoryDnaRequestId = requestId;
     else pendingStoryDnaWrites.add(requestId);
     try {
       ctx.sendToBackend(checked.data);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (!finishClockRequest(requestId, message) && !finishStoryAutofill(requestId, { error: message })) throw error;
+      if (!finishStoryAutofill(requestId, { error: message })) throw error;
     }
   };
   function clearStoryLore(): void {
-    for (const id of clockRequests.keys()) finishClockRequest(id, 'The reading context changed. Check the clock before retrying.');
     settingsPanel?.setSidecarStatus("");
     for (const [requestId, pending] of storyAutofillRequests) {
       clearTimeout(pending.timer);
@@ -1641,7 +1615,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     stage.toggleAutoPlay(false);
     speech.setActive(false);
     speechDock.setOverlayActive(false);
-    audioEngine.stopAll();currentBgm=null;turnOpeningBgm=null;turnOpeningLocation=null;manualMusicTrack=null;musicScope="";stage.workspace.setMusicTracks([],null);
+    audioEngine.stopAll();currentBgm=null;turnOpeningBgm=null;turnOpeningLocation=null;musicScope="";
     destroyOverrides();
     app.setVisible(false);
     stage.setCastTurn(null,0);
@@ -1871,23 +1845,6 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     if(message.type==='vn_error'&&message.operation==='vn_image_library'){imageLibrary.error(message.chatId??'',message.requestId,message.error);return;}
     if(message.type==='vn_location_look'){imageLibrary.setLocationArtResult(message.note??`Saved look for ${message.location}.`);return;}
     if(message.type==='vn_error'&&message.operation==='vn_set_location_art'){imageLibrary.setLocationArtResult(message.error);return;}
-    if (message.type === 'vn_rehearsal_preset' || (message.type === 'vn_error' && message.operation === 'vn_rehearsal_preset')) {
-      const pending = rehearsalWrite;
-      if (!pending || pending.id !== message.requestId || pending.chatId !== message.chatId) return;
-      clearTimeout(pending.timer);
-      rehearsalWrite = null;
-      if (pending.chatId !== chatId()) return;
-      if (message.type === 'vn_error') { pending.finish(undefined, message.error); return; }
-      const current = configRef.current;
-      if (current) {
-        configRef.current = { ...current, readerPreferences: message.preferences };
-        if (pending.apply) stage.setReaderPreferences(message.preferences);
-        quickTuner?.setConfig(configRef.current);
-        settingsPanel?.setConfig(configRef.current);
-      }
-      pending.finish(message.preferences);
-      return;
-    }
     if (message.type === "vn_external_image") {
       if (message.result.status !== "accepted") externalReview.result(message.result.chatId, message.result.requestId);
       imageBridge.result(message.result); return;
@@ -1948,12 +1905,10 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
         stage.setStoryDna(message.storyDna);
         characterFolio.setStoryDna(message.storyDna);
       }
-      else if (finishClockRequest(message.requestId)) refreshStoryLore();
       else if (pendingStoryDnaWrites.delete(message.requestId)) refreshStoryLore();
       return;
     }
     if (type === 'vn_error' && message.type === 'vn_error' && message.operation === 'vn_story_dna') {
-      if (message.requestId && message.chatId === chatId() && finishClockRequest(message.requestId, message.error)) return;
       if (message.requestId && message.chatId === chatId() && finishStoryAutofill(message.requestId, { error: message.error })) return;
       const accepted = !message.requestId || message.requestId === latestStoryDnaRequestId || pendingStoryDnaWrites.delete(message.requestId);
       if (accepted && (!message.chatId || message.chatId === chatId())) stage.setStoryDnaError(message.error);
@@ -2340,7 +2295,6 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     currentBgm = null;
     turnOpeningBgm = null;
     turnOpeningLocation = null;
-    manualMusicTrack = null;
     musicScope = "";
     retryQueue = null;
     directorScope = null;
@@ -2420,10 +2374,6 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     uiAbort.abort();
     for (const pending of storyAutofillRequests.values()) clearTimeout(pending.timer);
     storyAutofillRequests.clear();
-    for (const pending of clockRequests.values()) clearTimeout(pending.timer);
-    clockRequests.clear();
-    if (rehearsalWrite) clearTimeout(rehearsalWrite.timer);
-    rehearsalWrite = null;
     unbindFrontendUuidProvider();
     unsubBackend();
     unsubAction();

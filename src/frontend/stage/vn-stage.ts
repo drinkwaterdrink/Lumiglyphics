@@ -41,7 +41,6 @@ import { TypewriterAudioSynthesizer } from "./typewriter-audio.js";
 import { APERTURE_STAGE_PRESET_PALETTES } from "../theme/aperture/sheets-stage-palettes.js";
 import type { FoleyKind } from "./ambient-synth.js";
 import { normalizeReaderPreferences, type ReaderPreferences } from "../../shared/reader-preferences.js";
-import type { RehearsalScene } from "./scene-rehearsal.js";
 import {
   createInitialVnStageState,
   reduceVnStage,
@@ -2018,28 +2017,6 @@ export class VnStage {
 
   getActiveSceneImage(): HTMLImageElement {
     return this.activeImageEl;
-  }
-
-  sceneForRehearsal(): RehearsalScene | null {
-    const paragraph = this.state.paragraphs[this.state.currentParagraphIndex];
-    if (!paragraph || this.isReadingUserParagraph()) return null;
-    const image = this.isCrossfading() && this.incomingImageEl.complete && this.incomingImageEl.naturalWidth
-      ? this.incomingImageEl : this.activeImageEl;
-    const art = image.dataset.vnEmpty === 'true' || !image.complete || !image.naturalWidth
-      ? null : image.currentSrc || image.getAttribute('src');
-    const cap = paragraph.effectLimit;
-    const artId = this.state.displayedImage?.url.match(/\/api\/v1\/images\/([^/?#]+)/)?.[1] ?? (art ? art.match(/\/api\/v1\/images\/([^/?#]+)/)?.[1] ?? null : null);
-    return {
-      art,
-      imageId: artId ? decodeURIComponent(artId) : null,
-      fit: image.dataset.vnSceneImageFit === 'contain' ? 'contain' : 'cover',
-      portraits: this.castStage.rehearsalPortraits(),
-      text: stripUnknownPresetTags(paragraph.text).slice(0, 6000),
-      speaker: paragraph.speaker ?? '',
-      effectCap: this.effectIntensity === 'off' || cap === 'off' ? 'off'
-        : this.effectIntensity === 'gentle' || cap === 'gentle' ? 'gentle' : 'full',
-      tint: SCENE_LIGHTS[this.atmosphereFor(paragraph.text, paragraph.ambient ?? paragraph.cue?.ambient)]?.tint ?? 'transparent',
-    };
   }
 
   getIncomingSceneImage(): HTMLImageElement {

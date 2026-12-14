@@ -1,4 +1,12 @@
-import { REHEARSAL_PRESET_LIMIT, RehearsalPresetSchema, STAGE_CROP_LIMIT, StageCropPointSchema, type RehearsalCommand, type RehearsalLook, type RehearsalPreset, type StageCropPoint } from './rehearsal-presets.js';
+import { z } from 'zod';
+
+export const STAGE_CROP_LIMIT = 128;
+export const StageCropPointSchema = z.object({
+  x: z.number().min(0).max(100),
+  y: z.number().min(0).max(100),
+  zoom: z.number().min(1).max(3).optional(),
+}).strict();
+export type StageCropPoint = z.infer<typeof StageCropPointSchema>;
 
 export const READER_DIALOGUE_STYLES = [
   "preset",
@@ -74,7 +82,6 @@ export type ReaderPreferences = {
   cameraMotionIntensity?: ("gentle" | "full") | undefined;
   confidantCutInsEnabled?: boolean | undefined;
   adaptiveTint?: boolean | undefined;
-  rehearsalPresets?: RehearsalPreset[] | undefined;
   stageCrops?: Record<string, StageCropPoint> | undefined;
 };
 export const DEFAULT_READER_PREFERENCES: ReaderPreferences = {
@@ -94,10 +101,6 @@ export const DEFAULT_READER_PREFERENCES: ReaderPreferences = {
 };
 export function normalizeReaderPreferences(value: unknown): ReaderPreferences {
   const input = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-  const savedLooks = Array.isArray(input.rehearsalPresets) ? input.rehearsalPresets.slice(0, REHEARSAL_PRESET_LIMIT).flatMap(value => {
-    const parsed = RehearsalPresetSchema.safeParse(value);
-    return parsed.success ? [parsed.data] : [];
-  }) : [];
   const rawCrops = input.stageCrops && typeof input.stageCrops === 'object' && !Array.isArray(input.stageCrops)
     ? Object.entries(input.stageCrops as Record<string, unknown>).slice(0, STAGE_CROP_LIMIT)
     : [];
@@ -138,55 +141,8 @@ export function normalizeReaderPreferences(value: unknown): ReaderPreferences {
     virtualCameraEnabled: input.virtualCameraEnabled !== undefined ? input.virtualCameraEnabled === true : (DEFAULT_READER_PREFERENCES.virtualCameraEnabled ?? true),
     confidantCutInsEnabled: input.confidantCutInsEnabled !== undefined ? input.confidantCutInsEnabled === true : (DEFAULT_READER_PREFERENCES.confidantCutInsEnabled ?? true),
     adaptiveTint: input.adaptiveTint !== undefined ? input.adaptiveTint === true : (DEFAULT_READER_PREFERENCES.adaptiveTint ?? true),
-    ...(savedLooks.length ? { rehearsalPresets: savedLooks } : {}),
     ...(Object.keys(stageCrops).length ? { stageCrops } : {}),
   };
-}
-
-export function sceneLook(preferences: ReaderPreferences): RehearsalLook {
-  return {
-    camera: preferences.virtualCameraEnabled === false ? 'off' : preferences.cameraMotionIntensity ?? 'full',
-    lighting: preferences.atmosphericLighting !== false,
-    captionOpacity: preferences.backgroundOpacity,
-  };
-}
-
-export function changeRehearsalPreset(preferences: ReaderPreferences, command: RehearsalCommand): ReaderPreferences {
-  if (command.action === 'set_stage_crop') {
-    const nextCrops = { ...(preferences.stageCrops ?? {}) };
-    if (command.focalPoint === null) {
-      delete nextCrops[command.imageId];
-    } else {
-      delete nextCrops[command.imageId];
-      const keys = Object.keys(nextCrops);
-      if (keys.length >= STAGE_CROP_LIMIT) delete nextCrops[keys[0]!];
-      nextCrops[command.imageId] = command.focalPoint;
-    }
-    return {
-      ...preferences,
-      ...(Object.keys(nextCrops).length ? { stageCrops: nextCrops } : { stageCrops: undefined }),
-    };
-  }
-  const presets = preferences.rehearsalPresets ?? [];
-  const name = (command.action === 'save' ? command.preset.name : command.name).toLowerCase();
-  const saved = presets.find(preset => preset.name.toLowerCase() === name);
-  const other = presets.filter(preset => preset.name.toLowerCase() !== name);
-  switch (command.action) {
-    case 'save':
-      if (other.length >= REHEARSAL_PRESET_LIMIT) throw new Error('Remove a saved preset to make room for a new one.');
-      return { ...preferences, rehearsalPresets: [command.preset, ...other] };
-    case 'remove':
-      return { ...preferences, rehearsalPresets: other };
-    case 'apply':
-      if (!saved) throw new Error('That presentation preset is unavailable.');
-      return {
-        ...preferences,
-        virtualCameraEnabled: saved.camera !== 'off',
-        ...(saved.camera !== 'off' ? { cameraMotionIntensity: saved.camera } : {}),
-        atmosphericLighting: saved.lighting,
-        backgroundOpacity: saved.captionOpacity,
-      };
-  }
 }
 export const MOBILE_SHEET_DETENTS = { compact: 48, reading: 142, expandedRatio: 0.65 } as const;
 const RATIOS = { compact: 0.22, reading: 0.34, expanded: 0.6 } as const;
