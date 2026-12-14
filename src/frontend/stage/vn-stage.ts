@@ -2830,7 +2830,7 @@ export class VnStage {
       this.toggleHud();
     });
     this.scene.addEventListener("pointermove", (event) => {
-      if (this.effectIntensity === "off" || this.workspace.isOpen()) return;
+      if (event.pointerType === "touch" || this.effectIntensity === "off" || this.workspace.isOpen()) return;
       const rect = this.scene.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
       const nx = ((event.clientX - rect.left) / rect.width - 0.5) * 12;

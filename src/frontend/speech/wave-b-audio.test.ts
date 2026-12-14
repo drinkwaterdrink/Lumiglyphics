@@ -5,7 +5,8 @@ import { SpeechController, splitSpeechChunks, type SpeechAudioElement, type Spee
 import { inferAutoDeliveryTag } from "./delivery.js";
 import { autoCastVoicesForCast } from "./voice-resolution.js";
 import type { TtsProfileSnapshot, TtsTransport } from "./transport.js";
-import { AmbientSynth, normalizeAmbientPreset } from "../stage/ambient-synth.js";
+import { AmbientSynth, normalizeAmbientPreset, resolveProceduralFoley } from "../stage/ambient-synth.js";
+import { speechCursorFor } from "../host/controller.js";
 import { AudioEngine, createMockAudioPlayer } from "../stage/audio-engine.js";
 
 function makeCursor(paragraphIndex: number, text: string, extra?: Partial<SpeechCursor>): SpeechCursor {
@@ -304,4 +305,39 @@ test("Wave E: expanded procedural soundscapes, foley SFX, typography presets, an
   const { APERTURE_CSS_SHEETS_STAGE_PALETTES } = await import("../theme/aperture/sheets-stage-palettes.js");
   expect(APERTURE_CSS_SHEETS_STAGE_PALETTES).toContain('[data-vn-typography="editorial"]');
   expect(APERTURE_CSS_SHEETS_STAGE_PALETTES).toContain("vn-theme-cursor-blink");
+});
+
+test("Phase 2B CIN-01/CIN-06: resolveProceduralFoley maps planner SFX cues and speechCursorFor forwards aliases & poseExpressionId", () => {
+  expect(resolveProceduralFoley("heavy door creak")).toBe("door_creak");
+  expect(resolveProceduralFoley("unsheathe sword")).toBe("sword_draw");
+  expect(resolveProceduralFoley("distant thunder")).toBe("thunder_crack");
+  expect(resolveProceduralFoley("coin purse")).toBe("coin_clink");
+  expect(resolveProceduralFoley("unknown_xyz_cue")).toBeNull();
+
+  const cursor = speechCursorFor(
+    {
+      chatId: "chat-1",
+      messageId: "m-1",
+      swipeId: 0,
+      sourceFingerprint: "fp-1",
+      revision: 0,
+      speaker: "Mira",
+      paragraphs: ["She draws her breath."],
+      choices: [],
+      assets: [
+        {
+          jobId: "j-1",
+          paragraphIndex: 0,
+          status: "generated",
+          source: "generated",
+          stageAsset: { role: "portrait", expression: "sigh" },
+        } as any,
+      ],
+      status: "ready",
+    },
+    0,
+    ["Mira", "The Captain"],
+  );
+  expect(cursor?.aliases).toEqual(["Mira", "The Captain"]);
+  expect(cursor?.poseExpressionId).toBe("sigh");
 });

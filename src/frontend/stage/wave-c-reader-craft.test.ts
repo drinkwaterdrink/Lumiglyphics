@@ -127,6 +127,7 @@ describe("Wave C — Reader Craft, Chromatic Rim, Constellation & Quick Tuner", 
 
   test("Aperture CSS contains Ken Burns transform keyframes, Chromatic Rim, Constellation art-state, and Studio badge", () => {
     expect(APERTURE_CSS_LENS_FOLIO).toContain("@keyframes vn-kb-drift");
+    expect(APERTURE_CSS_LENS_FOLIO).toContain("translate: -1.1% -0.8%; scale: 1.035;");
     expect(APERTURE_CSS_LENS_FOLIO).toContain("var(--vn-scene-rim-tint");
     expect(APERTURE_CSS_LENS_FOLIO).toContain('[data-art-state="ready"]');
     expect(APERTURE_CSS_LENS_FOLIO).toContain('[data-art-state="generating"]');

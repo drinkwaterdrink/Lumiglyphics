@@ -22,6 +22,7 @@ import type { VisualNovelConfig, VisualNovelEffectIntensity, VisualNovelTextEffe
 import { REFERENCE_IMAGE_MAX_BYTES, REFERENCE_IMAGE_MIMES } from "../../protocol.js";
 import type { AssetView, BackendResponse, ConnectionCatalogOption, DirectorStickyNoteView, FrontendRequest, TurnView } from "../../protocol.js";
 import { AudioEngine, VnStage, isAmbientEffect, isStageEffect } from "../stage/index.js";
+import { resolveProceduralFoley } from "../stage/ambient-synth.js";
 import { QuickTunerDrawer } from "../stage/quick-tuner.js";
 import { QuickDirectorPopover } from "../stage/quick-director.js";
 import { FullscreenLightbox } from "../stage/fullscreen-lightbox.js";
@@ -263,10 +264,18 @@ export function nameplateForParagraph(view: TurnView, index: number): string {
  * resolution can mirror the nameplate exactly. Returns null for missing
  * paragraphs so planning/error states never produce a speakable cursor.
  */
-export function speechCursorFor(view: TurnView, index: number, aliases?: readonly string[]): SpeechCursor | null {
+export function speechCursorFor(
+  view: TurnView,
+  index: number,
+  aliases?: readonly string[],
+  poseExpressionId?: string | null,
+): SpeechCursor | null {
   const text = view.paragraphs[index];
   if (typeof text !== "string") return null;
   const matchingDirections = view.speechDirections?.filter(cue => cue.paragraphIndex === index);
+  const resolvedPose = poseExpressionId
+    ?? (view.assets?.find((asset) => asset.paragraphIndex === index)?.stageAsset as { expression?: string } | undefined)?.expression
+    ?? null;
   return {
     chatId: view.chatId,
     messageId: view.messageId,
@@ -279,6 +288,7 @@ export function speechCursorFor(view: TurnView, index: number, aliases?: readonl
     paragraphSpeaker: effectiveSpeakerAttribution(view, index),
     turnSpeaker: view.speaker,
     ...(aliases ? { aliases } : {}),
+    ...(resolvedPose ? { poseExpressionId: resolvedPose } : {}),
   };
 }
 
@@ -667,8 +677,15 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     return s.kind === "loading" || s.kind === "playing";
   };
 
+  const characterAliasesMap = new Map<string, readonly string[]>();
+  const cursorForTurn = (view: TurnView, index: number): SpeechCursor | null => {
+    const speaker = (effectiveSpeakerAttribution(view, index) || view.speaker || "").trim().toLocaleLowerCase();
+    const aliases = speaker ? characterAliasesMap.get(speaker) : undefined;
+    return speechCursorFor(view, index, aliases);
+  };
+
   const syncSpeechCursor = (view: TurnView | null, paragraphIndex: number): void => {
-    const nextCursor = view && view.status === "ready" ? speechCursorFor(view, paragraphIndex) : null;
+    const nextCursor = view && view.status === "ready" ? cursorForTurn(view, paragraphIndex) : null;
     speech?.setCursor(nextCursor);
     if (nextCursor && configRef.current?.speech.enabled && (stage?.isAutoPlaying() || configRef.current.speech.autoplay)) {
       const kind = speech?.getStatus().kind;
@@ -724,10 +741,16 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     if(bgmSrc!==currentBgm){currentBgm=bgmSrc;if(bgmSrc)audioEngine.playBgm(bgmSrc);else audioEngine.stopBgm();}
     const cue=activeTurn.audioCues?.find(c=>c.paragraphIndex===paragraphIndex);
     if(!playSfx||!cue)return;
-    const sfxSrc = cue.sfxUrl || cue.sfx;
+    const sfxSrc = cue.sfxUrl || (cue.sfx && /^(?:https?:|data:|blob:)/i.test(cue.sfx) ? cue.sfx : null);
     if (sfxSrc) {
       vnDebug("audio", `p${paragraphIndex}`, "sfx ->", sfxSrc);
       audioEngine.playSfx(sfxSrc);
+    } else if (cue.sfx) {
+      const foley = resolveProceduralFoley(cue.sfx);
+      if (foley) {
+        vnDebug("audio", `p${paragraphIndex}`, "foley fallback ->", foley);
+        audioEngine.playFoley(foley);
+      }
     }
   }
 
@@ -1074,7 +1097,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   speech = new SpeechController({
     transport: createSpeechTransport(),
     onDelivery: delivery => speechDock.setDelivery(delivery),
-    onProgress:progress=>{const loaded=loadedReadingCursor.turn;const current=loaded&&!stage.isReadingUserParagraph()?speechCursorFor(loaded,stage.getState().currentParagraphIndex):null;const valid=progressForCursor(progress,current);stage.setSpeechProgress(valid);speechDock.setProgress(valid);},
+    onProgress:progress=>{const loaded=loadedReadingCursor.turn;const current=loaded&&!stage.isReadingUserParagraph()?cursorForTurn(loaded,stage.getState().currentParagraphIndex):null;const valid=progressForCursor(progress,current);stage.setSpeechProgress(valid);speechDock.setProgress(valid);},
     onStatus: (status) => {
       speechDock.setStatus(status);
       if (status.kind === "playing") {
@@ -1096,7 +1119,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
           const loaded = loadedReadingCursor.turn;
           const nextIdx = stage.getState().currentParagraphIndex + 1;
           if (loaded && !stage.isReadingUserParagraph() && nextIdx < loaded.paragraphs.length) {
-            speech.prefetchCursor(speechCursorFor(loaded, nextIdx));
+            speech.prefetchCursor(cursorForTurn(loaded, nextIdx));
           }
         }
       } else if (status.kind === "paused") {
@@ -1137,7 +1160,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   const sceneScrubber=new SceneScrubber(seekHistory);
   const readingStyle=document.createElement('style');readingStyle.textContent='[data-current-reading-history] button{min-height:44px;font:inherit;max-width:100%;white-space:normal;overflow-wrap:anywhere}[data-current-reading-history]{min-width:0;overflow-wrap:anywhere}[data-current-reading-history] h3{font-size:1rem;margin:12px 0}[data-current-reading-history] article{border-top:1px solid var(--vn-shell-border,#456);padding:10px 0}[data-current-reading-history] small{display:block}';readingHistory.append(readingStyle,sceneScrubber.element);imageLibrary.setReadingHistorySurface(readingHistory);
   function syncReadingHistory():void{const source=loadedReadingCursor.turn;if(!source||source.chatId!==chatId()||stage.getState().isUserTurn){sceneScrubber.clear();return;}const index=stage.getState().currentParagraphIndex,through=stage.getRevealedThrough(),model=sceneHistoryFor(source,through),recap=buildChapterRecap(source,through);sceneScrubber.setModel(model,index,stage.getBookmarkedParagraphs(),recap);}
-  function seekHistory(key:import('../../shared/contracts.js').TurnKey,index:number):boolean{const source=loadedReadingCursor.turn,current=source?turnHistoryKey(source):null;if(!current||!samePresentationTurn(current,key)||!Number.isInteger(index)||index<0||index>stage.getRevealedThrough()||stage.getState().isUserTurn)return false;stage.toggleAutoPlay(false);stage.toggleSkip(false);speech.stop("history-seek");speech.setCursor(speechCursorFor(source!,index),{autoplay:false});imageLibrary.close();stage.jumpToParagraph(index);stage.focus();return stage.getState().currentParagraphIndex===index;}
+  function seekHistory(key:import('../../shared/contracts.js').TurnKey,index:number):boolean{const source=loadedReadingCursor.turn,current=source?turnHistoryKey(source):null;if(!current||!samePresentationTurn(current,key)||!Number.isInteger(index)||index<0||index>stage.getRevealedThrough()||stage.getState().isUserTurn)return false;stage.toggleAutoPlay(false);stage.toggleSkip(false);speech.stop("history-seek");speech.setCursor(cursorForTurn(source!,index),{autoplay:false});imageLibrary.close();stage.jumpToParagraph(index);stage.focus();return stage.getState().currentParagraphIndex===index;}
   function seekLoadedHistory(index:number):void{const source=loadedReadingCursor.turn,key=source?turnHistoryKey(source):null;if(key)seekHistory(key,index);}
   imageLibrary.onReadingHistoryRefresh=()=>{syncReadingHistory();};
   imageLibrary.onReadingHistoryHidden=()=>{};
@@ -1818,7 +1841,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     panels.setCursor(cursor);
     imageStudio.setCursor(cursor);
       imageLibrary.setContext(turn,stage.getState().currentParagraphIndex);
-    if (restored !== null || previewCursor!==null) speech.setCursor(speechCursorFor(next, cursor), { autoplay: false }); else syncSpeechCursor(next, 0);
+    if (restored !== null || previewCursor!==null) speech.setCursor(cursorForTurn(next, cursor), { autoplay: false }); else syncSpeechCursor(next, 0);
     void syncImageForParagraph(cursor);
     audioEngine.setBgmAttenuation(musicAttenuationForParagraph(next,cursor));
     syncAudioForParagraph(next,cursor,restored===null&&previewCursor===null);
@@ -1885,6 +1908,11 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       characterFolio.setLibrary(message.library,owner.action!=='list',owner.saved);
       characterFolio.setGalleries(message.characterGalleries);
       directorDnaChat = message.chatId;
+      characterAliasesMap.clear();
+      for (const dna of Object.values(message.library.characters)) {
+        const allNames = [dna.name, ...(dna.aliases ?? [])].map((n) => n.trim()).filter(Boolean);
+        for (const key of allNames) characterAliasesMap.set(key.toLocaleLowerCase(), allNames);
+      }
       stage.setCharacterDnaLibrary(message.library.characters, owner.turnToken === dnaTurnToken);
       if(message.proposal)characterFolio.setProposal(message.proposal);
       return;
@@ -2097,7 +2125,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
           && loaded.swipeId === turn.swipeId && loaded.sourceFingerprint === turn.sourceFingerprint && loaded.revision === turn.revision) {
           const refreshed = { ...loaded, speechDirections: message.speechDirections };
           loadedReadingCursor.load(refreshed);
-          if (!stage.isReadingUserParagraph()) speech.setCursor(speechCursorFor(refreshed, stage.getState().currentParagraphIndex), { autoplay: false });
+          if (!stage.isReadingUserParagraph()) speech.setCursor(cursorForTurn(refreshed, stage.getState().currentParagraphIndex), { autoplay: false });
         }
       }
       const allowReferenceHistory = invalidatedReferenceTurn !== referenceTurnToken(turn);
