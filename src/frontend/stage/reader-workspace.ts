@@ -68,6 +68,7 @@ export class ReaderWorkspace {
   private readonly musicPicker=document.createElement("select");
   private musicTracks:Array<{url:string;label:string}>=[];
   onMusicSelection:((track:string|null)=>void)|undefined;
+  onWorkspaceOpen: (() => void) | undefined;
   onSettingsPage: ((page: string) => void) | undefined;
   onOpenSettingsDestination: ((destination: SettingsDestination, options?: { preserveDraft?: boolean; fromExternalTool?: boolean }) => void) | undefined;
   onReopenSpeechDock: ((focusSelector?: string) => void) | undefined;
@@ -418,6 +419,7 @@ export class ReaderWorkspace {
       this.title.textContent = id === 'story' ? 'World Lens' : d.label; this.subtitle.textContent = d.hint;
       this.panel.hidden = false; this.shell.dataset.vnWorkspace = id;
       this.panel.dataset.surface = id;
+      this.onWorkspaceOpen?.();
       const tool = this.resolveTool(id);
       if (tool) { this.rememberHome(tool.element); this.content.append(tool.element); tool.element.hidden=false;tool.enter(); }
       else { const empty = document.createElement('p'); empty.dataset.workspaceEmpty = ''; empty.textContent = id === 'settings' ? 'Settings are available in the host’s Lumiglyphics settings tab.' : 'There is nothing available here at this reading position yet.'; this.content.append(empty); }

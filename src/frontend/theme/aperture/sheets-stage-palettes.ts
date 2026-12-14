@@ -709,6 +709,13 @@ section[data-reference-observations] h3 {
   100% { opacity: 0.38; }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  [data-vn-scene][data-vn-atmosphere="danger_crimson"] [data-vn-atmosphere],
+  [data-vn-scene][data-vn-atmosphere="romance_rose"] [data-vn-atmosphere] {
+    animation: none !important;
+  }
+}
+
 /* Backlog Search Bar */
 .backlog-search-row {
   display: flex !important;

@@ -783,7 +783,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
 [data-vn-reader-header] .round-ghost::after {
   content: "";
   position: absolute;
-  inset: calc((var(--vn-header-control-height, 32px) - 48px) / 2) -2px;
+  inset: calc((var(--vn-header-control-height, 32px) - 44px) / 2) -6px;
 }
 
 [data-vn-reader-header] .round-ghost svg {
@@ -1147,7 +1147,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* ===============================
   .reader-actions,
   [data-vn-root] .reader-actions {
     height: 42px !important;
-    bottom: calc(6px + env(safe-area-inset-bottom, 0px)) !important;
+    bottom: calc(6px + env(safe-area-inset-bottom, 0px) + var(--reader-keyboard-inset, 0px)) !important;
   }
   [data-vn-root] [data-vn-dialogue] {
     max-height: 38dvh !important;

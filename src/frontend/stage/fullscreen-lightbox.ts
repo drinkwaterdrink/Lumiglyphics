@@ -30,7 +30,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS.replaceAll(":host(", ".vn-lightbox-backdrop")}
 .vn-lightbox-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 999999;
+  z-index: 2147483600;
   display: none;
   flex-direction: column;
   background: color-mix(in srgb, var(--vn-shell-panel, #04080c) 95%, #000);
@@ -347,6 +347,12 @@ export class FullscreenLightbox {
     return FullscreenLightbox.instance;
   }
 
+  public static destroyActive(): void {
+    if (!FullscreenLightbox.instance) return;
+    FullscreenLightbox.instance.destroy();
+    FullscreenLightbox.instance = null;
+  }
+
   private handleKeyDown = (e: KeyboardEvent): void => {
     if (e.key === "Escape") {
       e.preventDefault();
@@ -557,20 +563,6 @@ export class FullscreenLightbox {
     }
     const viewport = this.backdrop.querySelector("[data-viewport]") as HTMLElement;
     const zoomBtn = this.backdrop.querySelector('[data-action="zoom-toggle"]') as HTMLButtonElement;
-    const keepsakeBtn = this.backdrop.querySelector('[data-action="keepsake"]') as HTMLButtonElement | null;
-    keepsakeBtn?.addEventListener("click", (e) => {
-      e.preventDefault(); e.stopPropagation();
-      const item = this.galleryItems[this.galleryIndex] ?? this.currentOptions;
-      if (!item) return;
-      void downloadSceneKeepsake({
-        title: item.title,
-        subtitle: item.subtitle,
-        imageUrl: item.src,
-        accent: this.backdrop.style.getPropertyValue("--vn-shell-accent").trim() || undefined,
-        panel: this.backdrop.style.getPropertyValue("--vn-shell-panel").trim() || undefined,
-        text: this.backdrop.style.getPropertyValue("--vn-shell-text").trim() || undefined,
-      });
-    });
 
     this.applyTransform();
     if (level > 1) {
@@ -741,5 +733,13 @@ export class FullscreenLightbox {
     const returnTo = this.previousFocus;
     this.previousFocus = null;
     if (returnTo?.isConnected && returnTo.getClientRects().length) returnTo.focus({ preventScroll: true });
+  }
+
+  public destroy(): void {
+    this.close();
+    this.backdrop.remove();
+    if (FullscreenLightbox.instance === this) {
+      FullscreenLightbox.instance = null;
+    }
   }
 }

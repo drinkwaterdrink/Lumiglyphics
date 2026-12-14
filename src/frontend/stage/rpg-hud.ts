@@ -163,7 +163,7 @@ export const RPG_HUD_CSS = `
 }
 .vn-rpg-sheet {
   width: min(680px, 94vw);
-  max-height: min(560px, 84vh);
+  max-height: min(560px, 84dvh);
   display: flex;
   flex-direction: column;
   border-radius: 16px;
@@ -182,6 +182,7 @@ export const RPG_HUD_CSS = `
 }
 .vn-rpg-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .vn-rpg-tab {
@@ -270,6 +271,7 @@ export class RpgStageController {
   private barEl: HTMLButtonElement | null = null;
   private theatreEl: HTMLElement | null = null;
   private drawerEl: HTMLElement | null = null;
+  private pendingRollResolution: (() => void) | null = null;
   private theatreTimer: ReturnType<typeof setTimeout> | null = null;
   private settleTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -330,6 +332,9 @@ export class RpgStageController {
     if (this.theatreEl) {
       this.theatreEl.hidden = true;
     }
+    const resolvePending = this.pendingRollResolution;
+    this.pendingRollResolution = null;
+    resolvePending?.();
   }
 
   destroy(): void {
@@ -456,9 +461,54 @@ export class RpgStageController {
     return formatSkillCheckSubmission(payload, outcome);
   }
 
+  resolveChoiceSubmissionAsync(choice: VnChoice): Promise<string> {
+    const payload = choice.value;
+    if (this.rpgMode === "off" || !choice.check) return Promise.resolve(payload);
+    const { check, sources } = evaluateContextualSkillCheckDetailed(choice.check, this.rpgState?.vitals);
+    const outcome = resolveSkillCheck(check);
+    const formatted = formatSkillCheckSubmission(payload, outcome);
+    const canPushEffort = Boolean(this.theatreEl)
+      && this.rpgMode === "full"
+      && (outcome.tier === "failure" || outcome.tier === "partial")
+      && Boolean(this.rpgState && this.rpgState.vitals.stamina >= 20);
+    if (!canPushEffort) {
+      this.showRollTheatre(outcome, sources);
+      return Promise.resolve(formatted);
+    }
+    this.pendingRollResolution?.();
+    this.pendingRollResolution = null;
+    return new Promise<string>((resolve) => {
+      let settled = false;
+      const finish = (value: string) => {
+        if (settled) return;
+        settled = true;
+        if (this.pendingRollResolution === finishDefault) {
+          this.pendingRollResolution = null;
+        }
+        resolve(value);
+      };
+      const finishDefault = () => finish(formatted);
+      this.pendingRollResolution = finishDefault;
+      this.showRollTheatre(outcome, sources, {
+        onPushReroll: (reroll) => finish(formatSkillCheckSubmission(payload, reroll)),
+        onKeep: () => {
+          finishDefault();
+          this.dismissTheatre();
+        },
+      });
+    });
+  }
+
   onRollEffect?: (effect: "shake_hard" | "zoom_punch") => void;
 
-  private showRollTheatre(outcome: SkillCheckOutcome, sources: SkillCheckModifierSource[] = []): void {
+  private showRollTheatre(
+    outcome: SkillCheckOutcome,
+    sources: SkillCheckModifierSource[] = [],
+    pushCallbacks?: {
+      onPushReroll?: (reroll: SkillCheckOutcome) => void;
+      onKeep?: () => void;
+    },
+  ): void {
     if (!this.theatreEl) return;
     if (this.theatreTimer) clearTimeout(this.theatreTimer);
     if (this.settleTimer) clearTimeout(this.settleTimer);
@@ -482,7 +532,7 @@ export class RpgStageController {
     this.theatreEl.dataset.rollPhase = "rolling";
     const canPushEffort = this.rpgMode === "full" && (tier === "failure" || tier === "partial") && Boolean(this.rpgState && this.rpgState.vitals.stamina >= 20);
     const pushBtnHtml = canPushEffort
-      ? `<button type="button" data-rpg-push-effort style="margin-top:8px;min-height:36px;padding:4px 12px;border-radius:999px;border:1px solid rgba(252,211,77,0.55);background:rgba(252,211,77,0.16);color:inherit;font:inherit;font-size:0.74rem;font-weight:700;cursor:pointer;">Push Effort (-20 STA / +15 Stress → Reroll w/ Adv)</button>`
+      ? `<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:8px;"><button type="button" data-rpg-push-effort style="min-height:44px;padding:6px 14px;border-radius:999px;border:1px solid rgba(252,211,77,0.55);background:rgba(252,211,77,0.16);color:inherit;font:inherit;font-size:0.74rem;font-weight:700;cursor:pointer;">Push Effort (-20 STA / +15 Stress → Reroll w/ Adv)</button>${pushCallbacks?.onKeep ? `<button type="button" data-rpg-keep-roll style="min-height:44px;padding:6px 14px;border-radius:999px;border:1px solid rgba(255,255,255,0.22);background:rgba(255,255,255,0.08);color:inherit;font:inherit;font-size:0.74rem;font-weight:600;cursor:pointer;">Keep result</button>` : ""}</div>`
       : "";
     this.theatreEl.innerHTML = `
       <div style="font-size:0.72rem;letter-spacing:0.08em;opacity:0.85;display:inline-flex;align-items:center;justify-content:center;">${d20Svg}${esc(check.stat)} SKILL CHECK (DC ${check.dc})</div>
@@ -507,6 +557,14 @@ export class RpgStageController {
         this.renderBar();
         const reroll = resolveSkillCheck({ ...check, rollMode: "advantage" });
         this.showRollTheatre(reroll, [...sources, { label: "Pushed Effort", delta: 0, advantage: true }]);
+        pushCallbacks?.onPushReroll?.(reroll);
+      });
+    }
+    const keepBtn = this.theatreEl.querySelector<HTMLButtonElement>("[data-rpg-keep-roll]");
+    if (keepBtn && pushCallbacks?.onKeep) {
+      keepBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        pushCallbacks.onKeep?.();
       });
     }
     this.theatreEl.hidden = false;

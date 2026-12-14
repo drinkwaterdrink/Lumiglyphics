@@ -1045,7 +1045,7 @@ export class VisualNovelSettingsPanel {
               <div data-row>
                 <label data-field ${find('Document image connection','document model connection ideogram gpt text prop')}>
                   <span>Document & prop connection (optional)</span>
-                  <input type="text" name="documentImageConnectionId" placeholder="Same as scene image connection" />
+                  <select name="documentImageConnectionId" data-connection-select="image" data-empty-label="Same as scene image connection" aria-label="Document & prop connection"><option value="">Same as scene image connection</option></select>
                 </label>
                 <label data-field ${find('Document image model','document model override ideogram gpt qwen seedream')}>
                   <span>Document & prop model (optional)</span>
@@ -2829,7 +2829,7 @@ export class VisualNovelSettingsPanel {
   private syncFromConfig(config: VisualNovelConfig): void {
     this.control<HTMLSelectElement>("imageOutputAspectRatio").value = config.imageOutputAspectRatio;
     this.control<HTMLSelectElement>("documentImageMode").value = config.documentImageMode === "auto" ? "auto" : "on-click";
-    this.control<HTMLInputElement>("documentImageConnectionId").value = config.documentImageConnectionId ?? "";
+    this.control<HTMLSelectElement>("documentImageConnectionId").value = config.documentImageConnectionId ?? "";
     this.control<HTMLInputElement>("documentImageModel").value = config.documentImageModel ?? "";
     this.control<HTMLInputElement>("persistentCastArt").checked = config.persistentCastArt;
     this.control<HTMLInputElement>("persistentLocationArt").checked = config.persistentLocationArt;
@@ -3365,14 +3365,18 @@ export class VisualNovelSettingsPanel {
     const state = this.connectionStates[kind];
     const options = buildConnectionSelectOptions(state.options, selectedId);
     for (const select of this.root.querySelectorAll<HTMLSelectElement>(`select[data-connection-select="${kind}"]`)) {
-      select.replaceChildren(...options.map((item) => {
+      const isDocImageSelect = kind === "image" && select.name === "documentImageConnectionId";
+      const targetSelectedId = isDocImageSelect ? (this.config.documentImageConnectionId ?? null) : selectedId;
+      const targetOptions = isDocImageSelect ? buildConnectionSelectOptions(state.options, targetSelectedId) : options;
+      const emptyLabel = select.dataset.emptyLabel;
+      select.replaceChildren(...targetOptions.map((item) => {
         const option = document.createElement("option");
         option.value = item.value;
-        option.textContent = item.label;
+        option.textContent = item.value === "" && emptyLabel ? emptyLabel : item.label;
         if (item.missing) option.dataset.missing = "true";
         return option;
       }));
-      select.value = selectedId ?? "";
+      select.value = targetSelectedId ?? "";
     }
     if (kind === "planner") {
       const sidecarId = this.config.sidecarConnectionId;

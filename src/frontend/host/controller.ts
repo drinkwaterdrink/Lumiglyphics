@@ -24,6 +24,7 @@ import type { AssetView, BackendResponse, ConnectionCatalogOption, DirectorStick
 import { AudioEngine, VnStage, isAmbientEffect, isStageEffect } from "../stage/index.js";
 import { QuickTunerDrawer } from "../stage/quick-tuner.js";
 import { QuickDirectorPopover } from "../stage/quick-director.js";
+import { FullscreenLightbox } from "../stage/fullscreen-lightbox.js";
 import { RehearsalRequestSchema } from "../../shared/rehearsal-presets.js";
 import type { ReaderPreferences } from "../../shared/reader-preferences.js";
 import type { AmbientEffect, StageEffect } from "../store/index.js";
@@ -987,6 +988,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     director.open(opener);
   };
   stage.panelMount.closest("[data-vn-shell]")?.addEventListener("lumiglyphics:quick-director", onQuickDirectorEvent, { signal: uiAbort.signal });
+  stage.workspace.onWorkspaceOpen = () => stage.dismissScenePostcard();
 
   function syncSpeechDockSetup(): void {
     const sp = configRef.current?.speech;
@@ -2378,6 +2380,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     speechDock.destroy();
     quickTuner?.destroy();
     quickDirector?.destroy();
+    FullscreenLightbox.destroyActive();
     speechSettings?.destroy();
     settingsPanel?.destroy();
     imageStudio.destroy();

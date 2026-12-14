@@ -53,6 +53,9 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   display: flex;
   flex-direction: column;
   gap: 10px;
+  max-height: min(480px, 75dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 12px 14px;
   border-radius: min(var(--vn-shell-radius, 16px), 16px);
   border: 1px solid var(--vn-shell-border, var(--aperture-border, rgba(220, 238, 173, 0.28)));

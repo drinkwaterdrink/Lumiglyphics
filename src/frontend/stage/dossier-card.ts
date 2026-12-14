@@ -1164,13 +1164,19 @@ export class DossierCard {
       rescanBtn.type = 'button';
       rescanBtn.className = 'pill-btn';
       rescanBtn.dataset.dossierRescan = '';
-      rescanBtn.style.cssText = 'min-height:36px;padding:4px 10px;font-size:11px;font-weight:700;border-radius:999px;border:1px solid var(--vn-shell-border, rgba(255,255,255,0.22));background:var(--vn-shell-button, rgba(255,255,255,0.08));color:var(--vn-shell-text, #f1f5f9);cursor:pointer;';
+      rescanBtn.style.cssText = 'min-height:44px;padding:6px 12px;font-size:11px;font-weight:700;border-radius:999px;border:1px solid var(--vn-shell-border, rgba(255,255,255,0.22));background:var(--vn-shell-button, rgba(255,255,255,0.08));color:var(--vn-shell-text, #f1f5f9);cursor:pointer;';
       rescanBtn.textContent = 'Rescan';
       rescanBtn.title = 'Rescan & clean up dangling lore';
       rescanBtn.onclick = () => {
         rescanBtn.textContent = 'Rescanning…';
         rescanBtn.disabled = true;
         this.sceneHubContext?.onRescanLore?.();
+        setTimeout(() => {
+          if (rescanBtn.isConnected) {
+            rescanBtn.textContent = 'Rescan';
+            rescanBtn.disabled = false;
+          }
+        }, 4000);
       };
       titleBlock.append(rescanBtn);
     }

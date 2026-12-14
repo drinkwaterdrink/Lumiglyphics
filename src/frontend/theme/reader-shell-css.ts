@@ -11,7 +11,7 @@ export const READER_SHELL_CSS = `
 [data-vn-speech-tag]::before { content:attr(data-vn-speech-tag); }
 [data-vn-reader-header] [data-reader-focus] { display:none; }
 [data-vn-reader-header] [data-action="studio-toggle"] { position:relative; }
-[data-reader-attention] { position:absolute;top:2px;right:2px;min-width:18px;padding:1px 4px;border-radius:10px;background:var(--vn-shell-accent);color:var(--vn-shell-accent-contrast);font:700 10px/1.4 system-ui; }
+[data-reader-attention] { position:absolute;top:-2px;right:-2px;min-width:16px;height:16px;padding:0 4px;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;background:var(--vn-shell-accent);color:var(--vn-shell-accent-contrast);font:700 9px/1 system-ui;pointer-events:none;box-shadow:0 0 0 2px var(--vn-shell-panel);box-sizing:border-box; }
 [data-vn-reader-header] { position:absolute;top:0;left:var(--reader-rail);right:0;height:var(--reader-header);padding:0 22px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--vn-shell-border);background:var(--vn-shell-panel);color:var(--vn-shell-text);box-sizing:border-box;z-index:11; }
 [data-vn-reader-header]>div { display:flex;align-items:center;gap:18px;min-width:0; }
 [data-vn-reader-wordmark] { font-size:10px;letter-spacing:.17em;color:var(--vn-shell-accent);font-weight:650; }

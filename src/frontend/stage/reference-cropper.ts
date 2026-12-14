@@ -113,10 +113,10 @@ export function openReferenceCropperModal(options: ReferenceCropperOptions): { c
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-modal', 'true');
   overlay.setAttribute('aria-label', title);
-  overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(4,9,16,0.88);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;';
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483620;background:rgba(4,9,16,0.88);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;';
 
   const modal = document.createElement('div');
-  modal.style.cssText = 'width:min(560px,100%);max-height:92vh;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:14px;background:var(--vn-shell-panel,#0f172a);border:1px solid var(--vn-shell-border,rgba(255,255,255,0.16));color:var(--vn-shell-text,#f1f5f9);';
+  modal.style.cssText = 'width:min(560px,100%);max-height:92dvh;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:14px;background:var(--vn-shell-panel,#0f172a);border:1px solid var(--vn-shell-border,rgba(255,255,255,0.16));color:var(--vn-shell-text,#f1f5f9);';
 
   const header = document.createElement('div');
   header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;';
@@ -151,7 +151,10 @@ export function openReferenceCropperModal(options: ReferenceCropperOptions): { c
   box.style.cssText = 'position:absolute;box-sizing:border-box;border:2px solid #38bdf8;box-shadow:0 0 0 9999px rgba(0,0,0,0.58);cursor:move;background-image:linear-gradient(to right,transparent 33%,rgba(255,255,255,.25) 33%,rgba(255,255,255,.25) calc(33% + 1px),transparent calc(33% + 1px),transparent 66%,rgba(255,255,255,.25) 66%,rgba(255,255,255,.25) calc(66% + 1px),transparent calc(66% + 1px)),linear-gradient(to bottom,transparent 33%,rgba(255,255,255,.25) 33%,rgba(255,255,255,.25) calc(33% + 1px),transparent calc(33% + 1px),transparent 66%,rgba(255,255,255,.25) 66%,rgba(255,255,255,.25) calc(66% + 1px),transparent calc(66% + 1px));';
   const handle = document.createElement('div');
   handle.dataset.cropHandle = 'se';
-  handle.style.cssText = 'position:absolute;right:-11px;bottom:-11px;width:22px;height:22px;border-radius:50%;background:#38bdf8;border:2px solid #041624;cursor:nwse-resize;';
+  handle.style.cssText = 'position:absolute;right:-22px;bottom:-22px;width:44px;height:44px;display:flex;align-items:center;justify-content:center;cursor:nwse-resize;';
+  const handleDot = document.createElement('div');
+  handleDot.style.cssText = 'width:22px;height:22px;border-radius:50%;background:#38bdf8;border:2px solid #041624;pointer-events:none;box-sizing:border-box;';
+  handle.append(handleDot);
   box.append(handle);
   stageBox.append(img, box);
   viewport.append(stageBox);

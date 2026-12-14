@@ -765,7 +765,7 @@ export class VnStage {
     if (this.bondBannerTimer) { clearTimeout(this.bondBannerTimer); this.bondBannerTimer = null; }
   }
 
-  private dismissScenePostcard(): void {
+  public dismissScenePostcard(): void {
     this.scenePostcardCleanup?.();
     this.scenePostcardCleanup = null;
     this.scenePostcardEl?.remove();
@@ -3338,7 +3338,7 @@ export class VnStage {
     try {
       const cachedRoll = this.pendingRpgRoll?.paragraphs === paragraphs && this.pendingRpgRoll?.choiceId === choice.id
         ? this.pendingRpgRoll.value
-        : this.rpgHud.resolveChoiceSubmission(choice);
+        : await this.rpgHud.resolveChoiceSubmissionAsync(choice);
       this.pendingRpgRoll = { paragraphs, choiceId: choice.id, value: cachedRoll };
       await this.callbacks.onChoice({ ...choice, value: cachedRoll });
       this.pendingRpgRoll = null;
@@ -4487,7 +4487,6 @@ export class VnStage {
           button.setAttribute("data-vn-choice", "");
           button.dataset.vnChoiceId = choice.id;
           button.textContent = choice.label;
-          this.rpgHud.decorateChoiceButton(button, choice);
           if (choice.disabled && !choice.lockedReason) {
             const reason = document.createElement("span");
             reason.dataset.vnChoiceLock = "";
@@ -4497,6 +4496,7 @@ export class VnStage {
           button.disabled = Boolean(choice.disabled) || isBusy;
           if (choice.disabled) button.setAttribute("aria-disabled", "true");
           item.append(button);
+          this.rpgHud.decorateChoiceButton(button, choice);
           return item;
         }),
       );
@@ -4514,7 +4514,7 @@ export class VnStage {
   private syncSteeringChips(isBusy = selectVnStageView(this.state).isBusy): void {
     for (const { chip, button } of this.steeringButtons) {
       button.disabled = isBusy;
-      button.setAttribute("aria-pressed", String(hasSteeringNote(this.state.draft, chip.note)));
+      button.setAttribute("aria-pressed", String(this.activeSteeringIds.has(chip.id) || hasSteeringNote(this.state.draft, chip.note)));
     }
   }
 }
