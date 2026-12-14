@@ -96,7 +96,7 @@ Each entry in "storyReferences" must follow this item shape:
   "kind": "npc" | "place" | "object",
   "name": "Canonical Entity Name",
   "paragraphIndex": 0,
-  "field": "appearance" | "outfit" | "layout" | "lighting" | "atmosphere" | "persistentElements" | "materials" | "distinctiveFeatures" | "colors" | "function",
+  "field": "description" | "appearance" | "outfit" | "condition" | "role" | "affiliations" | "relationships" | "mannerisms" | "voice" | "statedGoals" | "history" | "layout" | "routes" | "surroundings" | "lighting" | "atmosphere" | "persistentElements" | "customs" | "services" | "publicHistory" | "risks" | "materials" | "distinctiveFeatures" | "colors" | "provenance" | "function" | "limits" | "access" | "revealedContents" | "owner" | "significance",
   "value": "Descriptive fact worded directly from evidence",
   "evidence": "Verbatim quote from paragraphs[paragraphIndex]"
 }`;

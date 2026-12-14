@@ -259,7 +259,8 @@ async function loreContext(
   chatId: string,
   target: string,
   userId: string | undefined,
-  diagnostics: VisualContextDiagnostics
+  diagnostics: VisualContextDiagnostics,
+  revealedText?: string
 ): Promise<string> {
   let activated: ActivatedWorldInfoEntryDTO[];
   try {
@@ -267,6 +268,12 @@ async function loreContext(
   } catch (error) {
     diagnostics.errors.push(`lore activation: ${error instanceof Error ? error.message : String(error)}`);
     return "";
+  }
+  if (typeof revealedText === "string") {
+    activated = activated.filter((entry) =>
+      entry.keys.some((key) => includesTerm(revealedText, key) || includesTerm(target, key))
+      || (entry.comment ? includesTerm(revealedText, entry.comment) || includesTerm(target, entry.comment) : false)
+    );
   }
   diagnostics.loreActivated = activated.length;
   const selected = activated.map((entry, index) => ({ entry, index }))
@@ -338,6 +345,7 @@ export async function loadVisualContext(
     target: string;
     config: Pick<VisualNovelConfig, "includeCharacterContext" | "includePersonaContext" | "includeLorebookContext"> & Partial<Pick<VisualNovelConfig, "includeSimTrackerContext" | "contextSources">>;
     trackerEvidence?: SimTrackerEvidence;
+    revealedText?: string;
     userId?: string;
     signal?: AbortSignal;
   }
@@ -364,7 +372,7 @@ export async function loadVisualContext(
       ? settled(() => spindle.personas.getActive(input.userId), "persona", diagnostics)
       : Promise.resolve(null),
     input.config.includeLorebookContext
-      ? loreContext(spindle, input.chatId, input.target, input.userId, diagnostics)
+      ? loreContext(spindle, input.chatId, input.target, input.userId, diagnostics, input.revealedText)
       : Promise.resolve(""),
     hasCompanionSources
       ? settled(

@@ -44,14 +44,27 @@ const ECHO_STOPWORDS = new Set([
   "ask", "asked", "move", "moved", "stay", "wait", "check", "find", "help",
 ]);
 
+export function stemToken(word: string): string {
+  const lower = word.toLowerCase();
+  if (lower.length < 5) return lower;
+  for (const suffix of ["ment", "tion", "ing", "ies", "es", "ed", "ly", "s"]) {
+    if (lower.endsWith(suffix) && lower.length - suffix.length >= 4) {
+      return suffix === "ies" ? `${lower.slice(0, -3)}y` : lower.slice(0, -suffix.length);
+    }
+  }
+  return lower;
+}
+
 function extractContentTokens(text: string): string[] {
   const words = text.toLowerCase().match(/[a-z0-9]{4,}/g) ?? [];
   const unique: string[] = [];
   const seen = new Set<string>();
   for (const w of words) {
-    if (ECHO_STOPWORDS.has(w) || seen.has(w)) continue;
-    seen.add(w);
-    unique.push(w);
+    if (ECHO_STOPWORDS.has(w)) continue;
+    const stem = stemToken(w);
+    if (ECHO_STOPWORDS.has(stem) || seen.has(stem)) continue;
+    seen.add(stem);
+    unique.push(stem);
   }
   return unique;
 }
@@ -106,13 +119,25 @@ export function extractConfirmedChoices(
   return out;
 }
 
+function mentionsEntity(lowerText: string, entity: { name: string; aliases?: readonly string[] }): boolean {
+  const forms = [entity.name, ...(entity.aliases ?? [])]
+    .map((f) => f.trim().toLowerCase())
+    .filter((f) => f.length >= 2);
+  for (const form of forms) {
+    const escaped = form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (new RegExp(`(^|[^a-z0-9])${escaped}(?=$|[^a-z0-9])`, "i").test(lowerText)) return true;
+  }
+  return false;
+}
+
 /**
  * Deterministically links confirmed choices to later reached paragraphs when explicit
- * content-token or phrase overlap is present, abstaining when uncertain.
+ * content-token, stem, entity, or phrase overlap is present, abstaining when uncertain.
  */
 export function detectChoiceEchoes(
   paragraphs: readonly { index: number; text: string }[],
   confirmedChoices: readonly ConfirmedChoiceRecord[],
+  knownEntities?: readonly { name: string; aliases?: readonly string[] }[],
 ): ChoiceEcho[] {
   if (!paragraphs.length || !confirmedChoices.length) return [];
   const echoes: ChoiceEcho[] = [];
@@ -124,20 +149,25 @@ export function detectChoiceEchoes(
     const pTokens = new Set(extractContentTokens(p.text));
     for (const choice of recentChoices) {
       if (echoedChoiceIds.has(choice.choiceId)) continue;
-      const choiceTokens = extractContentTokens(`${choice.choiceLabel} ${choice.choiceSubmission}`);
-      if (choiceTokens.length < 2) continue;
+      const choiceText = `${choice.choiceLabel} ${choice.choiceSubmission}`;
+      const choiceLower = choiceText.toLowerCase();
+      const choiceTokens = extractContentTokens(choiceText);
       const matched = choiceTokens.filter((tok) => pTokens.has(tok));
+      const matchedEntities = (knownEntities ?? [])
+        .filter((e) => mentionsEntity(choiceLower, e) && mentionsEntity(lower, e))
+        .map((e) => e.name);
       const cleanLabel = choice.choiceLabel.trim().toLowerCase();
       const phraseMatch = cleanLabel.length >= 10 && lower.includes(cleanLabel);
-      if (phraseMatch || matched.length >= 2) {
+      if (phraseMatch || matched.length >= 2 || (matchedEntities.length >= 1 && matched.length >= 1)) {
         echoedChoiceIds.add(choice.choiceId);
+        const combinedTerms = Array.from(new Set([...matchedEntities, ...matched])).slice(0, 8);
         echoes.push({
           paragraphIndex: p.index,
           choiceId: choice.choiceId,
           choiceLabel: choice.choiceLabel,
           playerMessageId: choice.playerMessageId,
           sourceMessageId: choice.sourceMessageId,
-          matchedTerms: matched.slice(0, 8),
+          matchedTerms: combinedTerms,
         });
         break;
       }

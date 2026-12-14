@@ -24,6 +24,13 @@ async function bounded<T>(work:Promise<T>,signal:AbortSignal,ms=15000):Promise<T
  const stop=new Promise<never>((_,reject)=>{cancel=()=>reject(new Error('Character auto-fill cancelled.'));signal.addEventListener('abort',cancel,{once:true});timer=setTimeout(()=>reject(new Error('Character auto-fill timed out. Your saved DNA is unchanged.')),ms);});
  try{return await Promise.race([work,stop]);}finally{if(timer)clearTimeout(timer);signal.removeEventListener('abort',cancel);}
 }
+function stripThinkingBlocks(text:string):string{return text.replace(/<think>[\s\S]*?(?:<\/think>|$)/gi,'').trim();}
+function readDnaField(target:CharacterDNA,path:DnaField):unknown{
+ if(path.startsWith('build.'))return target.build[path.slice(6) as keyof CharacterDNA['build']];
+ if(path.startsWith('hair.'))return target.hair[path.slice(5) as keyof CharacterDNA['hair']];
+ if(path.startsWith('eyes.'))return target.eyes[path.slice(5) as keyof CharacterDNA['eyes']];
+ return target[path as keyof CharacterDNA];
+}
 /** Literal Unicode boundaries plus nearby context preserve pronoun evidence without scanning unrelated prose as traits. */
 export function targetDnaPassages(text:string,names:string[]):string[]{
  const normalized=text.normalize('NFKC'),snippets:string[]=[];const escaped=names.filter(Boolean).map(n=>n.normalize('NFKC').replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));if(!escaped.length)return snippets;
@@ -61,7 +68,7 @@ export async function collectCharacterDnaEvidence(spindle:SpindleAPI,input:Input
   }
  }
  const names=[target.name,...target.aliases].map(dnaNameKey);
- for(const m of visible.slice(-12))for(const passage of targetDnaPassages(m.content,[target.name,...target.aliases]))add(`Story ${m.id}`,passage);
+ for(const m of visible.slice(-12))for(const passage of targetDnaPassages(stripThinkingBlocks(m.content),[target.name,...target.aliases]))add(`Story ${m.id}`,passage);
  if(config.includeSimTrackerContext){
   const trackerScope=visible;
   const latest=trackerScope.at(-1);
@@ -98,7 +105,8 @@ export async function collectCharacterDnaEvidence(spindle:SpindleAPI,input:Input
   }else statuses.push({source:'SimTracker',status:'no match'});
  }else statuses.push({source:'SimTracker',status:'disabled'});
  try{
-  const context=await bounded(loadVisualContext(spindle,{chatId,userId,config:{...config,contextSources:{lumibooks:false,lumiscriptEndpoint:''}},target:target.name}),signal);
+  const revealedText=position?visible.slice(-12).map(m=>stripThinkingBlocks(m.content)).filter(Boolean).join('\n\n'):undefined;
+  const context=await bounded(loadVisualContext(spindle,{chatId,userId,config:{...config,contextSources:{lumibooks:false,lumiscriptEndpoint:''}},target:target.name,...(revealedText!==undefined?{revealedText}:{})}),signal);
   for(const block of context.plannerContext.split(/\n(?=## )/))add(block.split('\n')[0]?.replace(/^## /,'')||'Card / scenario / lore',block,'reference');
   statuses.push({source:'Card / scenario',status:!config.includeCharacterContext?'disabled':context.diagnostics.characterLoaded?'available':'unavailable'},
    {source:'Activated lorebooks',status:!config.includeLorebookContext?'disabled':context.diagnostics.errors.some(e=>e.startsWith('lore'))?'unavailable':context.diagnostics.loreIncluded?'available':'no match'});
@@ -121,7 +129,8 @@ export async function proposeCharacterDna(spindle:SpindleAPI,input:Input&{revisi
  for(let attempt=0;attempt<2;attempt++){
   aborted(input.signal);
   const rolePrompt = input.config.characterDnaPromptOverride?.trim() || DEFAULT_DNA_SYSTEM_PROMPT;
-  const result=await bounded(spindle.generate.raw({type:'raw',...{connection_id:connection.id,provider:connection.provider,model:connection.model},userId:input.userId,reasoning:{source:'off'},parameters:structuredJsonParametersFor(connection,3500),messages:[{role:'system',content:rolePrompt + DNA_IMMUTABLE_CONTRACT},{role:'user',content:JSON.stringify({target:input.target,fields,evidence:input.evidence.evidence,...(attempt?{repair:error}:{}),output:'JSON changes only'})}]}),input.signal,45000);
+  const slimTarget={name:input.target.name,aliases:input.target.aliases,currentValues:Object.fromEntries(fields.map(f=>[f,readDnaField(input.target,f)]))};
+  const result=await bounded(spindle.generate.raw({type:'raw',...{connection_id:connection.id,provider:connection.provider,model:connection.model},userId:input.userId,reasoning:{source:'off'},parameters:structuredJsonParametersFor(connection,3500),messages:[{role:'system',content:rolePrompt + DNA_IMMUTABLE_CONTRACT},{role:'user',content:JSON.stringify({target:slimTarget,fields,evidence:input.evidence.evidence,...(attempt?{repair:error}:{}),output:'JSON changes only'})}]}),input.signal,45000);
   aborted(input.signal);
   try{const text=responseText(result);if(text.length>24000)throw new Error('Response too large');const parsed=schema.parse(jsonObject(text));const seen=new Set<string>();
    for(const change of parsed.changes){if(!fields.includes(change.path)||seen.has(change.path))throw new Error('Unexpected or duplicate field');seen.add(change.path);if(change.sourceRefs.some(id=>!input.evidence.evidence.some(e=>e.id===id)))throw new Error('Unknown evidence reference');if(change.classification!=='generated'&&!change.sourceRefs.length)throw new Error('Evidence or inference needs a source');if(change.classification==='generated')change.sourceRefs=[];if((change.path==='signatureOutfit'||change.path==='activeOutfit')&&typeof change.value==='string'&&isGenericAttire(change.value)){change.value='';}if(change.path==='build.gender'&&typeof change.value==='string'){const g=change.value.toLowerCase();change.value=/^(female|girl|woman)$/.test(g)?'woman':/^(male|boy|man)$/.test(g)?'man':change.value;}}

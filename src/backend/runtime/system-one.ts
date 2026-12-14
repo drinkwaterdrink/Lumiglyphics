@@ -140,7 +140,7 @@ function chosen(answer: AnswerValue | undefined, allowed: Set<string>, threshold
 
 export async function decidePresentation(
   spindle: SpindleAPI,
-  input: { paragraphs: Array<{ index: number; text: string }>; previousScene: SceneState | null; names: string[]; personaName?: string; config: VisualNovelConfig; userId?: string; signal?: AbortSignal; timeoutMs?: number; onDispatch?:()=>void; onResponse?:(usage:{input_tokens?:number|null|undefined;output_tokens?:number|null|undefined})=>void },
+  input: { paragraphs: Array<{ index: number; text: string }>; previousScene: SceneState | null; names: string[]; personaName?: string; companionName?: string; config: VisualNovelConfig; userId?: string; signal?: AbortSignal; timeoutMs?: number; onDispatch?:()=>void; onResponse?:(usage:{input_tokens?:number|null|undefined;output_tokens?:number|null|undefined})=>void },
 ): Promise<SystemOneDecisions | null> {
   if (input.config.systemOneMode === "off") return null;
   const started=Date.now(),deadline=started+Math.max(1,input.timeoutMs??SYSTEM_ONE_TIMEOUT_MS);
@@ -164,9 +164,10 @@ export async function decidePresentation(
     questions.scene_change = { type: "noul", instructions: "Does the target response explicitly move to a different physical location, make a major time jump, or replace the visible environment? A speaker change alone is not a scene change." };
     questions.needs_description = { type: "noul", instructions: "Does the target response add a visible location, wardrobe, appearance, prop, or action not represented in the previous scene?" };
   }
+  const companionLabel = input.companionName?.trim() || "the on-screen companion";
   for (const paragraph of input.paragraphs.slice(0, SYSTEM_ONE_LIMITS.paragraphs)) {
     const index = paragraph.index;
-    const poses = rankByRelevance(poseCandidates, paragraph.text, SYSTEM_ONE_LIMITS.expressions, ["idle"]);
+    const poses = rankByRelevance(poseCandidates, paragraph.text, SYSTEM_ONE_LIMITS.expressions, ["idle", "listen", "smile", "serious", "surprise", "sad", "angry"]);
     const music = rankByRelevance(audio.bgm, paragraph.text, SYSTEM_ONE_LIMITS.music);
     const sounds = rankByRelevance(audio.sfx, paragraph.text, SYSTEM_ONE_LIMITS.sounds);
     offered.set(index, { expressions: new Set(poses.map((pose) => pose.id)), bgm: new Set(music.map((entry) => entry.id)), sfx: new Set(sounds.map((entry) => entry.id)) });
@@ -174,24 +175,25 @@ export async function decidePresentation(
     offeredCounts.bgm = Math.max(offeredCounts.bgm, music.length);
     offeredCounts.sfx = Math.max(offeredCounts.sfx, sounds.length);
     questions[`speaker_${index}`] = { type: "choice", instructions: `Who speaks or owns paragraph ${index}? Choose Narrator for omniscient narration; choose unknown when the text does not identify a speaker.`, criteria: Object.fromEntries([...names, "unknown"].map((name) => [name, name === "unknown" ? "The speaker cannot be determined" : name === "Narrator" ? "Omniscient narration rather than a named speaker" : `The paragraph is spoken or owned by ${name}`])) };
-    questions[`expression_${index}`] = { type: "choice", instructions: `Which expression should the on-screen companion show as a reaction to paragraph ${index}?`, criteria: Object.fromEntries(poses.map((pose) => [pose.id, poseById.get(pose.id)?.suffix ?? pose.id])) };
+    questions[`expression_${index}`] = { type: "choice", instructions: `Which expression should ${companionLabel} show as a reaction to paragraph ${index}?`, criteria: Object.fromEntries(poses.map((pose) => [pose.id, poseById.get(pose.id)?.suffix ?? pose.id])) };
     if (music.length) questions[`bgm_${index}`] = { type: "choice", instructions: `Should background music change at paragraph ${index}?`, criteria: { keep_current: "No music change", ...Object.fromEntries(music.map((entry) => [entry.id, `${entry.name}; ${entry.tags.join(", ")}`])) } };
     if (sounds.length) questions[`sfx_${index}`] = { type: "choice", instructions: `Is a sound effect clearly called for at paragraph ${index}?`, criteria: { none: "No sound effect", ...Object.fromEntries(sounds.map((entry) => [entry.id, `${entry.name}; ${entry.tags.join(", ")}`])) } };
   }
   const paragraphs = input.paragraphs.slice(0, SYSTEM_ONE_LIMITS.paragraphs);
-  const serialize=(batch:typeof paragraphs,sceneQuestions:boolean)=>{
+  const serialize=(batch:typeof paragraphs,sceneQuestions:boolean,priorParagraphs?:typeof paragraphs)=>{
     const batchQuestions:Record<string,unknown>=sceneQuestions&&questions.scene_change?{scene_change:questions.scene_change,needs_description:questions.needs_description}:{};
     for(const paragraph of batch)for(const prefix of ['speaker','expression','bgm','sfx']){const name=`${prefix}_${paragraph.index}`;if(questions[name])batchQuestions[name]=questions[name];}
-    return JSON.stringify({model,state:{previousScene:input.previousScene?{environment:input.previousScene.environment,character:input.previousScene.character,attire:input.previousScene.attire}:null,paragraphs:batch.map(p=>({index:p.index,text:p.text.slice(0,3000)}))},questions:batchQuestions});
+    return JSON.stringify({model,state:{previousScene:input.previousScene?{environment:input.previousScene.environment,character:input.previousScene.character,attire:input.previousScene.attire}:null,...(priorParagraphs?.length?{priorContext:priorParagraphs.map(p=>({index:p.index,text:p.text.slice(0,400)}))}:{}),paragraphs:batch.map(p=>({index:p.index,text:p.text.slice(0,3000)}))},questions:batchQuestions});
   };
   const fits=(body:string)=>new TextEncoder().encode(body).length<=65536;
   const sceneQuestions=completeSceneView&&fits(serialize(paragraphs,true));
   const batches:Array<{paragraphs:typeof paragraphs;body:string}>=[];
   const reasons=new Set<string>();const skipped=new Set<number>(),submitted=new Set<number>(),failed=new Set<number>();
   let pending:typeof paragraphs=[];
-  const flush=()=>{if(pending.length){batches.push({paragraphs:pending,body:serialize(pending,sceneQuestions)});pending=[];}};
+  let previousBatchTail:typeof paragraphs=[];
+  const flush=()=>{if(pending.length){batches.push({paragraphs:pending,body:serialize(pending,sceneQuestions,previousBatchTail.length?previousBatchTail:undefined)});previousBatchTail=pending.slice(-2);pending=[];}};
   // Preflight every body before ANY request. A large earlier candidate never starts paid siblings then rejects locally.
-  for(const paragraph of paragraphs){const next=[...pending,paragraph];if(next.length>7||!fits(serialize(next,sceneQuestions)))flush();if(!fits(serialize([paragraph],sceneQuestions))){skipped.add(paragraph.index);reasons.add('byte-budget');continue;}pending.push(paragraph);}
+  for(const paragraph of paragraphs){const prior=pending.length?previousBatchTail:batches.at(-1)?.paragraphs.slice(-2);const next=[...pending,paragraph];if(next.length>7||!fits(serialize(next,sceneQuestions,prior?.length?prior:undefined)))flush();const currentPrior=batches.at(-1)?.paragraphs.slice(-2);if(!fits(serialize([paragraph],sceneQuestions,currentPrior?.length?currentPrior:undefined))){skipped.add(paragraph.index);reasons.add('byte-budget');continue;}pending.push(paragraph);}
   flush();if(input.paragraphs.length>paragraphs.length)reasons.add('paragraph-budget');
   const truncated=paragraphs.filter(p=>p.text.length>3000);if(truncated.length)reasons.add('paragraph-text-budget');
   const parsedBatches:Array<z.infer<typeof Response>>=[];let nextBatch=0,requests=0,lastError:unknown=null;
