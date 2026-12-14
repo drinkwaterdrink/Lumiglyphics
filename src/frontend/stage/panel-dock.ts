@@ -100,23 +100,54 @@ export class PanelDock {
     // This layer is outside the stage's narrative root. Also stop host-level shortcuts.
     for (const event of ["click", "pointerdown", "keydown", "wheel"]) this.host.addEventListener(event, (e) => e.stopPropagation());
     this.root.addEventListener("keydown", (event) => {
-      if ((event as KeyboardEvent).key === "Escape") {
+      const kb = event as KeyboardEvent;
+      if (kb.key === "Escape") {
         this.toggle(false);
         const panelsBtn = mount.closest?.<HTMLElement>("[data-vn-shell]")?.querySelector<HTMLButtonElement>('[data-action="panels-toggle"]');
         if (panelsBtn && !panelsBtn.hidden) panelsBtn.focus();
+      } else if (kb.key === "Tab" && !this.drawer.hidden) {
+        const focusable = this.drawerFocusable();
+        if (focusable.length === 0) return;
+        const active = (this.root.activeElement ?? document.activeElement) as HTMLElement | null;
+        const first = focusable[0]!;
+        const last = focusable[focusable.length - 1]!;
+        if (kb.shiftKey) {
+          if (active === first || !this.drawer.contains(active)) {
+            kb.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !this.drawer.contains(active)) {
+          kb.preventDefault();
+          first.focus();
+        }
       }
     });
     this.observer = new ResizeObserver(() => this.layout()); this.observer.observe(mount);
     window.addEventListener("vn-panel-export-v1", this.receiveBridge);
   }
 
+  private previousFocus: HTMLElement | null = null;
+  private drawerFocusable(): HTMLElement[] {
+    return Array.from(
+      this.drawer.querySelectorAll<HTMLElement>('button, input, select, textarea, summary, a[href], [tabindex]:not([tabindex="-1"])'),
+    ).filter((el) => !el.hasAttribute("disabled") && !el.hidden && !el.closest("[hidden]"));
+  }
   private button(text: string, action: () => void): HTMLButtonElement {
     const button = document.createElement("button"); button.type = "button"; button.textContent = text; button.onclick = action; return button;
   }
   public toggle(open?: boolean): void {
     const next = typeof open === "boolean" ? open : Boolean(this.drawer.hidden);
+    if (next && this.drawer.hidden) {
+      this.previousFocus = (document.activeElement as HTMLElement | null) ?? null;
+    }
     this.drawer.hidden = !next;
     this.launcher.setAttribute("aria-expanded", String(next));
+    if (next) {
+      this.drawerFocusable()[0]?.focus();
+    } else if (this.previousFocus && typeof this.previousFocus.focus === "function") {
+      this.previousFocus.focus();
+      this.previousFocus = null;
+    }
   }
   private error(error: unknown): void { this.notice.textContent = error instanceof Error ? error.message : String(error); }
   private storageKey(): string { return `vn-panels-v1:${this.chat}`; }

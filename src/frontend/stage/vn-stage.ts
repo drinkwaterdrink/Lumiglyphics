@@ -2804,6 +2804,10 @@ export class VnStage {
         const dy = touch.clientY - touchStartY;
         const dt = performance.now() - touchStartTime;
 
+        // Android edge-back gesture exclusion zone (24px on left/right edges)
+        const vw = globalThis.innerWidth || 0;
+        if (touchStartX < 24 || (vw > 0 && touchStartX > vw - 24)) return;
+
         // Check if user is scrolling inside dialogue text or scrollable card
         const target = event.target as HTMLElement | null;
         if (isInteractiveTarget(target)) return;

@@ -451,6 +451,23 @@ export class SpeechDock {
       if (event.key === "Escape" && this.popoverOpen) {
         this.popoverOpen = false;
         this.sync();
+      } else if (event.key === "Tab" && this.popoverOpen) {
+        const focusable = Array.from(
+          dock.querySelectorAll<HTMLElement>('button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])'),
+        ).filter((el) => !el.hasAttribute("disabled") && !el.hidden && !el.closest("[hidden]"));
+        if (focusable.length === 0) return;
+        const active = (shadow.activeElement ?? document.activeElement) as HTMLElement | null;
+        const first = focusable[0]!;
+        const last = focusable[focusable.length - 1]!;
+        if (event.shiftKey) {
+          if (active === first || !dock.contains(active)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !dock.contains(active)) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     });
     dock.append(head, controls, speedRow, this.statusEl, this.profilePrereq, this.progressWrap, delivery);

@@ -70,5 +70,7 @@ dialog p{margin:12px 0 20px}
  :host(:not([data-vn-workspace-tool])) [data-category-picker]{pointer-events:none;font-size:1rem;color:var(--set-muted)}
  :host(:not([data-vn-workspace-tool])) [data-category-picker]>span:last-child{display:none}
 }
+:host([data-vn-workspace-tool]) [data-workspace-header]{position:sticky;top:0;z-index:6;padding:2px 4px}
+:host([data-vn-workspace-tool]) [data-home] h1{display:none}
 @container(max-width:420px){[data-all-settings] span{display:none}[data-all-settings]{font-size:1.2rem}[data-preset-row]{display:grid;grid-template-columns:1fr}[data-draft-bar] [data-actions]{width:100%}[data-draft-bar] [data-actions] button{flex:1 1 auto}}
 `;

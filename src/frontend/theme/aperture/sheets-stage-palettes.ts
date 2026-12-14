@@ -22,6 +22,15 @@ aside[data-vn-workspace] {
   overflow: hidden !important;
 }
 
+@media (min-width: 1100px) {
+  aside[data-vn-workspace] {
+    left: auto !important;
+    width: min(560px, 46vw) !important;
+    border-left: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.14)) !important;
+    box-shadow: -12px 0 40px rgba(0, 0, 0, 0.35) !important;
+  }
+}
+
 [data-workspace-heading],
 aside[data-vn-workspace] > header {
   height: auto !important;
