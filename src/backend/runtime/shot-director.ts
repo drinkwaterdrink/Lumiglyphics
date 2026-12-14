@@ -106,14 +106,24 @@ function findSubjectClue(
     return true;
   };
 
+  const expandedClauses = narrativeClauses.flatMap((clause) => {
+    const parts = clause
+      .split(/[,;]|(?:\b(?:while|and|as|beside|opposite|behind|near)\b)/i)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 6);
+    return parts.length > 1 ? [...parts, clause] : [clause];
+  });
+
   if (spatialRelationships && spatialRelationships.length > 0) {
-    const hintMatch = spatialRelationships.find(rel => isSubjectOwner(rel));
+    const hintMatch = spatialRelationships.find(rel => isSubjectOwner(rel))
+      ?? spatialRelationships.find(rel => positionOf(rel, fullName) >= 0);
     if (hintMatch) {
       return { clue: hintMatch.trim().slice(0, 240), fromPlannerHint: true };
     }
   }
 
-  const clauseMatch = narrativeClauses.find(clause => clause.length > fullName.length + 8 && isSubjectOwner(clause));
+  const clauseMatch = expandedClauses.find(clause => clause.length > fullName.length + 4 && isSubjectOwner(clause))
+    ?? expandedClauses.find(clause => clause.length > fullName.length + 4 && positionOf(clause, fullName) >= 0);
   if (clauseMatch) {
     return { clue: clauseMatch.trim().slice(0, 240), fromPlannerHint: false };
   }
@@ -374,12 +384,7 @@ export function resolveShotSpec(input: ShotDirectorInput): ImageShotSpec {
       else if (intent === 'action' || intent === 'confrontation') { angle = 'low-angle'; }
     }
 
-    // Planner hint overrides (highest semantic precedence before style/manual overrides)
-    if (cue?.shotHint?.preferredShotSize) shotSize = cue.shotHint.preferredShotSize;
-    if (cue?.shotHint?.preferredAngle) angle = cue.shotHint.preferredAngle;
-    if (cue?.shotHint?.preferredCompositionMode) mode = cue.shotHint.preferredCompositionMode;
-
-    // Precedence 3: Intentionally selected style camera hints (override generic narrative defaults so smartphone/deep-focus styles never get portrait/bokeh overrides)
+    // Style camera hints set defaults when explicit Planner/Framing Director hints don't specify them
     if (styleDNA?.cameraHints && styleDNA.cameraHints.length > 0) {
       const hint = styleDNA.cameraHints.join(' ').toLowerCase();
       if (hint.includes('phone-wide') || hint.includes('wide')) {
@@ -398,6 +403,11 @@ export function resolveShotSpec(input: ShotDirectorInput): ImageShotSpec {
         angle = 'eye-level';
       }
     }
+
+    // Planner / AI Framing Director hint overrides take precedence over generic style camera hints
+    if (cue?.shotHint?.preferredShotSize) shotSize = cue.shotHint.preferredShotSize;
+    if (cue?.shotHint?.preferredAngle) angle = cue.shotHint.preferredAngle;
+    if (cue?.shotHint?.preferredCompositionMode) mode = cue.shotHint.preferredCompositionMode;
 
     // Shot Continuity, Auto-Framing Rhythm & Cross-Beat / Reframe Choreography
     const shotHistory: ImageShotSpec[] = [

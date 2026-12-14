@@ -1,3 +1,4 @@
+import { directTurnFramingAsync } from './framing-director.js';
 import {jsonObject,type JsonParseTrace} from './planner/json-repair.js';
 export {repairJsonString,type JsonParseTrace} from './planner/json-repair.js';
 import {isEnclosedInterior,resolveSceneAmbient} from '../../shared/scene-atmosphere.js';
@@ -2790,6 +2791,29 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
     });
   }
   const cacheCues = cacheCandidates.map((cue, index) => materializeCue(cue, selectedCues.length + index));
+
+  if (input.config.imageFramingDirector === true && !useContinuation && cues.length > 0 && !input.signal?.aborted) {
+    const directed = await directTurnFramingAsync(spindle, {
+      config: input.config,
+      paragraphs: promptParagraphs,
+      cues,
+      userId: input.userId,
+      signal: input.signal,
+    });
+    if (directed.size > 0) {
+      cues = cues.map((cue) => {
+        const hint = directed.get(cue.paragraphIndex);
+        if (!hint) return cue;
+        return {
+          ...cue,
+          shotHint: {
+            ...(cue.shotHint ?? {}),
+            ...hint,
+          },
+        };
+      });
+    }
+  }
 
   const audioCues = planner.cues
     .filter((cue) => Boolean(cue.bgm || cue.sfx))

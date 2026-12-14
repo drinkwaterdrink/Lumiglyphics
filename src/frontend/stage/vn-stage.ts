@@ -4006,16 +4006,7 @@ export class VnStage {
     const lower = text.toLocaleLowerCase();
     const unquotedLower = text.replace(/["“”][^"“”]*["“”]/g, " ").toLocaleLowerCase();
     let atmosphere = "";
-    if (this.readerPreferences?.sentimentLighting !== false) {
-      if (/\b(blood|bleed|danger|threat|kill|strike|weapon|blade|sword|gun|attack|peril|scream|wound|fatal)\b/.test(unquotedLower)) {
-        atmosphere = "danger_crimson";
-      } else if (/\b(remember|memory|flashback|years ago|past|once upon|nostalgia|forgotten|reminisce|childhood)\b/.test(unquotedLower)) {
-        atmosphere = "sepia_flashback";
-      } else if (/\b(kiss|heart|love|blush|embrace|caress|whisper|tender|intimate|warmth|passion|breath against)\b/.test(unquotedLower)) {
-        atmosphere = "romance_rose";
-      }
-    }
-    if (!atmosphere && this.readerPreferences?.livingAtmosphereEnabled === true) {
+    if (this.readerPreferences?.livingAtmosphereEnabled === true) {
       const atmo = this.state.worldAtmosphere?.length
         ? atmosphereForPosition({ worldAtmosphere: [...this.state.worldAtmosphere] }, this.state.currentParagraphIndex)
         : null;
@@ -4025,6 +4016,15 @@ export class VnStage {
         location: this.dossiers.scenePostcardSummary().locationName,
       });
       if (living.lightingMood) atmosphere = living.lightingMood;
+    }
+    if (!atmosphere && this.readerPreferences?.sentimentLighting !== false) {
+      if (/\b(blood|bleed|danger|threat|kill|strike|weapon|blade|sword|gun|attack|peril|scream|wound|fatal)\b/.test(unquotedLower)) {
+        atmosphere = "danger_crimson";
+      } else if (/\b(remember|memory|flashback|years ago|past|once upon|nostalgia|forgotten|reminisce|childhood)\b/.test(unquotedLower)) {
+        atmosphere = "sepia_flashback";
+      } else if (/\b(kiss|heart|love|blush|embrace|caress|whisper|tender|intimate|warmth|passion|breath against)\b/.test(unquotedLower)) {
+        atmosphere = "romance_rose";
+      }
     }
     if (!atmosphere) {
       if (ambient === "rain" || ambient === "heavy_rain" || ambient === "snow" || ambient === "fog" || /\b(rain|storm|fog|mist|snow|blizzard|downpour)\b/.test(lower)) {

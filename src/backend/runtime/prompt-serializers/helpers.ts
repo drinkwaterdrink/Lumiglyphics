@@ -105,6 +105,8 @@ export function formatSceneProse(sceneText: string): string {
     .trim();
 }
 
+const HAS_CLOTHING_REGEX = /\b(?:wearing|dressed in|outfit|coat|jacket|shirt|pants|trousers|dress|robe|suit|hoodie|sweater|uniform|vest|skirt|armor|armour|plate|chainmail|mail|cuirass|gauntlets|cloak|cape|mantle|tunic|gown|kimono|yukata|hanfu|qipao|cheongsam|corset|bodice|doublet|jerkin|tabard|surcoat|toga|sari|kaftan|shawl|poncho|cardigan|blouse|turtleneck|jeans|shorts|leggings|tights|overalls|jumpsuit|romper|swimsuit|bikini|lingerie|nightgown|pajamas|pyjamas|bathrobe|apron|scrubs|cassock|habit|parka|trench|blazer|tuxedo|capelet|brigandine|pauldrons|greaves)\b/i;
+
 export function parseSubjectsFromBrief(brief: VisualBrief, cue?: VisualCue): SubjectFact[] {
   if (brief.subjectMode === 'none') return [];
 
@@ -126,7 +128,7 @@ export function parseSubjectsFromBrief(brief: VisualBrief, cue?: VisualCue): Sub
           appearance = sanitizedRest.slice(0, wearingMatch.index).trim();
           attire = wearingMatch[1]!.trim();
         } else {
-          const hasClothing = /\b(?:wearing|dressed in|outfit|coat|jacket|shirt|pants|trousers|dress|robe|suit|hoodie|sweater|uniform|vest|skirt)\b/i.test(sanitizedRest);
+          const hasClothing = HAS_CLOTHING_REGEX.test(sanitizedRest);
           if (!hasClothing && !isNarrativeUndressed) {
             attire = 'scene-appropriate casual clothing';
           }
@@ -159,7 +161,7 @@ export function parseSubjectsFromBrief(brief: VisualBrief, cue?: VisualCue): Sub
   let attire = brief.subjectPreparation?.attire ? sanitizeQuoteAndUnitNotation(brief.subjectPreparation.attire) : undefined;
   
   if (!attire) {
-    const hasClothing = /\b(?:wearing|dressed in|outfit|coat|jacket|shirt|pants|trousers|dress|robe|suit|hoodie|sweater|uniform|vest|skirt)\b/i.test(sanitizedAppearance);
+    const hasClothing = HAS_CLOTHING_REGEX.test(sanitizedAppearance);
     if (!hasClothing && !isNarrativeUndressed) {
       attire = 'everyday clothing suitable for the scene';
     }

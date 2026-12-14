@@ -1895,7 +1895,16 @@ export async function generateAssets(
           const baseMetadata: ImagePreparationMetadata = {
             provider: selected?.provider ?? provider ?? "Unknown",
             ...(selected ? { connectionRevision: selected.updated_at } : {}),
-            referenceSummary: portrait ? `${portrait.source ?? "captured"} portrait: ${portrait.name} (${portrait.imageId})` : wantsCapture ? "No reference yet; this picture will establish the portrait" : "No extension reference"
+            referenceSummary: (() => {
+              const parts: string[] = [];
+              if (portrait) parts.push(`${portrait.source ?? "captured"} portrait: ${portrait.name} (${portrait.imageId})`);
+              for (const ref of v1RefPlan?.references ?? []) {
+                if (portrait && ref.imageId === portrait.imageId) continue;
+                parts.push(`${ref.role ?? "reference"}: ${ref.subject ?? ref.label ?? ref.imageId} (${ref.imageId})`);
+              }
+              if (parts.length > 0) return parts.join(" · ");
+              return wantsCapture ? "No reference yet; this picture will establish the portrait" : "No extension reference";
+            })()
           };
           const initialMetadata = metadataFor(cue);
           const regenerateFor=(selectedCue:VisualCue)=>(request:ImageGenerationRequest,guidance?:string,pinnedClauses?:readonly string[])=>{

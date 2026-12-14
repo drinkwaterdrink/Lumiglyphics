@@ -197,7 +197,7 @@ export const POSE_EXPRESSION_CATALOGUE: readonly PoseExpressionDefinition[] = [
   },
   {
     "id": "exhausted",
-    "suffix": "looking at viewer, {{exhausted}}, {{{{{bags under eyes}}}}}, [[shded face]], parted lips, wavy mouth, mouth drool, {{{{{sanpaku}}, half-closed eyes}}}, frown, raised eyebrows, messy hair"
+    "suffix": "looking at viewer, {{exhausted}}, {{{{{bags under eyes}}}}}, [[shaded face]], parted lips, wavy mouth, mouth drool, {{{{{sanpaku}}, half-closed eyes}}}, frown, raised eyebrows, messy hair"
   },
   {
     "id": "fidgeting_shyly",

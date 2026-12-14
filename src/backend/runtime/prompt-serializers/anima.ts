@@ -59,7 +59,7 @@ export function serializeAnima(input: SerializerInput): SerializerResult {
     subjects.forEach(s => {
       const parts = [s.appearance];
       if (s.attire) parts.push(s.attire);
-      appearanceTags.push(`[${s.name}: ${parts.join(', ')}]`);
+      appearanceTags.push(profile.dialect === 'novelai' ? `${s.name}, ${parts.join(', ')}` : `[${s.name}: ${parts.join(', ')}]`);
     });
   } else {
     const main = subjects[0];

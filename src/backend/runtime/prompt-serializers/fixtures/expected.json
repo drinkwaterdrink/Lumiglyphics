@@ -292,7 +292,7 @@
     "warnings": []
   },
   "novelai/ensemble": {
-    "prompt": "watercolor illustration, muted green and brass, 2characters, multiple people, [Mira: silver hair, violet eyes, green coat], [Jo: black curls, amber eyes, blue jacket], reading an open book beside the window, medium shot, from side, Rainy library with brass lamps and red curtains, warm lamplight against cool rain, layout: Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter.",
+    "prompt": "watercolor illustration, muted green and brass, 2characters, multiple people, Mira, silver hair, violet eyes, green coat, Jo, black curls, amber eyes, blue jacket, reading an open book beside the window, medium shot, from side, Rainy library with brass lamps and red curtains, warm lamplight against cool rain, layout: Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter.",
     "negativePrompt": "worst quality, low quality, deformed anatomy, bad hands, missing limbs",
     "warnings": []
   },

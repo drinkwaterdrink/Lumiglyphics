@@ -343,11 +343,23 @@ export function buildVisualBrief(
       }
     }
 
+    const rawVisible = (cue as { visibleCharacters?: readonly string[] }).visibleCharacters;
+    const allowedVisible = rawVisible?.length
+      ? rawVisible.map((v: string) => v.trim()).filter(Boolean)
+      : null;
     for (const { displayName, rawAppearance } of candidateMap.values()) {
+      if (allowedVisible && !allowedVisible.some((v: string) => areNamesEquivalent(v, displayName))) continue;
       const escaped = displayName.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       if (!escaped) continue;
       const nameRe = new RegExp(`\\b${escaped}\\b(?!\\s*\\()`, "i");
-      if (!nameRe.test(cleanedVisualDescription)) continue;
+      const match = nameRe.exec(cleanedVisualDescription);
+      if (!match) continue;
+      if (!allowedVisible) {
+        const before = cleanedVisualDescription.slice(Math.max(0, match.index - 40), match.index);
+        if (/\b(?:from|about|of|for|remembering|recalling|mentioning|thinking of|dreaming of|missing|letter from|note from|message from|owned by|belonged to)\s+$/i.test(before)) {
+          continue;
+        }
+      }
       const concise = optimizeAppearanceTextForImagePrompt(rawAppearance).slice(0, 140).replace(/[,\s]+$/, "");
       if (concise && isUsableIdentity(displayName, concise.split(/[,;\n]/))) {
         cleanedVisualDescription = cleanedVisualDescription.replace(nameRe, (matched) => `${matched} (${concise})`);
@@ -572,7 +584,11 @@ export function buildVisualBrief(
       direction:pose.slice(0,1000),shortened:!ensemble&&(identity.length>4000||(attire?.length??0)>2000||pose.length>1000),
       subjectsInPositive:template.positive.includes('{{subjects}}'),subjectsInNegative:template.negative.includes('{{subjects}}'),
     }}:{}),
-    scene: text([environment.location, locClause, environment.description, ...relevantPersistentElements, environment.timeOfDay, environment.weather]),
+    scene: (() => {
+      const indoorClosed = isEnclosedInterior(environment.location, environment.description)
+        && !/\b(?:window|windowsill|skylight|glass|pane|balcony|open roof|collapsed roof|archway|doorway)\b/i.test(`${environment.description ?? ""} ${cleanedVisualDescription}`);
+      return text([environment.location, locClause, environment.description, ...relevantPersistentElements, environment.timeOfDay, indoorClosed ? null : environment.weather]);
+    })(),
     subjects: noPeople ? "" : ensemble ? group : text([subjectLabel, appearance, template.category === "portrait" ? pose : ""]),
     action: noPeople ? (template.category === "detail" || template.category === "custom" ? text([(cue.visualFocus ?? "").slice(0, 1200), ...activeItemClauses], 2400) : text([...activeItemClauses], 2400)) : text([cleanedVisualDescription, ...activeItemClauses, compileActionProp(cue.action), template.category === "portrait" ? "" : pose]),
     composition: `${cue.shotHint?.preferredShotSize ?? template.framing}; ${cue.shotHint?.preferredAngle ? `${cue.shotHint.preferredAngle} perspective` : template.cameraPolicy === "fixed" ? "eye-level view" : "dynamic narrative perspective"}; ${noPeople ? "no people" : ensemble ? (cue.shotHint?.spatialRelationships?.length ? `${members.length} visible characters staged naturally in the scene (${cue.shotHint.spatialRelationships.slice(0, 4).join("; ")})${cue.shotHint.sceneStagingNote ? `; ${cue.shotHint.sceneStagingNote}` : ""}` : `${members.length} visible characters staged naturally across room depths in active posture, including every listed subject; distinct faces and silhouettes`) : "one visible character"}; keep the lower quarter clear for dialogue`,
