@@ -151,8 +151,8 @@ export type ImagePreparationMetadata = {
   referenceSummary?: string;
   promptAdaptationError?: string;
   imagePromptMetadata?: ImagePromptMetadata;
-  regeneratePrompt?: (request: ImageGenerationRequest, guidance?: string, pinnedClauses?: readonly string[]) => Promise<ImageGenerationRequest>;
-  enrichPrompt?: (request: ImageGenerationRequest, guidance?: string, pinnedClauses?: readonly string[]) => Promise<ImageGenerationRequest>;
+  regeneratePrompt?: (request: ImageGenerationRequest, guidance?: string, pinnedClauses?: readonly string[], signal?:AbortSignal) => Promise<ImageGenerationRequest>;
+  enrichPrompt?: (request: ImageGenerationRequest, guidance?: string, pinnedClauses?: readonly string[], signal?:AbortSignal) => Promise<ImageGenerationRequest>;
   rebuildTemplate?: (templateId: string, options?: RebuildOptions) => Promise<{ request: ImageGenerationRequest; metadata: ImagePreparationMetadata }>;
 };
 /** Also synchronize NovelAI/host-managed prompt copies after compaction. */
@@ -189,6 +189,31 @@ function aborted(message: string): Error { const error = new Error(message); err
 
 export class ImageReviewGate {
   private pending = new Map<string, Pending>();
+  private writers=new Map<string,{controller:AbortController;reviewId:string|undefined}>();
+
+  cancelRewrite(jobId:string,reviewId?:string):boolean {
+    const writer=this.writers.get(jobId);
+    if(!writer || writer.reviewId!==reviewId)return false;
+    writer.controller.abort();
+    return true;
+  }
+
+  async runWriter<T>(jobId:string,reviewId:string|undefined,parent:AbortSignal,run:(signal:AbortSignal)=>Promise<T>):Promise<T>{
+    if(parent.aborted)throw aborted("Picture closed.");
+    if(this.writers.has(jobId))throw new Error("Already rewriting this picture.");
+    const controller=new AbortController();
+    const stop=()=>controller.abort();
+    this.writers.set(jobId,{controller,reviewId});
+    parent.addEventListener("abort",stop,{once:true});
+    try{
+      const result=await run(controller.signal);
+      if(controller.signal.aborted)throw aborted("Prompt rewrite cancelled.");
+      return result;
+    }finally{
+      parent.removeEventListener("abort",stop);
+      this.writers.delete(jobId);
+    }
+  }
   constructor(private readonly onRecord: (record: ImageRequestRecord, replaces?: string) => Promise<void>) {}
 
   async prepare(jobId: string, paragraphIndex: number, input: ImageGenerationRequest, metadata: Metadata, review: boolean, signal: AbortSignal): Promise<ImageGenerationRequest> {
@@ -287,7 +312,7 @@ export class ImageReviewGate {
       const runner = preferEnrich
         ? (item.metadata.enrichPrompt ?? item.metadata.regeneratePrompt!)
         : ((guidance && item.metadata.enrichPrompt) ? item.metadata.enrichPrompt : (item.metadata.regeneratePrompt ?? item.metadata.enrichPrompt!));
-      const request = await runner(structuredClone(draft), guidance, pinnedClauses);
+      const request = await this.runWriter(item.record.jobId,requestId,item.signal,signal=>runner(structuredClone(draft), guidance, pinnedClauses,signal));
       if (item.signal.aborted) throw aborted('Prompt rewrite cancelled.');
       assertPromptLengths(request.prompt, request.negativePrompt, request.promptProfileV2 ?? request.promptProfile);
       const { promptAdaptationError: _previousAdaptationError, ...metadata } = item.metadata;

@@ -2277,11 +2277,15 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
         return;
       }
       if(message.operation==='vn_replan_turn'&&(!message.chatId||message.chatId===chatId())){preparationActive=false;imageStudio.setPlanning(chatId(),false);stage.stopPreparationPreview();}
+      if (message.operation === "vn_enrich_image_prompt" || message.operation === "vn_regenerate_image_prompt") {
+        if (!message.chatId || message.chatId === chatId()) imageStudio.showRewriteError(message.error,message.requestId);
+        return;
+      }
       if (message.operation === "vn_image_review") {
         if (!message.chatId || message.chatId === chatId()) imageStudio.showReviewError(message.error, message.requestId);
         return;
       }
-      if (message.operation === "vn_queue_image_retries" || message.operation === "queue_image_retry" || message.operation === "vn_recover_images" || message.operation === "vn_replan_turn" || message.operation === "vn_correct_image_subject" || message.operation === "vn_set_card_role" || message.operation === "vn_regenerate_image_prompt" || message.operation === "vn_reprepare_image_template" || message.operation === "vn_prepare_image" || message.operation === "prepare_image") {
+      if (message.operation === "vn_queue_image_retries" || message.operation === "queue_image_retry" || message.operation === "vn_recover_images" || message.operation === "vn_replan_turn" || message.operation === "vn_correct_image_subject" || message.operation === "vn_set_card_role" || message.operation === "vn_reprepare_image_template" || message.operation === "vn_prepare_image" || message.operation === "prepare_image") {
         if (!message.chatId || message.chatId === chatId()) imageStudio.showError(message.error);
         return;
       }

@@ -61,3 +61,7 @@ Host capabilities are read once per image batch when needed. Advertised streams 
 ## Text effects and background scheduling
 
 Standalone automatic text effects formerly had no scheduled extractor. The main plan can now supply four bounded exact-quote annotations when no speech or lore pass is planned. The source text is preserved. Speech and lore share the background pass with effects when enabled. An eight-combination mocked matrix verified request count and disabled channels. The targeted 122 tests across eight files passed, alongside builds and validation. This adds a short planner instruction and optional output without an extra model call.
+
+## Rewrite recovery
+
+Held rewrites have a child cancellation signal and keep the original approval gate. A completed-picture rewrite uses its own job signal and writer. Cancel applies to the active writer only. The host now routes guided errors to the selected request, ignoring obsolete errors. Chromium verified cancellation messages, guidance preservation and retry equality at 360, 390 and 412 CSS pixels. All 18 review gate tests passed. An integrated run passed 2,658 with two timing failures in history and studio camera tests. The camera suite passed on its own. History optimization and integrated rerun follow.

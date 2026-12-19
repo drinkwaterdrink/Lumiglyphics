@@ -78,6 +78,9 @@ export class ImageStudio {
   private draftFocalPoint: { x: number; y: number } = { x: 50, y: 36 };
   private pendingCast = new Map<string,{key:string;active:boolean}>();
   private rebuilding = new Set<string>();
+  private rewriteJobs=new Set<string>();
+  private directions=new Map<string,string>();
+  private directionJob="";
   private rerolling = new Set<string>();
   private cursor = 0;
   private readonly activity=new ImageActivityPanel(record=>{if(!this.turn)return;this.submitted.add(record.requestId);this.send({type:'vn_image_review',chatId:this.turn.chatId,messageId:this.turn.messageId,sourceFingerprint:this.turn.sourceFingerprint,swipeId:this.turn.swipeId,requestId:record.requestId,...(record.jobId?{jobId:record.jobId}:{}),action:'generate'});});
@@ -1250,7 +1253,21 @@ export class ImageStudio {
     quickAutoRewrite.dataset.quickRewriteAuto = '';
     quickAutoRewrite.textContent = 'Auto Rewrite';
     quickAutoRewrite.onclick = () => this.enrichPrompt();
+    const cancel=document.createElement("button");
+    cancel.type="button";
+    cancel.dataset.cancelRewrite="";
+    cancel.className="chip-btn";
+    cancel.textContent="Cancel rewrite";
+    cancel.hidden=true;
+    cancel.onclick=()=>{
+      const record=this.record();
+      if(!this.turn||!record||!this.rewriteJobs.has(this.selectedJob))return;
+      this.send({type:"vn_cancel_rewrite",version:1,...this.recoveryScope(),revision:this.turn.revision,
+        jobId:this.selectedJob,...(record.state==="review"?{reviewId:record.requestId}:{})});
+      this.setNotice("Cancellation requested. Your wording is kept.");
+    };
     quickRewriteBar.append(enrichInput, enrichSubmit, quickAutoRewrite);
+    cameraStyleWrap.append(cancel);
     cameraStyleWrap.append(quickRewriteBar);
 
     const toggleQuickModifier = (phrase: string) => {
@@ -2414,7 +2431,7 @@ export class ImageStudio {
     if(!turn||(this.planningChat&&turn.chatId!==this.planningChat))this.planningChat='';
     if(this.turn?.chatId!==turn?.chatId||!turn)this.setOpen(false);
     if(this.turn?.chatId!==turn?.chatId)this.preferences.clear();
-    if (this.turn?.chatId !== turn?.chatId || this.turn?.sourceFingerprint !== turn?.sourceFingerprint || this.turn?.messageId !== turn?.messageId || this.turn?.swipeId !== turn?.swipeId || this.turn?.revision !== turn?.revision) { this.quickReview.close();this.batchReview.close();this.selectedBatchJobs.clear();this.filterAttention=false;this.quickPending=undefined;this.quickNotice='';this.workspaceScroll=0;this.lastOpenCursor=null;this.editHistories.clear();this.drafts.clear(); this.previousWording.clear(); this.submitted.clear(); this.preparing.clear();this.preparationStarts.clear(); this.rebuilding.clear();this.pendingCast.clear(); this.rerolling.clear(); this.selectedJob = ""; this.selectedRequest = ""; this.recoveryJob = "";this.retryQueueJobs.clear();this.retryActive=null;this.draftFocalPoint={x:50,y:36}; }
+    if (this.turn?.chatId !== turn?.chatId || this.turn?.sourceFingerprint !== turn?.sourceFingerprint || this.turn?.messageId !== turn?.messageId || this.turn?.swipeId !== turn?.swipeId || this.turn?.revision !== turn?.revision) { this.quickReview.close();this.batchReview.close();this.selectedBatchJobs.clear();this.filterAttention=false;this.quickPending=undefined;this.quickNotice='';this.workspaceScroll=0;this.lastOpenCursor=null;this.rewriteJobs.clear();this.directions.clear();this.directionJob="";this.editHistories.clear();this.drafts.clear(); this.previousWording.clear(); this.submitted.clear(); this.preparing.clear();this.preparationStarts.clear(); this.rebuilding.clear();this.pendingCast.clear(); this.rerolling.clear(); this.selectedJob = ""; this.selectedRequest = ""; this.recoveryJob = "";this.retryQueueJobs.clear();this.retryActive=null;this.draftFocalPoint={x:50,y:36}; }
     this.replanning = false;this.recovering=null;
     this.turn = turn;
     if (this.quickPending) {
@@ -2613,6 +2630,18 @@ export class ImageStudio {
     this.showError(error);
   }
 
+  showRewriteError(error:string,requestId?:string):void {
+    if(!requestId){this.showError(error);return;}
+    if(!this.rerolling.delete(requestId))return;
+    const record=this.turn?.imageRequests?.find(r=>r.requestId===requestId);
+    if(!record)return;
+    this.rewriteJobs.delete(record.jobId);
+    if(this.record()?.requestId!==requestId)return;
+    this.render();
+    this.setNotice(error);
+    this.showModelStatus(error,"error");
+  }
+
   showError(error: string): void {
     this.replanning = false;
     this.recovering = null;
@@ -2621,6 +2650,7 @@ export class ImageStudio {
     this.preparing.clear();
     this.preparationStarts.clear();
     this.rerolling.clear();
+    this.rewriteJobs.clear();
     this.rebuilding.clear();this.pendingCast.clear();
     this.studioError = error;
     this.render();
@@ -2654,6 +2684,7 @@ export class ImageStudio {
       parameters: this.el<HTMLTextAreaElement>('[data-parameters]').value
     });
     const pinnedClauses = this.currentPinnedClauseTexts();
+    this.rewriteJobs.add(this.selectedJob);
     if (record.state === 'review') {
       this.rerolling.add(record.requestId);
       this.render();
@@ -2725,6 +2756,7 @@ export class ImageStudio {
       if(this.previousWording.size>=12)this.previousWording.delete(this.previousWording.keys().next().value!);
       this.previousWording.set(this.selectedJob,{requestId:record.requestId,sceneEvidence:retainedSceneEvidence(this.el<HTMLTextAreaElement>('[data-positive]').value,record.imagePromptMetadata?.brief),prompt:this.el<HTMLTextAreaElement>('[data-positive]').value,negative:this.el<HTMLTextAreaElement>('[data-negative]').value,parameters:this.el<HTMLTextAreaElement>('[data-parameters]').value});
     }
+    this.rewriteJobs.add(this.selectedJob);
     if(record?.state==='review'){
       this.rerolling.add(record.requestId);this.render();
       this.send({type:'vn_regenerate_image_prompt',chatId:this.turn.chatId,messageId:this.turn.messageId,sourceFingerprint:this.turn.sourceFingerprint,requestId:record.requestId,...(edits?{edits}:{}),...(pinnedClauses.length?{pinnedClauses}:{})});
@@ -2913,6 +2945,16 @@ export class ImageStudio {
     enrich.textContent=!!record&&(this.rerolling.has(record.requestId)||this.preparing.has(this.selectedJob))?'Rewriting…':'Apply direction';
     const auto = this.root.querySelector<HTMLButtonElement>('[data-quick-rewrite-auto]');
     if (auto) auto.disabled = enrich.disabled;
+    const direction=this.root.querySelector<HTMLInputElement>('[data-enrich-guidance]');
+    if(direction && this.directionJob!==this.selectedJob){
+      if(this.directionJob)this.directions.set(this.directionJob,direction.value);
+      this.directionJob=this.selectedJob;
+      direction.value=this.directions.get(this.selectedJob)??"";
+    }
+    const cancel=this.root.querySelector<HTMLButtonElement>('[data-cancel-rewrite]');
+    const writing=this.preparing.has(this.selectedJob)||Boolean(record&&this.rerolling.has(record.requestId));
+    if(!writing)this.rewriteJobs.delete(this.selectedJob);
+    if(cancel)cancel.hidden=!writing||!this.rewriteJobs.has(this.selectedJob);
     const busy = this.turn?.assets.some((entry) => entry.status === "queued" || entry.status === "generating");
     const unfinished=(this.turn?.assets??[]).filter(entry=>entry.source!=='cache'&&!['browser_ready','generated'].includes(entry.status));
     const retryable=!!asset&&asset.source!=='cache'&&['failed','cancelled','generated','browser_ready'].includes(asset.status)&&record?.state!=='review';

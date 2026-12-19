@@ -67,6 +67,22 @@ try {
     assert.equal(action.guidance,'cool light, preserve both people');
     assert.match(action.edits.prompt,/green coat/);
     if(state==='approved')assert.equal(action.promptOperation,'enrich');
+    await studio.locator('[data-cancel-rewrite]').tap();
+    const cancel=await page.evaluate(()=>(window as any).imageFixture.actions.at(-1));
+    assert.equal(isFrontendRequest(cancel),true);
+    assert.equal(cancel.type,'vn_cancel_rewrite');
+    assert.equal(cancel.jobId,'job');
+    assert.equal(cancel.reviewId,state==='review'?action.requestId:undefined);
+    if(state==='review'){
+      await page.evaluate(id=>(window as any).imageFixture.studio.showRewriteError('Earlier failure','older-'+id),action.requestId);
+      assert.equal(await studio.locator('[data-enrich-submit]').isDisabled(),true);
+      await page.evaluate(id=>(window as any).imageFixture.studio.showRewriteError('Prompt rewrite cancelled.',id),action.requestId);
+      assert.equal(await studio.locator('[data-enrich-submit]').isDisabled(),false);
+      await studio.locator('[data-enrich-submit]').tap();
+      const retry=await page.evaluate(()=>(window as any).imageFixture.actions.at(-1));
+      assert.deepEqual(retry,action);
+    }
+    assert.equal(await studio.locator('[data-enrich-guidance]').inputValue(),action.guidance);
   }
   await page.evaluate(()=>{
     const f=(window as any).imageFixture,turn=structuredClone(f.turn);

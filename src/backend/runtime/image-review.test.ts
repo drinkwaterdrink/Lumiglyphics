@@ -214,3 +214,25 @@ test('review size edits reject invalid native values before resolving the approv
  expect(gate.decide(id,'generate',{parameters:{size:'2k',aspectRatio:'1:1'}})).toBe(true);
  expect((await pending).parameters?.rawRequestOverride).toEqual({aspect_ratio:'1:1'});
 });
+
+test("cancel a held rewrite without cancelling approval or accepting late wording",async()=>{
+ const records:any[]=[];
+ const gate=new ImageReviewGate(async r=>{records.push(r);});
+ let finish!:()=>void;
+ let signal:AbortSignal|undefined;
+ const pending=gate.prepare("held",0,request,{...meta,enrichPrompt:async (draft,_g,_p,s)=>{
+   signal=s;
+   await new Promise<void>(resolve=>finish=resolve);
+   return {...draft,prompt:"late"};
+ }},true,new AbortController().signal);
+ const id=records[0].requestId;
+ const operation=gate.enrich(id,"cool light");
+ expect(gate.cancelRewrite("held","other")).toBe(false);
+ expect(gate.cancelRewrite("held",id)).toBe(true);
+ expect(signal?.aborted).toBe(true);
+ finish();
+ await expect(operation).rejects.toThrow("cancelled");
+ expect(records).toHaveLength(1);
+ expect(gate.decide(id,"generate",{})).toBe(true);
+ expect((await pending).prompt).toBe("original");
+});

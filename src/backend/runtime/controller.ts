@@ -1558,7 +1558,7 @@ async function startAssets(
           if(options.onlyJobId===job.jobId && options.regeneratePrompt){
             const writer=options.promptOperation==='enrich'?metadata.enrichPrompt:metadata.regeneratePrompt;
             if(!writer)throw new Error('The selected prompt operation is unavailable for this picture.');
-            draft=await writer(draft,options.guidance,options.pinnedClauses);
+            draft=await gate.runWriter(job.jobId,undefined,jobSignal,signal=>writer(draft,options.guidance,options.pinnedClauses,signal));
           }
           draft.parameters = modelOutputParameters(metadata.provider, draft.model, draft.parameters ?? {});
           const approvals=imageRetryQueues.get(key);
@@ -3538,6 +3538,14 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
     case 'vn_replan_turn':
       await replanCurrentTurn(spindle,request,userId);
       return;
+    case "vn_cancel_rewrite": {
+      const key=runtimeKey(userId,request.chatId);
+      const turn=activeTurnKeys.get(key);
+      if(!turn || turn.assistantMessageId!==request.messageId || turn.sourceFingerprint!==request.sourceFingerprint ||
+         Number(turn.swipeId??0)!==request.swipeId || turn.revision!==request.revision)return;
+      imageReviewGates.get(key)?.cancelRewrite(request.jobId,request.reviewId);
+      return;
+    }
     case "vn_regenerate_image_prompt":
     case "vn_enrich_image_prompt":
     case "vn_reprepare_image_template":

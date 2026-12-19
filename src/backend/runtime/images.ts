@@ -1949,14 +1949,14 @@ export async function generateAssets(
             })()
           };
           const initialMetadata = metadataFor(cue);
-          const regenerateFor=(selectedCue:VisualCue)=>(request:ImageGenerationRequest,guidance?:string,pinnedClauses?:readonly string[])=>{
-            if(guidance)return enrichImagePrompt(spindle,request,metadataFor(selectedCue),config,userId,jobSignal,guidance,pinnedClauses);
+          const regenerateFor=(selectedCue:VisualCue)=>(request:ImageGenerationRequest,guidance?:string,pinnedClauses?:readonly string[],writerSignal=jobSignal)=>{
+            if(guidance)return enrichImagePrompt(spindle,request,metadataFor(selectedCue),config,userId,writerSignal,guidance,pinnedClauses);
             const maxAllowed=request.promptProfileV2?.hardMaxCharacters??request.promptProfile?.maxCharacters??3000;
             const posOnly=request.promptProfile?.negativeMode==='positive-only'||request.promptProfileV2?.negativePolicy==='positive-only';
             const mode=(request.prompt.length+(request.negativePrompt?.length??0)>maxAllowed)||(posOnly&&Boolean(request.negativePrompt?.trim()))?'fit':'reroll';
-            return rewriteImagePrompt(spindle,request,metadataFor(selectedCue),config,userId,jobSignal,mode,pinnedClauses);
+            return rewriteImagePrompt(spindle,request,metadataFor(selectedCue),config,userId,writerSignal,mode,pinnedClauses);
           };
-          const enrichFor=(selectedCue:VisualCue)=>(request:ImageGenerationRequest,guidance?:string,pinnedClauses?:readonly string[])=>enrichImagePrompt(spindle,request,metadataFor(selectedCue),config,userId,jobSignal,guidance,pinnedClauses);
+          const enrichFor=(selectedCue:VisualCue)=>(request:ImageGenerationRequest,guidance?:string,pinnedClauses?:readonly string[],writerSignal=jobSignal)=>enrichImagePrompt(spindle,request,metadataFor(selectedCue),config,userId,writerSignal,guidance,pinnedClauses);
           frozen.promptProfile=await loadImagePromptProfile(spindle,config,selected?.provider??provider,frozen.model);
           const frozenFraming = selectSmartFramingRatio({
             globalAspectRatio: config.imageOutputAspectRatio,
