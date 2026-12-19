@@ -12,3 +12,13 @@ test('rainy window interaction binds a possessive to exactly one roster member',
  }
  expect(visualExcerpt('[orchid:bite]“Stay.”[/orchid:bite]')).toBe('“Stay.”');
 });
+
+test('unique first names resolve only during contact without adding folio aliases',()=>{
+ const roster=people.map(({name})=>({name}));
+ const line='Valentina cups Aleister’s chin.';
+ expect(interactionCast(['Valentina'],line,roster)).toEqual(roster.map(p=>p.name));
+ expect(interactionCast(['Valentina'],'The room is empty.',roster)).toEqual(['Valentina']);
+ expect(interactionCast(['Valentina'],line,[...roster,{name:'Aleister Jones'}])).toEqual(['Valentina']);
+ expect(interactionCast(['Valentina'],'“Valentina cups Aleister’s chin.',roster)).toEqual(['Valentina']);
+ expect(interactionCast([],line,roster)).toEqual([]);
+});

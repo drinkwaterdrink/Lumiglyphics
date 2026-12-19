@@ -70,14 +70,30 @@ export function interactionCast(visible: readonly string[], text: string, roster
     }
   }
   const cast = new Set(visible.map(n=>index.get(characterAppearanceKey(n))??n));
-  const narration=text.slice(0,6000).replace(/“[^”]*”|"[^"]*"/g,'');
+  // This transient index is never persisted. Explicit names and aliases take priority.
+  const context=new Map(index);
+  for(const person of roster){
+    const key=characterAppearanceKey(person.name.trim().split(/\s+/)[0]!);
+    if(!key||index.has(key))continue;
+    context.set(key,context.has(key)&&context.get(key)!==person.name?null:person.name);
+  }
+  const narration=text.slice(0,6000).replace(/“[^”]*(?:”|$)|"[^"]*(?:"|$)/g,'.');
   for (const clause of narration.split(/[.!?;\n]/)) {
     if(nonVisible.test(clause)||/\b(?:if|would|could|should|might|never|not|imagines?|recalls?|remembers?|plans?|asks?|says?)\b/i.test(clause))continue;
     const contact=/^\s*(.{1,100}?)\s+(?:cups?|cupped|tilts?|tilted|lifts?|lifted|holds?|held|grabs?|grabbed|takes?|took)\s+(.{1,100}?)['’]s\s+(?:chin|wrist|hand|arm|face|shoulder)\b/iu.exec(clause);
     if(!contact)continue;
-    const actor=index.get(characterAppearanceKey(contact[1]!));
-    const partner=index.get(characterAppearanceKey(contact[2]!));
-    if(actor&&partner&&(cast.has(actor)||cast.has(partner))){cast.add(actor);cast.add(partner);}
+    const actor=context.get(characterAppearanceKey(contact[1]!));
+    const partner=context.get(characterAppearanceKey(contact[2]!));
+    if(!actor||!partner||actor===partner)continue;
+    const resolved=[...cast].map(name=>{
+      const match=context.get(characterAppearanceKey(name));
+      return match===actor||match===partner ? match : name;
+    });
+    if(!resolved.includes(actor)&&!resolved.includes(partner))continue;
+    cast.clear();
+    for(const name of resolved)cast.add(name);
+    cast.add(actor);
+    cast.add(partner);
   }
   return [...cast];
 }

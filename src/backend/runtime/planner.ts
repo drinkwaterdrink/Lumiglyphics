@@ -55,6 +55,7 @@ import { reduceContinuity } from "../core/continuity.js";
 import { resolveCueTimeline } from "../core/cue-state.js";
 import { repairScenarioSubjects } from "./scenario-subjects.js";
 import { visualExcerpt } from "../../shared/visual-excerpt.js";
+import { spanEnd } from "../core/visual-changes.js";
 import { interactionCast, recoverStagedCast } from "./ensemble-cast.js";
 import { normalizeSpeechDirections, sceneSpeechEnabled, SPEECH_EVENTS, type SpeechDirection } from "../../shared/speech-direction.js";
 import {scenarioPersonaSubject} from './scenario-persona.js';
@@ -2683,8 +2684,14 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
       const canRecover = !explicitEmpty && input.config.readerPreferences?.directorAi !== false &&
         !cue.visualFocus && (cue.shotHint?.intent === 'two-shot' || cue.shotHint?.intent === 'ensemble' ||
           input.config.imageTemplates.some(t=>t.id===cue.templateId && t.subjectMode==='ensemble'));
+      // A short visual summary can omit a partner. Inspect only the illustrated
+      // portion of the actual passage, never later contact in the paragraph.
+      const passage=paragraph?.text??"";
+      const depicted=cue.depictedThrough
+        ? passage.slice(0,spanEnd(passage,cue.depictedThrough)??0)
+        : passage || cue.visualDescription?.trim() || "";
       const stagedCast = canRecover
-        ? interactionCast(staged.length ? staged : cue.character ? [cue.character] : [], cue.visualDescription?.trim() || paragraph?.text || '', castRoster)
+        ? interactionCast(staged.length ? staged : cue.character ? [cue.character] : [], depicted, castRoster)
         : staged;
       const cueIsUser = isPersona(cue.character);
       // When a cue was erroneously aimed at the user/persona (e.g. user dialogue

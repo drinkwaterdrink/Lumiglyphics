@@ -495,3 +495,19 @@ test("planner commits the final change while keeping the earlier pictured instan
   expect(next.plan.visualCues[0]?.resolvedAttire).toBe("dry coat");
   expect(reopened.visualCues[0]?.resolvedAttire).toBe("");
 });
+
+test("the passage recovers contact missing from the director summary only after it happens",async()=>{
+  const text="Rain falls. Valentina cups Aleister's chin.";
+  const characterRegistry={
+    v:{id:"v",name:"Valentina",aliases:[],tags:"curly black hair, brown eyes",subjectCategory:"female"},
+    a:{id:"a",name:"Aleister Crowley",aliases:[],tags:"strawberry blond hair, blue eyes",subjectCategory:"male"}
+  };
+  for(const early of [false,true]){
+    const result=await run({
+      scenes:[{...scene,character:"Valentina",cast:["Valentina","Aleister Crowley"]}],
+      cues:[{paragraphIndex:0,character:"Valentina",templateId:"two-shot",visibleCharacters:["Valentina"],visualDescription:"Valentina at the rainy window.",...(early?{depictedThrough:"Rain falls."}:{})}]
+    },{config:{...config,dynamicImageTemplates:true},content:text,message:{...message,content:text,name:"Valentina"},previousScene:null,previousContinuity:undefined,singleCharacter:seedSingleCharacter("Valentina",characterRegistry.v.tags),characterRegistry,characterAppearance:{Valentina:characterRegistry.v.tags,"Aleister Crowley":characterRegistry.a.tags}});
+    expect(result.usedFallback).toBe(false);
+    expect(result.plan.visualCues[0]?.ensembleSubjects?.map(s=>s.name)).toEqual(early?["Valentina"]:["Valentina","Aleister Crowley"]);
+  }
+});
