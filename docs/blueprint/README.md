@@ -15,10 +15,10 @@ Rollback on the destination only. Revert later first-parent implementation commi
 - [x] 1. Merge, branch ancestry and clean dependency installation.
 - [ ] 2. Synthetic rainy window tests cover punctuation duplication, named contact, split aliases and cast operations. The recording does not prove a provider failure. Full passage-to-dispatch replay remains open.
 - [x] 3. Separate identity and wardrobe preferences in planner hints and report wardrobe conflicts. Use existing correction, compiler, continuity and review mechanisms.
-- [ ] 4. Share paragraph wardrobe maps and freeze secondary and persona outfits at the cue. Ordered evidence within paragraphs, transfer ownership, explicit absence and edit invalidation remain open.
+- [ ] 4. Share paragraph wardrobe maps and freeze secondary and persona outfits at the cue. Ordered evidence, held items and transfers now use distinct snapshots. Explicit absence across all fallbacks and edit invalidation remain open.
 - [ ] 5. Feed recent framing to the director, preserve Director AI off and distinguish independent Klein prefix and suffix. Expand manual resets, budget guarantees and model coverage.
 - [ ] 6. Structured cast addition/removal, duplicate-tap guard, search, scoped validation and reframe. Edited or pinned drafts are protected by blocking the rebuild. A diff-based merge, stronger role and reference verification and complete final dispatch checks remain open.
-- [ ] 7. Stable guidance submission, Enter, IME guard, shared busy control, mobile layout and recognized orchid delimiters. Two-picture inspection, full rewrite cancellation and recovery remain open.
+- [ ] 7. Stable guidance submission, Enter, IME guard, shared busy control, mobile layout and recognized orchid delimiters. Two-picture inspection is available in Advanced. Full rewrite cancellation and recovery remain open.
 - [ ] 8. Rebase active fork selection, copy registry, restore cached scene and continuity together, suppress read-only restoration writes and coalesce document requests. Complete host access, adapter cancellation and sidecar audit remain open.
 - [ ] 9. Run release checks again after remaining implementation. No live provider calls or physical Android verification.
 
@@ -29,3 +29,21 @@ A configured Klein prefix ending in a period appeared twice before the fix and o
 The merged baseline passed 2,640 unit tests. The initial 50-suite Playwright run had six failures. Targeted reruns passed cast-preparation, folio-reveal, music-policies, prepared-brief, reader-picture-status and reading. The ten named blueprint suites passed including the retry queue rerun. The separate Artwork contracts fixture exercises touch emulation and validates frontend correction and rewrite messages. The screenshots use synthetic placeholders. Prompt verification cannot guarantee rendered likeness.
 
 Checkpoint rerun on Bun 1.4.0 passed all 2,645 tests across 282 files in 99.86 seconds. Typecheck, script and build typechecks, release and demo builds, bundle verification and regenerated status check passed. Validation sandbox baseline passed 124 checks.
+
+## Second checkpoint
+
+The planner accepts up to 64 evidence-backed changes in its existing response. The timeline uses a unique source phrase for the picture cutoff. Clothing summaries cannot overwrite an earlier instant for an actor with validated clothing events. Later events still update the terminal state. Tests cover a reopened plan, a key transfer, a removed jacket, a rolled sleeve and an unsupported color. The conservative English checks can miss pronouns and paraphrases. Exact original offsets, hair and mark histories, time jumps and full branch replay still need coverage.
+
+| Synthetic check | Earlier behavior | Current observation |
+| --- | --- | --- |
+| Rainy window with a configured iPhone prefix | Opening could repeat | One mock Klein dispatch, one iPhone opening, muted teal suffix, Valentina with curly black hair and burgundy wrap dress, Aleister Crowley with strawberry blond hair and damp jacket. No negative prompt or internal cast field. |
+| Guided lighting edit | Writer could discard the jacket | Incomplete output rejected. Valid direction sent once, both outfits retained, input unchanged. |
+| Positioned captions | Missing or misassigned facts could pass | Swapped eye colors rejected. |
+
+The dispatch fixture supplies the two subjects. It does not establish automatic selection throughout the recording. Advanced comparison uses bounded local text, filters sensitive fields and displays unknowns for missing history. Chat-scoped frontend requests verify the host user before proceeding. On legacy hosts without direct lookup, the fallback checks the active chat or first 100 entries. That can exclude older chats. A lookup adds host latency, with no new model request.
+
+A local Bun 1.4.0 timing probe ran 50 warmups and 500 measured calls to resolveCueTimeline per condition, with 100 identical paragraphs, one actor and no picture cues. Median and p95 times were 6.82 and 10.67 ms with no events, 10.41 and 15.60 ms with 64 repeated coat additions. Tests were running concurrently. This measures incremental timeline cost only. First readable text, preview latency and cache performance still need paired measurements.
+
+Rechecked typecheck, typecheck:scripts, typecheck:build, build, build:demo, verify:bundle --write-evidence, status:generate and status:check via bun run. Validation sandbox passed 124 checks. The artwork contracts browser script passed with touch emulation at [360](direction-360.png), [390](direction-390.png) and [412](direction-412.png) pixels. The lifecycle soak took 31.9 seconds in a targeted rerun. Its timeout is now 75 seconds with all 30 frontend and 25 backend cycles retained.
+
+The latest full bun run test reported 2,651 passes and one failure in 183.60 seconds. The greeting edit test inspected the old saved text before the new revision arrived. After changing the test to await that revision, bun test review-macro-view-regressions.test --rerun-each 3 passed all 90 checks. The 31 prompt rewrite checks also passed separately. A clean full rerun remains pending.
