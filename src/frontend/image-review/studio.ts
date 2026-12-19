@@ -1,3 +1,4 @@
+import {comparisonRows} from "./picture-comparison.js";
 import { visualExcerpt } from "../../shared/visual-excerpt.js";
 import {ImageActivityPanel} from './image-activity.js';
 import {ReaderPictureReview} from './reader-picture-review.js';
@@ -1380,6 +1381,15 @@ export class ImageStudio {
     };
     const briefCard = advCard('Model Capabilities, Brief & Budget', [detail, meta, model, budgetBreakdown, hubDialectTip, this.brief.element, explanation]);
     const recoveryCard = advCard('Subject & Cast Repair', [fixEnsembleBtn, corrections, this.el('[data-recovery]').closest('details')!]);
+    const compareSelect=document.createElement('select');
+    compareSelect.dataset.compareOther='';
+    compareSelect.setAttribute('aria-label','Compare current picture with');
+    const differences=document.createElement('div');
+    differences.dataset.pictureDifferences='';
+    const comparison=advCard('Compare two pictures',[compareSelect,differences]);
+    comparison.dataset.pictureComparison='';
+    comparison.ontoggle=()=>this.renderComparison();
+    compareSelect.onchange=()=>this.renderComparison();
     const historyCard = advCard('Previous Versions & Request History', [versionsContainer, history]);
 
     const panelAdvanced = document.createElement('div');
@@ -1388,6 +1398,7 @@ export class ImageStudio {
     panelAdvanced.hidden = true;
     panelAdvanced.append(
       briefCard,
+      comparison,
       cameraTools,
       styleTools,
       modelTools,
@@ -3292,7 +3303,54 @@ export class ImageStudio {
     }
   }
 
+  private renderComparison():void {
+    const details=this.root.querySelector<HTMLDetailsElement>('[data-picture-comparison]');
+    if (!details) return;
+    const assets=this.turn?.assets??[];
+    details.hidden=assets.length<2;
+    const box=this.el('[data-picture-differences]');
+    box.replaceChildren();
+    if (!details.open || details.hidden || !this.turn) return;
+    const select=this.el<HTMLSelectElement>('[data-compare-other]');
+    const current=assets.findIndex(a=>a.jobId===this.selectedJob);
+    const wanted=select.value;
+    select.replaceChildren();
+    assets.forEach((a,i)=>{
+      if(i===current)return;
+      const option=document.createElement('option');
+      option.value=a.jobId;
+      option.textContent='Picture '+(i+1)+' · Passage '+(a.paragraphIndex+1);
+      select.append(option);
+    });
+    const other=assets.findIndex(a=>a.jobId===wanted && a.jobId!==this.selectedJob);
+    const previous=other>=0?other:current>0?current-1:1;
+    if(!assets[previous]||!assets[current])return;
+    select.value=assets[previous]!.jobId;
+    const rows=(index:number)=>{
+      const asset=assets[index]!;
+      const request=index===current?this.record():this.turn?.imageRequests?.filter(r=>r.jobId===asset.jobId).at(-1);
+      return comparisonRows(request,this.turn?.paragraphs[asset.paragraphIndex]??'',request?this.drafts.get(this.draftKey(request))?.prompt:undefined);
+    };
+    const before=rows(previous);
+    const heading=document.createElement('small');
+    heading.textContent='Picture '+(previous+1)+' → Picture '+(current+1)+' · Local records only. Provider changes after dispatch are unknown.';
+    box.append(heading);
+    rows(current).forEach(([label,value],i)=>{
+      const old=before[i]![1];
+      const row=document.createElement('details');
+      const summary=document.createElement('summary');
+      summary.textContent=label+(old!==value?' · differs':'');
+      const content=document.createElement('div');
+      content.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:16rem;overflow:auto;padding:8px';
+      content.tabIndex=0;
+      content.textContent=old===value?value:'Picture '+(previous+1)+'\n'+old+'\n\nPicture '+(current+1)+'\n'+value;
+      row.append(summary,content);
+      box.append(row);
+    });
+  }
+
   private renderInspector():void {
+    this.renderComparison();
     const asset=this.turn?.assets.find(entry=>entry.jobId===this.selectedJob),record=this.record();
     const planning=Boolean(this.planningChat)||this.turn?.status==='planning';
     const pending=this.preparing.has(this.selectedJob)||Boolean(record&&(this.rebuilding.has(record.requestId)||this.rerolling.has(record.requestId)));

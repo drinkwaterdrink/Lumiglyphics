@@ -84,6 +84,22 @@ try {
   const restore=await page.evaluate(()=>(window as any).imageFixture.actions.at(-1));
   assert.deepEqual(restore,{type:'vn_restore_previous_image',chatId:'chat',messageId:'message',sourceFingerprint:'fingerprint',jobId:'job',versionId:'saved',swipeId:0,revision:0});
   assert.equal(await page.evaluate(()=>(window as any).injected),undefined);
+  const count=await page.evaluate(()=>{
+    const f=(window as any).imageFixture,turn=structuredClone(f.turn);
+    turn.paragraphs=['Valentina cups his chin.','Aleister lifts the key.'];
+    turn.assets.push({...turn.assets[0],paragraphIndex:1,jobId:'other',cueId:'other'});
+    turn.imageRequests.push({...turn.imageRequests[0],jobId:'other',requestId:'second',paragraphIndex:1,
+      prompt:'Two people by a window. token=fixture-secret',parameters:{width:768,apiKey:'fixture-secret'}});
+    f.studio.setTurn(turn);f.studio.open();
+    return f.actions.length;
+  });
+  await studio.locator('[data-tab=advanced]').click();
+  await studio.getByText('Compare two pictures',{exact:true}).click();
+  const diff=studio.locator('[data-picture-differences]');
+  await diff.getByText('Passage · differs',{exact:true}).click();
+  assert.match(await diff.innerText(),/Aleister lifts the key/);
+  assert.doesNotMatch(await diff.textContent()??'',/fixture-secret/);
+  assert.equal(await page.evaluate(()=>(window as any).imageFixture.actions.length),count);
   assert.deepEqual(errors,[]);
   const evidence=process.env.LUMIGLYPHICS_QA_DIR;
   if(evidence) {
