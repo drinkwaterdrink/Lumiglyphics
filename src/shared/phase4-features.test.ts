@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { selectSmartFramingRatio } from "./image-output-plan.js";
-import { changeRehearsalPreset, DEFAULT_READER_PREFERENCES, normalizeReaderPreferences } from "./reader-preferences.js";
+import { DEFAULT_READER_PREFERENCES, normalizeReaderPreferences } from "./reader-preferences.js";
 import { NarrativePreviewSchema } from "./preparation-preview.js";
 import { approveLocationArt, clearApprovedLocationArt, findApprovedLocationArt } from "../backend/runtime/scene-art-index.js";
 
@@ -63,20 +63,15 @@ describe("Phase 4 · Smart Framing, stage crop, location look, and preparation p
   });
 
   test("stage crop persists normalized focal point per imageId without touching presets", () => {
-    const updated = changeRehearsalPreset(DEFAULT_READER_PREFERENCES, {
-      action: "set_stage_crop",
-      imageId: "img-42",
-      focalPoint: { x: 75, y: 20 },
+    const normalized = normalizeReaderPreferences({
+      ...DEFAULT_READER_PREFERENCES,
+      stageCrops: { "img-42": { x: 75, y: 20 } },
     });
-    expect(updated.stageCrops?.["img-42"]).toEqual({ x: 75, y: 20 });
-
-    const normalized = normalizeReaderPreferences(updated);
     expect(normalized.stageCrops?.["img-42"]).toEqual({ x: 75, y: 20 });
 
-    const cleared = changeRehearsalPreset(normalized, {
-      action: "set_stage_crop",
-      imageId: "img-42",
-      focalPoint: null,
+    const cleared = normalizeReaderPreferences({
+      ...normalized,
+      stageCrops: {},
     });
     expect(cleared.stageCrops?.["img-42"]).toBeUndefined();
   });

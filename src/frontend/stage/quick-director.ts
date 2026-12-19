@@ -1,4 +1,5 @@
 import { trapFocusWithin } from "../image-review/focus-trap.js";
+import type { DirectorStickyNoteView } from "../../protocol.js";
 import { VN_SHELL_PRESET_TOKENS_CSS } from "../theme/palette-tokens.js";
 
 export type QuickDirectorCommand =
@@ -19,6 +20,12 @@ export type QuickDirectorPicture =
   | { label: string; imageUrl: string }
   | { unavailable: string; artworkLabel: string };
 
+export type QuickDirectorNoteState = {
+  enabled: boolean;
+  mode: "deterministic" | "ai-assisted";
+  latest: DirectorStickyNoteView | null;
+};
+
 export type QuickDirectorPopoverOptions = {
   mount: HTMLElement;
   onDirect: (command: QuickDirectorCommand) => void;
@@ -27,6 +34,7 @@ export type QuickDirectorPopoverOptions = {
   onSwitchToTuner?: () => void;
   onRescanLore?: () => void;
   onReplanTurn?: () => void;
+  onOpenDirectorSettings?: () => void;
 };
 
 const DIRECTOR_CSS = `
@@ -176,6 +184,65 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   flex-wrap: wrap;
   gap: 6px;
 }
+.dir-note-card {
+  border-radius: 12px;
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.16));
+  background: var(--vn-shell-field, rgba(0, 0, 0, 0.24));
+  padding: 8px 10px;
+}
+.dir-note-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--vn-shell-text, #f4f7ee);
+}
+.dir-note-summary::-webkit-details-marker { display: none; }
+.dir-note-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.2));
+  color: var(--vn-shell-accent, #dcebad);
+  background: var(--vn-shell-button, rgba(255, 255, 255, 0.08));
+  white-space: nowrap;
+}
+.dir-note-body {
+  margin-top: 8px;
+  display: grid;
+  gap: 8px;
+}
+.dir-note-text {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.12));
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--vn-shell-text, #f4f7ee);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 160px;
+  overflow-y: auto;
+}
+.dir-note-meta {
+  font-size: 11px;
+  color: var(--vn-shell-muted, #9cb5a8);
+}
+.dir-note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -199,6 +266,10 @@ export class QuickDirectorPopover {
   private readonly openArtworkBtn: HTMLButtonElement;
   private readonly prepareBtn: HTMLButtonElement;
   private readonly direction: HTMLElement;
+  private readonly noteCard: HTMLDetailsElement;
+  private readonly noteBadge: HTMLElement;
+  private readonly noteBody: HTMLElement;
+  private userToggledNote = false;
   private staged: QuickDirectorCommand | undefined;
   private selectedButton: HTMLButtonElement | undefined;
   private openState = false;
@@ -391,10 +462,31 @@ export class QuickDirectorPopover {
       }
       sheet.appendChild(utilityRow);
     }
+
+    this.noteCard = document.createElement("details");
+    this.noteCard.className = "dir-note-card";
+    this.noteCard.dataset.dirStickyNote = "";
+    const noteSummary = document.createElement("summary");
+    noteSummary.className = "dir-note-summary";
+    const noteTitle = document.createElement("span");
+    noteTitle.textContent = "Pre-Turn Director Note";
+    this.noteBadge = document.createElement("span");
+    this.noteBadge.className = "dir-note-badge";
+    this.noteBadge.dataset.dirNoteBadge = "";
+    noteSummary.append(noteTitle, this.noteBadge);
+    noteSummary.addEventListener("click", () => {
+      this.userToggledNote = true;
+    });
+    this.noteBody = document.createElement("div");
+    this.noteBody.className = "dir-note-body";
+    this.noteCard.append(noteSummary, this.noteBody);
+    sheet.appendChild(this.noteCard);
+
     backdrop.appendChild(sheet);
     this.shadow.append(style, backdrop);
     options.mount.appendChild(this.host);
     this.setOutfits([]);
+    this.setDirectorNote({ enabled: false, mode: "deterministic", latest: null });
   }
 
   setPicture(picture: QuickDirectorPicture): void {
@@ -452,11 +544,100 @@ export class QuickDirectorPopover {
     }
   }
 
+  setDirectorNote(state: QuickDirectorNoteState): void {
+    this.noteBody.replaceChildren();
+    if (!state.enabled) {
+      this.noteBadge.textContent = "Off";
+      const hint = document.createElement("div");
+      hint.className = "dir-empty";
+      hint.textContent = "Off in Settings → Reading → Pre-Turn Narrative Director.";
+      this.noteBody.appendChild(hint);
+      if (this.options.onOpenDirectorSettings) {
+        const settingsBtn = document.createElement("button");
+        settingsBtn.type = "button";
+        settingsBtn.className = "dir-pill";
+        settingsBtn.dataset.dirNoteSettings = "";
+        settingsBtn.textContent = "Open Settings";
+        settingsBtn.addEventListener("click", () => {
+          this.close(false);
+          this.options.onOpenDirectorSettings?.();
+        });
+        const actions = document.createElement("div");
+        actions.className = "dir-note-actions";
+        actions.appendChild(settingsBtn);
+        this.noteBody.appendChild(actions);
+      }
+      return;
+    }
+
+    if (!state.latest) {
+      this.noteBadge.textContent = state.mode === "ai-assisted" ? "AI-Assisted" : "Instant";
+      const waiting = document.createElement("div");
+      waiting.className = "dir-empty";
+      waiting.textContent = "Ready — your next reply will show the whispered continuity note here.";
+      this.noteBody.appendChild(waiting);
+      return;
+    }
+
+    const badgeText = state.latest.usedAi
+      ? "AI-Assisted"
+      : state.latest.mode === "ai-assisted"
+        ? "Instant (fallback)"
+        : "Instant";
+    this.noteBadge.textContent = badgeText;
+    if (!this.userToggledNote) {
+      this.noteCard.open = true;
+    }
+
+    const textBox = document.createElement("pre");
+    textBox.className = "dir-note-text";
+    textBox.dataset.dirNoteText = "";
+    textBox.textContent = state.latest.note;
+
+    const meta = document.createElement("div");
+    meta.className = "dir-note-meta";
+    const parsedTime = Date.parse(state.latest.updatedAt);
+    const timeStr = Number.isFinite(parsedTime) ? new Date(parsedTime).toLocaleTimeString() : state.latest.updatedAt;
+    meta.textContent = `Turn type: ${state.latest.generationType} · ${timeStr}`;
+
+    const actions = document.createElement("div");
+    actions.className = "dir-note-actions";
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "dir-pill";
+    copyBtn.dataset.dirNoteCopy = "";
+    copyBtn.textContent = "Copy note";
+    copyBtn.addEventListener("click", () => {
+      const text = state.latest?.note ?? "";
+      if (!text) return;
+      void globalThis.navigator?.clipboard?.writeText?.(text).then(() => {
+        copyBtn.textContent = "Copied";
+        setTimeout(() => {
+          copyBtn.textContent = "Copy note";
+        }, 1400);
+      }).catch(() => {});
+    });
+    actions.appendChild(copyBtn);
+
+    if (this.options.onOpenDirectorSettings) {
+      const settingsBtn = document.createElement("button");
+      settingsBtn.type = "button";
+      settingsBtn.className = "dir-pill";
+      settingsBtn.dataset.dirNoteSettings = "";
+      settingsBtn.textContent = "Settings";
+      settingsBtn.addEventListener("click", () => {
+        this.close(false);
+        this.options.onOpenDirectorSettings?.();
+      });
+      actions.appendChild(settingsBtn);
+    }
+
+    this.noteBody.append(textBox, meta, actions);
+  }
+
   setPreset(preset: string): void {
     this.host.dataset.vnPreset = preset;
   }
-
-  setRehearsalScene(_scene: unknown, _preferences?: unknown): void {}
 
   isOpen(): boolean {
     return this.openState;

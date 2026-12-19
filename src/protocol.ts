@@ -7,9 +7,6 @@ import {QueueImageRetriesSchema,type QueueImageRetriesRequest,type ImageRetryQue
 import {PresentationRuleRequestSchema,type PresentationRuleRequest,type PresentationRuleCatalog} from './shared/presentation-rules.js';
 import {CastGalleryRequestSchema,type CastGallery,CastArtRequestSchema,type CastArtLibrary,type CastContextScan} from './shared/cast-art.js';
 import {ImageLibraryRequestSchema,type ImageLibraryPage} from './shared/image-library.js';
-import {BranchChronicleRequestSchema,type BranchChronicleRequest,type BranchChronicleResult} from './shared/branch-chronicle.js';
-import {RehearsalRequestSchema} from './shared/rehearsal-presets.js';
-import type {ReaderPreferences} from './shared/reader-preferences.js';
 import {LocationArtRequestSchema,type LocationArtLibrary} from './shared/stage-assets.js';
 import type { CharacterDNA, CharacterDNALibrary } from './shared/character-dna.js';
 import type { ContextSourceReport } from './shared/context-sources.js';
@@ -97,8 +94,6 @@ export type FrontendRequest =
   | QueueImageRetriesRequest
   | PresentationRuleRequest
   | z.infer<typeof ImageLibraryRequestSchema>
-  | BranchChronicleRequest
-  | z.infer<typeof RehearsalRequestSchema>
   | z.infer<typeof DeleteImageRequestSchema>
   | z.infer<typeof SetLocationArtRequestSchema>
   | z.infer<typeof RetrySidecarChannelRequestSchema>
@@ -305,13 +300,20 @@ export type ConnectionCatalogErrors = {
   image?: string;
 };
 
+export type DirectorStickyNoteView = {
+  chatId: string;
+  note: string;
+  mode: "deterministic" | "ai-assisted";
+  usedAi: boolean;
+  generationType: string;
+  updatedAt: string;
+};
+
 export type BackendResponse =
   | {type:'vn_image_activity';chatId:string;activity:ImageActivity}
   | {type:"vn_image_retry_queue";queue:ImageRetryQueueView}
   | {type:"vn_presentation_rules";chatId:string;requestId:string;catalog:PresentationRuleCatalog}
   | {type:'vn_image_library';chatId:string;requestId:string;page:ImageLibraryPage}
-  | {type:'vn_branch_chronicle';chatId:string;requestId:string;result:BranchChronicleResult}
-  | {type:'vn_rehearsal_preset';chatId:string;requestId:string;preferences:ReaderPreferences}
   | {type:"vn_cast_gallery";chatId:string;requestId:string;gallery:CastGallery}
   | {type:"vn_cast_context";chatId:string;requestId:string;scan:CastContextScan}
   | {type:"vn_cast_art";chatId:string;requestId:string;library:CastArtLibrary}
@@ -343,6 +345,7 @@ export type BackendResponse =
   | { type: "vn_asset"; chatId: string; messageId: string; asset: AssetView; sourceFingerprint?: string; swipeId?: number; revision?: number }
   | { type: "vn_location_look"; chatId: string; requestId: string; location: string; imageId: string; mode: "reuse" | "reference" | "clear"; note?: string }
   | { type: "vn_planning"; chatId: string }
+  | ({ type: "vn_director_note" } & DirectorStickyNoteView)
   | NarrativePreview
   /**
    * The latest assistant message has no narrative left after macro
@@ -398,8 +401,6 @@ export function isFrontendRequest(value: unknown): value is FrontendRequest {
   if((value as {type?:unknown}).type==='vn_restore_previous_image')return RestorePreviousImageRequestSchema.safeParse(value).success;
   if ((value as {type?:unknown}).type === "vn_external_image_review") return z.object({type:z.literal("vn_external_image_review"),chatId:z.string().min(1).max(128),requestId:z.string().min(1).max(128),reviewRequestId:z.string().min(1).max(100),action:z.enum(["generate","skip"]),edits:z.object({prompt:z.string().min(1).max(65000).optional(),negativePrompt:z.string().max(65000).optional(),parameters:z.record(z.string(),z.unknown()).optional()}).strict().optional()}).strict().safeParse(value).success;
   if((value as {type?:unknown}).type==='vn_image_library')return ImageLibraryRequestSchema.safeParse(value).success;
-  if((value as {type?:unknown}).type==='vn_branch_chronicle')return BranchChronicleRequestSchema.safeParse(value).success;
-  if((value as {type?:unknown}).type==='vn_rehearsal_preset')return RehearsalRequestSchema.safeParse(value).success;
   if ((value as {type?:unknown}).type === "vn_cast_gallery") return CastGalleryRequestSchema.safeParse(value).success;
   if ((value as {type?:unknown}).type === "vn_cast_art") return CastArtRequestSchema.safeParse(value).success;
   if ((value as {type?:unknown}).type === "vn_get_context_sources") return ContextSourcesRequestSchema.safeParse(value).success;
@@ -421,7 +422,30 @@ export function isFrontendRequest(value: unknown): value is FrontendRequest {
       choiceScope: z.object({ key: TurnKeySchema, choiceId: z.string().min(1).max(256), paragraphIndex: z.number().int().nonnegative() }).strict(),
     }).strict().safeParse(value).success;
   }
-  if ((value as { type?: unknown }).type === "vn_reading_position") return ReadingPositionSchema.safeParse((value as { position?: unknown }).position).success;
-  return typeof (value as { type?: unknown }).type === "string"
-    && String((value as { type: string }).type).startsWith("vn_");
+  if ((value as { type?: unknown }).type === "vn_reading_position") return z.object({ type: z.literal("vn_reading_position"), position: ReadingPositionSchema }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_recover_images") return z.object({ type: z.literal("vn_recover_images"), chatId: z.string().min(1).max(256), messageId: z.string().min(1).max(256), sourceFingerprint: z.string().min(1).max(256), mode: z.enum(["unfinished", "cancelled", "failed"]).optional(), requestId: z.string().max(160).optional() }).passthrough().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_location_art") return z.object({ type: z.literal("vn_location_art"), chatId: z.string().min(1).max(256), requestId: z.string().min(1).max(160) }).passthrough().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_cast_context") return z.object({ type: z.literal("vn_cast_context"), chatId: z.string().min(1).max(256), requestId: z.string().min(1).max(160) }).passthrough().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_image_review") return z.object({ type: z.literal("vn_image_review"), chatId: z.string().min(1).max(256), messageId: z.string().min(1).max(256), sourceFingerprint: z.string().min(1).max(256), requestId: z.string().min(1).max(160), action: z.enum(["generate", "skip", "preview"]), swipeId: z.number().int().nonnegative().optional(), jobId: z.string().min(1).max(256).optional(), edits: z.record(z.string(), z.unknown()).optional() }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_reprepare_image_template") return z.object({ type: z.literal("vn_reprepare_image_template"), chatId: z.string().min(1).max(256), messageId: z.string().min(1).max(256), sourceFingerprint: z.string().min(1).max(256), requestId: z.string().min(1).max(160), templateId: z.string().min(1).max(128) }).passthrough().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_external_image") return z.object({ type: z.literal("vn_external_image"), request: z.record(z.string(), z.unknown()) }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_external_image_cancel") return z.object({ type: z.literal("vn_external_image_cancel"), request: z.object({ version: z.number(), provider: z.string().min(1), chatId: z.string().min(1), requestId: z.string().min(1) }).passthrough() }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_resolve_panel_template") return z.object({ type: z.literal("vn_resolve_panel_template"), chatId: z.string().min(1).max(256), requestId: z.string().min(1).max(160), template: z.string().max(100_000), characterId: z.string().max(256).optional() }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_view") return z.object({ type: z.literal("vn_view"), chatId: z.string().min(1).max(256), open: z.boolean() }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_get_state") return z.object({ type: z.literal("vn_get_state"), chatId: z.string().max(256).optional(), viewOpen: z.boolean().optional(), prepare: z.boolean().optional(), requestId: z.string().max(160).optional() }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_get_connection_catalog") return z.object({ type: z.literal("vn_get_connection_catalog") }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_get_system_one_key_status") return z.object({ type: z.literal("vn_get_system_one_key_status") }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_set_system_one_key") return z.object({ type: z.literal("vn_set_system_one_key"), key: z.string().trim().min(1).max(2048) }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_clear_system_one_key") return z.object({ type: z.literal("vn_clear_system_one_key") }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_set_config") return z.object({ type: z.literal("vn_set_config"), patch: z.record(z.string(), z.unknown()), chatId: z.string().max(256).optional(), requestId: z.string().max(160).optional() }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_submit") return z.object({ type: z.literal("vn_submit"), chatId: z.string().min(1).max(256), content: z.string().min(1).max(20000), requestId: z.string().min(1).max(160) }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_asset_ready") return z.object({ type: z.literal("vn_asset_ready"), chatId: z.string().min(1).max(256), messageId: z.string().min(1).max(256), jobId: z.string().min(1).max(256), sourceFingerprint: z.string().min(1).max(256), swipeId: z.number().int().nonnegative().optional(), revision: z.number().int().nonnegative().optional(), imageId: z.string().max(256).optional(), imageUrl: z.string().max(4096).optional() }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_cancel") return z.object({ type: z.literal("vn_cancel"), chatId: z.string().min(1).max(256) }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_retry_turn") return z.object({ type: z.literal("vn_retry_turn"), chatId: z.string().min(1).max(256), messageId: z.string().min(1).max(256) }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_refresh") return z.object({ type: z.literal("vn_refresh"), chatId: z.string().min(1).max(256) }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_scan_audio") return z.object({ type: z.literal("vn_scan_audio"), directory: z.string().max(512).optional() }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_import_audio_file") return z.object({ type: z.literal("vn_import_audio_file"), relativePath: z.string().min(1).max(512), dataBase64: z.string().min(1), transferId: z.string().max(160).optional(), chunkIndex: z.number().int().nonnegative().optional(), chunkCount: z.number().int().positive().optional() }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_import_audio_done") return z.object({ type: z.literal("vn_import_audio_done"), fileCount: z.number().int().nonnegative() }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_reference_image") return z.object({ type: z.literal("vn_reference_image"), requestId: z.string().min(1).max(160), dataUrl: z.string().optional(), error: z.string().max(1000).optional() }).strict().safeParse(value).success;
+  return false;
 }

@@ -28,77 +28,9 @@ import type { ConnectionCatalogOption, FrontendRequest, TurnView } from "../../p
 import type { ImageRequestRecord,ImageRequestEdits } from "../../shared/image-review.js";
 import {isMobileWidth,trapFocusWithin} from './focus-trap.js';
 import { FullscreenLightbox } from "../stage/fullscreen-lightbox.js";
-import { VN_SHELL_PRESET_TOKENS_CSS } from "../theme/palette-tokens.js";
+import { STUDIO_REDESIGN_CSS } from "./studio-styles.js";
 
 type Draft = { prompt: string; negative: string; parameters: string };
-const CSS = `
-${VN_SHELL_PRESET_TOKENS_CSS}
-:host{position:absolute;inset:0;pointer-events:none;z-index:9;font:14px/1.45 var(--vn-shell-family,system-ui);color:var(--vn-shell-text,#f4f7ee);--paper:var(--vn-shell-panel,#11241c);--edge:var(--vn-shell-border,rgba(160,205,185,.22));--accent:var(--vn-shell-accent,#dcebad)}
-[hidden]{display:none!important}button,input,input:not([type=checkbox]),textarea,select{font:inherit;color:inherit;box-sizing:border-box}button{cursor:pointer;min-height:44px;padding:8px 12px;border:1px solid var(--edge);border-radius:min(var(--vn-shell-radius,12px),10px);background:var(--vn-shell-button,#252632)}button:disabled{opacity:.55;cursor:default}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-[data-launch]{max-width:130px;position:absolute;top:70px;right:max(12px,env(safe-area-inset-right));pointer-events:auto;background:var(--paper)}section{pointer-events:auto;position:absolute;right:12px;top:124px;width:min(490px,calc(100% - 24px));max-height:calc(100% - 144px);display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:contain;box-sizing:border-box;border:1px solid var(--edge);border-radius:var(--vn-shell-radius,12px);padding:0;background:var(--vn-shell-surface-gradient,var(--paper));box-shadow:var(--vn-shell-shadow,0 12px 40px #0009)}
-[data-launch][data-waiting]:not([data-waiting="0"])::after{content:attr(data-waiting);position:absolute;top:-7px;right:-4px;min-width:20px;height:20px;padding:0 3px;display:grid;place-items:center;border-radius:999px;background:var(--accent);color:var(--vn-shell-accent-contrast,var(--paper));font:700 11px/1 system-ui;border:1px solid var(--edge);box-sizing:border-box}h2{margin:0;font-family:var(--vn-shell-display-font,inherit);font-size:19px}small,p{color:var(--vn-shell-muted,#bbc);overflow-wrap:anywhere}label{display:block;margin:12px 0}textarea,select{width:100%;background:var(--vn-shell-field,#101119);border:1px solid var(--edge);border-radius:min(var(--vn-shell-radius,8px),8px);padding:8px}textarea{min-height:90px;font:16px/1.5 ui-monospace,monospace}textarea[readonly]{opacity:.85}.row{display:flex;gap:8px;flex-wrap:wrap}.row button:first-child{border-color:var(--accent)}[data-notice]{color:var(--accent);white-space:pre-wrap}details{margin:10px 0}summary::before{content:"▸";margin-right:8px}details[open]>summary::before{content:"▾"}summary{cursor:pointer;min-height:44px;display:flex;align-items:center}.toggle{display:flex;align-items:center;gap:8px}.toggle input{width:20px;height:20px}
-[data-studio-header],[data-studio-footer]{padding:12px 16px;flex:none;background:var(--paper)}[data-studio-header]{border-bottom:1px solid var(--edge);justify-content:space-between;align-items:center}[data-studio-body]{padding:0 16px 12px;overflow:auto;overscroll-behavior:contain;min-height:0}[data-studio-footer]{border-top:1px solid var(--edge)}[data-studio-footer] [data-notice]{margin:8px 0 0}select{min-height:44px}[data-provenance],[data-diagnostic]{white-space:pre-wrap;overflow-wrap:anywhere}[data-card-role]>small,[data-turn-recovery]>small,[data-diagnostics]>small{display:block;margin:8px 0 12px}[data-recovery]>small{display:block;margin:8px 0 12px}[data-subject-name]{min-height:44px;font:inherit}section{color:var(--vn-shell-text,inherit)}section small,section p{color:var(--vn-shell-muted,inherit)}:host{container-type:inline-size}[data-close]{width:44px;padding:0;font-size:24px;flex:none}[data-build]{font:11px/1.3 system-ui;opacity:.8}
-[data-notice-row]{display:flex;gap:4px;align-items:flex-start}[data-notice-row] [data-notice]{flex:1;min-width:0;max-height:20dvh;overflow:auto}[data-dismiss-notice]{flex:none;width:44px;padding:0;font-size:24px}
-@container (max-width:600px){section{inset:max(76px,calc(env(safe-area-inset-top) + 64px)) 8px calc(max(12px,env(safe-area-inset-bottom)) + var(--reader-keyboard-inset,0px));width:auto;max-height:none;border-radius:12px}[data-studio-footer]{padding:10px 12px}[data-studio-header]{padding:10px 12px}}
-@media(max-height:500px){section{inset:max(76px,calc(env(safe-area-inset-top) + 64px)) 8px calc(max(12px,env(safe-area-inset-bottom)) + var(--reader-keyboard-inset,0px));width:auto;max-height:none}[data-studio-header],[data-studio-footer]{padding:8px 12px}[data-studio-footer] .row{flex-wrap:nowrap;overflow-x:auto}[data-studio-footer] .row button{flex:none}[data-studio-footer] [data-notice]{max-height:12dvh}}
-`;
-const INSPECTOR_CSS=`
-:host{--paper:var(--vn-shell-panel,#171822)}section{width:min(520px,calc(100% - 24px));color:var(--vn-shell-text,#eee);backdrop-filter:blur(16px)}section small,section p{color:var(--vn-shell-muted,#bbc)}[data-studio-body]{padding-top:12px}details{border:1px solid color-mix(in srgb,var(--edge) 65%,transparent);border-radius:10px;background:var(--vn-shell-field,rgba(255,255,255,.025));padding:0 12px;margin:8px 0}details[open]{padding-bottom:12px;background:var(--vn-shell-field,rgba(255,255,255,.04));border-color:color-mix(in srgb,var(--accent) 42%,var(--edge))}summary{font-weight:600}[data-context]{display:flex;gap:12px;align-items:flex-start;margin:8px 0 10px;padding:12px;border-radius:14px;background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 12%,var(--vn-shell-field,rgba(255,255,255,.03))),rgba(0,0,0,.18));border:1px solid color-mix(in srgb,var(--accent) 30%,var(--edge))}[data-context-text]{min-width:0;flex:1}[data-status]{font-size:15px;display:block}[data-paragraph]{display:inline-block;margin-top:3px;padding:2px 8px;border-radius:999px;background:color-mix(in srgb,var(--accent) 12%,var(--vn-shell-field,rgba(255,255,255,.07)));font-size:11px;font-weight:600}[data-scene]{margin:5px 0 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12.5px}[data-thumbnail]{position:relative;padding:0;cursor:zoom-in;width:84px;height:108px;flex:none;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--edge));border-radius:12px;background:var(--vn-shell-field,#101119);display:grid;place-items:center;overflow:hidden;box-shadow:0 4px 14px rgba(0,0,0,.35)}[data-thumbnail] img{width:100%;height:100%;object-fit:cover}[data-placeholder]{font-size:28px;color:var(--accent)}[data-state-detail]{margin:8px 0;font-size:13px}[data-meta]{font-size:12px;margin:4px 0;padding:4px 10px;border-radius:999px;background:var(--vn-shell-field,rgba(255,255,255,.05));display:inline-block}[data-prompt-editor]{margin:8px 0;padding:12px;border-radius:12px;background:var(--vn-shell-field,rgba(255,255,255,.025));border:1px solid color-mix(in srgb,var(--edge) 70%,transparent)}[data-edit-help]{font-size:12px;margin:0 0 8px}label{font-weight:500;margin:10px 0}label small{float:right;font-weight:400;font-size:11px}textarea{margin-top:6px;font:16px/1.5 var(--vn-shell-family,system-ui);border-radius:8px}select,input:not([type=checkbox]){font-size:16px}[data-positive]{min-height:130px;resize:vertical;transition:min-height .2s ease}[data-positive][data-expanded="true"]{min-height:260px}[data-negative]{min-height:68px;resize:vertical}[data-budget-meter]{height:6px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden;margin:8px 0 4px}[data-budget-fill]{height:100%;width:0%;background:var(--accent);border-radius:999px;transition:width .2s ease,background-color .2s ease}[data-budget-fill][data-tone="warn"]{background:#f5c462}[data-budget-fill][data-tone="over"]{background:var(--vn-shell-danger,#ffb4ab)}[data-combined-count]{display:block;font-variant-numeric:tabular-nums;text-align:right;font-size:12px}[data-validation]{display:block;color:var(--vn-shell-danger,#ffb4ab);margin:6px 0}[aria-invalid="true"]{border-color:var(--vn-shell-danger,#ffb4ab)}[data-picture-strip]{display:flex;gap:8px;margin-bottom:8px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding-bottom:4px}.studio-strip-item{flex:0 0 auto;display:grid;gap:4px}[data-picture-strip] button[data-strip-pick]{min-width:134px;max-width:210px;min-height:48px;padding:6px 10px;font-size:12px;display:flex;align-items:center;gap:8px;border-radius:12px}[data-picture-strip] img{width:34px;height:40px;object-fit:cover;border-radius:6px;flex:none}[data-picture-strip] [aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--vn-shell-button,#252632));box-shadow:inset 0 0 0 1px var(--accent)}.studio-strip-check{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 8px;margin:0;border:1px solid var(--edge);border-radius:10px;background:var(--vn-shell-field,rgba(255,255,255,.04));font-size:12px;cursor:pointer}.studio-strip-check input{width:18px;height:18px;margin:0}.studio-strip-edited{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:2px 8px;border-radius:999px;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--edge));font-size:11px;color:var(--accent)}[data-picture-triage]{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 8px}[data-picture-triage] button{min-height:44px;min-width:44px;padding:6px 10px;font-size:12px;font-weight:650;border-radius:10px}[data-filter-attention][aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,var(--vn-shell-button,#252632));color:var(--accent)}[data-approve-selected]{background:var(--accent)!important;color:var(--vn-shell-accent-contrast,#0f2019)!important;border-color:var(--accent)!important;font-weight:750!important}[data-batch-call-bound]{flex:1 1 100%;font-size:11.5px;color:var(--vn-shell-muted,#9eb7a9)}[data-picture-navigation] label{margin:0}[data-retry-queue]{margin:8px 0;padding:8px 10px;border-radius:10px;background:var(--vn-shell-field,rgba(255,255,255,.03));border:1px solid color-mix(in srgb,var(--edge) 55%,transparent)}[data-retry-queue] [data-queue-status]{display:block;margin-top:6px;font-size:12px}[data-studio-footer] .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}[data-studio-footer] button{flex:1 1 115px;min-height:44px;min-width:44px;border-color:var(--edge);background:var(--vn-shell-button,#252632);color:var(--vn-shell-text,#eee);font-weight:650;justify-content:center}[data-studio-footer] button[data-skip],[data-studio-footer] button[data-reset],[data-studio-footer] button[data-copy]{background:transparent;border-color:var(--edge)}[data-studio-footer] button[data-generate],[data-studio-footer] button[data-prepare],[data-studio-footer] button[data-primary-repair]{flex:1.6 1 165px;background:var(--accent);color:var(--vn-shell-accent-contrast,#0f2019);border-color:var(--accent);font-weight:750}[data-action-help]{display:block;font-size:11.5px;text-align:center;margin-top:6px}[data-notice-row]{border-top:1px solid var(--edge);margin-top:10px}[data-notice]{font-size:12px}[data-rewrite-changed]{padding:10px;border:1px solid var(--accent);border-radius:8px;margin:8px 0;background:color-mix(in srgb,var(--accent) 8%,transparent)}[data-rewrite-changed] p{margin:0 0 8px}[data-previous-scene]{padding-left:20px;overflow-wrap:anywhere}[data-reply-settings] details{margin-left:4px}[data-secondary-actions]{margin-bottom:8px}[data-secondary-actions] button{font-size:13px}[data-subject-name]{width:100%}
-section[data-state="planning"],section[data-state="empty"],section[data-state="zero-budget"],section[data-state="idle"]{bottom:auto;max-height:calc(100% - 92px)}
-.studio-tab-bar{position:sticky;top:0;z-index:20;background:var(--paper);display:flex;align-items:center;gap:6px;overflow-x:auto;padding:6px 0 10px;margin-bottom:10px;border-bottom:1px solid var(--edge);scrollbar-width:none;-webkit-overflow-scrolling:touch}.studio-tab-bar::-webkit-scrollbar{display:none}
-.studio-tab-btn{background:var(--vn-shell-field,rgba(255,255,255,.05));border:1px solid var(--edge);border-radius:20px;padding:5px 12px;font-size:11.5px;font-weight:600;color:var(--vn-shell-muted,#aaa);cursor:pointer;white-space:nowrap;flex:none;min-height:44px;min-width:44px;transition:all .15s cubic-bezier(0.2,0,0,1)}.studio-tab-btn:hover{background:color-mix(in srgb,var(--accent) 10%,var(--vn-shell-button,rgba(255,255,255,.08)));color:var(--vn-shell-text,#eee);transform:translateY(-1px)}.studio-tab-btn[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:var(--vn-shell-accent-contrast,#0f2019);font-weight:700;box-shadow:0 0 10px color-mix(in srgb,var(--accent) 25%,transparent)}
-.studio-layout-toggle{margin-left:auto;background:var(--vn-shell-field,rgba(255,255,255,.08));border:1px solid var(--accent);border-radius:20px;padding:4px 10px;font-size:11px;font-weight:700;color:var(--accent);cursor:pointer;white-space:nowrap;flex:none;min-height:44px;min-width:44px;transition:all .15s ease}
-.studio-layout-toggle:hover{background:color-mix(in srgb,var(--accent) 20%,transparent)}
-.studio-tab-panel{display:flex;flex-direction:column;gap:10px;background:var(--vn-shell-field,rgba(255,255,255,.03));border:1px solid var(--edge);border-radius:14px;padding:12px;margin-bottom:10px;box-shadow:0 4px 16px rgba(0,0,0,.15);transition:border-color .2s ease}.studio-tab-panel[hidden]{display:none!important}
-.studio-hero-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.studio-hero-actions button{min-height:44px;min-width:44px;padding:6px 10px;font-size:11.5px;font-weight:650;border-radius:10px}
-.studio-hub-heading{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--vn-shell-muted,#9eb7a9);margin:4px 0 6px}
-.studio-hub-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.studio-hub-tile{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;min-height:76px;padding:10px 12px;border-radius:14px;text-align:left;background:color-mix(in srgb,var(--accent) 7%,var(--vn-shell-button,rgba(255,255,255,.05)));border:1px solid var(--edge);transition:border-color .15s ease,transform .12s ease}
-.studio-hub-tile:hover{border-color:var(--accent);transform:translateY(-1px)}
-.studio-hub-tile-title{font-size:13px;font-weight:750;color:var(--vn-shell-text,#f4f7ee)}
-.studio-hub-tile-sub{font-size:11px;color:var(--vn-shell-muted,#9eb7a9);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
-.studio-hub-secondary{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.studio-hub-secondary button{flex:1 1 135px;min-height:44px;font-size:12px;font-weight:650;border-radius:12px}
-.studio-sheet-header{position:sticky;top:var(--studio-tab-h,52px);z-index:15;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;margin:-4px 0 6px;border-radius:12px;background:var(--paper);border:1px solid var(--edge);box-shadow:0 4px 12px rgba(0,0,0,.18)}
-section[data-layout-mode="unified"] .studio-sheet-header{display:none!important}
-.studio-sheet-header strong{font-size:13px;flex:1;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.studio-sheet-header button{min-height:44px;min-width:44px;padding:6px 12px;border-radius:10px;font-size:12px;font-weight:700}
-.studio-sheet-done{background:var(--accent)!important;color:var(--vn-shell-accent-contrast,#0f2019)!important;border-color:var(--accent)!important}
-[data-context][data-swipeable="true"]{cursor:grab;touch-action:pan-y}
-section[data-typing="true"] [data-context]{padding:8px 10px;gap:8px;align-items:center}
-section[data-typing="true"] [data-thumbnail]{width:44px;height:44px;border-radius:8px}
-section[data-typing="true"] [data-scene],section[data-typing="true"] .studio-hero-actions{display:none!important}
-.studio-hub-batch{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 10px;border-radius:12px;background:color-mix(in srgb,var(--accent) 10%,rgba(255,255,255,.03));border:1px solid color-mix(in srgb,var(--accent) 32%,var(--edge))}.studio-hub-batch[hidden]{display:none!important}
-.studio-hub-batch button{flex:1 1 130px;min-height:44px;min-width:44px;font-size:12px;font-weight:700;border-radius:10px}
-.studio-cost-legend{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:11px;color:var(--vn-shell-muted,#9eb7a9);margin:2px 0 4px}
-.studio-cost-pill{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:var(--vn-shell-muted,#b8c7be);vertical-align:middle}
-.studio-cost-pill[data-tier="free"]{border-color:color-mix(in srgb,var(--accent) 44%,transparent);color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
-.studio-cost-pill[data-tier="text"]{border-color:rgba(147,197,253,.42);color:#bae6fd;background:rgba(56,189,248,.1)}
-.studio-cost-pill[data-tier="image"]{border-color:rgba(245,196,98,.48);color:#fcd34d;background:rgba(245,196,98,.1)}
-.studio-camera-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}.studio-camera-grid label{margin:0}
-@container(max-width:310px){.studio-camera-grid{grid-template-columns:1fr}}
-.studio-vf-stage{touch-action:none;cursor:crosshair}
-.studio-vf-reticle{position:absolute;width:24px;height:24px;border-radius:999px;border:2px solid var(--accent);box-shadow:0 0 0 2px rgba(0,0,0,.55);transform:translate(-50%,-50%);pointer-events:none;z-index:4}
-.studio-vf-reticle::after{content:'';position:absolute;inset:7px;border-radius:999px;background:var(--accent)}
-.studio-card-header{display:flex;align-items:center;justify-content:space-between;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,.06);margin-bottom:4px}
-.studio-card-title{font-weight:700;font-size:13px;display:flex;align-items:center;gap:6px;color:var(--vn-shell-text,#f4f7ee)}.studio-activity-details{margin:6px 0;border:1px solid var(--edge);border-radius:10px;background:rgba(255,255,255,.02);padding:0 10px}.studio-activity-details[open]{padding-bottom:10px}.studio-activity-details summary{font-size:12px;font-weight:600;cursor:pointer;color:var(--vn-shell-muted,#aaa)}
-.studio-clause-bar{display:flex;gap:6px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none;-webkit-overflow-scrolling:touch}.studio-clause-bar::-webkit-scrollbar{display:none}
-.studio-clause-pill{flex:0 0 auto;min-height:44px;min-width:44px;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:650;border:1px solid var(--edge);background:rgba(255,255,255,.05);color:inherit;transition:all .14s ease}.studio-clause-pill[aria-expanded="true"]{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,transparent)}.studio-clause-pill[data-pinned="true"]{box-shadow:0 0 0 1px var(--accent) inset}
-.studio-clause-pill[data-tone="char"]{border-color:rgba(124,156,255,.45)}.studio-clause-pill[data-tone="loc"]{border-color:color-mix(in srgb,var(--accent) 45%,transparent)}.studio-clause-pill[data-tone="cam"]{border-color:rgba(245,196,98,.45)}.studio-clause-pill[data-tone="style"]{border-color:rgba(214,145,255,.45)}
-.studio-clause-inspector{padding:8px 10px;border-radius:10px;background:rgba(0,0,0,.22);border:1px solid color-mix(in srgb,var(--accent) 35%,var(--edge));font-size:12px;margin-bottom:8px;display:flex;flex-direction:column;gap:6px}
-.studio-clause-inspector-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:ui-monospace,monospace;font-size:11.5px;max-height:110px;overflow:auto}
-.studio-quickbar{display:flex;gap:6px;overflow-x:auto;margin:4px 0 6px;padding-bottom:2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}.studio-quickbar::-webkit-scrollbar{display:none}
-.studio-quickbar button{flex:0 0 auto;min-height:44px;min-width:44px;padding:6px 12px;border-radius:8px;font-size:11.5px;font-weight:600}
-.studio-viewfinder{border:1px solid var(--edge);border-radius:12px;padding:10px;background:rgba(0,0,0,.2);display:flex;flex-direction:column;gap:8px}
-.studio-vf-stage{position:relative;width:100%;max-height:165px;margin:0 auto;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--edge));border-radius:8px;background:radial-gradient(circle at 50% 38%,color-mix(in srgb,var(--accent) 18%,transparent),rgba(0,0,0,.46));overflow:hidden;aspect-ratio:16/9}
-.studio-vf-grid{position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(to right,transparent 33%,rgba(255,255,255,.12) 33%,rgba(255,255,255,.12) 33.5%,transparent 33.5%,transparent 66.5%,rgba(255,255,255,.12) 66.5%,rgba(255,255,255,.12) 67%,transparent 67%),linear-gradient(to bottom,transparent 33%,rgba(255,255,255,.12) 33%,rgba(255,255,255,.12) 33.5%,transparent 33.5%,transparent 66.5%,rgba(255,255,255,.12) 66.5%,rgba(255,255,255,.12) 67%,transparent 67%)}
-.studio-vf-safe-curtain{position:absolute;left:0;right:0;bottom:0;height:25%;background:repeating-linear-gradient(-45deg,color-mix(in srgb,var(--accent) 14%,transparent),color-mix(in srgb,var(--accent) 14%,transparent) 6px,rgba(0,0,0,.35) 6px,rgba(0,0,0,.35) 12px);border-top:1px dashed var(--accent);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:var(--accent);letter-spacing:.03em;pointer-events:none}
-.studio-vf-subjects{position:absolute;inset:8px 8px 26% 8px;pointer-events:none;display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap}
-.studio-vf-subject-chip{pointer-events:auto;min-height:44px;padding:6px 12px;border-radius:999px;background:var(--vn-shell-panel,rgba(15,24,34,.86));border:1px solid var(--accent);color:var(--vn-shell-text,#fff);font-size:11px;font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,.4)}
-.studio-vf-pill-row{display:flex;gap:5px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}.studio-vf-pill-row::-webkit-scrollbar{display:none}
-.studio-vf-pill{flex:0 0 auto;min-height:44px;min-width:44px;padding:6px 12px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid var(--edge);background:rgba(255,255,255,.04)}.studio-vf-pill[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 22%,var(--vn-shell-button,#252632));color:var(--accent);font-weight:700}
-@container(max-width:600px){section{width:auto}[data-context]{gap:10px}[data-studio-body]{padding:10px}[data-thumbnail]{width:74px;height:96px}}
-@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:0.01ms!important;animation-iteration-count:1!important;transition-duration:0.01ms!important}}
-`;
 
 export class ImageStudio {
   private readonly comparison=new VersionComparison();
@@ -129,6 +61,8 @@ export class ImageStudio {
   private drafts = new Map<string, Draft>();
   private editHistories=new Map<string,PromptHistory>();
   private lintTimer:ReturnType<typeof setTimeout>|null=null;
+  private focusOutTimer: ReturnType<typeof setTimeout> | undefined;
+  private modelStatusTimer: ReturnType<typeof setTimeout> | undefined;
   private composing=false;
   private submitted = new Set<string>();
   private preparing = new Set<string>();
@@ -138,6 +72,7 @@ export class ImageStudio {
   private templateRequest = "";
   private defaultTemplate = "portrait";
   private studioLayoutMode: 'unified' | 'tabs' = 'tabs';
+  private promptEditorExpanded = false;
   private draftFocalPoint: { x: number; y: number } = { x: 50, y: 36 };
   private rebuilding = new Set<string>();
   private rerolling = new Set<string>();
@@ -156,7 +91,7 @@ export class ImageStudio {
     this.host.dataset.imageStudio = "";
     this.host.hidden = true;
     this.root = this.host.attachShadow({ mode: "open" });
-    this.root.innerHTML = `<style>${CSS}</style><button type="button" data-launch aria-expanded="false">Image prompts</button><section hidden aria-label="Image prompts"><div class="row" data-studio-header><div><h2>Image prompts</h2><small data-build>${LUMIGLYPHICS_VERSION}</small></div><button type="button" data-close aria-label="Close image prompts" title="Close image prompts">×</button></div><div data-studio-body><label class="toggle"><input type="checkbox" data-review checked>Review before generating</label><small data-review-help>Applies to the next image batch. Held pictures stay held. You can keep reading.</small><details data-card-role><summary>Card role for this chat</summary><label>Card role<select data-role aria-label="Card role"><option value="auto">Auto</option><option value="character">Character</option><option value="scenario">Scenario / world / narrator</option></select></label><button type="button" data-save-role>Save card role</button><small data-role-help>Applies to future replies. Existing pictures and held prompts stay unchanged. Auto uses available visual evidence.</small></details><details data-turn-recovery><summary>Reply recovery</summary><small>Retry unfinished pictures prepares only unfinished slots again and stops their current work. Completed pictures stay. New previews always need approval. Replan asks the story-reader model to reconsider the whole reply and may use text tokens.</small><button type="button" data-retry-unfinished>Prepare unfinished previews</button><button type="button" data-replan>Replan this reply</button></details><label>Picture<select data-picture aria-label="Picture"></select></label><label data-history hidden>Recorded request<select data-request aria-label="Recorded request"></select></label><div data-batch-recovery hidden><p data-batch-status role="status"></p><button type="button" data-stop-images>Stop pending pictures</button><small>Stops this reply’s waiting image work. Requests already sent may still finish at the provider. Completed pictures stay.</small></div><p data-scene></p><p data-meta></p><p data-model-help role="status" hidden></p><label>Picture template<select data-template aria-label="Picture template"></select></label><button type="button" data-use-template>Use template</button><div data-template-confirm hidden><p>Replacing rebuilds this prompt and parameters from the selected template. Your current edits will be replaced.</p><div class="row"><button type="button" data-keep>Keep edits</button><button type="button" data-replace>Replace with template</button></div></div><details data-recovery hidden><summary>Correct this picture’s subject</summary><small>Prepare a new preview for this picture only. No image is generated until you approve it.</small><label>Picture subject<select data-subject-mode aria-label="Picture subject"><option value="character">Character</option><option value="ensemble_member">Ensemble cast member (this slot only)</option><option value="environment">Environment / no people</option></select></label><div data-person-fields><div data-ensemble-slot-fields hidden><label>Cast slot to repair<select data-subject-slot aria-label="Cast slot to repair"></select></label><small data-legacy-ensemble-note hidden>This older request has no saved per-person snapshot. Choosing a slot prepares a scoped replacement for that slot only.</small><label>Match character in roster<select data-subject-roster aria-label="Match character in roster"></select></label><small data-roster-disambiguation hidden></small></div><label>Character name<input data-subject-name aria-label="Character name" list="vn-subject-candidates" maxlength="160"></label><datalist id="vn-subject-candidates" data-candidates></datalist><label>Appearance<textarea data-subject-appearance aria-label="Appearance" maxlength="2000" placeholder="Concrete visual details, separated by commas: hair, eyes, skin, clothes, species…"></textarea></label><div data-ensemble-attire-field hidden><label>Outfit for this slot (optional)<input type="text" data-subject-attire aria-label="Outfit for this slot" maxlength="1000" placeholder="Leave blank to keep current outfit…" style="min-height:44px;width:100%"></label></div><small>Use known appearance by leaving this blank, or supply details for this picture.</small><label class="toggle"><input type="checkbox" data-save-appearance>Save appearance for this character in this chat</label></div><small data-environment-help hidden>Choose a no-people template above. Character appearance and references are omitted.</small><button type="button" data-correct>Prepare corrected preview</button></details><details data-diagnostics><summary>Picture diagnostics</summary><p data-diagnostic></p><button type="button" data-copy-diagnostic>Copy diagnostics</button><small>Copies subject and template names and status only. No appearance descriptions, chat text, prompts or provider error payloads are included.</small></details><details><summary>Prompt sources</summary><p data-provenance></p></details><p data-edit-help role="status"></p><label>Positive prompt <small data-positive-count></small><textarea data-positive maxlength="65000" aria-label="Positive prompt" spellcheck="false" inputmode="text"></textarea></label><label>Negative prompt <small data-negative-count></small><textarea data-negative maxlength="65000" aria-label="Negative prompt" spellcheck="false" inputmode="text"></textarea></label><small data-prompt-profile></small><small data-combined-count role="status"></small><small>Regenerate prompt uses your story-reader model to prepare fresh wording. It uses text tokens; an image is generated only after approval.</small><small>Negative prompts and individual settings are model dependent.</small><details><summary>Parameters and references</summary><p data-reference></p><label>Parameters (JSON)<textarea data-parameters aria-label="Parameters (JSON)" spellcheck="false" inputmode="text"></textarea></label><small>Advanced overrides for this picture only. Reference bytes and host-managed fields are omitted. Your provider may ignore unsupported parameters.</small></details><small>Shows the extension request prepared for Lumiverse; the host converts it for the provider.</small></div><footer data-studio-footer><div class="row"><button type="button" data-generate>Generate this</button><button type="button" data-generate-next hidden>Approve and show next</button><button type="button" data-skip>Skip</button><button type="button" data-reset>Reset edits</button><button type="button" data-retry-image>Retry this picture</button><button type="button" data-prepare>Edit and regenerate</button><button type="button" data-regenerate-prompt>Regenerate prompt</button><button type="button" data-copy>Copy prompt</button></div><div data-notice-row hidden><p data-notice role="status"></p><button type="button" data-dismiss-notice aria-label="Dismiss image prompt notice" title="Dismiss image prompt notice">&#215;</button></div></footer></section>`;
+    this.root.innerHTML = `<style>${STUDIO_REDESIGN_CSS}</style><button type="button" data-launch aria-expanded="false">Image prompts</button><section hidden aria-label="Image prompts"><div data-studio-header><div class="studio-header-pager"><button type="button" class="studio-icon-btn" data-header-prev aria-label="Previous picture"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button><span data-header-pager-label>1 / 1</span><button type="button" class="studio-icon-btn" data-header-next aria-label="Next picture"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button></div><div data-studio-title-wrap><h2>Artwork Studio</h2><small data-build>${LUMIGLYPHICS_VERSION}</small></div><div class="studio-header-right"><button type="button" data-header-replan><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg><span>Replan reply</span></button><button type="button" class="studio-icon-btn" data-close aria-label="Close image prompts" title="Close image prompts"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div></div><div data-studio-body><label class="toggle"><input type="checkbox" data-review checked>Review before generating</label><small data-review-help>Applies to the next image batch. Held pictures stay held. You can keep reading.</small><details data-card-role><summary>Card role for this chat</summary><label>Card role<select data-role aria-label="Card role"><option value="auto">Auto</option><option value="character">Character</option><option value="scenario">Scenario / world / narrator</option></select></label><button type="button" data-save-role>Save card role</button><small data-role-help>Applies to future replies. Existing pictures and held prompts stay unchanged. Auto uses available visual evidence.</small></details><details data-turn-recovery><summary>Reply recovery</summary><small>Retry unfinished pictures prepares only unfinished slots again and stops their current work. Completed pictures stay. New previews always need approval. Replan asks the story-reader model to reconsider the whole reply and may use text tokens.</small><button type="button" data-retry-unfinished>Prepare unfinished previews</button><button type="button" data-replan>Replan this reply</button></details><label>Picture<select data-picture aria-label="Picture"></select></label><label data-history hidden>Recorded request<select data-request aria-label="Recorded request"></select></label><div data-batch-recovery hidden><p data-batch-status role="status"></p><button type="button" data-stop-images>Stop pending pictures</button><small>Stops this reply’s waiting image work. Requests already sent may still finish at the provider. Completed pictures stay.</small></div><p data-scene></p><p data-meta></p><p data-model-help role="status" hidden></p><label>Picture template<select data-template aria-label="Picture template"></select></label><button type="button" data-use-template>Use template</button><div data-template-confirm hidden><p>Replacing rebuilds this prompt and parameters from the selected template. Your current edits will be replaced.</p><div class="row"><button type="button" data-keep>Keep edits</button><button type="button" data-replace>Replace with template</button></div></div><details data-recovery hidden><summary>Correct this picture’s subject</summary><small>Prepare a new preview for this picture only. No image is generated until you approve it.</small><label>Picture subject<select data-subject-mode aria-label="Picture subject"><option value="character">Character</option><option value="ensemble_member">Ensemble cast member (this slot only)</option><option value="environment">Environment / no people</option></select></label><div data-person-fields><div data-ensemble-slot-fields hidden><label>Cast slot to repair<select data-subject-slot aria-label="Cast slot to repair"></select></label><small data-legacy-ensemble-note hidden>This older request has no saved per-person snapshot. Choosing a slot prepares a scoped replacement for that slot only.</small><label>Match character in roster<select data-subject-roster aria-label="Match character in roster"></select></label><small data-roster-disambiguation hidden></small></div><label>Character name<input data-subject-name aria-label="Character name" list="vn-subject-candidates" maxlength="160"></label><datalist id="vn-subject-candidates" data-candidates></datalist><label>Appearance<textarea data-subject-appearance aria-label="Appearance" maxlength="2000" placeholder="Concrete visual details, separated by commas: hair, eyes, skin, clothes, species…"></textarea></label><div data-ensemble-attire-field hidden><label>Outfit for this slot (optional)<input type="text" data-subject-attire aria-label="Outfit for this slot" maxlength="1000" placeholder="Leave blank to keep current outfit…" style="min-height:44px;width:100%"></label></div><small>Use known appearance by leaving this blank, or supply details for this picture.</small><label class="toggle"><input type="checkbox" data-save-appearance>Save appearance for this character in this chat</label></div><small data-environment-help hidden>Choose a no-people template above. Character appearance and references are omitted.</small><button type="button" data-correct>Prepare corrected preview</button></details><details data-diagnostics><summary>Picture diagnostics</summary><p data-diagnostic></p><button type="button" data-copy-diagnostic>Copy diagnostics</button><small>Copies subject and template names and status only. No appearance descriptions, chat text, prompts or provider error payloads are included.</small></details><details><summary>Prompt sources</summary><p data-provenance></p></details><p data-edit-help role="status"></p><label class="field-label"><span class="field-label-head"><span>Positive prompt</span><span class="field-label-count" data-positive-count></span></span><textarea data-positive maxlength="65000" aria-label="Positive prompt" spellcheck="false" inputmode="text"></textarea></label><label class="field-label"><span class="field-label-head"><span>Negative prompt</span><span class="field-label-count" data-negative-count></span></span><textarea data-negative maxlength="65000" aria-label="Negative prompt" spellcheck="false" inputmode="text"></textarea></label><small data-prompt-profile></small><small data-combined-count role="status"></small><small>Regenerate prompt uses your story-reader model to prepare fresh wording. It uses text tokens; an image is generated only after approval.</small><small>Negative prompts and individual settings are model dependent.</small><details><summary>Parameters and references</summary><p data-reference></p><label>Parameters (JSON)<textarea data-parameters aria-label="Parameters (JSON)" spellcheck="false" inputmode="text"></textarea></label><small>Advanced overrides for this picture only. Reference bytes and host-managed fields are omitted. Your provider may ignore unsupported parameters.</small></details><small>Shows the extension request prepared for Lumiverse; the host converts it for the provider.</small></div><footer data-studio-footer><div class="row"><button type="button" data-generate>Generate this</button><button type="button" data-generate-next hidden>Approve and show next</button><button type="button" data-skip>Skip</button><button type="button" data-reset>Reset edits</button><button type="button" data-retry-image>Retry this picture</button><button type="button" data-prepare>Edit and regenerate</button><button type="button" data-regenerate-prompt>Regenerate prompt</button><button type="button" data-copy>Copy prompt</button></div><div data-notice-row hidden><p data-notice role="status"></p><button type="button" data-dismiss-notice aria-label="Dismiss image prompt notice" title="Dismiss image prompt notice">&#215;</button></div></footer></section>`;
     this.layoutInspector();
     const activityDetails = document.createElement('details');
     activityDetails.dataset.activityDetails = '';
@@ -201,8 +136,10 @@ export class ImageStudio {
         this.el<HTMLTextAreaElement>('[data-parameters]').dispatchEvent(new Event('input',{bubbles:true}));
       }catch(error){this.showError(error instanceof Error?error.message:String(error));}
     };
-    const preferences=document.createElement('details');preferences.innerHTML='<summary>Remember a template preference</summary><button type="button" data-remember>Use selected template in a preference</button><div data-preferences></div>';
-    this.el('[data-template-confirm]').after(preferences);
+    const preferences=document.createElement('details');preferences.className='adv-box';preferences.innerHTML='<summary>Remember a template preference</summary><button type="button" data-remember>Use selected template in a preference</button><div data-preferences></div>';
+    const styleToolsMount = this.root.querySelector('[data-style-tools]');
+    if (styleToolsMount) styleToolsMount.append(preferences);
+    else this.el('[data-template-confirm]').after(preferences);
     this.preferences=new PresentationRulesPanel(()=>this.turn?.chatId??'',request=>this.send(request));
     preferences.querySelector('[data-preferences]')!.append(this.preferences.host);
     preferences.addEventListener('toggle',()=>{if(preferences.open)this.preferences.ensureLoaded();});
@@ -226,6 +163,17 @@ export class ImageStudio {
       approveNext: () => this.submitQuickReviewNext(),
       skip: () => this.submitQuickReview('skip'),
       switchSubjectMode: () => this.switchQuickSubjectMode(),
+      chooseCast: () => {
+        const record = this.quickRecord();
+        if (!record) return;
+        this.quickReview.close();
+        this.openPicture(record.jobId);
+        this.el<HTMLDetailsElement>('[data-recovery]').open = true;
+      },
+      retryPlan: () => {
+        this.quickReview.close();
+        this.el<HTMLButtonElement>('[data-replan]').click();
+      },
       visibility: open => onQuickReviewVisibility?.(open),
       studio: () => {
         const record = this.quickRecord();
@@ -258,7 +206,13 @@ export class ImageStudio {
       if(this.dismissedNotices.size>=32)this.dismissedNotices.clear();
       this.dismissedNotices.add(this.noticeKey(text));this.setNotice('');this.el<HTMLButtonElement>('[data-close]').focus();
     };
-    this.el<HTMLButtonElement>("[data-close]").onclick = () => { this.setOpen(false);this.el<HTMLButtonElement>("[data-launch]").focus(); };
+    this.el<HTMLButtonElement>("[data-close]").onclick = () => {
+      this.setOpen(false);
+      const launch = this.el<HTMLButtonElement>("[data-launch]");
+      if (launch && !launch.hidden && launch.isConnected && launch.getClientRects().length > 0) {
+        launch.focus();
+      }
+    };
     this.el<HTMLInputElement>("[data-review]").onchange = () => { this.saveReview(this.el<HTMLInputElement>("[data-review]").checked); };
     this.el<HTMLSelectElement>("[data-picture]").onchange = () => { this.selectedJob = this.el<HTMLSelectElement>("[data-picture]").value; this.selectedRequest = ""; this.render(); };
     this.el<HTMLSelectElement>("[data-template]").onchange = () => this.render();
@@ -549,7 +503,10 @@ export class ImageStudio {
       if (isTypingInput(event.target)) this.el('section').dataset.typing = 'true';
     });
     this.root.addEventListener('focusout', () => {
-      setTimeout(() => {
+      if (this.focusOutTimer) clearTimeout(this.focusOutTimer);
+      this.focusOutTimer = setTimeout(() => {
+        this.focusOutTimer = undefined;
+        if (!this.host.isConnected) return;
         const active = this.root.activeElement;
         if (!isTypingInput(active)) delete this.el('section').dataset.typing;
       }, 60);
@@ -603,8 +560,11 @@ export class ImageStudio {
         const record=this.record();const draft=record ? this.drafts.get(this.draftKey(record)) : this.drafts.get(`job:${this.selectedJob}`);
         const parameters=draft ? JSON.parse(draft.parameters) : undefined;
         if(draft) {assertPromptLengths(draft.prompt,draft.negative,record?.promptProfile);if(!parameters || typeof parameters!=='object' || Array.isArray(parameters)) throw new Error('Parameters must be a JSON object.');}
+        const selectedConnId = this.root.querySelector<HTMLSelectElement>('[data-artwork-connection]')?.value || undefined;
+        const selectedConn = selectedConnId ? this.imageConnections.find(c => c.id === selectedConnId) : undefined;
         const request:FrontendRequest={ type:'vn_prepare_image',chatId:this.turn.chatId,messageId:this.turn.messageId,sourceFingerprint:this.turn.sourceFingerprint,jobId:this.selectedJob,
           ...(this.el<HTMLSelectElement>('[data-template]').value ? {templateId:this.el<HTMLSelectElement>('[data-template]').value} : {}),
+          ...(selectedConnId && selectedConnId !== record?.connectionId ? { connectionId: selectedConnId, ...(selectedConn?.model ? { model: selectedConn.model } : {}) } : {}),
           ...(draft ? {edits:{prompt:draft.prompt,negativePrompt:draft.negative,parameters}} : {})};
         this.beginPreparation(this.selectedJob);this.render();this.send(request);
       } catch(error) {this.showError(error instanceof Error ? error.message : String(error));}
@@ -726,8 +686,9 @@ export class ImageStudio {
   }
   private layoutInspector():void {
     const body=this.el<HTMLElement>('[data-studio-body]');
-    const context=document.createElement('div');context.dataset.context='';
-    context.innerHTML='<button type="button" data-thumbnail disabled aria-label="View selected artwork fullscreen"><img data-preview hidden alt="Selected picture"><span data-placeholder aria-hidden="true">◇</span><span data-preview-safe-curtain hidden class="studio-vf-safe-curtain" style="font-size:8.5px;letter-spacing:0">SAFE ZONE</span><span aria-hidden="true" style="position:absolute;bottom:4px;right:4px;width:24px;height:24px;border-radius:6px;border:1px solid rgba(255,255,255,0.28);background:rgba(0,0,0,0.68);color:#fff;font-size:12px;display:grid;place-items:center;pointer-events:none;line-height:1">⛶</span></button><div data-context-text><strong data-status role="status"></strong><small data-paragraph></small></div>';
+    const sectionEl=this.el<HTMLElement>('section');
+    const context=document.createElement('div');context.dataset.context='';context.className='hero-stage';
+    context.innerHTML='<button type="button" data-thumbnail disabled aria-label="View selected artwork fullscreen"><img data-preview hidden alt="Selected picture"><div class="hero-placeholder" data-placeholder><div class="hero-placeholder-title" data-placeholder-title>Picture</div><div class="hero-placeholder-sub" data-placeholder-sub></div></div><span data-preview-safe-curtain hidden class="studio-vf-safe-curtain" style="font-size:8.5px;letter-spacing:0">SAFE ZONE</span><div class="hero-top-badges"><span class="status-pill" data-status role="status"></span><span class="zoom-hint"><svg class="ico" aria-hidden="true" style="width:12px;height:12px" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg><span>Fullscreen</span></span></div></button>';
     const opener = context.querySelector<HTMLButtonElement>("[data-thumbnail]")!;
     const openHeroFullscreen = (trigger: HTMLButtonElement) => {
       const img = this.el<HTMLImageElement>('[data-preview]');
@@ -738,6 +699,7 @@ export class ImageStudio {
       const subtitle = this.turn ? `Reply · Revision ${this.turn.revision}` : undefined;
       FullscreenLightbox.open({
         src: img.src,
+        ...(asset?.previousVersions?.[0]?.imageUrl ? { previousSrc: asset.previousVersions[0].imageUrl } : {}),
         title,
         subtitle,
         prompt: record?.prompt,
@@ -747,42 +709,34 @@ export class ImageStudio {
       });
     };
     opener.addEventListener('click', () => openHeroFullscreen(opener));
-    context.querySelector('[data-context-text]')!.append(this.el('[data-scene]'));
-    const heroActions = document.createElement('div');
-    heroActions.className = 'studio-hero-actions';
     const safeMaskBtn = document.createElement('button');
     safeMaskBtn.type = 'button';
+    safeMaskBtn.className = 'chip-btn';
     safeMaskBtn.dataset.toggleSafeMask = '';
     safeMaskBtn.setAttribute('aria-pressed', 'false');
-    safeMaskBtn.textContent = '🎭 Safe Zone';
+    safeMaskBtn.textContent = 'Safe Zone Overlay';
     safeMaskBtn.onclick = () => {
       const curtain = context.querySelector<HTMLElement>('[data-preview-safe-curtain]');
       if (!curtain) return;
       curtain.hidden = !curtain.hidden;
       const active = !curtain.hidden;
       safeMaskBtn.setAttribute('aria-pressed', String(active));
-      safeMaskBtn.style.borderColor = active ? 'var(--accent)' : '';
     };
-    const fsHeroBtn = document.createElement('button');
-    fsHeroBtn.type = 'button';
-    fsHeroBtn.dataset.heroFullscreen = '';
-    fsHeroBtn.textContent = '⛶ Fullscreen';
-    fsHeroBtn.onclick = () => openHeroFullscreen(fsHeroBtn);
     const compareHeroBtn = document.createElement('button');
     compareHeroBtn.type = 'button';
+    compareHeroBtn.className = 'chip-btn';
     compareHeroBtn.dataset.hubCompareBtn = '';
     compareHeroBtn.hidden = true;
-    compareHeroBtn.textContent = '⇔ Compare';
+    compareHeroBtn.textContent = 'Compare versions';
     compareHeroBtn.onclick = () => {
+      this.switchTab('advanced');
       this.comparison.element.open = true;
       this.comparison.element.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
     };
-    heroActions.append(safeMaskBtn, fsHeroBtn, compareHeroBtn);
-    context.querySelector('[data-context-text]')!.append(heroActions);
     const versionsContainer = document.createElement('div');
     versionsContainer.dataset.previousVersionsContainer = '';
     versionsContainer.hidden = true;
-    versionsContainer.style.cssText = 'margin:8px 0;padding:10px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid var(--edge);display:flex;flex-direction:column;gap:8px;';
+    versionsContainer.style.cssText = 'display:flex;flex-direction:column;gap:8px;';
     versionsContainer.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between">
         <strong style="font-size:12px;color:var(--accent)" title="The latest 50 versions per picture are retained.">Previous Versions</strong>
@@ -791,15 +745,13 @@ export class ImageStudio {
       <div data-versions-strip style="display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin"></div>
     `;
     versionsContainer.append(this.comparison.element);
-    const detail=document.createElement('p');detail.dataset.stateDetail='';
+    const detail=document.createElement('p');detail.dataset.stateDetail='';detail.style.margin='0 0 6px';
     const prereq=document.createElement('div');prereq.dataset.imagePrerequisite='';prereq.hidden=true;
-    prereq.style.cssText='display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:8px 0;padding:8px 10px;border-radius:10px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--edge));background:color-mix(in srgb,var(--accent) 8%,var(--vn-shell-field,rgba(255,255,255,.03)));font-size:12px;';
     const prereqText=document.createElement('span');prereqText.dataset.imagePrerequisiteText='';
-    const prereqLink=document.createElement('button');prereqLink.type='button';prereqLink.dataset.imagePrerequisiteLink='';
-    prereqLink.style.cssText='min-height:44px;padding:4px 10px;font-size:12px;font-weight:650;border-radius:8px;flex:none;';
+    const prereqLink=document.createElement('button');prereqLink.type='button';prereqLink.className='chip-btn';prereqLink.dataset.imagePrerequisiteLink='';
     prereq.append(prereqText,prereqLink);
     const navigation=document.createElement('div');navigation.dataset.pictureNavigation='';
-    navigation.innerHTML='<div data-picture-triage hidden><button type="button" data-filter-attention aria-pressed="false">Needs attention (0)</button><button type="button" data-select-unedited>Select unedited held</button><button type="button" data-clear-selection hidden>Clear</button><button type="button" data-approve-selected disabled>Approve selected (0)</button><small data-batch-call-bound role="status"></small></div><div data-picture-strip role="group" aria-label="Pictures in this reply"></div>';
+    navigation.innerHTML='<div data-picture-triage hidden><button type="button" class="chip-btn" data-filter-attention aria-pressed="false">Needs attention (0)</button><button type="button" class="chip-btn" data-select-unedited>Select unedited held</button><button type="button" class="chip-btn" data-clear-selection hidden>Clear</button><button type="button" class="chip-btn" data-approve-selected disabled>Approve selected (0)</button><small data-batch-call-bound role="status"></small></div><div data-picture-strip role="group" aria-label="Pictures in this reply"></div>';
     navigation.querySelector<HTMLButtonElement>('[data-filter-attention]')!.onclick = () => {
       this.filterAttention = !this.filterAttention;
       this.renderInspector();
@@ -881,7 +833,7 @@ export class ImageStudio {
     const template=document.createElement('details');template.dataset.templateTools='';template.innerHTML='<summary>Template and framing</summary>';
     for(const selector of ['[data-template]','[data-use-template]','[data-template-confirm]']){const element=this.el(selector);template.append(element.tagName?.toUpperCase()==='SELECT'?element.closest('label')!:element);}tools.append(template);
 
-    const styleTools=document.createElement('details');styleTools.dataset.styleTools='';styleTools.open=true;
+    const styleTools=document.createElement('details');styleTools.dataset.styleTools='';styleTools.open=false;
     styleTools.innerHTML=`<summary>Change Style</summary>
       <div style="margin:8px 0">
         <div data-active-style-badge style="font-size:11px;font-weight:600;margin-bottom:6px;color:var(--accent,#7c9cff)">
@@ -893,7 +845,7 @@ export class ImageStudio {
       </div>`;
     tools.append(styleTools);
 
-    const cameraTools=document.createElement('details');cameraTools.dataset.cameraTools='';cameraTools.open=true;
+    const cameraTools=document.createElement('details');cameraTools.dataset.cameraTools='';cameraTools.open=false;
     cameraTools.innerHTML=`<summary>Camera &amp; Director overrides</summary>
       <div style="margin:8px 0">
         <label class="toggle"><input type="checkbox" data-auto-director checked>Auto Director (smart shot choices)</label>
@@ -977,7 +929,7 @@ export class ImageStudio {
     tools.append(cameraTools);
 
     const modelTools = document.createElement('details'); modelTools.dataset.modelTools = '';
-    modelTools.open = true;
+    modelTools.open = false;
     modelTools.innerHTML = `<summary>Image Model &amp; Regeneration</summary>
       <div style="margin:8px 0">
         <div data-active-model-badge style="font-size:11px;font-weight:600;margin-bottom:8px;color:var(--accent,#7c9cff)">
@@ -1011,12 +963,9 @@ export class ImageStudio {
     tabs.setAttribute('aria-label', 'Artwork studio sections');
 
     const tabDefs = [
-      { id: 'picture', label: '🏠 Hub' },
-      { id: 'prompt', label: '📝 Words' },
-      { id: 'camera', label: '📐 Camera' },
-      { id: 'style', label: '🎨 Style' },
-      { id: 'model', label: '⚡ Model' },
-      { id: 'history', label: '📜 History' }
+      { id: 'picture', label: 'Picture' },
+      { id: 'scene', label: 'Scene' },
+      { id: 'advanced', label: 'Advanced' },
     ] as const;
 
     for (const tab of tabDefs) {
@@ -1085,8 +1034,6 @@ export class ImageStudio {
     const panelPicture = document.createElement('div');
     panelPicture.className = 'studio-tab-panel';
     panelPicture.dataset.tabPanel = 'picture';
-    const hubBox = document.createElement('div');
-    hubBox.dataset.studioHub = '';
     const hubBatchBar = document.createElement('div');
     hubBatchBar.className = 'studio-hub-batch';
     hubBatchBar.dataset.hubBatch = '';
@@ -1105,77 +1052,6 @@ export class ImageStudio {
     const hubStopPending = mkHubBatchBtn('data-hub-stop-pending', 'Stop pending', () => this.el<HTMLButtonElement>('[data-stop-images]').click());
     const hubClearQueue = mkHubBatchBtn('data-hub-clear-queue', 'Clear queued retries', () => this.el<HTMLButtonElement>('[data-clear-retries]').click());
     hubBatchBar.append(hubBatchApprove, hubRetryUnfinished, hubStopPending, hubClearQueue);
-    const costLegend = document.createElement('div');
-    costLegend.className = 'studio-cost-legend';
-    costLegend.dataset.costLegend = '';
-    for (const [tier, tag, hint] of [
-      ['free', 'Free draft', 'Camera, Style, Edits'],
-      ['text', 'Text tokens', 'AI Rewrite / Enrich'],
-      ['image', 'Image request', 'Generate / Regen']
-    ] as const) {
-      const pill = document.createElement('span');
-      pill.className = 'studio-cost-pill';
-      pill.dataset.tier = tier;
-      pill.textContent = tag;
-      pill.title = hint;
-      costLegend.append(pill);
-    }
-    const hubHeading = document.createElement('div');
-    hubHeading.className = 'studio-hub-heading';
-    hubHeading.textContent = 'What do you want to adjust?';
-    const hubGrid = document.createElement('div');
-    hubGrid.className = 'studio-hub-grid';
-    for (const [tabId, titleText, subText, tier, tierLabel] of [
-      ['camera', '📐 Camera', 'Auto framing', 'free', 'Free draft'],
-      ['style', '🎨 Style', 'Neutral / scene', 'free', 'Free draft'],
-      ['prompt', '📝 Edit Wording', 'Clauses & prompt', 'free', 'Free draft'],
-      ['model', '⚡ Model & Retry', 'Active default', 'image', 'Image request']
-    ] as const) {
-      const tile = document.createElement('button');
-      tile.type = 'button';
-      tile.className = 'studio-hub-tile';
-      tile.dataset.hubTile = tabId;
-      const tileTop = document.createElement('div');
-      tileTop.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%';
-      const tileTitle = document.createElement('span');
-      tileTitle.className = 'studio-hub-tile-title';
-      tileTitle.textContent = titleText;
-      const costPill = document.createElement('span');
-      costPill.className = 'studio-cost-pill';
-      costPill.dataset.tier = tier;
-      costPill.textContent = tierLabel;
-      tileTop.append(tileTitle, costPill);
-      const tileSub = document.createElement('span');
-      tileSub.className = 'studio-hub-tile-sub';
-      tileSub.dataset.hubSub = tabId;
-      tileSub.textContent = subText;
-      tile.append(tileTop, tileSub);
-      tile.onclick = () => this.switchTab(tabId);
-      hubGrid.append(tile);
-    }
-    const hubSecondary = document.createElement('div');
-    hubSecondary.className = 'studio-hub-secondary';
-    const quickEnrichBtn = document.createElement('button');
-    quickEnrichBtn.type = 'button';
-    quickEnrichBtn.dataset.hubQuickEnrich = '';
-    quickEnrichBtn.append(document.createTextNode('✨ Quick Enrich Wording '));
-    const enrichCost = document.createElement('span');
-    enrichCost.className = 'studio-cost-pill';
-    enrichCost.dataset.tier = 'text';
-    enrichCost.textContent = 'Text tokens';
-    quickEnrichBtn.append(enrichCost);
-    quickEnrichBtn.onclick = () => {
-      this.switchTab('prompt');
-      const input = this.root.querySelector<HTMLInputElement>('[data-enrich-guidance]');
-      input?.focus({ preventScroll: false });
-    };
-    const historyHubBtn = document.createElement('button');
-    historyHubBtn.type = 'button';
-    historyHubBtn.dataset.hubTile = 'history';
-    historyHubBtn.textContent = '🕒 History, Brief & Logs';
-    historyHubBtn.onclick = () => this.switchTab('history');
-    hubSecondary.append(quickEnrichBtn, historyHubBtn);
-    hubBox.append(hubBatchBar, costLegend, hubHeading, hubGrid, hubSecondary);
 
     let heroSwipeOrigin: { x: number; y: number } | null = null;
     const stepHeroAsset = (delta: number) => {
@@ -1251,62 +1127,288 @@ export class ImageStudio {
     const budgetBreakdown = document.createElement('small');
     budgetBreakdown.dataset.budgetBreakdown = '';
     budgetBreakdown.setAttribute('role', 'status');
-    budgetBreakdown.style.cssText = 'display:block;margin:6px 0;padding:6px 10px;border-radius:8px;background:var(--vn-shell-field,rgba(255,255,255,.04));border:1px solid color-mix(in srgb,var(--edge) 60%,transparent);';
     budgetBreakdown.hidden = true;
     const hubDialectTip = document.createElement('small');
     hubDialectTip.dataset.hubDialectTip = '';
     hubDialectTip.setAttribute('role', 'status');
-    hubDialectTip.style.cssText = 'display:block;margin:4px 0 6px;padding:6px 10px;border-radius:8px;background:var(--vn-shell-field,rgba(255,255,255,.04));border:1px solid color-mix(in srgb,var(--edge) 60%,transparent);opacity:0.9;';
     hubDialectTip.hidden = true;
-    panelPicture.append(cardHeader('🏠', 'Director’s Command Hub', 'Tap any focus card below'), context, hubBox, budgetBreakdown, hubDialectTip, fixEnsembleBtn, versionsContainer, explanation, corrections, detail, prereq, this.brief.element, this.el('[data-recovery]').closest('details')!);
 
-    const panelModel = document.createElement('div');
-    panelModel.className = 'studio-tab-panel';
-    panelModel.dataset.tabPanel = 'model';
-    panelModel.hidden = this.studioLayoutMode === 'tabs';
-    panelModel.append(sheetHeader('⚡ Model & Retry'), cardHeader('⚡', 'Image Model & Generation', 'Switch model or rerun'), modelTools);
+    const captionRow = document.createElement('div');
+    captionRow.className = 'hero-caption-row';
+    const paragraphEl = document.createElement('small');
+    paragraphEl.dataset.paragraph = '';
+    captionRow.append(paragraphEl);
 
-    const panelStyle = document.createElement('div');
-    panelStyle.className = 'studio-tab-panel';
-    panelStyle.dataset.tabPanel = 'style';
-    panelStyle.hidden = this.studioLayoutMode === 'tabs';
-    panelStyle.append(sheetHeader('🎨 Visual Style'), cardHeader('🎨', 'Visual Style', 'Select or change style'), styleTools);
+    const inlineRecoveryCard = document.createElement('div');
+    inlineRecoveryCard.dataset.inlineRecoveryCard = '';
+    inlineRecoveryCard.hidden = true;
+    inlineRecoveryCard.innerHTML = `<strong data-inline-recovery-title>Picture needs attention</strong><span data-inline-recovery-desc style="font-size:12px;">Add characters, switch to Solo, or retry planning without losing other pictures.</span><div class="chip-row"><button type="button" class="chip-btn" data-inline-solo hidden>Switch to Solo</button><button type="button" class="chip-btn" data-inline-retry-plan>Retry planning</button><button type="button" class="chip-btn" data-inline-edit-cast>Edit cast…</button></div>`;
+    inlineRecoveryCard.querySelector<HTMLButtonElement>('[data-inline-solo]')!.onclick = () => {
+      const soloTemplate = this.templates.find(t => t.subjectMode === 'one' && t.category === 'portrait') ?? this.templates.find(t => t.subjectMode === 'one');
+      if (soloTemplate) {
+        this.el<HTMLSelectElement>('[data-template]').value = soloTemplate.id;
+        if (this.record()?.state === 'review') this.el<HTMLButtonElement>('[data-use-template]').click();
+        else this.el<HTMLButtonElement>('[data-prepare]').click();
+      }
+    };
+    inlineRecoveryCard.querySelector<HTMLButtonElement>('[data-inline-retry-plan]')!.onclick = () => this.el<HTMLButtonElement>('[data-replan]').click();
+    inlineRecoveryCard.querySelector<HTMLButtonElement>('[data-inline-edit-cast]')!.onclick = () => {
+      this.switchTab('advanced');
+      const rec = this.el<HTMLDetailsElement>('[data-recovery]');
+      rec.hidden = false;
+      rec.open = true;
+      rec.scrollIntoView?.({ block: 'nearest' });
+    };
+
+    const leftCol = document.createElement('div');
+    leftCol.className = 'picture-left-col';
+    leftCol.append(
+      context,
+      captionRow,
+      this.el('[data-scene]'),
+      navigation.querySelector('[data-picture-strip]')!,
+      inlineRecoveryCard,
+      prereq,
+    );
+
+    const castSection = document.createElement('div');
+    castSection.className = 'studio-section-block';
+    castSection.dataset.visibleCastSection = '';
+    castSection.innerHTML = `<div class="field-label">Visible Cast (updates prompt live)</div><div class="chip-row" data-cast-chips></div>`;
+
+    const controlsSection = document.createElement('div');
+    controlsSection.className = 'studio-section-block';
+    const threeSelects = document.createElement('div');
+    threeSelects.className = 'three-selects';
+
+    const templateSelectEl = template.querySelector<HTMLSelectElement>('[data-template]')!;
+    const templateLabel = templateSelectEl.closest('label')!;
+    templateLabel.className = 'field-label';
+    if (templateLabel.firstChild) templateLabel.firstChild.textContent = 'Template';
+    templateSelectEl.className = 'select-input';
+
+    const modelSelectEl = modelTools.querySelector<HTMLSelectElement>('[data-artwork-connection]')!;
+    const modelLabel = modelSelectEl.closest('label')!;
+    modelLabel.className = 'field-label';
+    if (modelLabel.firstChild) modelLabel.firstChild.textContent = 'Model';
+    modelSelectEl.className = 'select-input';
+
+    const shapeLabel = document.createElement('label');
+    shapeLabel.className = 'field-label';
+    shapeLabel.textContent = 'Shape';
+    const shapeSelect = document.createElement('select');
+    shapeSelect.className = 'select-input';
+    shapeSelect.dataset.quickShape = '';
+    shapeSelect.setAttribute('aria-label', 'Image shape');
+    for (const [val, lbl] of [['auto', 'Auto'], ['16:9', '16:9'], ['1:1', '1:1'], ['3:4', '3:4'], ['9:16', '9:16']] as const) {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = lbl;
+      shapeSelect.append(opt);
+    }
+    shapeSelect.onchange = () => {
+      try {
+        const paramsEl = this.el<HTMLTextAreaElement>('[data-parameters]');
+        const params = JSON.parse(paramsEl.value || '{}');
+        if (!params || typeof params !== 'object' || Array.isArray(params)) return;
+        if (shapeSelect.value === 'auto') delete params.aspectRatio;
+        else params.aspectRatio = shapeSelect.value;
+        paramsEl.value = JSON.stringify(params, null, 2);
+        paramsEl.dispatchEvent(new Event('input', { bubbles: true }));
+      } catch (err) {
+        this.showError(err instanceof Error ? err.message : String(err));
+      }
+    };
+    shapeLabel.append(shapeSelect);
+
+    threeSelects.append(templateLabel, modelLabel, shapeLabel);
+
+    const templateApplyRow = document.createElement('div');
+    templateApplyRow.className = 'row';
+    const useTemplateBtn = template.querySelector<HTMLButtonElement>('[data-use-template]')!;
+    useTemplateBtn.className = 'chip-btn';
+    templateApplyRow.append(useTemplateBtn);
+
+    const cameraStyleWrap = document.createElement('div');
+    cameraStyleWrap.innerHTML = `<div class="field-label" style="margin-bottom:6px">Camera &amp; Style</div><div class="chip-row" data-quick-mod-row><button type="button" class="chip-btn" data-quick-mod="camera" data-mod-val="close-up portrait" aria-pressed="false">Close-up</button><button type="button" class="chip-btn" data-quick-mod="camera" data-mod-val="wide establishing shot" aria-pressed="false">Wide</button><button type="button" class="chip-btn" data-quick-mod="style" data-mod-val="warm golden hour sunlight" aria-pressed="false">Golden Hour</button><button type="button" class="chip-btn" data-quick-mod="style" data-mod-val="high-contrast noir chiaroscuro" aria-pressed="false">Noir</button><button type="button" class="chip-btn" data-quick-ai-rewrite aria-expanded="false"><svg class="ico" aria-hidden="true" style="width:14px;height:14px" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg><span>AI Rewrite</span></button></div>`;
+    const quickRewriteBar = document.createElement('div');
+    quickRewriteBar.dataset.quickRewriteBar = '';
+    quickRewriteBar.hidden = true;
+    const enrichInput = enrichSection.querySelector<HTMLInputElement>('[data-enrich-guidance]')!;
+    const enrichSubmit = enrichSection.querySelector<HTMLButtonElement>('[data-enrich-submit]')!;
+    enrichSubmit.className = 'chip-btn';
+    const quickAutoRewrite = document.createElement('button');
+    quickAutoRewrite.type = 'button';
+    quickAutoRewrite.className = 'chip-btn';
+    quickAutoRewrite.dataset.quickRewriteAuto = '';
+    quickAutoRewrite.textContent = 'Auto Rewrite';
+    quickAutoRewrite.onclick = () => this.regeneratePrompt();
+    quickRewriteBar.append(enrichInput, enrichSubmit, quickAutoRewrite);
+    cameraStyleWrap.append(quickRewriteBar);
+
+    const toggleQuickModifier = (phrase: string) => {
+      const field = this.el<HTMLTextAreaElement>('[data-positive]');
+      if (field.readOnly) return;
+      const current = field.value;
+      const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`(?:,\\s*)?${escaped}`, 'i');
+      const next = re.test(current)
+        ? current.replace(re, '').replace(/^[,\s]+|[,\s]+$/g, '').trim()
+        : (current.trim() ? `${current.trim()}, ${phrase}` : phrase);
+      field.value = next;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    for (const modBtn of cameraStyleWrap.querySelectorAll<HTMLButtonElement>('[data-quick-mod]')) {
+      modBtn.onclick = () => toggleQuickModifier(modBtn.dataset.modVal ?? '');
+    }
+    const aiRewriteBtn = cameraStyleWrap.querySelector<HTMLButtonElement>('[data-quick-ai-rewrite]')!;
+    aiRewriteBtn.onclick = () => {
+      quickRewriteBar.hidden = !quickRewriteBar.hidden;
+      aiRewriteBtn.setAttribute('aria-expanded', String(!quickRewriteBar.hidden));
+      if (!quickRewriteBar.hidden) enrichInput.focus({ preventScroll: false });
+    };
+
+    controlsSection.append(threeSelects, templateApplyRow, template.querySelector('[data-template-confirm]')!, cameraStyleWrap);
+
+    const livePromptStrip = document.createElement('div');
+    livePromptStrip.dataset.livePromptStrip = '';
+    livePromptStrip.className = 'studio-section-block';
+    livePromptStrip.innerHTML = `<div data-live-prompt-head><span class="prompt-strip-title"><span>Live Prompt</span><span data-live-diff-badge hidden>Updated</span></span><div class="chip-row"><button type="button" class="chip-btn" data-live-undo hidden>Undo</button><button type="button" class="chip-btn" data-live-expand>Expand &amp; Edit</button></div></div><div data-live-prompt-preview></div>`;
+    livePromptStrip.querySelector<HTMLButtonElement>('[data-live-undo]')!.onclick = () => this.el<HTMLButtonElement>('[data-reset]').click();
+    livePromptStrip.querySelector<HTMLButtonElement>('[data-live-expand]')!.onclick = () => {
+      this.promptEditorExpanded = !this.promptEditorExpanded;
+      this.renderInspector();
+    };
 
     const viewfinder = this.createDirectorViewfinder();
-    const panelCamera = document.createElement('div');
-    panelCamera.className = 'studio-tab-panel';
-    panelCamera.dataset.tabPanel = 'camera';
-    panelCamera.hidden = this.studioLayoutMode === 'tabs';
-    panelCamera.append(sheetHeader('📐 Camera & Framing'), cardHeader('📐', 'Camera & Framing', 'Viewfinder, shots & ratios'), viewfinder, template, cameraTools, outputOptions);
-
+    cameraTools.querySelector('div')?.prepend(viewfinder);
     this.mountPromptEditorEnhancements(editor);
-    const panelPrompt = document.createElement('div');
-    panelPrompt.className = 'studio-tab-panel';
-    panelPrompt.dataset.tabPanel = 'prompt';
-    panelPrompt.hidden = this.studioLayoutMode === 'tabs';
-    const editTools=document.createElement('div');editTools.className='row';editTools.dataset.promptEditTools='';editTools.hidden=true;editTools.innerHTML='<button type="button" data-prompt-undo aria-label="Undo prompt edit">Undo</button><button type="button" data-prompt-redo aria-label="Redo prompt edit">Redo</button>';
-    panelPrompt.append(sheetHeader('📝 Edit Wording'), cardHeader('📝', 'Prompt Studio & AI Enhancements', 'Source clauses, wording & budget'), meta, model, editor);
+    const editTools=document.createElement('div');editTools.className='chip-row';editTools.dataset.promptEditTools='';editTools.hidden=true;editTools.style.display='none';editTools.innerHTML='<button type="button" class="chip-btn" data-prompt-undo aria-label="Undo prompt edit">Undo</button><button type="button" class="chip-btn" data-prompt-redo aria-label="Redo prompt edit">Redo</button>';
+    const editorWrap = document.createElement('div');
+    editorWrap.dataset.liveEditorWrap = '';
+    editorWrap.append(editTools, editor);
+    livePromptStrip.append(editorWrap);
 
-    const panelHistory = document.createElement('div');
-    panelHistory.className = 'studio-tab-panel';
-    panelHistory.dataset.tabPanel = 'history';
-    panelHistory.hidden = this.studioLayoutMode === 'tabs';
-    panelHistory.append(
-      sheetHeader('📜 History & Settings'),
-      cardHeader('📜', 'History & Diagnostics', 'Versions, parameters & debug logs'),
+    const rightCol = document.createElement('div');
+    rightCol.className = 'picture-right-col';
+    rightCol.append(castSection, controlsSection, livePromptStrip);
+
+    const pictureGrid = document.createElement('div');
+    pictureGrid.className = 'picture-grid';
+    pictureGrid.append(leftCol, rightCol);
+    panelPicture.append(pictureGrid);
+
+    const panelScene = document.createElement('div');
+    panelScene.className = 'studio-tab-panel';
+    panelScene.dataset.tabPanel = 'scene';
+    panelScene.hidden = true;
+    const sceneHead = document.createElement('div');
+    sceneHead.className = 'scene-head-row';
+    const sceneTitleWrap = document.createElement('div');
+    const sceneCountHeading = document.createElement('div');
+    sceneCountHeading.className = 'scene-head-title';
+    sceneCountHeading.dataset.sceneCountHeading = '';
+    sceneCountHeading.textContent = 'Pictures in this reply';
+    const overview=document.createElement('p');overview.dataset.pictureOverview='';overview.setAttribute('role','status');overview.setAttribute('aria-atomic','true');
+    sceneTitleWrap.append(sceneCountHeading, overview);
+    const sceneHeadActions = document.createElement('div');
+    sceneHeadActions.className = 'chip-row';
+    sceneHeadActions.dataset.sceneHeadActions = '';
+    hubBatchBar.className = 'chip-row';
+    hubBatchBar.style.cssText = 'padding:0;border:0;background:transparent';
+    for (const b of hubBatchBar.querySelectorAll('button')) b.className = 'chip-btn';
+    const sceneRegenAllBtn = document.createElement('button');
+    sceneRegenAllBtn.type = 'button';
+    sceneRegenAllBtn.className = 'chip-btn';
+    sceneRegenAllBtn.dataset.sceneRegenAll = '';
+    sceneRegenAllBtn.textContent = 'Regenerate all';
+    sceneRegenAllBtn.onclick = () => this.el<HTMLButtonElement>('[data-regenerate-model-all]').click();
+    const sceneReplanBtn = document.createElement('button');
+    sceneReplanBtn.type = 'button';
+    sceneReplanBtn.className = 'chip-btn';
+    sceneReplanBtn.textContent = 'Replan';
+    sceneReplanBtn.onclick = () => this.el<HTMLButtonElement>('[data-replan]').click();
+    sceneHeadActions.append(hubBatchBar, sceneRegenAllBtn, sceneReplanBtn);
+    sceneHead.append(sceneTitleWrap, sceneHeadActions);
+
+    const sceneModelLabel = document.createElement('label');
+    sceneModelLabel.className = 'field-label';
+    sceneModelLabel.textContent = 'Apply Model to Whole Scene';
+    const sceneModelSelect = document.createElement('select');
+    sceneModelSelect.className = 'select-input';
+    sceneModelSelect.dataset.sceneModelSelect = '';
+    sceneModelSelect.setAttribute('aria-label', 'Apply Model to Whole Scene');
+    sceneModelSelect.onchange = () => {
+      const connEl = this.el<HTMLSelectElement>('[data-artwork-connection]');
+      connEl.value = sceneModelSelect.value;
+      connEl.dispatchEvent(new Event('change', { bubbles: true }));
+      const selectedText = sceneModelSelect.selectedOptions?.[0]?.textContent ?? 'selected model';
+      this.setNotice(`Selected ${selectedText} for the scene. Tap Regenerate all to apply.`);
+    };
+    sceneModelLabel.append(sceneModelSelect);
+
+    const sceneGrid = document.createElement('div');
+    sceneGrid.dataset.studioSceneGrid = '';
+    panelScene.append(
+      sceneHead,
+      sceneModelLabel,
+      navigation.querySelector('[data-picture-triage]')!,
+      sceneGrid,
+      navigation.querySelector('[data-picture]')!.closest('label')!,
+    );
+
+    const advCard = (title: string, children: HTMLElement[], open = false) => {
+      const d = document.createElement('details');
+      d.className = 'adv-box';
+      d.open = open;
+      const s = document.createElement('summary');
+      s.textContent = title;
+      const wrap = document.createElement('div');
+      wrap.className = 'adv-stack';
+      wrap.append(...children);
+      d.append(s, wrap);
+      return d;
+    };
+    const briefCard = advCard('Model Capabilities, Brief & Budget', [detail, meta, model, budgetBreakdown, hubDialectTip, this.brief.element, explanation]);
+    const recoveryCard = advCard('Subject & Cast Repair', [fixEnsembleBtn, corrections, this.el('[data-recovery]').closest('details')!]);
+    const historyCard = advCard('Previous Versions & Request History', [versionsContainer, history]);
+
+    const panelAdvanced = document.createElement('div');
+    panelAdvanced.className = 'studio-tab-panel';
+    panelAdvanced.dataset.tabPanel = 'advanced';
+    panelAdvanced.hidden = true;
+    panelAdvanced.append(
+      briefCard,
+      cameraTools,
+      styleTools,
+      modelTools,
+      recoveryCard,
+      historyCard,
+      outputOptions,
       this.el('[data-diagnostics]').closest('details')!,
       this.el('[data-provenance]').closest('details')!,
       this.el('[data-parameters]').closest('details')!,
-      history,
-      settings
+      settings,
     );
+    for (const det of panelAdvanced.querySelectorAll('details')) det.classList.add('adv-box');
+    const cardRoleEl = settings.querySelector<HTMLDetailsElement>('[data-card-role]');
+    cardRoleEl?.classList.add('adv-box');
+    const camQuickRow = document.createElement('div');
+    camQuickRow.className = 'chip-row';
+    camQuickRow.append(safeMaskBtn, compareHeroBtn);
+    cameraTools.querySelector('div')?.append(camQuickRow);
+    navigation.remove();
 
-    const overview=document.createElement('p');overview.dataset.pictureOverview='';overview.setAttribute('role','status');overview.setAttribute('aria-atomic','true');overview.style.cssText='font-size:12px;margin:0 0 10px;overflow-wrap:anywhere';
-    tools.replaceChildren(tabs, correctionHelp, editTools, panelPicture, panelModel, panelStyle, panelCamera, panelPrompt, panelHistory);
-    body.replaceChildren(overview,navigation,tools,notice);
+    this.el<HTMLButtonElement>('[data-header-prev]').onclick = () => stepHeroAsset(-1);
+    this.el<HTMLButtonElement>('[data-header-next]').onclick = () => stepHeroAsset(1);
+    this.el<HTMLButtonElement>('[data-header-replan]').onclick = () => this.el<HTMLButtonElement>('[data-replan]').click();
+
+    sectionEl.insertBefore(tabs, body);
+    body.replaceChildren(correctionHelp, panelPicture, panelScene, panelAdvanced);
+    this.el('[data-studio-footer]').append(notice);
     for(const field of ['positive','negative','parameters']){const note=document.createElement('small');note.dataset.promptLint=field;note.setAttribute('role','status');this.el(`[data-${field}]`).after(note);}
     const actionHelp=document.createElement('small');actionHelp.dataset.actionHelp='';this.el('[data-studio-footer]').append(actionHelp);
-    const style=document.createElement('style');style.textContent=INSPECTOR_CSS+PREPARED_BRIEF_CSS+DOCKED_STUDIO_CSS;this.root.append(style);
+    const style=document.createElement('style');style.textContent=STUDIO_REDESIGN_CSS+PREPARED_BRIEF_CSS;this.root.append(style);
   }
   private createDirectorViewfinder(): HTMLElement {
     const box = document.createElement('div');
@@ -1838,7 +1940,7 @@ export class ImageStudio {
     if(destination==='output'){
       try{JSON.parse(this.el<HTMLTextAreaElement>('[data-parameters]').value);}catch{invalidParameters=true;}
     }
-    const tab = invalidParameters ? 'history' : destination === 'prompt' ? 'prompt' : destination === 'output' || destination === 'template' ? 'camera' : 'picture';
+    const tab = invalidParameters || destination === 'subject' ? 'history' : destination === 'prompt' ? 'prompt' : destination === 'output' || destination === 'template' ? 'camera' : 'picture';
     this.switchTab(tab);
     const selector=destination==='prompt'?'[data-positive]':destination==='subject'?'[data-subject-mode]':destination==='template'?'[data-template]':this.el('[data-output-options]').hidden||this.el('[data-output-fields]').hidden?'[data-parameters]':'[data-output-size]';
     const target=this.el<HTMLElement>(invalidParameters?'[data-parameters]':selector);
@@ -1964,7 +2066,7 @@ export class ImageStudio {
     const repair=this.el<HTMLButtonElement>('[data-regenerate-prompt]');
     const needsAdaptation=Boolean(this.record())&&(total>maximum||profile?.negativeMode==='positive-only'&&Boolean(this.el<HTMLTextAreaElement>('[data-negative]').value.trim()));
     const repairPrimary=needsAdaptation&&this.record()?.canRegeneratePrompt!==false;
-    const destination=this.el<HTMLElement>(repairPrimary?'[data-studio-footer]':'[data-secondary-actions]');
+    const destination=this.el<HTMLElement>(repairPrimary?'[data-studio-footer] > .row':'[data-secondary-actions]');
     if(repair.parentElement!==destination)destination.prepend(repair);
     repair.toggleAttribute('data-primary-repair',repairPrimary);
     const state=this.currentInspectorState();
@@ -1973,12 +2075,13 @@ export class ImageStudio {
     this.el('[data-reset]').hidden=selectedRecord?.state!=='review'&&!hasEdits;
     const editPrimary=hasEdits&&(state.kind==='failed'||state.kind==='cancelled'||state.kind==='completed');
     const prepare=this.el<HTMLButtonElement>('[data-prepare]');
-    const previewDestination=this.el<HTMLElement>(editPrimary||state.action==='prepare'?'[data-studio-footer]':'[data-secondary-actions]');
+    const previewDestination=this.el<HTMLElement>(editPrimary||state.action==='prepare'?'[data-studio-footer] > .row':'[data-secondary-actions]');
     if(prepare.parentElement!==previewDestination)previewDestination.prepend(prepare);
     prepare.hidden=editPrimary?repairPrimary:state.action!=='prepare';
     this.el('[data-retry-image]').hidden=repairPrimary||editPrimary||state.action!=='retry';
     this.el('[data-generate]').hidden=repairPrimary||state.action!=='generate';
-    prepare.textContent=editPrimary?'Prepare edited preview':state.kind==='historical'?'Prepare new preview':'Prepare replacement';
+    const selectedAsset = this.turn?.assets.find(entry => entry.jobId === this.selectedJob);
+    prepare.textContent=selectedAsset?.source==='cache'?'Generate fresh':editPrimary?'Prepare edited preview':state.kind==='historical'?'Prepare new preview':'Prepare replacement';
     if(repairPrimary){
       this.el('[data-studio-footer]').hidden=false;
       this.el('[data-queue-retry]').hidden=true;
@@ -2342,7 +2445,7 @@ export class ImageStudio {
     this.render();
   }
   setPlanning(chatId:string,planning:boolean):void {this.planningChat=planning?chatId:this.planningChat===chatId?'':this.planningChat;this.render();}
-  setConfig(config: VisualNovelConfig): void { this.config = config; this.activity.setSaver(config.dataSaverMode);this.maxImagesPerTurn=config.maxImagesPerTurn;this.preferences.setConfig(config); this.templates = config.imageTemplates.map(t => ({ ...t })); this.defaultTemplate = config.defaultImageTemplateId; this.render(); }
+  setConfig(config: VisualNovelConfig): void { this.config = config; this.host.dataset.vnPreset = config.themePreset; this.activity.setSaver(config.dataSaverMode);this.maxImagesPerTurn=config.maxImagesPerTurn;this.preferences.setConfig(config); this.templates = config.imageTemplates.map(t => ({ ...t })); this.defaultTemplate = config.defaultImageTemplateId; this.render(); }
   private rebuildTemplate(): void {
     const record = this.record(); const templateId = this.el<HTMLSelectElement>("[data-template]").value;
     if (!this.turn || record?.state !== "review" || !templateId || this.rebuilding.has(record.requestId) || this.submitted.has(record.requestId) || this.rebuilding.has(record.requestId)) return;
@@ -2354,8 +2457,10 @@ export class ImageStudio {
   setLibraryOpener(open:()=>void):void {
     this.browseLibrary=open;
     if(this.root.querySelector('[data-workspace-library]'))return;
-    const button=document.createElement('button');button.type='button';button.dataset.workspaceLibrary='';button.textContent='Browse saved artwork';button.onclick=()=>this.browseLibrary?.();
-    this.el('[data-studio-body]').prepend(button);
+    const button=document.createElement('button');button.type='button';button.className='chip-btn';button.dataset.workspaceLibrary='';button.textContent='Saved artwork';button.onclick=()=>this.browseLibrary?.();
+    const sceneHeadActions = this.root.querySelector('[data-scene-head-actions]');
+    if (sceneHeadActions) sceneHeadActions.append(button);
+    else this.el('[data-studio-body]').prepend(button);
   }
   setReview(enabled: boolean): void { this.review = enabled; this.el<HTMLInputElement>("[data-review]").checked = enabled; }
   setCursor(cursor: number): void { this.cursor = cursor; }
@@ -2648,7 +2753,24 @@ export class ImageStudio {
     const asset = this.turn?.assets.find((entry) => entry.jobId === this.selectedJob);
     const draft = record ? this.drafts.get(this.draftKey(record)) : (this.selectedJob ? this.drafts.get(`job:${this.selectedJob}`) : undefined);
     this.el<HTMLElement>("[data-scene]").textContent = asset ? this.turn?.paragraphs[asset.paragraphIndex] ?? "" : '';
-    this.el<HTMLElement>("[data-meta]").textContent = record ? `${record.provider} · ${record.model}` : '';
+    const sourceBadge =
+      asset?.source === "cache"
+        ? asset.stageAsset?.role === "background"
+          ? "Saved background"
+          : asset.stageAsset?.role === "portrait"
+            ? "Reused portrait"
+            : "Scene cache"
+        : record?.provider === "native_card"
+          ? "Native character card"
+          : record?.state === "review"
+            ? "Awaiting approval"
+            : record
+              ? "New request"
+              : "";
+    this.el<HTMLElement>("[data-meta]").textContent = [
+      record ? `${record.provider} · ${record.model}` : "",
+      sourceBadge,
+    ].filter(Boolean).join(" · ");
     const localEditable=Boolean(asset && asset.source!=='cache' && ['failed','cancelled','generated','browser_ready'].includes(asset.status) && (!record || record.state!=='review') && !this.preparing.has(this.selectedJob) && !this.replanning);
     const editable = localEditable || record?.state === "review" && !this.submitted.has(record.requestId) && !this.rebuilding.has(record.requestId) && !this.rerolling.has(record.requestId);
     const templateSelect = this.el<HTMLSelectElement>("[data-template]");
@@ -2741,18 +2863,18 @@ export class ImageStudio {
     if (breakdownEl) {
       const assets = this.turn?.assets ?? [];
       if (assets.length > 0) {
-        let cached = 0, held = 0, generated = 0, skipped = 0;
+        let reused = 0, held = 0, generated = 0, skipped = 0;
         const latestReq = new Map(this.turn?.imageRequests?.map(r => [r.jobId, r]));
         for (const a of assets) {
           const r = latestReq.get(a.jobId);
-          if (a.source === 'cache') cached += 1;
+          if (a.source === 'cache') reused += 1;
           else if (a.status === 'generated' || a.status === 'browser_ready') generated += 1;
           else if (r?.state === 'review') held += 1;
           else if (r?.state === 'skipped') skipped += 1;
         }
         const parts = [(this.maxImagesPerTurn ?? 0) > 0 ? `Budget ${this.maxImagesPerTurn}` : 'Budget: Unlimited'];
-        if (cached) parts.push(`${cached} cached`);
-        if (held) parts.push(`${held} waiting review`);
+        if (reused) parts.push(`${reused} reused`);
+        if (held) parts.push(`${held} waiting approval`);
         if (generated) parts.push(`${generated} generated`);
         if (skipped) parts.push(`${skipped} skipped`);
         if (this.config?.dataSaverMode) parts.push('Data Saver active');
@@ -2915,10 +3037,18 @@ export class ImageStudio {
         this.el<HTMLSelectElement>(sel).disabled = true;
       }
     }
-    this.el<HTMLButtonElement>('[data-prepare]').textContent = record ? 'Prepare edited preview' : 'Prepare editable preview';
+    this.el<HTMLButtonElement>('[data-prepare]').textContent = asset?.source === 'cache'
+      ? 'Generate fresh'
+      : record
+        ? 'Prepare edited preview'
+        : 'Prepare editable preview';
     this.el<HTMLButtonElement>("[data-prepare]").hidden = record?.state === "review";
     this.el<HTMLButtonElement>("[data-prepare]").disabled = !asset || Boolean(busy) || this.replanning || !!this.recovering || this.preparing.has(this.selectedJob) || !this.templates.some(t => t.id === templateSelect.value);
-    this.el<HTMLButtonElement>('[data-prepare]').title=busy ? 'Finish or skip the other waiting pictures before preparing a replacement.' : 'Prepare one edited preview; generation still needs approval.';
+    this.el<HTMLButtonElement>('[data-prepare]').title=busy
+      ? 'Finish or skip the other waiting pictures before preparing a replacement.'
+      : asset?.source === 'cache'
+        ? 'Bypass automatic reuse and prepare one fresh preview; references stay attached and generation still needs approval.'
+        : 'Prepare one edited preview; generation still needs approval.';
     this.el<HTMLButtonElement>('[data-replan]').disabled = !this.turn || Boolean(busy) || this.replanning || !!this.recovering || this.preparing.size > 0;
     this.el<HTMLButtonElement>('[data-replan]').textContent = this.replanning ? 'Replanning…' : 'Replan this reply';
     this.el<HTMLElement>('[data-diagnostic]').textContent = this.diagnosticText();
@@ -2990,7 +3120,12 @@ export class ImageStudio {
       const modelStatusEl = this.root.querySelector<HTMLElement>('[data-model-status]');
       if (modelStatusEl && modelStatusEl.textContent?.startsWith('🔄')) {
         this.showModelStatus('Picture regenerated successfully!', 'success');
-        setTimeout(() => this.showModelStatus(''), 4000);
+        if (this.modelStatusTimer) clearTimeout(this.modelStatusTimer);
+        this.modelStatusTimer = setTimeout(() => {
+          this.modelStatusTimer = undefined;
+          if (!this.host.isConnected) return;
+          this.showModelStatus('');
+        }, 4000);
       }
     }
     this.updateCorrectionNavigation();
@@ -3061,11 +3196,12 @@ export class ImageStudio {
     const visibleAssets = this.filterAttention ? assets.filter(entry => attentionJobs.has(entry.jobId)) : assets;
     if (!strip.hidden) for (const entry of visibleAssets) {
       const index = assets.indexOf(entry);
-      const label = pictureStateLabel(stateFor(entry.jobId));
-      const wrap = document.createElement('div');
-      wrap.className = 'studio-strip-item';
+      const st = stateFor(entry.jobId);
+      const label = pictureStateLabel(st);
+      const tone = st.kind === 'failed' || st.kind === 'cancelled' ? 'danger' : st.kind === 'held' || st.kind === 'preparing' || st.kind === 'generating' ? 'warn' : 'good';
       const button = document.createElement('button');
       button.type = 'button';
+      button.className = 'film-thumb';
       button.dataset.stripPick = entry.jobId;
       button.setAttribute('aria-pressed', String(entry.jobId === this.selectedJob));
       button.setAttribute('aria-label', `Picture ${index + 1}, paragraph ${entry.paragraphIndex + 1}`);
@@ -3075,41 +3211,21 @@ export class ImageStudio {
         thumb.src = entry.imageUrl;
         thumb.alt = '';
         button.append(thumb);
+      } else {
+        const num = document.createElement('div');
+        num.className = 'film-thumb-num';
+        num.textContent = String(index + 1);
+        button.append(num);
       }
-      const caption = document.createElement('span');
-      caption.textContent = `Picture ${index + 1} · ${label}`;
-      button.append(caption);
+      const dot = document.createElement('span');
+      dot.className = 'film-dot';
+      dot.dataset.tone = tone;
+      button.append(dot);
       button.onclick = () => { this.selectedJob = entry.jobId; this.selectedRequest = ''; this.render(); };
-      wrap.append(button);
-      const heldRec = reviewByJob.get(entry.jobId);
-      if (heldRec) {
-        if (uneditedByJob.has(entry.jobId)) {
-          const checkLabel = document.createElement('label');
-          checkLabel.className = 'studio-strip-check';
-          const cb = document.createElement('input');
-          cb.type = 'checkbox';
-          cb.dataset.selectPicture = entry.jobId;
-          cb.checked = this.selectedBatchJobs.has(entry.jobId);
-          cb.setAttribute('aria-label', `Select Picture ${index + 1} for batch review`);
-          cb.onchange = () => {
-            if (cb.checked) this.selectedBatchJobs.add(entry.jobId);
-            else this.selectedBatchJobs.delete(entry.jobId);
-            this.renderPictureStripAndTriage();
-          };
-          const checkText = document.createElement('span');
-          checkText.textContent = 'Select';
-          checkLabel.append(cb, checkText);
-          wrap.append(checkLabel);
-        } else {
-          const editedTag = document.createElement('span');
-          editedTag.className = 'studio-strip-edited';
-          editedTag.dataset.editedExcluded = entry.jobId;
-          editedTag.textContent = 'Edited';
-          wrap.append(editedTag);
-        }
-      }
-      strip.append(wrap);
+      strip.append(button);
     }
+    const sceneHeading = this.root.querySelector<HTMLElement>('[data-scene-count-heading]');
+    if (sceneHeading) sceneHeading.textContent = `${assets.length} picture${assets.length === 1 ? '' : 's'} in this reply`;
     if (!strip.hidden && this.filterAttention && visibleAssets.length === 0) {
       const emptyNote = document.createElement('small');
       emptyNote.dataset.triageEmpty = '';
@@ -3133,14 +3249,36 @@ export class ImageStudio {
     const pending=this.preparing.has(this.selectedJob)||Boolean(record&&(this.rebuilding.has(record.requestId)||this.rerolling.has(record.requestId)));
     const state=this.currentInspectorState();
     this.el('section').dataset.state=state.kind;
-    this.el('[data-status]').textContent=state.title;this.el('[data-state-detail]').textContent=state.detail;
+    const statusEl = this.el('[data-status]');
+    statusEl.textContent=state.title;
+    statusEl.dataset.tone = state.kind === 'failed' || state.kind === 'cancelled' || state.kind === 'needs-attention' ? 'danger' : state.kind === 'held' || state.kind === 'preparing' || state.kind === 'generating' ? 'warn' : 'good';
+    this.el('[data-state-detail]').textContent=state.detail;
     this.renderImagePrerequisite(asset, record, state.kind, planning);
     this.el('[data-paragraph]').textContent=asset&&!planning?`Picture ${(this.turn?.assets.indexOf(asset)??0)+1} of ${this.turn?.assets.length} · ${asset.stageAsset?.role==='background'?'Background':asset.stageAsset?.role==='portrait'?'Portrait':'Scene'} · Paragraph ${asset.paragraphIndex+1}`:'';
-    this.el('[data-picture-navigation]').hidden=!asset||planning||(this.turn?.assets.length??0)<2;
+    const placeholderTitle = this.root.querySelector<HTMLElement>('[data-placeholder-title]');
+    const placeholderSub = this.root.querySelector<HTMLElement>('[data-placeholder-sub]');
+    if (placeholderTitle) placeholderTitle.textContent = asset ? `Picture ${(this.turn?.assets.indexOf(asset) ?? 0) + 1} · Paragraph ${asset.paragraphIndex + 1}` : 'No picture selected';
+    if (placeholderSub) {
+      const tpl = record?.imagePromptMetadata?.template?.name ?? asset?.stageAsset?.role ?? 'Scene';
+      const mdl = record?.model?.split('/').at(-1) ?? '';
+      const shape = (record?.parameters as Record<string, unknown> | undefined)?.aspectRatio as string | undefined;
+      placeholderSub.textContent = [tpl, mdl, shape || 'Auto'].filter(Boolean).join(' · ').toUpperCase();
+    }
+    this.el('[data-picture-strip]').hidden=!asset||planning||(this.turn?.assets.length??0)<2;
     this.el('[data-scene]').hidden=planning;
-    this.el('[data-meta]').hidden=!record||planning;
+    this.el('[data-meta]').hidden=(!record&&asset?.source!=='cache')||planning;
     this.el('[data-prompt-editor]').hidden=(!record && !asset)||planning;
-    this.el('[data-picture-tools]').hidden=!asset||planning;
+    const recoveryBox = this.root.querySelector<HTMLElement>('[data-inline-recovery-card]');
+    if (recoveryBox) {
+      const hasProblem = Boolean(!planning && asset && (asset.status === 'failed' || asset.error));
+      recoveryBox.hidden = !hasProblem;
+      if (hasProblem) {
+        const titleEl = recoveryBox.querySelector<HTMLElement>('[data-inline-recovery-title]');
+        if (titleEl) titleEl.textContent = asset?.error || 'Picture needs recovery';
+        const soloBtn = recoveryBox.querySelector<HTMLButtonElement>('[data-inline-solo]');
+        if (soloBtn) soloBtn.hidden = record?.imagePromptMetadata?.brief?.subjectMode !== 'ensemble';
+      }
+    }
     const thumbnail = this.el<HTMLButtonElement>('[data-thumbnail]');
     thumbnail.hidden = !asset || planning;
     this.el('[data-model-help]').hidden=!record||planning||!this.el('[data-model-help]').textContent;
@@ -3173,6 +3311,115 @@ export class ImageStudio {
       }).catch(()=>{if(!controller.signal.aborted){image.hidden=true;this.el('[data-placeholder]').hidden=false;}});
     }
     this.comparison.setContext(JSON.stringify([this.turn?.chatId,this.turn?.messageId,this.turn?.swipeId,this.turn?.sourceFingerprint,this.turn?.revision,this.selectedJob]),asset);
+    const assetsList = this.turn?.assets ?? [];
+    const currentIndex = asset ? Math.max(0, assetsList.indexOf(asset)) : 0;
+    const pagerLabel = this.root.querySelector<HTMLElement>('[data-header-pager-label]');
+    if (pagerLabel) pagerLabel.textContent = assetsList.length > 0 ? `${currentIndex + 1} / ${assetsList.length}` : '0 / 0';
+    const prevHeaderBtn = this.root.querySelector<HTMLButtonElement>('[data-header-prev]');
+    const nextHeaderBtn = this.root.querySelector<HTMLButtonElement>('[data-header-next]');
+    if (prevHeaderBtn) prevHeaderBtn.disabled = planning || assetsList.length <= 1;
+    if (nextHeaderBtn) nextHeaderBtn.disabled = planning || assetsList.length <= 1;
+    const headerReplan = this.root.querySelector<HTMLButtonElement>('[data-header-replan]');
+    if (headerReplan) headerReplan.disabled = planning || !this.turn;
+    const sceneTabBtn = this.root.querySelector<HTMLButtonElement>('[data-tab="scene"]');
+    if (sceneTabBtn) sceneTabBtn.textContent = assetsList.length > 1 ? `Scene (${assetsList.length})` : 'Scene';
+
+    const liveStrip = this.root.querySelector<HTMLElement>('[data-live-prompt-strip]');
+    const livePreview = this.root.querySelector<HTMLElement>('[data-live-prompt-preview]');
+    const liveDiffBadge = this.root.querySelector<HTMLElement>('[data-live-diff-badge]');
+    const liveUndoBtn = this.root.querySelector<HTMLButtonElement>('[data-live-undo]');
+    const liveExpandBtn = this.root.querySelector<HTMLButtonElement>('[data-live-expand]');
+    const editorWrap = this.root.querySelector<HTMLElement>('[data-live-editor-wrap]');
+    const currentPos = this.el<HTMLTextAreaElement>('[data-positive]').value;
+    const baselinePos = record?.prompt ?? '';
+    const hasPromptDiff = Boolean(record && currentPos !== baselinePos);
+    if (liveStrip && livePreview) {
+      liveStrip.hidden = (!record && !asset) || planning;
+      if (!currentPos.trim()) {
+        livePreview.textContent = 'No prompt prepared yet for this picture.';
+      } else if (hasPromptDiff && baselinePos) {
+        const prefixLen = (() => {
+          let i = 0;
+          while (i < baselinePos.length && i < currentPos.length && baselinePos[i] === currentPos[i]) i += 1;
+          return i;
+        })();
+        const samePrefix = currentPos.slice(0, prefixLen);
+        const removedPart = baselinePos.slice(prefixLen);
+        const addedPart = currentPos.slice(prefixLen);
+        livePreview.replaceChildren(document.createTextNode(samePrefix));
+        if (removedPart) {
+          const del = document.createElement('del');
+          del.textContent = removedPart.length > 160 ? `${removedPart.slice(0, 159)}…` : removedPart;
+          livePreview.append(document.createTextNode(' '), del);
+        }
+        if (addedPart) {
+          const ins = document.createElement('ins');
+          ins.textContent = addedPart;
+          livePreview.append(document.createTextNode(' '), ins);
+        }
+      } else {
+        livePreview.textContent = currentPos;
+      }
+      if (liveDiffBadge) liveDiffBadge.hidden = !hasPromptDiff;
+      if (liveUndoBtn) liveUndoBtn.hidden = !hasPromptDiff;
+      const shouldShowEditor = this.promptEditorExpanded || record?.state === 'review' || Boolean(this.root.querySelector<HTMLElement>('[data-validation]') && !this.root.querySelector<HTMLElement>('[data-validation]')!.hidden);
+      if (editorWrap) editorWrap.hidden = !shouldShowEditor || planning || (!record && !asset);
+      if (liveExpandBtn) liveExpandBtn.textContent = shouldShowEditor ? 'Collapse' : 'Expand & Edit';
+    }
+
+    const sceneGrid = this.root.querySelector<HTMLElement>('[data-studio-scene-grid]');
+    if (sceneGrid) {
+      sceneGrid.replaceChildren();
+      assetsList.forEach((entry, idx) => {
+        const rec = this.turn?.imageRequests?.filter(r => r.jobId === entry.jobId).at(-1);
+        const st = this.stateForJob(entry.jobId, rec);
+        const tile = document.createElement('button');
+        tile.type = 'button';
+        tile.className = 'studio-scene-tile';
+        tile.setAttribute('aria-current', entry.jobId === this.selectedJob ? 'true' : 'false');
+        const thumbWrap = document.createElement('div');
+        thumbWrap.className = 'studio-scene-tile-thumb';
+        if (entry.imageUrl) {
+          const img = document.createElement('img');
+          img.src = entry.imageUrl;
+          img.alt = '';
+          thumbWrap.append(img);
+        } else {
+          const ph = document.createElement('div');
+          ph.className = 'hero-placeholder';
+          ph.style.padding = '8px';
+          if (st.kind === 'failed' || st.kind === 'cancelled') {
+            ph.style.background = 'linear-gradient(145deg, #27151b, #592832)';
+          }
+          const pt = document.createElement('div');
+          pt.className = 'hero-placeholder-title';
+          pt.style.fontSize = '11.5px';
+          pt.textContent = `Picture ${idx + 1}`;
+          const ps = document.createElement('div');
+          ps.className = 'hero-placeholder-sub';
+          ps.style.fontSize = '9.5px';
+          ps.textContent = (entry.stageAsset?.role ?? 'scene').toUpperCase();
+          ph.append(pt, ps);
+          thumbWrap.append(ph);
+        }
+        const titleEl = document.createElement('span');
+        titleEl.className = 'studio-scene-tile-title';
+        titleEl.textContent = `Picture ${idx + 1} · Passage ${entry.paragraphIndex + 1}`;
+        const subEl = document.createElement('span');
+        subEl.className = 'studio-scene-tile-sub';
+        subEl.textContent = `${st.title} · ${rec?.model?.split('/').at(-1) ?? entry.stageAsset?.role ?? 'scene'}`;
+        tile.append(thumbWrap, titleEl, subEl);
+        tile.onclick = () => {
+          this.selectedJob = entry.jobId;
+          this.selectedRequest = '';
+          this.switchTab('picture');
+          this.render();
+        };
+        sceneGrid.append(tile);
+      });
+    }
+    this.renderVisibleCastAndQuickControls(asset, record, planning);
+
     const sec = this.el('section');
     sec.dataset.layoutMode = this.studioLayoutMode;
     sec.dataset.activeTab = this.activeTab;
@@ -3246,7 +3493,8 @@ export class ImageStudio {
       const button=this.el<HTMLButtonElement>(selector);button.hidden=state.action!==action;
       button.dataset.available=String(!button.disabled);
     }
-    this.el('[data-generate]').textContent='Generate picture';this.el('[data-retry-image]').textContent='Edit before retry';this.el('[data-prepare]').textContent=state.kind==='historical'?'Prepare new preview':'Prepare replacement';
+    const currentAsset = this.turn?.assets.find(entry => entry.jobId === this.selectedJob);
+    this.el('[data-generate]').textContent='Generate picture';this.el('[data-retry-image]').textContent='Edit before retry';this.el('[data-prepare]').textContent=currentAsset?.source==='cache'?'Generate fresh':state.kind==='historical'?'Prepare new preview':'Prepare replacement';
     const nextHeld = record && state.action === 'generate' && !this.quickEdited(record)
       ? this.quickRecords().find(r => r.jobId !== record.jobId)
       : undefined;
@@ -3266,13 +3514,87 @@ export class ImageStudio {
     this.el<HTMLButtonElement>('[data-clear-retries]').hidden=this.retryQueueJobs.size===0;
     this.el('[data-queue-status]').hidden=!this.retryQueueJobs.size&&!this.retryActive&&unfinished.length===0;
     this.el('[data-queue-status]').textContent=this.retryQueueJobs.size||this.retryActive?`${this.retryQueueJobs.size} queued${this.retryActive?' · 1 retry running':''}. ${this.retryActive?'':'Waiting for current image work or held previews. '}Quick retries skip review. Each picture gets one attempt.`:'Quick retry skips review. Uses the saved scene and current image settings; editable previews are available below.';
-    this.el('[data-studio-footer]').hidden=!state.action&&quick.hidden;
+    const footerRow = this.root.querySelector<HTMLElement>('[data-studio-footer] > .row');
+    const noticeHidden = this.el('[data-notice-row]').hidden;
+    if (footerRow) footerRow.hidden = this.activeTab !== 'picture';
+    this.el('[data-action-help]').hidden = this.activeTab !== 'picture';
+    this.el('[data-studio-footer]').hidden=(this.activeTab!=='picture'&&noticeHidden)||(!state.action&&quick.hidden&&noticeHidden);
     this.el('[data-action-help]').textContent=!quick.hidden?'Quick retry starts an image request without review.':state.action==='generate'?'Starts an image request with this prompt.':'Prepares a preview. Generate only after approval.';
     this.updateCounts();
     if(!record)this.el<HTMLButtonElement>('[data-prepare]').disabled=this.el<HTMLButtonElement>('[data-prepare]').dataset.available!=='true';
   }
+  private renderVisibleCastAndQuickControls(asset: TurnView['assets'][number] | undefined, record: ImageRequestRecord | undefined, planning: boolean): void {
+    const castSection = this.root.querySelector<HTMLElement>('[data-visible-cast-section]');
+    const castRow = this.root.querySelector<HTMLElement>('[data-cast-chips]');
+    const posField = this.el<HTMLTextAreaElement>('[data-positive]');
+    const editable = !posField.readOnly && !planning;
+    if (castSection && castRow) {
+      castRow.replaceChildren();
+      const brief = record?.imagePromptMetadata?.brief;
+      const activeNames = new Set<string>();
+      if (brief?.ensembleCast?.length) {
+        for (const m of brief.ensembleCast) activeNames.add(m.name);
+      } else if (brief?.subjectPreparation?.name) {
+        activeNames.add(brief.subjectPreparation.name);
+      } else if (asset?.stageAsset?.characters?.length) {
+        for (const c of asset.stageAsset.characters) activeNames.add(c);
+      } else if (asset?.stageAsset?.character) {
+        activeNames.add(asset.stageAsset.character);
+      }
+      const candidates = (this.turn?.subjectCandidates ?? []).map(c => c.name).filter(Boolean);
+      const allNames = [...new Set([...activeNames, ...candidates])].slice(0, 10);
+      castSection.hidden = planning || !asset || allNames.length === 0;
+      for (const name of allNames) {
+        const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const presentInDraft = new RegExp(`\\b${escaped}\\b`, 'i').test(posField.value) || activeNames.has(name);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'chip-btn';
+        btn.setAttribute('aria-pressed', String(presentInDraft));
+        btn.disabled = !editable;
+        btn.textContent = presentInDraft ? `${name} ×` : `+ ${name}`;
+        btn.onclick = () => {
+          if (posField.readOnly) return;
+          const cur = posField.value;
+          const re = new RegExp(`(?:,\\s*)?(?:featuring\\s+)?\\b${escaped}\\b`, 'i');
+          posField.value = re.test(cur)
+            ? cur.replace(re, '').replace(/^[,\s]+|[,\s]+$/g, '').trim()
+            : (cur.trim() ? `${cur.trim()}, featuring ${name}` : `featuring ${name}`);
+          posField.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        castRow.append(btn);
+      }
+    }
+    const shapeSelect = this.root.querySelector<HTMLSelectElement>('[data-quick-shape]');
+    if (shapeSelect) {
+      try {
+        const params = JSON.parse(this.el<HTMLTextAreaElement>('[data-parameters]').value || '{}');
+        const ratio = typeof params?.aspectRatio === 'string' ? params.aspectRatio : 'auto';
+        shapeSelect.value = Array.from(shapeSelect.options).some(o => o.value === ratio) ? ratio : 'auto';
+      } catch {
+        shapeSelect.value = 'auto';
+      }
+      shapeSelect.disabled = !editable;
+    }
+    for (const modBtn of this.root.querySelectorAll<HTMLButtonElement>('[data-quick-mod]')) {
+      const val = modBtn.dataset.modVal ?? '';
+      const escaped = val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const active = Boolean(val && new RegExp(escaped, 'i').test(posField.value));
+      modBtn.setAttribute('aria-pressed', String(active));
+      modBtn.disabled = !editable;
+    }
+    const aiRewriteBtn = this.root.querySelector<HTMLButtonElement>('[data-quick-ai-rewrite]');
+    if (aiRewriteBtn) aiRewriteBtn.disabled = !editable || record?.canRegeneratePrompt === false;
+  }
   private decide(action: "generate" | "skip"): void {
     const record = this.record(); if (!this.turn || record?.state !== "review" || this.submitted.has(record.requestId) || this.rebuilding.has(record.requestId) || this.rerolling.has(record.requestId)) return;
+    if (action === "generate") {
+      const selectedConnId = this.root.querySelector<HTMLSelectElement>('[data-artwork-connection]')?.value || '';
+      if (selectedConnId && selectedConnId !== (record.connectionId ?? '') && selectedConnId !== record.parameters?.connectionId) {
+        this.el<HTMLButtonElement>('[data-regenerate-model-single]').click();
+        return;
+      }
+    }
     try {
       const parameters: unknown = action === "generate" ? JSON.parse(this.el<HTMLTextAreaElement>("[data-parameters]").value) : {};
       if (action === "generate" && (!parameters || typeof parameters !== "object" || Array.isArray(parameters))) throw new Error("Parameters must be a JSON object.");
@@ -3337,43 +3659,48 @@ export class ImageStudio {
       linkBtn.onclick = () => this.onOpenSettings?.('dataSaverMode', linkBtn);
       return;
     }
-    if (stateKind === 'reused' || asset?.source === 'cache') {
-      box.hidden = false;
-      textEl.textContent = 'Saved artwork reused · No new image request was sent.';
-      linkBtn.hidden = true;
-      return;
-    }
-    if (stateKind === 'held' || record?.state === 'review') {
-      box.hidden = false;
-      textEl.textContent = 'Waiting for review · Approve to start this image request.';
-      linkBtn.hidden = true;
-      return;
-    }
     box.hidden = true;
   }
 
   private switchTab(tabId: string): void {
-    this.activeTab = tabId;
+    const mapped =
+      tabId === 'prompt' || tabId === 'camera' || tabId === 'style' || tabId === 'model'
+        ? 'picture'
+        : tabId === 'history'
+          ? 'advanced'
+          : tabId;
+    if (tabId === 'prompt') this.promptEditorExpanded = true;
+    if (tabId === 'camera') this.root.querySelector<HTMLDetailsElement>('[data-camera-tools]')!.open = true;
+    if (tabId === 'style') this.root.querySelector<HTMLDetailsElement>('[data-style-tools]')!.open = true;
+    if (tabId === 'model') this.root.querySelector<HTMLDetailsElement>('[data-model-tools]')!.open = true;
+    this.activeTab = mapped;
     const section = this.el('section');
-    section.dataset.activeTab = tabId;
+    section.dataset.activeTab = mapped;
     section.dataset.layoutMode = this.studioLayoutMode;
-    this.el<HTMLElement>('[data-prompt-edit-tools]').hidden = tabId !== 'prompt' && tabId !== 'history' && this.studioLayoutMode === 'tabs';
+    this.el<HTMLElement>('[data-prompt-edit-tools]').hidden = mapped !== 'picture' && this.studioLayoutMode === 'tabs';
     const tabBtns = this.root.querySelectorAll<HTMLButtonElement>('.studio-tab-btn');
     for (const btn of tabBtns) {
-      btn.setAttribute('aria-selected', String(btn.dataset.tab === tabId));
+      btn.setAttribute('aria-selected', String(btn.dataset.tab === mapped));
     }
     const panels = this.root.querySelectorAll<HTMLElement>('.studio-tab-panel');
     if (this.studioLayoutMode === 'tabs') {
       for (const panel of panels) {
-        panel.hidden = panel.dataset.tabPanel !== tabId;
+        panel.hidden = panel.dataset.tabPanel !== mapped;
       }
+      const footer = this.root.querySelector<HTMLElement>('[data-studio-footer]');
+      const footerRow = this.root.querySelector<HTMLElement>('[data-studio-footer] > .row');
+      const actionHelp = this.root.querySelector<HTMLElement>('[data-action-help]');
+      const noticeHidden = this.root.querySelector<HTMLElement>('[data-notice-row]')?.hidden ?? true;
+      if (footerRow) footerRow.hidden = mapped !== 'picture';
+      if (actionHelp) actionHelp.hidden = mapped !== 'picture';
+      if (footer) footer.hidden = mapped !== 'picture' && noticeHidden;
       const body = this.root.querySelector<HTMLElement>('[data-studio-body]');
       if (body) body.scrollTop = 0;
     } else {
       for (const panel of panels) {
         panel.hidden = false;
       }
-      const targetPanel = this.root.querySelector<HTMLElement>(`[data-tab-panel="${tabId}"]`);
+      const targetPanel = this.root.querySelector<HTMLElement>(`[data-tab-panel="${mapped}"]`);
       if (targetPanel && typeof targetPanel.scrollIntoView === 'function') {
         targetPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
@@ -3381,25 +3708,29 @@ export class ImageStudio {
   }
 
   private renderConnectionDropdown(): void {
-    const select = this.root.querySelector<HTMLSelectElement>('[data-artwork-connection]');
-    if (!select) return;
-    const currentVal = select.value;
-    select.replaceChildren();
+    const targets = [
+      this.root.querySelector<HTMLSelectElement>('[data-artwork-connection]'),
+      this.root.querySelector<HTMLSelectElement>('[data-scene-model-select]'),
+    ].filter((el): el is HTMLSelectElement => Boolean(el));
+    for (const select of targets) {
+      const currentVal = select.value;
+      select.replaceChildren();
 
-    const defaultOpt = document.createElement('option');
-    defaultOpt.value = '';
-    defaultOpt.textContent = 'Active Connection Default';
-    select.append(defaultOpt);
+      const defaultOpt = document.createElement('option');
+      defaultOpt.value = '';
+      defaultOpt.textContent = 'Active Default';
+      select.append(defaultOpt);
 
-    for (const conn of this.imageConnections) {
-      const opt = document.createElement('option');
-      opt.value = conn.id;
-      opt.textContent = `${conn.name} (${conn.provider} · ${conn.model})${conn.isDefault ? ' [Default]' : ''}`;
-      select.append(opt);
-    }
+      for (const conn of this.imageConnections) {
+        const opt = document.createElement('option');
+        opt.value = conn.id;
+        opt.textContent = `${conn.name} (${conn.model})${conn.isDefault ? ' ★' : ''}`;
+        select.append(opt);
+      }
 
-    if (currentVal && this.imageConnections.some(c => c.id === currentVal)) {
-      select.value = currentVal;
+      if (currentVal && this.imageConnections.some(c => c.id === currentVal)) {
+        select.value = currentVal;
+      }
     }
   }
 
@@ -3500,26 +3831,7 @@ export class ImageStudio {
 
   setPresentationRules(chat:string,id:string,catalog:PresentationRuleCatalog){return this.preferences.receive(chat,id,catalog);}
   presentationRulesError(error:string,id?:string){this.preferences.error(error,id);}
-  destroy(): void { this.quickReview.destroy(); this.batchReview.destroy(); this.tabObserver?.disconnect(); this.tabObserver=null; this.comparison.destroy();if(this.lintTimer)clearTimeout(this.lintTimer);if(this.renderHeavyTimeout)clearTimeout(this.renderHeavyTimeout);this.renderHeavyTimeout=undefined;this.editHistories.clear();this.previewLoad?.abort();this.previewLoad=null;this.setOpen(false);this.preferences.destroy(); this.drafts.clear(); this.host.remove(); }
+  destroy(): void { this.quickReview.destroy(); this.batchReview.destroy(); this.tabObserver?.disconnect(); this.tabObserver=null; this.comparison.destroy();if(this.lintTimer)clearTimeout(this.lintTimer);if(this.renderHeavyTimeout)clearTimeout(this.renderHeavyTimeout);if(this.focusOutTimer)clearTimeout(this.focusOutTimer);if(this.modelStatusTimer)clearTimeout(this.modelStatusTimer);this.focusOutTimer=undefined;this.modelStatusTimer=undefined;this.renderHeavyTimeout=undefined;this.editHistories.clear();this.previewLoad?.abort();this.previewLoad=null;this.setOpen(false);this.preferences.destroy(); this.drafts.clear(); this.host.remove(); }
 }
 
 function friendlyStatus(status: string): string { return ({ browser_ready: "Ready", generated: "Ready", queued: "Waiting", generating: "Generating", review: "Awaiting review", approved: "Approved", cancelled: "Cancelled", skipped: "Skipped", failed: "Failed" } as Record<string, string>)[status] ?? status; }
-
-const DOCKED_STUDIO_CSS=`
-:host([data-vn-workspace-tool]:not([data-open="true"])),
-:host([data-vn-workspace-tool][hidden]),
-:host([data-vn-workspace-tool]) section[hidden] {
-  display: none !important;
-}
-:host([data-vn-workspace-tool][data-open="true"]:not([hidden])){position:relative;inset:auto;display:block;width:100%;height:100%;z-index:auto;pointer-events:auto}
-:host([data-vn-workspace-tool]) [data-launch]{display:none}
-:host([data-vn-workspace-tool]) section,:host([data-vn-workspace-tool]) section[data-state]{position:relative;inset:auto;width:100%;max-width:none;height:100%;max-height:none;border:0;border-radius:0;box-shadow:none}
-:host([data-vn-workspace-tool]) [data-studio-header]{display:none}
-:host([data-vn-workspace-tool]) [data-studio-body]{padding:18px;flex:1}
-:host([data-vn-workspace-tool]) [data-studio-footer]{padding:12px 18px;margin-bottom:env(safe-area-inset-bottom, 0px);background:transparent;border-top:1px solid var(--edge)}
-:host([data-vn-workspace-tool]) [data-studio-footer] button{border-radius:999px;min-height:44px;min-width:44px;font-weight:650;background:var(--vn-shell-button,rgba(255,255,255,.06));color:var(--vn-shell-text,inherit);border:1px solid var(--edge)}
-:host([data-vn-workspace-tool]) [data-studio-footer] button[data-skip],:host([data-vn-workspace-tool]) [data-studio-footer] button[data-reset],:host([data-vn-workspace-tool]) [data-studio-footer] button[data-copy]{background:transparent;border-color:var(--edge)}
-:host([data-vn-workspace-tool]) [data-studio-footer] button[data-generate],:host([data-vn-workspace-tool]) [data-studio-footer] button[data-prepare],:host([data-vn-workspace-tool]) [data-studio-footer] button[data-primary-repair]{font-weight:750;background:var(--accent);color:var(--vn-shell-accent-contrast,#0f2019);border-color:var(--accent);box-shadow:0 4px 14px rgba(0,0,0,.25)}
-[data-workspace-library]{display:none}
-:host([data-vn-workspace-tool]) [data-workspace-library]{display:block;width:100%;background:transparent;margin-bottom:16px}
-`;

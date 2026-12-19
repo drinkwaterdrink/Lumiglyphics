@@ -58,10 +58,19 @@ export function isPositiveOnlyModel(model?: string | null): boolean {
   if (!model) return false;
   const lower = model.toLowerCase();
   return lower.includes('ideogram') ||
-    lower.includes('flux-3/klein') ||
-    lower.includes('flux-3-klein') ||
+    lower.includes('flux-3') ||
+    lower.includes('flux3') ||
+    lower.includes('gpt-image') ||
+    lower.includes('grok-imagine') ||
     lower.includes('nano-banana') ||
-    lower.includes('recraft');
+    lower.includes('recraft') ||
+    lower.includes('seedream-5') ||
+    lower.includes('seedream-v5') ||
+    lower.includes('krea-2-turbo') ||
+    lower.includes('minimax-h3') ||
+    lower.includes('z-image-turbo') ||
+    lower.includes('anima') ||
+    lower.includes('muse');
 }
 
 /**

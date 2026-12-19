@@ -46,15 +46,15 @@ export class ReaderWorkspace {
   private readonly closeButton: HTMLButtonElement;
   private readonly backButton: HTMLButtonElement;
   readonly worldStrip: HTMLElement;
-  private readonly more: HTMLElement;
   private readonly search: HTMLDialogElement;
   private readonly input: HTMLInputElement;
   private readonly results: HTMLElement;
   private readonly apertureOverlay: HTMLElement;
   private readonly abort = new AbortController();
   private readonly tools = new Map<ReaderDestination, WorkspaceSurface>();
-  private current: ReaderDestination | 'more' | null = null;
-  private historyStack: Array<{ destination: ReaderDestination | 'more'; opener: HTMLElement | null; onReturn?: (() => void) | undefined }> = [];
+  private readonly lazyTools = new Map<ReaderDestination, () => WorkspaceSurface>();
+  private current: ReaderDestination | null = null;
+  private historyStack: Array<{ destination: ReaderDestination; opener: HTMLElement | null; onReturn?: (() => void) | undefined }> = [];
   private activeReturnAction: (() => void) | undefined;
   private changing = false;
   private destroyed = false;
@@ -64,9 +64,7 @@ export class ReaderWorkspace {
   private readonly media: MediaQueryList | undefined;
   private readonly onMedia = (): void => this.syncReader();
   private readonly onViewportResize = (): void => this.syncViewport();
-  private readonly musicPicker=document.createElement("select");
-  private musicTracks:Array<{url:string;label:string}>=[];
-  onMusicSelection:((track:string|null)=>void)|undefined;
+  onWorkspaceOpen: (() => void) | undefined;
   onSettingsPage: ((page: string) => void) | undefined;
   onOpenSettingsDestination: ((destination: SettingsDestination, options?: { preserveDraft?: boolean; fromExternalTool?: boolean }) => void) | undefined;
   onReopenSpeechDock: ((focusSelector?: string) => void) | undefined;
@@ -140,12 +138,7 @@ export class ReaderWorkspace {
     this.input = q('[data-reader-command] input'); this.results = q('[data-reader-command-results]');
     this.apertureOverlay = q('.aperture-overlay');
 
-    this.more = document.createElement('div'); this.more.dataset.readerMore = '';
-    this.renderWorkspaceDestinations();
-    const soundtrack=document.createElement('label');soundtrack.style.cssText='display:grid;gap:8px;margin-top:20px';const title=document.createElement('span');title.textContent='Soundtrack';this.musicPicker.setAttribute('aria-label','Soundtrack');this.musicPicker.style.cssText='min-height:44px;max-width:100%;font:inherit';const help=document.createElement('small');help.textContent='Choose from tracks already recorded for this reply. This never generates music.';soundtrack.append(title,this.musicPicker,help);this.more.append(soundtrack);this.setMusicTracks([],null);
-
     const signal = this.abort.signal;
-    this.musicPicker.addEventListener("change",()=>this.onMusicSelection?.(this.musicPicker.value?this.musicTracks[Number(this.musicPicker.value)-1]?.url??null:null),{signal});
     this.closeButton.addEventListener('click', () => this.close(), {signal});
     this.backButton.addEventListener('click', () => this.goBack(), {signal});
     q('[data-reader-focus]').addEventListener('click', () => this.setFocus(this.shell.dataset.vnReadingFocus !== 'true'), {signal});
@@ -270,7 +263,6 @@ export class ReaderWorkspace {
       else if (route === 'studio') this.open('artwork',openMenuBtn);
       else if (route === 'history') this.open('history',openMenuBtn);
       else if (route === 'settings') this.open('settings',openMenuBtn);
-      else if (route === 'workspace') this.openMore(openMenuBtn);
       else if (route === 'chat') {
         if (this.onExit) {
           this.onExit();
@@ -287,38 +279,6 @@ export class ReaderWorkspace {
     window.visualViewport?.addEventListener('scroll',this.onViewportResize,{signal});
     window.addEventListener('resize',this.onViewportResize,{signal});
     this.syncViewport();this.syncReader();
-  }
-
-  private renderWorkspaceDestinations(): void {
-    this.more.replaceChildren();
-    const heroCard = document.createElement('div');
-    heroCard.className = 'workspace-scene-card';
-    heroCard.innerHTML = `<div class="micro">CURRENT SCENE</div>
-      <h2 class="workspace-scene-title" data-workspace-scene-title>Active Scene</h2>
-      <p class="workspace-scene-sub" data-workspace-scene-sub>Current passage</p>
-      <button type="button" class="btn workspace-scene-cta">Resume reading <span>→</span></button>
-      <div class="workspace-scene-orbit" aria-hidden="true"></div>`;
-    heroCard.querySelector('button')?.addEventListener('click', () => this.close());
-
-    const sectionHead = document.createElement('div');
-    sectionHead.className = 'section-head';
-    sectionHead.style.cssText = 'margin:20px 0 10px;font-weight:650;font-size:12px;';
-    sectionHead.innerHTML = `Your destinations <span class="dim" style="opacity:0.75;font-size:10px;">EXPLORE YOUR STORY</span>`;
-
-    const destGroup = document.createElement('div');
-    destGroup.className = 'settings-menu';
-    for (const d of destinations) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'settings-row';
-      b.innerHTML = `${readerIcon(d.icon)}<span><b>${d.label}</b><small>${d.hint}</small></span>`;
-      b.addEventListener('click', () => this.open(d.id, b));
-      destGroup.append(b);
-    }
-    const note = document.createElement('p');
-    note.style.cssText = 'font-size:10px;color:#8ba198;margin-top:20px;';
-    note.textContent = 'Close returns to this passage. Back to chat leaves the reader.';
-    this.more.append(heroCard, sectionHead, destGroup, note);
   }
 
   toggleAperture(forceOpen?: boolean): void {
@@ -338,18 +298,36 @@ export class ReaderWorkspace {
   }
 
   register(id: ReaderDestination, surface: WorkspaceSurface): void {
+    this.lazyTools.delete(id);
     this.tools.set(id, surface);
     surface.element.dataset.vnWorkspaceTool = id;
     if(surface.hideAtHome)surface.element.hidden=true;
   }
-  get destination(): ReaderDestination | 'more' | null { return this.current; }
+
+  /** Register a workspace tool lazily so its DOM is only constructed on first open. */
+  registerLazy(id: ReaderDestination, factory: () => WorkspaceSurface): void {
+    this.tools.delete(id);
+    this.lazyTools.set(id, factory);
+  }
+
+  private resolveTool(id: ReaderDestination): WorkspaceSurface | undefined {
+    const existing = this.tools.get(id);
+    if (existing) return existing;
+    const factory = this.lazyTools.get(id);
+    if (!factory) return undefined;
+    this.lazyTools.delete(id);
+    const surface = factory();
+    this.register(id, surface);
+    return surface;
+  }
+  get destination(): ReaderDestination | null { return this.current; }
   isOpen(): boolean { return this.current !== null; }
   private rememberHome(element: HTMLElement): void {
     if (element.parentNode && !this.homes.has(element)) this.homes.set(element, {parent: element.parentNode, next: element.nextSibling});
   }
   private release(): void {
     const old = this.current;
-    if (old && old !== 'more') {
+    if (old) {
       this.scroll.set(old, this.content.scrollTop);
       const tool = this.tools.get(old);
       tool?.leave();
@@ -359,15 +337,14 @@ export class ReaderWorkspace {
     this.content.replaceChildren();
   }
   goBack(): void {
-    const currentTool = this.current && this.current !== 'more' ? this.tools.get(this.current) : null;
+    const currentTool = this.current ? this.tools.get(this.current) : null;
     if (currentTool?.back && currentTool.back()) return;
     const returnAction = this.activeReturnAction;
     this.activeReturnAction = undefined;
     if (this.historyStack.length > 0) {
       const prev = this.historyStack.pop()!;
       const returnTarget = this.opener;
-      if (prev.destination === 'more') this.openMore(prev.opener ?? this.closeButton, false);
-      else this.open(prev.destination, prev.opener ?? undefined, false);
+      this.open(prev.destination, prev.opener ?? undefined, false);
       this.activeReturnAction = prev.onReturn;
       if (returnTarget && returnTarget.isConnected) {
         queueMicrotask(() => {
@@ -399,7 +376,8 @@ export class ReaderWorkspace {
       this.title.textContent = id === 'story' ? 'World Lens' : d.label; this.subtitle.textContent = d.hint;
       this.panel.hidden = false; this.shell.dataset.vnWorkspace = id;
       this.panel.dataset.surface = id;
-      const tool = this.tools.get(id);
+      this.onWorkspaceOpen?.();
+      const tool = this.resolveTool(id);
       if (tool) { this.rememberHome(tool.element); this.content.append(tool.element); tool.element.hidden=false;tool.enter(); }
       else { const empty = document.createElement('p'); empty.dataset.workspaceEmpty = ''; empty.textContent = id === 'settings' ? 'Settings are available in the host’s Lumiglyphics settings tab.' : 'There is nothing available here at this reading position yet.'; this.content.append(empty); }
       this.content.scrollTop = this.scroll.get(id) ?? 0;
@@ -412,25 +390,6 @@ export class ReaderWorkspace {
     const btn = this.header.querySelector<HTMLButtonElement>('[data-action="panels-toggle"]');
     if (btn) btn.hidden = !enabled;
     this.shell.dataset.vnShowPanels = enabled ? 'true' : 'false';
-  }
-  private openMore(trigger: HTMLElement, pushHistory = true): void {
-    if (this.destroyed || this.changing) return;
-    if (pushHistory && this.current && this.current !== 'more') {
-      this.historyStack.push({ destination: this.current, opener: this.opener, onReturn: this.activeReturnAction });
-      this.activeReturnAction = undefined;
-    }
-    this.changing = true;
-    try {
-      this.pause(); this.opener = trigger; this.release(); this.current = 'more';
-      this.title.textContent = 'Your workspace'; this.subtitle.textContent = 'Everything has a place';
-      this.content.append(this.more);
-      this.panel.hidden = false;
-      this.shell.dataset.vnWorkspace = 'more';
-      this.panel.dataset.surface = 'workspace';
-      this.syncReader();
-      this.closeButton.focus({preventScroll:true});
-    }
-    finally { this.changing = false; }
   }
   close(restoreFocus = true): void {
     if (this.changing || !this.current) return;
@@ -452,13 +411,10 @@ export class ReaderWorkspace {
     b.querySelector('span')!.textContent = enabled ? 'Show navigation' : 'Focus';
     this.focusReader();
   }
-  setMusicTracks(tracks:Array<{url:string;label:string}>,manual:string|null):void{this.musicTracks=tracks.slice(0,32);const automatic=document.createElement('option');automatic.value='';automatic.textContent='Follow story automatically';this.musicPicker.replaceChildren(automatic,...this.musicTracks.map((track,index)=>{const option=document.createElement('option');option.value=String(index+1);option.textContent=track.label.slice(0,160);return option;}));const selected=this.musicTracks.findIndex(track=>track.url===manual);this.musicPicker.value=selected<0?'':String(selected+1);this.musicPicker.disabled=!this.musicTracks.length;}
   setResume(model:ResumeCardModel|null):void {this.resumeCard.show(model);}
   setCaption(text: string): void {
     const el = this.header.querySelector<HTMLElement>('[data-reader-caption]');
     const strong = this.header.querySelector<HTMLElement>('[data-reader-caption-strong]');
-    const heroTitle = this.more.querySelector<HTMLElement>('[data-workspace-scene-title]');
-    const heroSub = this.more.querySelector<HTMLElement>('[data-workspace-scene-sub]');
     const footChapter = this.apertureOverlay.querySelector<HTMLElement>('[data-aperture-chapter]');
     if (text.includes("·")) {
       const parts = text.split("·").map(s => s.trim());
@@ -466,15 +422,11 @@ export class ReaderWorkspace {
       const sub = parts.slice(1).join(' · ') || 'Current passage';
       if (strong) strong.textContent = title;
       if (el) el.textContent = sub;
-      if (heroTitle) heroTitle.textContent = title;
-      if (heroSub) heroSub.textContent = sub;
       if (footChapter) footChapter.textContent = title.toUpperCase();
     } else {
       const title = text || 'Current Scene';
       if (strong) strong.textContent = title;
       if (el) el.textContent = 'Visual novel';
-      if (heroTitle) heroTitle.textContent = title;
-      if (heroSub) heroSub.textContent = 'Current passage';
       if (footChapter) footChapter.textContent = title.toUpperCase();
     }
   }
@@ -517,7 +469,7 @@ export class ReaderWorkspace {
     if (covered) this.reader.setAttribute('aria-hidden', 'true'); else this.reader.removeAttribute('aria-hidden');
     const studioBtn = this.header.querySelector<HTMLElement>('[data-action="studio-toggle"]');
     studioBtn?.setAttribute('aria-expanded', String(this.current === 'artwork'));
-    const activeRoute = this.current === 'story' ? 'world' : this.current === 'artwork' ? 'studio' : this.current === 'more' ? 'workspace' : (this.current ?? 'read');
+    const activeRoute = this.current === 'story' ? 'world' : this.current === 'artwork' ? 'studio' : (this.current ?? 'read');
     for (const link of this.apertureOverlay.querySelectorAll<HTMLElement>('[data-aperture-route]')) {
       if (link.dataset.apertureRoute === activeRoute) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
@@ -548,7 +500,7 @@ export class ReaderWorkspace {
     }
     if (event.key !== 'Escape') return;
     if (this.apertureOverlay.classList.contains('open')) { event.preventDefault(); this.toggleAperture(false); return; }
-    if (this.current) { event.preventDefault(); event.stopPropagation(); const tool = this.current !== 'more' ? this.tools.get(this.current) : undefined; if (!tool?.back?.()) { if (this.activeReturnAction) this.goBack(); else this.close(); } }
+    if (this.current) { event.preventDefault(); event.stopPropagation(); const tool = this.tools.get(this.current); if (!tool?.back?.()) { if (this.activeReturnAction) this.goBack(); else this.close(); } }
     else if (this.shell.dataset.vnReadingFocus === 'true') { event.preventDefault(); event.stopPropagation(); this.setFocus(false); }
   }
   private wrapFocus(event:KeyboardEvent,active:EventTarget|undefined):void {
@@ -586,6 +538,6 @@ export class ReaderWorkspace {
     this.resumeCard.destroy();
     this.abort.abort(); this.media?.removeEventListener?.('change', this.onMedia); this.reader.inert = false; this.reader.removeAttribute('aria-hidden');
     for(const element of this.shell.querySelectorAll<HTMLElement>('[data-vn-panel-layer],[data-vn-speech-dock]'))element.inert=false;
-    this.header.remove(); this.panel.remove(); this.search.remove(); this.apertureOverlay.remove(); this.tools.clear(); this.homes.clear();
+    this.header.remove(); this.panel.remove(); this.search.remove(); this.apertureOverlay.remove(); this.tools.clear(); this.lazyTools.clear(); this.homes.clear();
   }
 }

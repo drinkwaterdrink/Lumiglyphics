@@ -115,3 +115,82 @@ export function resolveSceneAmbient(input:{weather:unknown;location:string;descr
  if(weather&&(!interior||(respect&&allowsAmbientIndoors(weather,input.location,input.description??''))))return {ambient:weather,ambientSource:'weather'};
  return {ambient:fallbackContext(),ambientSource:'weather'};
 }
+
+export type LivingAtmosphereResolution = {
+  lightingMood: string;
+  ambientEffect: AmbientEffect | null;
+  audioCue: string | null;
+  indoor: boolean;
+};
+
+export function resolveLivingAtmosphere(input: {
+  snapshot?: WorldAtmosphereSnapshot | null | undefined;
+  explicitAmbient?: AmbientEffect | null | undefined;
+  location?: string | null | undefined;
+}): LivingAtmosphereResolution {
+  const location = input.location?.trim() ?? "";
+  const indoor =
+    input.snapshot?.indoor === true ||
+    (input.snapshot?.indoor !== false && Boolean(location && isEnclosedInterior(location)));
+  const weatherText = input.snapshot?.weather?.trim() ?? "";
+  const weatherAmbient = deriveWeatherAmbient(weatherText);
+  const timeOfDay = (input.snapshot?.timeOfDay ?? input.snapshot?.time ?? "").trim().toLowerCase();
+  const season = (input.snapshot?.season ?? "").trim().toLowerCase();
+  const overcastOrWet = /\b(cloud|overcast|rain|storm|fog|mist|snow|blizzard|downpour)\b/.test(weatherText.toLowerCase());
+
+  let ambientEffect: AmbientEffect | null = null;
+  if (input.explicitAmbient) {
+    ambientEffect = !indoor || allowsAmbientIndoors(input.explicitAmbient, location)
+      ? input.explicitAmbient
+      : null;
+  } else if (weatherAmbient) {
+    ambientEffect = !indoor || allowsAmbientIndoors(weatherAmbient, location)
+      ? weatherAmbient
+      : null;
+  } else if (!indoor) {
+    if (/\b(night|midnight|late night|starry)\b/.test(timeOfDay) && !overcastOrWet) {
+      ambientEffect = "starfield";
+    } else if (/\b(dawn|sunrise|sunset|golden hour)\b/.test(timeOfDay) && !overcastOrWet) {
+      ambientEffect = "sunbeams";
+    } else if (/\b(autumn|fall)\b/.test(season)) {
+      ambientEffect = "autumn_leaves";
+    }
+  }
+
+  let lightingMood = "";
+  const activeMoodSource = input.explicitAmbient ?? weatherAmbient;
+  if (
+    activeMoodSource === "rain" ||
+    activeMoodSource === "heavy_rain" ||
+    activeMoodSource === "snow" ||
+    activeMoodSource === "snowstorm" ||
+    activeMoodSource === "fog"
+  ) {
+    lightingMood = "cold_mist";
+  } else if (activeMoodSource === "neon_haze") {
+    lightingMood = "neon_violet";
+  } else if (
+    activeMoodSource === "embers" ||
+    activeMoodSource === "candlelight_warmth" ||
+    activeMoodSource === "fireflies" ||
+    /\b(sunset|dusk|dawn|sunrise|golden hour|twilight)\b/.test(timeOfDay)
+  ) {
+    lightingMood = "warm_amber";
+  } else if (
+    activeMoodSource === "starfield" ||
+    activeMoodSource === "aurora" ||
+    /\b(night|midnight|late night|moon|nocturne)\b/.test(timeOfDay)
+  ) {
+    lightingMood = "nocturne";
+  }
+
+  const audioCue =
+    input.explicitAmbient ??
+    weatherAmbient ??
+    (weatherText || null) ??
+    (!indoor && /\b(night|midnight|late night)\b/.test(timeOfDay) ? "night" : null) ??
+    (location || null) ??
+    (indoor ? "room_tone" : null);
+
+  return { lightingMood, ambientEffect, audioCue, indoor };
+}

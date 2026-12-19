@@ -58,6 +58,7 @@ export type SpeechAudioElement = {
   src: string;
   volume: number;
   playbackRate?: number;
+  defaultPlaybackRate?: number;
   currentTime: number;
   duration?:number;
   paused?:boolean;
@@ -490,11 +491,20 @@ export class SpeechController {
     await this.playUrl(url, key, myEpoch, options.auto === true, extraUrls);
   }
 
+  private applyPlaybackRate(audio: SpeechAudioElement): void {
+    if ("defaultPlaybackRate" in audio) {
+      try { audio.defaultPlaybackRate = this.playbackRate; } catch { /* ignore */ }
+    }
+    if ("playbackRate" in audio) {
+      try { audio.playbackRate = this.playbackRate; } catch { /* ignore */ }
+    }
+  }
+
   setPlaybackRate(rate: number): void {
     const clamped = Math.max(0.5, Math.min(2, Number.isFinite(rate) ? rate : 1));
     this.playbackRate = clamped;
-    if (this.audio && "playbackRate" in this.audio) {
-      try { this.audio.playbackRate = clamped; } catch { /* ignore */ }
+    if (this.audio) {
+      this.applyPlaybackRate(this.audio);
     }
     this.publishProgress();
   }
@@ -761,9 +771,7 @@ export class SpeechController {
 
     }
     this.audio.volume = this.settings.volume;
-    if ("playbackRate" in this.audio) {
-      try { this.audio.playbackRate = this.playbackRate; } catch { /* ignore */ }
-    }
+    this.applyPlaybackRate(this.audio);
     return this.audio;
   }
 
@@ -774,7 +782,8 @@ export class SpeechController {
     this.detachAudioListeners();
     const owns=()=>!this.disposed&&epoch===this.epoch&&this.audio===audio&&this.loadedKey===key&&this.loadedUrl===audio.src;
     const bind=(type:string,listener:()=>void)=>{audio.addEventListener(type,listener);this.audioListeners.push({type,listener});};
-    for(const type of ['timeupdate','durationchange','loadedmetadata','seeked'])bind(type,()=>{if(owns())this.publishProgress();});
+    for(const type of ['timeupdate','durationchange','loadedmetadata','seeked'])bind(type,()=>{if(owns()){if(type==='loadedmetadata')this.applyPlaybackRate(audio);this.publishProgress();}});
+    bind('play',()=>{if(owns())this.applyPlaybackRate(audio);});
     bind('seeking',()=>{if(owns())this.onProgress(null);});
     bind('pause',()=>{if(owns()&&audio.paused===true&&!audio.ended&&this.playState==='playing'){this.playState='paused';this.publish({kind:'paused',...this.speakerLabel()});}});
     bind('ended',()=>{
@@ -793,6 +802,7 @@ export class SpeechController {
     this.queuedChunkUrls = extraUrls ? [...extraUrls] : [];
     const audio = this.ensureAudio();
     audio.src = url;
+    this.applyPlaybackRate(audio);
     this.loadedUrl=url;
     try { audio.currentTime = 0; } catch { /* not seekable yet */ }
     if (myEpoch !== this.epoch || this.disposed) return;
@@ -803,6 +813,7 @@ export class SpeechController {
   private async tryPlay(audio: SpeechAudioElement, key: string, auto: boolean, myEpoch: number): Promise<void> {
     const attempt=++this.playAttempt;
     audio.volume = this.settings.volume;
+    this.applyPlaybackRate(audio);
     this.starting = true;
     this.bindAudioListeners(audio,key,myEpoch);
     try {
@@ -842,6 +853,7 @@ export class SpeechController {
       return;
     }
     if (!auto) this.gestureUnlocked = true;
+    this.applyPlaybackRate(audio);
     this.playState = "playing";
     this.publish({ kind: "playing", ...this.speakerLabel() });
   }

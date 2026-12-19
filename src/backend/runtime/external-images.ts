@@ -1,3 +1,4 @@
+import { scopedChatKey } from "../core/storage-mutex.js";
 import { StorageMutex } from "./storage-mutex.js";
 import {ImageDispatchPolicy} from './image-dispatch-policy.js';
 import type {ImageActivityInput} from '../../shared/image-usage.js';
@@ -35,7 +36,7 @@ export function createExternalImages(spindle: SpindleAPI, deps = pipeline, timeo
   const historyWrites = new StorageMutex();
   const completed = new Map<string, { result: CueImageResult; at: number }>();
   const scenes = new Map<string, SceneState>();
-  const key = (chatId: string, userId?: string) => JSON.stringify([userId ?? "owner", chatId]);
+  const key = (chatId: string, userId?: string) => scopedChatKey(userId, chatId);
   const emit = (result: CueImageResult, userId?: string) => spindle.sendToFrontend({ type: "vn_external_image", result }, userId);
   const identity = (r: CueImageRequest) => ({ version: r.version, provider: r.provider, chatId: r.chatId, requestId: r.requestId });
   function cancel(value: unknown, userId?: string) {

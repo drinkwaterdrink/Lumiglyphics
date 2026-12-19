@@ -22,17 +22,21 @@ export function castAllocationCandidates(plan:TurnPlan,config:VisualNovelConfig,
  for(const [sceneIndex,scene] of plan.scenes.entries()){
   const local=all.filter(c=>c.sceneId===scene.sceneId&&c.sceneRevision===scene.revision);
   const portraits=local.filter(c=>visualSubjectPolicy({template:c.imageTemplate,intent:c.shotHint?.intent}).layeredPortrait);
-  const present=(cue:VisualCue)=>{
+  const isVerifiedPresent=(cue:VisualCue)=>{
    if(!cue.character)return false;
+   const target=cue.character.trim().toLowerCase();
    const snapshot=selectPresentationSnapshot(presentation!,cue.paragraphIndex);
-   const matches = snapshot?.entities.filter(e => e.kind === 'npc' && e.name === cue.character);
-   const entity = matches?.length === 1 ? matches[0] : undefined;
+   const matches=snapshot?.entities.filter(e=>e.kind==='npc'&&(e.name.trim().toLowerCase()===target||e.aliases.some(a=>a.trim().toLowerCase()===target)));
+   const entity=matches?.length===1?matches[0]:undefined;
+   return Boolean(entity&&snapshot?.presentEntityIds.includes(entity.id)&&snapshot.stateByEntity[entity.id]?.presence==='present');
+  };
+  const hasUsableVisual=(cue:VisualCue)=>{
    const identity=resolveTemplateIdentity(scene,cue,appearances);
-   return Boolean(entity&&snapshot?.presentEntityIds.includes(entity.id)&&snapshot.stateByEntity[entity.id]?.presence==='present'&&isUsableIdentity(identity.name,splitTags(identity.identity)));
+   return isUsableIdentity(identity.name,splitTags(identity.identity));
   };
   // Only verified portraits can enter the layered scene. Never promote an
   // uncertain person via a free cache lookup on a later paragraph.
-  const verified = portraits.filter(present);
+  const verified = portraits.filter(c=>isVerifiedPresent(c)&&hasUsableVisual(c));
   if(!verified.length||local.some(c=>manual(c)||!c.imageTemplate||!['portrait','environment'].includes(c.imageTemplate.category)||visualSubjectPolicy({template:c.imageTemplate,intent:c.shotHint?.intent}).mode==='ensemble'||visualSubjectPolicy({template:c.imageTemplate,intent:c.shotHint?.intent}).page)){candidates.push(...local);continue;}
   paired=true;
   const names=new Set<string>();
@@ -45,7 +49,7 @@ export function castAllocationCandidates(plan:TurnPlan,config:VisualNovelConfig,
   }
   candidates.push(background,...chosen.map(c=>({...c,kind:'sprite' as const})));
   const selected=new Set([background.assetJobId,...chosen.map(c=>c.assetJobId)]);
-  reuseOnly.push(...local.filter(c=>!selected.has(c.assetJobId) && (!portraits.includes(c) || verified.includes(c))));
+  reuseOnly.push(...local.filter(c=>!selected.has(c.assetJobId) && (!portraits.includes(c) || isVerifiedPresent(c))));
  }
  // Unrecognized scene ownership stays on the normal path, never invented.
  candidates.push(...all.filter(c=>!plan.scenes.some(s=>s.sceneId===c.sceneId&&s.revision===c.sceneRevision)));

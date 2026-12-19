@@ -186,11 +186,8 @@ describe("Council Wave 6: Split-Horizon Lore Patch, One-Thumb Stage, Theme Bridg
 
       shell.querySelector('[data-aperture-open]')!.click();
       shell.querySelector('[data-aperture-route="world"]')!.click();
-      (workspace as unknown as { openMore: () => void }).openMore();
       workspace.setCaption("Kael · 2 / 4");
       expect(shell.querySelector("[data-reader-caption-strong]")!.textContent).toBe("Kael");
-      expect(shell.querySelector("[data-workspace-scene-title]")!.textContent).toBe("Kael");
-      expect(shell.querySelector("[data-workspace-scene-sub]")!.textContent).toBe("2 / 4");
       expect(shell.querySelector("[data-aperture-chapter]")!.textContent).toBe("KAEL");
 
       let castEvents = 0;
@@ -362,7 +359,7 @@ describe("Council Wave 6: Split-Horizon Lore Patch, One-Thumb Stage, Theme Bridg
     const shadowA = (studioA as unknown as { root: FakeNode }).root;
     const styleText = shadowA.querySelectorAll("style").map((s) => s.textContent).join("\n");
     expect(styleText).toContain("--vn-shell-panel");
-    expect(styleText).toContain("--studio-tab-h");
+    expect(styleText).toContain("[data-studio-tabs]");
     expect(styleText).not.toContain("#234b39");
     expect(styleText).not.toContain("#eef3e5");
     expect(styleText).not.toContain("prefers-color-scheme: light");

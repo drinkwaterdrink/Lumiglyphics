@@ -245,6 +245,8 @@ export class QuickTunerDrawer {
   private readonly ttsInput: HTMLInputElement;
   private readonly ttsVal: HTMLElement;
   private readonly rimCheckbox: HTMLInputElement;
+  private readonly letterboxCheckbox: HTMLInputElement;
+  private readonly memoryCheckbox: HTMLInputElement;
   private openState = false;
   private opener: HTMLElement | null = null;
   private config: VisualNovelConfig | null = null;
@@ -465,10 +467,16 @@ export class QuickTunerDrawer {
     const letterboxCheckbox = document.createElement("input");
     letterboxCheckbox.type = "checkbox";
     letterboxCheckbox.dataset.tunerLetterbox = "";
+    this.letterboxCheckbox = letterboxCheckbox;
     try { letterboxCheckbox.checked = globalThis.localStorage?.getItem("lumiglyphics.cinemaLetterbox") === "true"; } catch {}
     letterboxCheckbox.addEventListener("change", () => {
       try { globalThis.localStorage?.setItem("lumiglyphics.cinemaLetterbox", letterboxCheckbox.checked ? "true" : "false"); } catch {}
       this.options.onCinemaLetterbox?.(letterboxCheckbox.checked);
+      if (this.config) {
+        this.options.onPatch({
+          readerPreferences: { ...this.config.readerPreferences, cinemaLetterbox: letterboxCheckbox.checked },
+        });
+      }
     });
     letterboxLabel.append(letterboxText, letterboxCheckbox);
 
@@ -479,9 +487,15 @@ export class QuickTunerDrawer {
     const memoryCheckbox = document.createElement("input");
     memoryCheckbox.type = "checkbox";
     memoryCheckbox.dataset.tunerStoryMemory = "";
+    this.memoryCheckbox = memoryCheckbox;
     try { memoryCheckbox.checked = globalThis.localStorage?.getItem("lumiglyphics.rememberStoryTheme") !== "false"; } catch { memoryCheckbox.checked = true; }
     memoryCheckbox.addEventListener("change", () => {
       try { globalThis.localStorage?.setItem("lumiglyphics.rememberStoryTheme", memoryCheckbox.checked ? "true" : "false"); } catch {}
+      if (this.config) {
+        this.options.onPatch({
+          readerPreferences: { ...this.config.readerPreferences, rememberStoryTheme: memoryCheckbox.checked },
+        });
+      }
     });
     memoryLabel.append(memoryText, memoryCheckbox);
 
@@ -565,5 +579,11 @@ export class QuickTunerDrawer {
     this.ttsVal.textContent = `${Math.round(ttsVol * 100)}%`;
 
     this.rimCheckbox.checked = cfg.readerPreferences.adaptiveTint !== false;
+    if (cfg.readerPreferences.cinemaLetterbox !== undefined) {
+      this.letterboxCheckbox.checked = cfg.readerPreferences.cinemaLetterbox;
+    }
+    if (cfg.readerPreferences.rememberStoryTheme !== undefined) {
+      this.memoryCheckbox.checked = cfg.readerPreferences.rememberStoryTheme;
+    }
   }
 }

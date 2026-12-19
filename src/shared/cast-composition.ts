@@ -5,7 +5,7 @@ import {selectPresentationSnapshot} from './presentation-selectors.js';
 import type {AssetView,TurnView} from '../protocol.js';
 import type {StageAssetRole} from './stage-assets.js';
 export type StageAssetMetadata={role:StageAssetRole;manual?:boolean;sceneId:string;sceneRevision?:number;character?:string;characters?:string[];attire?:string|null;displayImageUrl?:string};
-export type CastPortrait={name:string;asset:AssetView|null;active:boolean;attireMismatch?:boolean};
+export type CastPortrait={name:string;asset:AssetView|null;active:boolean;attireMismatch?:boolean;placeholderKind?:'unresolved'|'generating'|'review'|'failed'};
 export type CastComposition={background:AssetView;portraits:CastPortrait[];otherCast:CastPortrait[];offScene:CastPortrait[];scope:string};
 const nameKey=(s:string)=>s.trim().toLocaleLowerCase();
 /** Current-turn, cursor-bounded projection. Never borrow a face across a scene,
@@ -27,7 +27,14 @@ export function selectCastComposition(turn:TurnView,index:number,selectedName?:s
   if(asset.stageAsset?.role!=='portrait'||!asset.stageAsset.character)continue;
   const name=asset.stageAsset.character;
   if(!byName.has(nameKey(name))&&byName.size>=32){if(nameKey(name)!==nameKey(speaker))continue;byName.delete(byName.keys().next().value!);}
-  byName.set(nameKey(name),{name,asset:asset.stageAsset.displayImageUrl?{...asset,imageUrl:asset.stageAsset.displayImageUrl,previousImage:false,status:"generated"}:usable(asset)?asset:null,active:nameKey(name)===nameKey(speaker)});
+  const resolvedAsset=asset.stageAsset.displayImageUrl?{...asset,imageUrl:asset.stageAsset.displayImageUrl,previousImage:false,status:"generated" as const}:usable(asset)?asset:null;
+  const isHeldReview=!resolvedAsset&&Boolean(turn.imageRequests?.some(r=>r.jobId===asset.jobId&&r.state==='review'));
+  const placeholderKind:CastPortrait['placeholderKind']=resolvedAsset?undefined
+   :isHeldReview?'review'
+   :(asset.status==='queued'||asset.status==='generating')?'generating'
+   :(asset.status==='failed'||asset.status==='cancelled')?'failed'
+   :undefined;
+  byName.set(nameKey(name),{name,asset:resolvedAsset,active:nameKey(name)===nameKey(speaker),...(placeholderKind?{placeholderKind}:{})});
  }
  const candidate=turn.presentation?selectPresentationSnapshot(turn.presentation,index):undefined;
  const snapshot=candidate&&samePresentationTurn(candidate.at.key,{chatId:turn.chatId,assistantMessageId:turn.messageId,swipeId:turn.swipeId,sourceFingerprint:turn.sourceFingerprint,revision:turn.revision})?candidate:undefined;
@@ -45,11 +52,16 @@ export function selectCastComposition(turn:TurnView,index:number,selectedName?:s
   if (entity?.kind === 'npc' && entity.firstParagraph <= index
     && snapshot.stateByEntity[entity.id]?.presence === 'present'
     && !byName.has(nameKey(entity.name)) && nameKey(entity.name) === nameKey(speaker)) {
-   byName.set(nameKey(entity.name), { name: entity.name, active: true, asset: null });
+   byName.set(nameKey(entity.name), { name: entity.name, active: true, asset: null, placeholderKind: "unresolved" });
   }
  }
+ if(snapshot && byName.size) for(const entity of snapshot.entities){
+  if(entity.kind!=='npc'||entity.firstParagraph>index||!snapshot.presentEntityIds.includes(entity.id)||snapshot.stateByEntity[entity.id]?.presence!=='present')continue;
+  const key=nameKey(entity.name);
+  if(!byName.has(key)&&byName.size<32)byName.set(key,{name:entity.name,asset:null,active:key===nameKey(speaker),placeholderKind:'unresolved'});
+ }
  const all=[...byName.values()];
- all.sort((a,b)=>Number(b.active)-Number(a.active)||Number(nameKey(b.name)===nameKey(selectedName??''))-Number(nameKey(a.name)===nameKey(selectedName??'')));
+ all.sort((a,b)=>Number(b.active)-Number(a.active)||Number(nameKey(b.name)===nameKey(selectedName??''))-Number(nameKey(a.name)===nameKey(selectedName??''))||Number(Boolean(b.asset))-Number(Boolean(a.asset)));
  if(!all.length&&!offScene.length)return null;
  return {background,portraits:all.slice(0,2),otherCast:all.slice(2),offScene,scope:JSON.stringify([turn.chatId,turn.messageId,turn.swipeId,turn.sourceFingerprint,turn.revision,sceneId,sceneRevision])};
 }

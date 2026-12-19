@@ -1,7 +1,8 @@
 ﻿import {SceneScrubber} from '../stage/scene-scrubber.js';
+import {buildChapterRecap} from '../../shared/chapter-recap.js';
 import {sceneHistoryFor,turnHistoryKey} from '../../shared/scene-history.js';
 import {progressForCursor} from '../speech/read-along.js';
-import {musicTrackForPosition,locationForPosition,atmosphereForPosition} from '../../shared/scene-atmosphere.js';
+import {musicTrackForPosition,locationForPosition,atmosphereForPosition,resolveLivingAtmosphere} from '../../shared/scene-atmosphere.js';
 import {resumeCardModel} from '../stage/resume-card.js';
 import {DnaRequestSchema,DNA_FIELD_LABELS,type DnaRequest,type DnaField} from '../../shared/character-dna-workflow.js';
 import { StoryDnaRequestSchema, type StoryDnaRequester, type StoryAutofillResult } from '../../shared/story-dna.js';
@@ -19,11 +20,12 @@ import { restoreReadingPosition, LoadedReadingCursor } from "./reading-position.
 import type { ReadingPosition } from "../../shared/reading-position.js";
 import type { VisualNovelConfig, VisualNovelEffectIntensity, VisualNovelTextEffectMode } from "../../config.js";
 import { REFERENCE_IMAGE_MAX_BYTES, REFERENCE_IMAGE_MIMES } from "../../protocol.js";
-import type { AssetView, BackendResponse, ConnectionCatalogOption, FrontendRequest, TurnView } from "../../protocol.js";
+import type { AssetView, BackendResponse, ConnectionCatalogOption, DirectorStickyNoteView, FrontendRequest, TurnView } from "../../protocol.js";
 import { AudioEngine, VnStage, isAmbientEffect, isStageEffect } from "../stage/index.js";
+import { resolveProceduralFoley } from "../stage/ambient-synth.js";
 import { QuickTunerDrawer } from "../stage/quick-tuner.js";
 import { QuickDirectorPopover } from "../stage/quick-director.js";
-import { RehearsalRequestSchema } from "../../shared/rehearsal-presets.js";
+import { FullscreenLightbox } from "../stage/fullscreen-lightbox.js";
 import type { ReaderPreferences } from "../../shared/reader-preferences.js";
 import type { AmbientEffect, StageEffect } from "../store/index.js";
 import { VisualNovelSettingsPanel } from "../settings/panel.js";
@@ -38,7 +40,7 @@ import { GameBridge } from "./game-bridge.js";
 import { connectImageBridge } from "./image-bridge.js";
 import { PanelDock } from "../stage/panel-dock.js";
 import { sceneImageCandidatesFor, sceneImageUrlFor } from "../stage/image-loader.js";
-import { stagingContext, supportsVisualNovelOverlay, type ComponentOverrideHandle } from "./staging-context.js";
+import { getRegisterComponentOverride, stagingContext, supportsVisualNovelOverlay, type ComponentOverrideHandle } from "./staging-context.js";
 import { presentAmbient, presentEffect } from "./effect-presentation.js";
 import {
   describeImageFailure,
@@ -71,6 +73,50 @@ function base64FromBytes(bytes: Uint8Array): string {
  * read image bytes itself). Always replies exactly once, with `dataUrl` or
  * `error`; no UI is involved and the base64 body is never logged.
  */
+const REFERENCE_RELAY_SOFT_BYTES = 2_500_000;
+
+async function downscaleReferenceBlobIfNeeded(blob: Blob): Promise<Blob> {
+  if (blob.size <= REFERENCE_RELAY_SOFT_BYTES) return blob;
+  if (typeof createImageBitmap !== "function") return blob;
+  try {
+    const bitmap = await createImageBitmap(blob);
+    try {
+      const maxEdge = 1280;
+      const scale = Math.min(1, maxEdge / Math.max(1, bitmap.width, bitmap.height));
+      const width = Math.max(1, Math.round(bitmap.width * scale));
+      const height = Math.max(1, Math.round(bitmap.height * scale));
+      if (typeof OffscreenCanvas === "function") {
+        const canvas = new OffscreenCanvas(width, height);
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(bitmap, 0, 0, width, height);
+          for (const [mime, quality] of [["image/webp", 0.86], ["image/jpeg", 0.85]] as const) {
+            const encoded = await canvas.convertToBlob({ type: mime, quality }).catch(() => null);
+            if (encoded && encoded.size > 0 && encoded.size < blob.size) return encoded;
+          }
+        }
+      } else if (typeof document !== "undefined") {
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(bitmap, 0, 0, width, height);
+          for (const [mime, quality] of [["image/webp", 0.86], ["image/jpeg", 0.85]] as const) {
+            const encoded = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mime, quality));
+            if (encoded && encoded.size > 0 && encoded.size < blob.size) return encoded;
+          }
+        }
+      }
+    } finally {
+      bitmap.close?.();
+    }
+  } catch {
+    // Headless or unsupported image format: keep original blob.
+  }
+  return blob;
+}
+
 export async function relayReferenceFetch(
   message: { requestId: string; imageId: string },
   fetchImpl: (input: string, init?: RequestInit) => Promise<Response>,
@@ -79,10 +125,12 @@ export async function relayReferenceFetch(
   try {
     const response = await fetchImpl(`/api/v1/images/${encodeURIComponent(message.imageId)}`, { credentials: "same-origin" });
     if (!response.ok) throw new Error(`Image fetch failed (${response.status}).`);
-    const blob = await response.blob();
-    if (blob.size > REFERENCE_IMAGE_MAX_BYTES) throw new Error("Reference image exceeds the 8 MiB relay limit.");
-    const mimeType = blob.type.toLowerCase();
-    if (!REFERENCE_IMAGE_MIMES.has(mimeType)) throw new Error("Reference asset is not a supported image.");
+    const rawBlob = await response.blob();
+    if (rawBlob.size > REFERENCE_IMAGE_MAX_BYTES) throw new Error("Reference image exceeds the 8 MiB relay limit.");
+    const rawMime = rawBlob.type.toLowerCase();
+    if (!REFERENCE_IMAGE_MIMES.has(rawMime)) throw new Error("Reference asset is not a supported image.");
+    const blob = await downscaleReferenceBlobIfNeeded(rawBlob);
+    const mimeType = (blob.type || rawMime).toLowerCase();
     const bytes = new Uint8Array(await blob.arrayBuffer());
     send({ type: "vn_reference_image", requestId: message.requestId, dataUrl: `data:${mimeType};base64,${base64FromBytes(bytes)}` });
   } catch (error) {
@@ -216,10 +264,18 @@ export function nameplateForParagraph(view: TurnView, index: number): string {
  * resolution can mirror the nameplate exactly. Returns null for missing
  * paragraphs so planning/error states never produce a speakable cursor.
  */
-export function speechCursorFor(view: TurnView, index: number, aliases?: readonly string[]): SpeechCursor | null {
+export function speechCursorFor(
+  view: TurnView,
+  index: number,
+  aliases?: readonly string[],
+  poseExpressionId?: string | null,
+): SpeechCursor | null {
   const text = view.paragraphs[index];
   if (typeof text !== "string") return null;
   const matchingDirections = view.speechDirections?.filter(cue => cue.paragraphIndex === index);
+  const resolvedPose = poseExpressionId
+    ?? (view.assets?.find((asset) => asset.paragraphIndex === index)?.stageAsset as { expression?: string } | undefined)?.expression
+    ?? null;
   return {
     chatId: view.chatId,
     messageId: view.messageId,
@@ -232,6 +288,7 @@ export function speechCursorFor(view: TurnView, index: number, aliases?: readonl
     paragraphSpeaker: effectiveSpeakerAttribution(view, index),
     turnSpeaker: view.speaker,
     ...(aliases ? { aliases } : {}),
+    ...(resolvedPose ? { poseExpressionId: resolvedPose } : {}),
   };
 }
 
@@ -567,15 +624,6 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     timer: ReturnType<typeof setTimeout>;
   }>();
   const pendingStoryDnaWrites = new Set<string>();
-  const clockRequests = new Map<string, { finish: (error?: string) => void; timer: ReturnType<typeof setTimeout> }>();
-  function finishClockRequest(requestId: string, error?: string): boolean {
-    const pending = clockRequests.get(requestId);
-    if (!pending) return false;
-    clockRequests.delete(requestId);
-    clearTimeout(pending.timer);
-    pending.finish(error);
-    return true;
-  }
   function saveCursor(paragraphIndex: number, immediate = false): void {
     if (stage.isReadingUserParagraph()) return;
     const position = loadedReadingCursor.position(paragraphIndex);
@@ -608,8 +656,20 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
 
   let speech: SpeechController;
   let speechDock: SpeechDock;
-  let quickTuner: QuickTunerDrawer;
-  let quickDirector: QuickDirectorPopover;
+  let quickTuner: QuickTunerDrawer | null = null;
+  let quickDirector: QuickDirectorPopover | null = null;
+  let latestDirectorNote: DirectorStickyNoteView | null = null;
+  const uiAbort = new AbortController();
+
+  const syncQuickDirectorNote = (target: QuickDirectorPopover | null = quickDirector): void => {
+    if (!target) return;
+    const cfg = configRef.current;
+    target.setDirectorNote({
+      enabled: cfg?.narrativeDirectorEnabled === true,
+      mode: cfg?.narrativeDirectorMode === "ai-assisted" ? "ai-assisted" : "deterministic",
+      latest: latestDirectorNote && latestDirectorNote.chatId === chatId() ? latestDirectorNote : null,
+    });
+  };
 
   const isSpeechHoldingAuto = (): boolean => {
     if (!speech) return false;
@@ -617,8 +677,15 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     return s.kind === "loading" || s.kind === "playing";
   };
 
+  const characterAliasesMap = new Map<string, readonly string[]>();
+  const cursorForTurn = (view: TurnView, index: number): SpeechCursor | null => {
+    const speaker = (effectiveSpeakerAttribution(view, index) || view.speaker || "").trim().toLocaleLowerCase();
+    const aliases = speaker ? characterAliasesMap.get(speaker) : undefined;
+    return speechCursorFor(view, index, aliases);
+  };
+
   const syncSpeechCursor = (view: TurnView | null, paragraphIndex: number): void => {
-    const nextCursor = view && view.status === "ready" ? speechCursorFor(view, paragraphIndex) : null;
+    const nextCursor = view && view.status === "ready" ? cursorForTurn(view, paragraphIndex) : null;
     speech?.setCursor(nextCursor);
     if (nextCursor && configRef.current?.speech.enabled && (stage?.isAutoPlaying() || configRef.current.speech.autoplay)) {
       const kind = speech?.getStatus().kind;
@@ -634,9 +701,9 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
 
   let currentBgm: string | null = null;
   let turnOpeningBgm: string | null = null;
-  let turnOpeningLocation:string|null=null,manualMusicTrack:string|null=null,musicScope='';
+  let turnOpeningLocation:string|null=null,musicScope='';
   const musicScopeFor=(view:TurnView)=>JSON.stringify([view.chatId,view.messageId,view.swipeId,view.sourceFingerprint]);
-  function syncMusicChoices(view:TurnView,index:number):boolean{const changed=musicScope!==musicScopeFor(view);if(changed){musicScope=musicScopeFor(view);manualMusicTrack=null;}const tracks:Array<{url:string;label:string}>=[];for(const cue of view.audioCues??[]){if(cue.paragraphIndex>index)continue;const url=cue.bgmUrl||cue.bgm;if(url&&!tracks.some(track=>track.url===url)&&tracks.length<32)tracks.push({url,label:cue.bgm?.split(/[\\/]/).at(-1)?.slice(0,160)||`Track ${tracks.length+1}`});}if(manualMusicTrack&&!tracks.some(track=>track.url===manualMusicTrack))manualMusicTrack=null;stage.workspace.setMusicTracks(tracks,manualMusicTrack);return changed;}
+  function syncMusicChoices(view:TurnView,_index:number):boolean{const changed=musicScope!==musicScopeFor(view);if(changed){musicScope=musicScopeFor(view);}return changed;}
 
   function paragraphArtStatesForTurn(activeTurn: TurnView): Record<number, "ready" | "generating" | "none"> {
     const out: Record<number, "ready" | "generating" | "none"> = {};
@@ -659,16 +726,31 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       : null;
     const ambientCue = activeTurn.ambients?.[paragraphIndex] ?? activeTurn.ambients?.[0] ?? null;
     const sceneLocation = locationForPosition(activeTurn, paragraphIndex);
-    audioEngine.setAtmosphere(ambientCue ?? atmo?.weather ?? sceneLocation ?? (atmo?.indoor ? "room_tone" : null), { indoor: Boolean(atmo?.indoor) });
+    if (configRef.current?.readerPreferences?.livingAtmosphereEnabled === true) {
+      const living = resolveLivingAtmosphere({
+        snapshot: atmo,
+        explicitAmbient: isAmbientEffect(ambientCue) ? ambientCue : null,
+        location: sceneLocation,
+      });
+      audioEngine.setAtmosphere(living.audioCue, { indoor: living.indoor });
+    } else {
+      audioEngine.setAtmosphere(ambientCue ?? atmo?.weather ?? sceneLocation ?? (atmo?.indoor ? "room_tone" : null), { indoor: Boolean(atmo?.indoor) });
+    }
     stage.setSharedAudioContext(audioEngine.getSharedAudioContext());
-    const bgmSrc=musicTrackForPosition({turn:activeTurn,index:paragraphIndex,policy:configRef.current?.musicTransitionPolicy??'cue',openingTrack:turnOpeningBgm,openingLocation:turnOpeningLocation,manualTrack:manualMusicTrack});
+    const bgmSrc=musicTrackForPosition({turn:activeTurn,index:paragraphIndex,policy:configRef.current?.musicTransitionPolicy??'cue',openingTrack:turnOpeningBgm,openingLocation:turnOpeningLocation,manualTrack:null});
     if(bgmSrc!==currentBgm){currentBgm=bgmSrc;if(bgmSrc)audioEngine.playBgm(bgmSrc);else audioEngine.stopBgm();}
     const cue=activeTurn.audioCues?.find(c=>c.paragraphIndex===paragraphIndex);
     if(!playSfx||!cue)return;
-    const sfxSrc = cue.sfxUrl || cue.sfx;
+    const sfxSrc = cue.sfxUrl || (cue.sfx && /^(?:https?:|data:|blob:)/i.test(cue.sfx) ? cue.sfx : null);
     if (sfxSrc) {
       vnDebug("audio", `p${paragraphIndex}`, "sfx ->", sfxSrc);
       audioEngine.playSfx(sfxSrc);
+    } else if (cue.sfx) {
+      const foley = resolveProceduralFoley(cue.sfx);
+      if (foley) {
+        vnDebug("audio", `p${paragraphIndex}`, "foley fallback ->", foley);
+        audioEngine.playFoley(foley);
+      }
     }
   }
 
@@ -691,7 +773,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   const stage = new VnStage({
     mount: app.root,
     themePreset: configRef.current?.themePreset ?? "lumiverse",
-    isAutoAdvanceHeld: () => isSpeechHoldingAuto()||imageLibraryOpen||imageStudioOpen||readerPictureReviewOpen||externalReviewOpen||quickDirector?.isOpen()===true,
+    isAutoAdvanceHeld: () => isSpeechHoldingAuto()||imageLibraryOpen||imageStudioOpen||readerPictureReviewOpen||externalReviewOpen||quickDirector?.isOpen()===true||quickTuner?.isOpen()===true,
     isTypewriterAudioMuted: () => {
       const kind = speech?.getStatus().kind;
       return kind === "loading" || kind === "playing";
@@ -721,6 +803,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     onPrevious: (paragraphIndex) => {
       saveCursor(paragraphIndex);
       imageStudio.setCursor(paragraphIndex);
+      if (imageLibrary.isOpen()) imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(), (idx) => seekLoadedHistory(idx));
       imageLibrary.setContext(turn,stage.getState().currentParagraphIndex);
       imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(), (idx) => seekLoadedHistory(idx));
       panels.setCursor(paragraphIndex);
@@ -732,6 +815,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     onAdvance: (paragraphIndex) => {
       stage.workspace.setResume(null);
       imageStudio.setCursor(paragraphIndex);
+      if (imageLibrary.isOpen()) imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(), (idx) => seekLoadedHistory(idx));
       imageLibrary.setContext(turn,stage.getState().currentParagraphIndex);
       imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(), (idx) => seekLoadedHistory(idx));
       panels.setCursor(paragraphIndex);
@@ -801,30 +885,34 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   let panelCapture: { chatId: string; messageId: string; fingerprint: string | null; cards: Array<{ title: string; html: string }> } | null = null;
   // Speech (default-off TTS). Own player and lifecycle; never the SFX channel.
   // Mounted into stage.panelMount so it renders in front of the stage scene and background.
-  quickTuner = new QuickTunerDrawer({
-    mount: stage.panelMount,
-    onPatch: (patch) => {
-      const current = configRef.current;
-      if (current) {
-        const next = { ...current, ...patch };
-        configRef.current = next;
-        applyVisualConfigToStage(stage, next);
-        audioEngine.setBgmVolume(next.bgmVolume);
-        audioEngine.setAmbientVolume(next.ambientVolume);
-        audioEngine.setBuiltInAudioEnabled(next.builtInAudioEnabled);
-        if (patch.themePreset) {
-          const cid = chatId();
-          if (cid) {
-            try { globalThis.localStorage?.setItem(`lumiglyphics.storyTheme.${cid}`, patch.themePreset); } catch {}
+  function ensureQuickTuner(): QuickTunerDrawer {
+    if (quickTuner) return quickTuner;
+    quickTuner = new QuickTunerDrawer({
+      mount: stage.panelMount,
+      onPatch: (patch) => {
+        const current = configRef.current;
+        if (current) {
+          const next = { ...current, ...patch };
+          configRef.current = next;
+          applyVisualConfigToStage(stage, next);
+          audioEngine.setBgmVolume(next.bgmVolume);
+          audioEngine.setAmbientVolume(next.ambientVolume);
+          audioEngine.setBuiltInAudioEnabled(next.builtInAudioEnabled);
+          if (patch.themePreset) {
+            const cid = chatId();
+            if (cid) {
+              try { globalThis.localStorage?.setItem(`lumiglyphics.storyTheme.${cid}`, patch.themePreset); } catch {}
+            }
           }
+          if (patch.speech) speech?.setSettings(next.speech);
         }
-        if (patch.speech) speech?.setSettings(next.speech);
-      }
-      ctx.sendToBackend({ type: "vn_set_config", patch, chatId: chatId() });
-    },
-    onSwitchToDirector: () => onQuickDirectorEvent(new CustomEvent("lumiglyphics:quick-director")),
-    onCinemaLetterbox: (enabled) => stage.setCinemaLetterbox(enabled),
-  });
+        ctx.sendToBackend({ type: "vn_set_config", patch, chatId: chatId() });
+      },
+      onSwitchToDirector: () => onQuickDirectorEvent(new CustomEvent("lumiglyphics:quick-director")),
+      onCinemaLetterbox: (enabled) => stage.setCinemaLetterbox(enabled),
+    });
+    return quickTuner;
+  }
   try {
     if (globalThis.localStorage?.getItem("lumiglyphics.cinemaLetterbox") === "true") {
       stage.setCinemaLetterbox(true);
@@ -832,17 +920,14 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   } catch {}
   const onQuickTunerEvent = (event: Event) => {
     const opener = (event as CustomEvent<{ opener?: HTMLElement }>).detail?.opener ?? null;
-    quickTuner.setConfig(configRef.current);
-    quickTuner.open(opener);
+    const tuner = ensureQuickTuner();
+    tuner.setConfig(configRef.current);
+    tuner.open(opener);
   };
-  stage.panelMount.closest("[data-vn-shell]")?.addEventListener("lumiglyphics:quick-tuner", onQuickTunerEvent);
+  stage.panelMount.closest("[data-vn-shell]")?.addEventListener("lumiglyphics:quick-tuner", onQuickTunerEvent, { signal: uiAbort.signal });
 
   let directorDnaChat: string | null = null;
   let directorScope: { token: string; paragraphIndex: number; jobId: string; imageId: string } | null = null;
-  let rehearsalWrite: {
-    id: string; chatId: string; apply: boolean; timer: ReturnType<typeof setTimeout>;
-    finish: (preferences?: ReaderPreferences, error?: string) => void;
-  } | null = null;
   const directorAssets = (source: TurnView, index: number) => source.assets.filter(asset => asset.paragraphIndex === index);
   const directorSubject = (source: TurnView, jobId: string) => {
     const brief = source.imageRequests?.filter(request => request.jobId === jobId && (request.state === "approved" || request.state === "prepared")).at(-1)?.imagePromptMetadata?.brief;
@@ -850,80 +935,90 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   };
   const directorOutfits = (source: TurnView, jobId: string) => directorDnaChat === source.chatId
     ? stage.getDirectorOutfits(directorSubject(source, jobId)) : [];
-  quickDirector = new QuickDirectorPopover({
-    onSwitchToTuner: () => onQuickTunerEvent(new CustomEvent("lumiglyphics:quick-tuner")),
-    onRescanLore: () => {
-      const owner = chatId();
-      if (!owner) return;
-      ctx.sendToBackend({ type: "vn_cleanup_chat_lore", chatId: owner, requestId: createUiId() });
-      stage.setActivity?.("Rescanning story lore…", "loading");
-    },
-    onReplanTurn: () => {
-      if (!turn) return;
-      ctx.sendToBackend({
-        type: "vn_replan_turn",
-        version: 1,
-        requestId: createUiId(),
-        chatId: turn.chatId,
-        messageId: turn.messageId,
-        sourceFingerprint: turn.sourceFingerprint,
-        swipeId: turn.swipeId ?? 0,
-      });
-      stage.setActivity?.("Replanning reply…", "loading");
-    },
-    mount: stage.panelMount,
-    onOpenArtwork: () => {
-      const candidates = turn ? directorAssets(turn, stage.getState().currentParagraphIndex) : [];
-      if (candidates.length === 1 && candidates[0]) imageStudio.openPicture(candidates[0].jobId);
-      else imageStudio.open();
-    },
-    onVisibility: (open) => {
-      if (open) {
-        stage.toggleSkip(false);
-        stage.holdAutoPlay();
-      } else if (active) stage.checkAutoPlay();
-    },
-    onDirect: (cmd) => {
-      const scope = directorScope;
-      directorScope = null;
-      if (!turn || !scope || scope.token !== referenceTurnToken(turn) || scope.paragraphIndex !== stage.getState().currentParagraphIndex) {
-        stage.setActivity?.("This passage changed. Reopen Quick Director to continue.", "warning");
-        return;
-      }
-      const candidates = directorAssets(turn, scope.paragraphIndex);
-      if (candidates.length !== 1 || candidates[0]?.jobId !== scope.jobId || candidates[0].imageId !== scope.imageId ||
-          candidates[0].previousImage || candidates[0].source === "cache") {
-        stage.setActivity?.("This picture changed. Reopen Quick Director to continue.", "warning");
-        return;
-      }
-      if (imageStudio.hasDraftForPicture(scope.jobId)) {
-        imageStudio.openPicture(scope.jobId);
-        return;
-      }
-      if (cmd.kind === "outfit" && !directorOutfits(turn, scope.jobId)
-        .some(outfit => outfit.charId === cmd.charId && outfit.key === cmd.wardrobeKey && outfit.outfit === cmd.outfit)) {
-        stage.setActivity?.("This saved outfit changed. Reopen Quick Director to choose it again.", "warning");
-        return;
-      }
-      imageStudio.prepareDirectedPicture({
-        type: "vn_prepare_image",
-        chatId: turn.chatId,
-        messageId: turn.messageId,
-        sourceFingerprint: turn.sourceFingerprint,
-        jobId: scope.jobId,
-        directorScope: { swipeId: turn.swipeId, revision: turn.revision, paragraphIndex: scope.paragraphIndex, imageId: scope.imageId },
-        regeneratePrompt: true,
-        promptOperation: "rewrite",
-        guidance: cmd.guidance,
-        reframe: cmd.kind === "shot",
-        relight: cmd.kind === "relight",
-        lockContinuity: true,
-      });
-    },
-  });
+  function ensureQuickDirector(): QuickDirectorPopover {
+    if (quickDirector) return quickDirector;
+    quickDirector = new QuickDirectorPopover({
+      onSwitchToTuner: () => onQuickTunerEvent(new CustomEvent("lumiglyphics:quick-tuner")),
+      onOpenDirectorSettings: () => {
+        stage.workspace.open("settings");
+        settingsPanel?.openDestination({ field: "narrativeDirectorEnabled" }, { preserveDraft: true, fromExternalTool: true });
+      },
+      onRescanLore: () => {
+        const owner = chatId();
+        if (!owner) return;
+        ctx.sendToBackend({ type: "vn_cleanup_chat_lore", chatId: owner, requestId: createUiId() });
+        stage.setActivity?.("Rescanning story lore…", "loading");
+      },
+      onReplanTurn: () => {
+        if (!turn) return;
+        ctx.sendToBackend({
+          type: "vn_replan_turn",
+          version: 1,
+          requestId: createUiId(),
+          chatId: turn.chatId,
+          messageId: turn.messageId,
+          sourceFingerprint: turn.sourceFingerprint,
+          swipeId: turn.swipeId ?? 0,
+        });
+        stage.setActivity?.("Replanning reply…", "loading");
+      },
+      mount: stage.panelMount,
+      onOpenArtwork: () => {
+        const candidates = turn ? directorAssets(turn, stage.getState().currentParagraphIndex) : [];
+        if (candidates.length === 1 && candidates[0]) imageStudio.openPicture(candidates[0].jobId);
+        else imageStudio.open();
+      },
+      onVisibility: (open) => {
+        if (open) {
+          stage.toggleSkip(false);
+          stage.holdAutoPlay();
+        } else if (active) stage.checkAutoPlay();
+      },
+      onDirect: (cmd) => {
+        const scope = directorScope;
+        directorScope = null;
+        if (!turn || !scope || scope.token !== referenceTurnToken(turn) || scope.paragraphIndex !== stage.getState().currentParagraphIndex) {
+          stage.setActivity?.("This passage changed. Reopen Quick Director to continue.", "warning");
+          return;
+        }
+        const candidates = directorAssets(turn, scope.paragraphIndex);
+        if (candidates.length !== 1 || candidates[0]?.jobId !== scope.jobId || candidates[0].imageId !== scope.imageId ||
+            candidates[0].previousImage || candidates[0].source === "cache") {
+          stage.setActivity?.("This picture changed. Reopen Quick Director to continue.", "warning");
+          return;
+        }
+        if (imageStudio.hasDraftForPicture(scope.jobId)) {
+          imageStudio.openPicture(scope.jobId);
+          return;
+        }
+        if (cmd.kind === "outfit" && !directorOutfits(turn, scope.jobId)
+          .some(outfit => outfit.charId === cmd.charId && outfit.key === cmd.wardrobeKey && outfit.outfit === cmd.outfit)) {
+          stage.setActivity?.("This saved outfit changed. Reopen Quick Director to choose it again.", "warning");
+          return;
+        }
+        imageStudio.prepareDirectedPicture({
+          type: "vn_prepare_image",
+          chatId: turn.chatId,
+          messageId: turn.messageId,
+          sourceFingerprint: turn.sourceFingerprint,
+          jobId: scope.jobId,
+          directorScope: { swipeId: turn.swipeId, revision: turn.revision, paragraphIndex: scope.paragraphIndex, imageId: scope.imageId },
+          regeneratePrompt: true,
+          promptOperation: "rewrite",
+          guidance: cmd.guidance,
+          reframe: cmd.kind === "shot",
+          relight: cmd.kind === "relight",
+          lockContinuity: true,
+        });
+      },
+    });
+    return quickDirector;
+  }
   const onQuickDirectorEvent = (event: Event) => {
     const opener = (event as CustomEvent<{ opener?: HTMLElement }>).detail?.opener ?? null;
-    if (configRef.current) quickDirector.setPreset(configRef.current.themePreset);
+    const director = ensureQuickDirector();
+    if (configRef.current) director.setPreset(configRef.current.themePreset);
+    syncQuickDirectorNote(director);
     const paragraphIndex = stage.getState().currentParagraphIndex;
     const candidates = turn ? directorAssets(turn, paragraphIndex) : [];
     const selected = candidates.length === 1 ? candidates[0] : undefined;
@@ -931,25 +1026,25 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     if (turn && selected?.imageId && !selected.previousImage && selected.source !== "cache" &&
         (selected.status === "generated" || selected.status === "browser_ready") && !imageStudio.hasDraftForPicture(selected.jobId)) {
       directorScope = { token: referenceTurnToken(turn), paragraphIndex, jobId: selected.jobId, imageId: selected.imageId };
-      quickDirector.setPicture({
+      director.setPicture({
         label: "Artwork for passage " + (paragraphIndex + 1),
         imageUrl: sceneImageUrlFor(selected) ?? "",
       });
-      quickDirector.setOutfits(directorOutfits(turn, selected.jobId));
+      director.setOutfits(directorOutfits(turn, selected.jobId));
     } else {
       const waiting = selected && imageStudio.hasDraftForPicture(selected.jobId);
-      quickDirector.setPicture({
+      director.setPicture({
         unavailable: waiting ? "This picture has a prompt draft waiting in Artwork Studio."
           : candidates.length > 1 ? "There is more than one picture for this passage. Choose one in Artwork Studio."
           : "There is no saved picture to direct for this passage.",
         artworkLabel: waiting ? "Review existing draft" : "Open Artwork Studio",
       });
-      quickDirector.setOutfits([]);
+      director.setOutfits([]);
     }
-    quickDirector.setRehearsalScene(stage.sceneForRehearsal(), configRef.current?.readerPreferences);
-    quickDirector.open(opener);
+    director.open(opener);
   };
-  stage.panelMount.closest("[data-vn-shell]")?.addEventListener("lumiglyphics:quick-director", onQuickDirectorEvent);
+  stage.panelMount.closest("[data-vn-shell]")?.addEventListener("lumiglyphics:quick-director", onQuickDirectorEvent, { signal: uiAbort.signal });
+  stage.workspace.onWorkspaceOpen = () => stage.dismissScenePostcard();
 
   function syncSpeechDockSetup(): void {
     const sp = configRef.current?.speech;
@@ -967,7 +1062,10 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     onPlay: () => { void speech.playCurrent(); },
     onPause: () => { stage.toggleAutoPlay(false); speech.pause(); },
     onStop: () => { stage.toggleAutoPlay(false); speech.stop("user-stop"); },
-    onSpeedChange: (rate) => { speech.setPlaybackRate(rate); },
+    onSpeedChange: (rate) => {
+      speech.setPlaybackRate(rate);
+      try { globalThis.localStorage?.setItem("lumiglyphics.speech.playbackRate", String(speech.getPlaybackRate())); } catch {}
+    },
     onSpeechTag: marker => stage.setSpeechTag(marker),
     onAudition: (mode) => { void speech.playCurrent({ deliveryOverride: mode }); },
     onSetupSceneDirected: () => {
@@ -1001,7 +1099,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   speech = new SpeechController({
     transport: createSpeechTransport(),
     onDelivery: delivery => speechDock.setDelivery(delivery),
-    onProgress:progress=>{const loaded=loadedReadingCursor.turn;const current=loaded&&!stage.isReadingUserParagraph()?speechCursorFor(loaded,stage.getState().currentParagraphIndex):null;const valid=progressForCursor(progress,current);stage.setSpeechProgress(valid);speechDock.setProgress(valid);},
+    onProgress:progress=>{const loaded=loadedReadingCursor.turn;const current=loaded&&!stage.isReadingUserParagraph()?cursorForTurn(loaded,stage.getState().currentParagraphIndex):null;const valid=progressForCursor(progress,current);stage.setSpeechProgress(valid);speechDock.setProgress(valid);},
     onStatus: (status) => {
       speechDock.setStatus(status);
       if (status.kind === "playing") {
@@ -1023,7 +1121,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
           const loaded = loadedReadingCursor.turn;
           const nextIdx = stage.getState().currentParagraphIndex + 1;
           if (loaded && !stage.isReadingUserParagraph() && nextIdx < loaded.paragraphs.length) {
-            speech.prefetchCursor(speechCursorFor(loaded, nextIdx));
+            speech.prefetchCursor(cursorForTurn(loaded, nextIdx));
           }
         }
       } else if (status.kind === "paused") {
@@ -1042,6 +1140,13 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       }
     },
   });
+  try {
+    const savedRate = Number(globalThis.localStorage?.getItem("lumiglyphics.speech.playbackRate"));
+    if (Number.isFinite(savedRate) && savedRate >= 0.5 && savedRate <= 2) {
+      speech.setPlaybackRate(savedRate);
+      speechDock.setPlaybackRate(savedRate);
+    }
+  } catch {}
 
   gameBridge = new GameBridge(window, syncGameChoices);
   const imageBridge = connectImageBridge(window, chatId, (request) => ctx.sendToBackend(request), (chatId, requestId) => externalReview.result(chatId, requestId));
@@ -1056,13 +1161,12 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   const readingHistory=document.createElement('div');readingHistory.dataset.currentReadingHistory='';readingHistory.style.cssText='padding:12px;border:1px solid var(--vn-shell-border,#456);border-radius:12px;overflow-wrap:anywhere';
   const sceneScrubber=new SceneScrubber(seekHistory);
   const readingStyle=document.createElement('style');readingStyle.textContent='[data-current-reading-history] button{min-height:44px;font:inherit;max-width:100%;white-space:normal;overflow-wrap:anywhere}[data-current-reading-history]{min-width:0;overflow-wrap:anywhere}[data-current-reading-history] h3{font-size:1rem;margin:12px 0}[data-current-reading-history] article{border-top:1px solid var(--vn-shell-border,#456);padding:10px 0}[data-current-reading-history] small{display:block}';readingHistory.append(readingStyle,sceneScrubber.element);imageLibrary.setReadingHistorySurface(readingHistory);
-  function syncReadingHistory():void{const source=loadedReadingCursor.turn;if(!source||source.chatId!==chatId()||stage.getState().isUserTurn){sceneScrubber.clear();return;}const index=stage.getState().currentParagraphIndex,model=sceneHistoryFor(source,stage.getRevealedThrough());sceneScrubber.setModel(model,index,stage.getBookmarkedParagraphs());}
-  function seekHistory(key:import('../../shared/contracts.js').TurnKey,index:number):boolean{const source=loadedReadingCursor.turn,current=source?turnHistoryKey(source):null;if(!current||!samePresentationTurn(current,key)||!Number.isInteger(index)||index<0||index>stage.getRevealedThrough()||stage.getState().isUserTurn)return false;stage.toggleAutoPlay(false);stage.toggleSkip(false);speech.stop("history-seek");speech.setCursor(speechCursorFor(source!,index),{autoplay:false});imageLibrary.close();stage.jumpToParagraph(index);stage.focus();return stage.getState().currentParagraphIndex===index;}
+  function syncReadingHistory():void{const source=loadedReadingCursor.turn;if(!source||source.chatId!==chatId()||stage.getState().isUserTurn){sceneScrubber.clear();return;}const index=stage.getState().currentParagraphIndex,through=stage.getRevealedThrough(),model=sceneHistoryFor(source,through),recap=buildChapterRecap(source,through);sceneScrubber.setModel(model,index,stage.getBookmarkedParagraphs(),recap);}
+  function seekHistory(key:import('../../shared/contracts.js').TurnKey,index:number):boolean{const source=loadedReadingCursor.turn,current=source?turnHistoryKey(source):null;if(!current||!samePresentationTurn(current,key)||!Number.isInteger(index)||index<0||index>stage.getRevealedThrough()||stage.getState().isUserTurn)return false;stage.toggleAutoPlay(false);stage.toggleSkip(false);speech.stop("history-seek");speech.setCursor(cursorForTurn(source!,index),{autoplay:false});imageLibrary.close();stage.jumpToParagraph(index);stage.focus();return stage.getState().currentParagraphIndex===index;}
   function seekLoadedHistory(index:number):void{const source=loadedReadingCursor.turn,key=source?turnHistoryKey(source):null;if(key)seekHistory(key,index);}
   imageLibrary.onReadingHistoryRefresh=()=>{syncReadingHistory();};
   imageLibrary.onReadingHistoryHidden=()=>{};
 
-  stage.workspace.onMusicSelection=track=>{manualMusicTrack=track;if(turn&&active)syncAudioForParagraph(turn,stage.getState().currentParagraphIndex,false);};
   stage.historyOpener=opener=>{imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(),(idx)=>seekLoadedHistory(idx));imageLibrary.open('story',opener);};
   const imageStudio = new ImageStudio(stage.panelMount, (request) => ctx.sendToBackend(request), (enabled) => {
     ctx.sendToBackend({ type: "vn_set_config", patch: { reviewImages: enabled }, chatId: chatId() ?? "" });
@@ -1106,16 +1210,13 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       ? result : { error: "The reading position changed. Run autofill again." });
     return true;
   }
-  const sendStoryDna: StoryDnaRequester = (body, onReview, onClockResult) => {
+  const sendStoryDna: StoryDnaRequester = (body, onReview) => {
     const owner = chatId();
-    const isAutofill = body.action === "review_autofill" || body.action === "apply_autofill";
-    const clockNeedsPassage = body.action === 'world_clock' && (body.command.kind === 'advance' || body.command.kind === 'correct');
-    const needsPassage = isAutofill || clockNeedsPassage;
-    const position = needsPassage && active && (!clockNeedsPassage || !stage.isReadingUserParagraph())
+    const needsPassage = body.action === "review_autofill" || body.action === "apply_autofill";
+    const position = needsPassage && active
       ? loadedReadingCursor.position(stage.getState().currentParagraphIndex) : null;
     if (!owner || (needsPassage && !position)) {
       onReview?.({ error: "Open a prepared passage first." });
-      onClockResult?.("Open a prepared passage first.");
       return;
     }
     const requestId = createUiId();
@@ -1123,8 +1224,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       ...(position ? { readingPosition: position } : {}) });
     if (!checked.success) {
       const error = checked.error.issues[0]?.message ?? 'Invalid location or item DNA field.';
-      if (onClockResult) onClockResult(error);
-      else if (onReview) onReview({ error });
+      if (onReview) onReview({ error });
       else stage.setStoryDnaError(error);
       return;
     }
@@ -1134,22 +1234,16 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
         : "Autofill timed out. Run it again to retry.";
       const timer = setTimeout(() => finishStoryAutofill(requestId, { error: timeoutMessage }), 60_000);
       storyAutofillRequests.set(requestId, { position, finish: onReview, timer });
-    } else if (body.action === 'world_clock' && onClockResult) {
-      const timer = setTimeout(() => {
-        if (finishClockRequest(requestId, 'The save did not respond. Check the clock before retrying.')) refreshStoryLore();
-      }, 15_000);
-      clockRequests.set(requestId, { timer, finish: onClockResult });
     } else if (body.action === 'list') latestStoryDnaRequestId = requestId;
     else pendingStoryDnaWrites.add(requestId);
     try {
       ctx.sendToBackend(checked.data);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (!finishClockRequest(requestId, message) && !finishStoryAutofill(requestId, { error: message })) throw error;
+      if (!finishStoryAutofill(requestId, { error: message })) throw error;
     }
   };
   function clearStoryLore(): void {
-    for (const id of clockRequests.keys()) finishClockRequest(id, 'The reading context changed. Check the clock before retrying.');
     settingsPanel?.setSidecarStatus("");
     for (const [requestId, pending] of storyAutofillRequests) {
       clearTimeout(pending.timer);
@@ -1198,10 +1292,10 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   });
   stage.panelMount.addEventListener("lumiglyphics:open-folio", () => {
     stage.workspace.open("character");
-  });
+  }, { signal: uiAbort.signal });
   stage.panelMount.addEventListener("lumiglyphics:open-world-lens", () => {
     stage.workspace.open("story");
-  });
+  }, { signal: uiAbort.signal });
   stage.setStoryDnaRequester(sendStoryDna);
   stage.setRescanLoreRequester(() => {
     const owner = chatId();
@@ -1368,7 +1462,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
         }
       }
       ctx.sendToBackend({ type: "vn_import_audio_done", fileCount: sent });
-      settingsPanel?.setAudioStatus(`Sent ${sent} file(s)${skipped ? `, skipped ${skipped}` : ""}; scanningâ€¦`);
+      settingsPanel?.setAudioStatus(`Sent ${sent} file(s)${skipped ? `, skipped ${skipped}` : ""}; scanning…`);
     },
     onSave: (patch, requestId) => {
       const current = configRef.current;
@@ -1462,9 +1556,10 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   }
 
   function registerOverrides(): void {
-    if (!ctx.ui.registerComponentOverride || overrideHandles.length > 0) return;
+    const registerFn = getRegisterComponentOverride(ctx);
+    if (!registerFn || overrideHandles.length > 0) return;
     const hiddenComponent = () => null;
-    overrideHandles = (["BubbleMessage", "MinimalMessage", "InputArea"] as const).map((host) => ctx.ui.registerComponentOverride!({
+    overrideHandles = (["BubbleMessage", "MinimalMessage", "InputArea"] as const).map((host) => registerFn({
       host,
       mode: "replace",
       priority: 10,
@@ -1535,7 +1630,8 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     clearPendingChoice("The reader closed before the choice was confirmed.");
     directorScope = null;
     directorDnaChat = null;
-    quickDirector.close(false);
+    quickDirector?.close(false);
+    quickTuner?.close(false);
     // Tell the backend this chat's view closed so it stops paying for the
     // in-flight batch and skips upcoming replies. Only when actually open;
     // repeats would be harmless (the backend close is idempotent).
@@ -1545,7 +1641,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     stage.toggleAutoPlay(false);
     speech.setActive(false);
     speechDock.setOverlayActive(false);
-    audioEngine.stopAll();currentBgm=null;turnOpeningBgm=null;turnOpeningLocation=null;manualMusicTrack=null;musicScope="";stage.workspace.setMusicTracks([],null);
+    audioEngine.stopAll();currentBgm=null;turnOpeningBgm=null;turnOpeningLocation=null;musicScope="";
     destroyOverrides();
     app.setVisible(false);
     stage.setCastTurn(null,0);
@@ -1747,7 +1843,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     panels.setCursor(cursor);
     imageStudio.setCursor(cursor);
       imageLibrary.setContext(turn,stage.getState().currentParagraphIndex);
-    if (restored !== null || previewCursor!==null) speech.setCursor(speechCursorFor(next, cursor), { autoplay: false }); else syncSpeechCursor(next, 0);
+    if (restored !== null || previewCursor!==null) speech.setCursor(cursorForTurn(next, cursor), { autoplay: false }); else syncSpeechCursor(next, 0);
     void syncImageForParagraph(cursor);
     audioEngine.setBgmAttenuation(musicAttenuationForParagraph(next,cursor));
     syncAudioForParagraph(next,cursor,restored===null&&previewCursor===null);
@@ -1775,23 +1871,6 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     if(message.type==='vn_error'&&message.operation==='vn_image_library'){imageLibrary.error(message.chatId??'',message.requestId,message.error);return;}
     if(message.type==='vn_location_look'){imageLibrary.setLocationArtResult(message.note??`Saved look for ${message.location}.`);return;}
     if(message.type==='vn_error'&&message.operation==='vn_set_location_art'){imageLibrary.setLocationArtResult(message.error);return;}
-    if (message.type === 'vn_rehearsal_preset' || (message.type === 'vn_error' && message.operation === 'vn_rehearsal_preset')) {
-      const pending = rehearsalWrite;
-      if (!pending || pending.id !== message.requestId || pending.chatId !== message.chatId) return;
-      clearTimeout(pending.timer);
-      rehearsalWrite = null;
-      if (pending.chatId !== chatId()) return;
-      if (message.type === 'vn_error') { pending.finish(undefined, message.error); return; }
-      const current = configRef.current;
-      if (current) {
-        configRef.current = { ...current, readerPreferences: message.preferences };
-        if (pending.apply) stage.setReaderPreferences(message.preferences);
-        quickTuner.setConfig(configRef.current);
-        settingsPanel?.setConfig(configRef.current);
-      }
-      pending.finish(message.preferences);
-      return;
-    }
     if (message.type === "vn_external_image") {
       if (message.result.status !== "accepted") externalReview.result(message.result.chatId, message.result.requestId);
       imageBridge.result(message.result); return;
@@ -1831,6 +1910,11 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       characterFolio.setLibrary(message.library,owner.action!=='list',owner.saved);
       characterFolio.setGalleries(message.characterGalleries);
       directorDnaChat = message.chatId;
+      characterAliasesMap.clear();
+      for (const dna of Object.values(message.library.characters)) {
+        const allNames = [dna.name, ...(dna.aliases ?? [])].map((n) => n.trim()).filter(Boolean);
+        for (const key of allNames) characterAliasesMap.set(key.toLocaleLowerCase(), allNames);
+      }
       stage.setCharacterDnaLibrary(message.library.characters, owner.turnToken === dnaTurnToken);
       if(message.proposal)characterFolio.setProposal(message.proposal);
       return;
@@ -1852,12 +1936,10 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
         stage.setStoryDna(message.storyDna);
         characterFolio.setStoryDna(message.storyDna);
       }
-      else if (finishClockRequest(message.requestId)) refreshStoryLore();
       else if (pendingStoryDnaWrites.delete(message.requestId)) refreshStoryLore();
       return;
     }
     if (type === 'vn_error' && message.type === 'vn_error' && message.operation === 'vn_story_dna') {
-      if (message.requestId && message.chatId === chatId() && finishClockRequest(message.requestId, message.error)) return;
       if (message.requestId && message.chatId === chatId() && finishStoryAutofill(message.requestId, { error: message.error })) return;
       const accepted = !message.requestId || message.requestId === latestStoryDnaRequestId || pendingStoryDnaWrites.delete(message.requestId);
       if (accepted && (!message.chatId || message.chatId === chatId())) stage.setStoryDnaError(message.error);
@@ -1885,12 +1967,19 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     if (type === "vn_state" && message.type === "vn_state") {
       if (message.chatId !== chatId() || (message.requestId !== undefined && message.requestId !== stateRequestId)) return;
       configRef.current = message.config;
+      syncQuickDirectorNote();
       try {
-        if (globalThis.localStorage?.getItem("lumiglyphics.rememberStoryTheme") !== "false") {
+        const rememberStory = configRef.current.readerPreferences?.rememberStoryTheme !== undefined
+          ? configRef.current.readerPreferences.rememberStoryTheme
+          : globalThis.localStorage?.getItem("lumiglyphics.rememberStoryTheme") !== "false";
+        if (rememberStory) {
           const rememberedPreset = globalThis.localStorage?.getItem(`lumiglyphics.storyTheme.${message.chatId}`);
           if (rememberedPreset && rememberedPreset !== configRef.current.themePreset) {
             configRef.current = { ...configRef.current, themePreset: rememberedPreset as VisualNovelConfig["themePreset"] };
           }
+        }
+        if (configRef.current.readerPreferences?.cinemaLetterbox !== undefined) {
+          stage.setCinemaLetterbox(configRef.current.readerPreferences.cinemaLetterbox);
         }
       } catch {}
       savedReadingPosition = message.readingPosition ?? null;
@@ -1910,8 +1999,9 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       syncSpeechDockSetup();
       speechSettings?.setConfig(configRef.current.speech);
       settingsPanel?.setConfig(configRef.current);
-      quickTuner.setConfig(configRef.current);
-      quickDirector.setPreset(configRef.current.themePreset);
+      quickTuner?.setConfig(configRef.current);
+      quickDirector?.setPreset(configRef.current.themePreset);
+      syncQuickDirectorNote();
       if (configRef.current?.autoEnter && !active) activate();
       if (bootPending) {
         // The boot request said nothing about the view. Now that the config is
@@ -1948,6 +2038,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       const castWasEnabled=configRef.current?.castMode??false;
       const rememberedBefore=Boolean(configRef.current?.tooltips.enabled&&configRef.current.tooltips.rememberReferences);
       configRef.current = message.config;
+      syncQuickDirectorNote();
       if(!rememberedBefore&&message.config.tooltips.enabled&&message.config.tooltips.rememberReferences&&active)requestState({prepare:false});
       if(!castWasEnabled&&message.config.castMode&&active&&turn)ctx.sendToBackend({type:"vn_get_state",chatId:chatId(),viewOpen:true});
       imageStudio.setReview(message.config.reviewImages);
@@ -1965,8 +2056,9 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       syncSpeechDockSetup();
       speechSettings?.setConfig(configRef.current.speech);
       settingsPanel?.setConfig(configRef.current, message.requestId);
-      quickTuner.setConfig(configRef.current);
-      quickDirector.setPreset(configRef.current.themePreset);
+      quickTuner?.setConfig(configRef.current);
+      quickDirector?.setPreset(configRef.current.themePreset);
+      syncQuickDirectorNote();
       settingsPanel?.setSaveStatus?.({ kind: "saved" }, message.requestId);
       return;
     }
@@ -1979,6 +2071,9 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
         pendingNextTurn = next;
       } else {
         applyTurn(next, turn);
+        if (next.plannerMode === "fallback") {
+          stage.setActivity?.("Scene planner fell back to basic mode — open Art Studio or Replan to retry cast & location detection.", "warning");
+        }
       }
       return;
     }
@@ -2032,7 +2127,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
           && loaded.swipeId === turn.swipeId && loaded.sourceFingerprint === turn.sourceFingerprint && loaded.revision === turn.revision) {
           const refreshed = { ...loaded, speechDirections: message.speechDirections };
           loadedReadingCursor.load(refreshed);
-          if (!stage.isReadingUserParagraph()) speech.setCursor(speechCursorFor(refreshed, stage.getState().currentParagraphIndex), { autoplay: false });
+          if (!stage.isReadingUserParagraph()) speech.setCursor(cursorForTurn(refreshed, stage.getState().currentParagraphIndex), { autoplay: false });
         }
       }
       const allowReferenceHistory = invalidatedReferenceTurn !== referenceTurnToken(turn);
@@ -2140,6 +2235,20 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       if (message.chatId === chatId() && active) {preparationActive=true;imageStudio.setPlanning(message.chatId,true);stage.setPhase("planning");}
       return;
     }
+    if (type === "vn_director_note" && message.type === "vn_director_note") {
+      if (message.chatId === chatId()) {
+        latestDirectorNote = {
+          chatId: message.chatId,
+          note: message.note,
+          mode: message.mode,
+          usedAi: message.usedAi,
+          generationType: message.generationType,
+          updatedAt: message.updatedAt,
+        };
+        syncQuickDirectorNote();
+      }
+      return;
+    }
     if (type === "vn_generation" && message.type === "vn_generation") {
       if (message.chatId !== chatId()) return;
       if (message.active) {
@@ -2223,12 +2332,12 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     currentBgm = null;
     turnOpeningBgm = null;
     turnOpeningLocation = null;
-    manualMusicTrack = null;
     musicScope = "";
     retryQueue = null;
     directorScope = null;
     directorDnaChat = null;
-    quickDirector.close(false);
+    quickDirector?.close(false);
+    quickTuner?.close(false);
     characterFolio.setContext(null);
     dnaRequests.clear();
     dnaTurnToken = "";
@@ -2300,8 +2409,9 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     deactivate();
     stage.workspace.destroy();
     destroyed = true;
-    if (rehearsalWrite) clearTimeout(rehearsalWrite.timer);
-    rehearsalWrite = null;
+    uiAbort.abort();
+    for (const pending of storyAutofillRequests.values()) clearTimeout(pending.timer);
+    storyAutofillRequests.clear();
     unbindFrontendUuidProvider();
     unsubBackend();
     unsubAction();
@@ -2313,8 +2423,9 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     document.removeEventListener("visibilitychange", onVisibilityChanged);
     speech.dispose();
     speechDock.destroy();
-    quickTuner.destroy();
-    quickDirector.destroy();
+    quickTuner?.destroy();
+    quickDirector?.destroy();
+    FullscreenLightbox.destroyActive();
     speechSettings?.destroy();
     settingsPanel?.destroy();
     imageStudio.destroy();

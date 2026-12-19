@@ -13,7 +13,6 @@ import { CardRoleSchema, StoredCardRoleSchema, type CardRole, isScenarioTitle } 
 import { areNamesEquivalent } from "../../shared/nicknames.js";
 import type { SpindleAPI } from "lumiverse-spindle-types";
 import { ReadingPositionSchema, type ReadingPosition } from "../../shared/reading-position.js";
-import { ChronicleDocumentSchema, type ChronicleDocument } from "../../shared/branch-chronicle.js";
 import {normalizeImageVersionHistory,type ImageVersionHistory} from '../../shared/image-version-history.js';
 import type { ImageRequestRecord } from "../../shared/image-review.js";
 import { safeImageHistory } from "./image-review.js";
@@ -162,36 +161,6 @@ export async function saveReadingPosition(spindle: SpindleAPI, position: Reading
   const parsed = ReadingPositionSchema.parse(position);
   const path = `chats/${safeStorageSegment(parsed.key.chatId)}/reading-position.json`;
   await serializedWrite(scopedKey(userId, path), () => spindle.userStorage.setJson(path, parsed, userOptions(userId)));
-}
-
-function chroniclePath(chatId: string): string {
-  return `chronicle/${encodeURIComponent(chatId)}.json`;
-}
-
-export async function loadChronicle(spindle: SpindleAPI, chatId: string, userId: string): Promise<ChronicleDocument> {
-  const raw = await spindle.userStorage.getJson<unknown>(chroniclePath(chatId), { fallback: null, userId });
-  if (raw === null) return { version: 1, bookmarks: [] };
-  const parsed = ChronicleDocumentSchema.safeParse(raw);
-  if (!parsed.success || parsed.data.bookmarks.some(bookmark => bookmark.position.key.chatId !== chatId)) {
-    throw new Error('Branch Chronicle data could not be read. The saved data was preserved.');
-  }
-  return parsed.data;
-}
-
-export async function updateChronicle(
-  spindle: SpindleAPI, chatId: string, userId: string,
-  update: (document: ChronicleDocument) => ChronicleDocument,
-): Promise<ChronicleDocument> {
-  const path = chroniclePath(chatId);
-  let result: ChronicleDocument | undefined;
-  await serializedWrite(scopedKey(userId, path), async () => {
-    const current = await loadChronicle(spindle, chatId, userId);
-    const next = update(current);
-    if (next === current) { result = current; return; }
-    result = ChronicleDocumentSchema.parse(next);
-    await spindle.userStorage.setJson(path, result, { userId });
-  });
-  return result!;
 }
 
 /** Path of the persisted single-character visual state for a chat. */
@@ -640,16 +609,21 @@ export async function migrateCharacterAppearanceStates(
   userId?: string
 ): Promise<CharacterAppearanceMap> {
   const markerPath = appearanceMigrationMarkerPath();
-  let marked = false;
-  try {
-    marked = await spindle.userStorage.getJson<boolean>(markerPath, {
-      fallback: false,
-      ...(userOptions(userId) ?? {})
-    });
-  } catch {
-    marked = false;
-  }
-  if (marked) return base;
+  let result: CharacterAppearanceMap = base;
+  await serializedWrite(scopedKey(userId, markerPath), async () => {
+    let marked = false;
+    try {
+      marked = await spindle.userStorage.getJson<boolean>(markerPath, {
+        fallback: false,
+        ...(userOptions(userId) ?? {})
+      });
+    } catch {
+      marked = false;
+    }
+    if (marked) {
+      result = base;
+      return;
+    }
 
   let chatPaths: string[] = [];
   if (typeof spindle.userStorage.list === "function") {
@@ -717,11 +691,13 @@ export async function migrateCharacterAppearanceStates(
   if (JSON.stringify(next) !== JSON.stringify(base)) {
     await saveCharacterAppearance(spindle, next, userId);
   }
-  await serializedWrite(scopedKey(userId, markerPath), () => spindle.userStorage.setJson(markerPath, true, {
+  await spindle.userStorage.setJson(markerPath, true, {
     indent: 2,
     ...(userOptions(userId) ?? {})
-  }));
-  return next;
+  });
+  result = next;
+  });
+  return result;
 }
 
 export async function loadConfig(spindle: SpindleAPI, userId?: string): Promise<VisualNovelConfig> {

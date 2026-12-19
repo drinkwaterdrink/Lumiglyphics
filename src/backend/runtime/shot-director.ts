@@ -55,6 +55,7 @@ const FOREGROUND_DEPTH_REGEX = /\b(?:foreground|closest|in front|nearest|over[- 
 const BACKGROUND_DEPTH_REGEX = /\b(?:background|rear|far\b|distant|distance|doorway|entrance|threshold|across the room|behind|corner|stairs|balcony|back wall|hearth|hallway|far side)\b/i;
 const MIDGROUND_DEPTH_REGEX = /\b(?:midground|middle|center of the room|at the table|across the desk|counter|booth|couch|sofa|beside the table|middle distance)\b/i;
 const EXPLICIT_LINEUP_REGEX = /\b(?:side[- ]by[- ]side|shoulder[- ]to[- ]shoulder|lined up|in a row|standing abreast|walking abreast)\b/i;
+const CLOSE_CONTACT_INTERACTION_REGEX = /\b(?:hold(?:s|ing)?|wrist|pulse|hand(?:s|ing)?|shoulder|arm|hug(?:s|ging)?|embrac(?:e|es|ing)|kiss(?:es|ing)?|touch(?:es|ing)?|guid(?:e|es|ing)|steer(?:s|ing)?|leaning\s+against|pull(?:s|ing)?|grab(?:s|bing)?|catch(?:es|ing)?|grip(?:s|ping)?|pass(?:es|ing)?|bandag(?:e|es|ing)|stitch(?:es|ing)?|tend(?:s|ing)?\s+to|examin(?:e|es|ing)\s+(?:his|her|their|\w+'s)\s+(?:hand|wrist|arm|palm|wound))\b/i;
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -105,14 +106,24 @@ function findSubjectClue(
     return true;
   };
 
+  const expandedClauses = narrativeClauses.flatMap((clause) => {
+    const parts = clause
+      .split(/[,;]|(?:\b(?:while|and|as|beside|opposite|behind|near)\b)/i)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 6);
+    return parts.length > 1 ? [...parts, clause] : [clause];
+  });
+
   if (spatialRelationships && spatialRelationships.length > 0) {
-    const hintMatch = spatialRelationships.find(rel => isSubjectOwner(rel));
+    const hintMatch = spatialRelationships.find(rel => isSubjectOwner(rel))
+      ?? spatialRelationships.find(rel => positionOf(rel, fullName) >= 0);
     if (hintMatch) {
       return { clue: hintMatch.trim().slice(0, 240), fromPlannerHint: true };
     }
   }
 
-  const clauseMatch = narrativeClauses.find(clause => clause.length > fullName.length + 8 && isSubjectOwner(clause));
+  const clauseMatch = expandedClauses.find(clause => clause.length > fullName.length + 4 && isSubjectOwner(clause))
+    ?? expandedClauses.find(clause => clause.length > fullName.length + 4 && positionOf(clause, fullName) >= 0);
   if (clauseMatch) {
     return { clue: clauseMatch.trim().slice(0, 240), fromPlannerHint: false };
   }
@@ -373,12 +384,7 @@ export function resolveShotSpec(input: ShotDirectorInput): ImageShotSpec {
       else if (intent === 'action' || intent === 'confrontation') { angle = 'low-angle'; }
     }
 
-    // Planner hint overrides (highest semantic precedence before style/manual overrides)
-    if (cue?.shotHint?.preferredShotSize) shotSize = cue.shotHint.preferredShotSize;
-    if (cue?.shotHint?.preferredAngle) angle = cue.shotHint.preferredAngle;
-    if (cue?.shotHint?.preferredCompositionMode) mode = cue.shotHint.preferredCompositionMode;
-
-    // Precedence 3: Intentionally selected style camera hints (override generic narrative defaults so smartphone/deep-focus styles never get portrait/bokeh overrides)
+    // Style camera hints set defaults when explicit Planner/Framing Director hints don't specify them
     if (styleDNA?.cameraHints && styleDNA.cameraHints.length > 0) {
       const hint = styleDNA.cameraHints.join(' ').toLowerCase();
       if (hint.includes('phone-wide') || hint.includes('wide')) {
@@ -397,6 +403,11 @@ export function resolveShotSpec(input: ShotDirectorInput): ImageShotSpec {
         angle = 'eye-level';
       }
     }
+
+    // Planner / AI Framing Director hint overrides take precedence over generic style camera hints
+    if (cue?.shotHint?.preferredShotSize) shotSize = cue.shotHint.preferredShotSize;
+    if (cue?.shotHint?.preferredAngle) angle = cue.shotHint.preferredAngle;
+    if (cue?.shotHint?.preferredCompositionMode) mode = cue.shotHint.preferredCompositionMode;
 
     // Shot Continuity, Auto-Framing Rhythm & Cross-Beat / Reframe Choreography
     const shotHistory: ImageShotSpec[] = [
@@ -503,13 +514,19 @@ export function resolveShotSpec(input: ShotDirectorInput): ImageShotSpec {
       .filter(Boolean);
     const relationships = cue.shotHint?.spatialRelationships;
 
+    const isCloseContactTwoShot =
+      cue.ensembleSubjects.length === 2 &&
+      CLOSE_CONTACT_INTERACTION_REGEX.test(lineupNarrative);
+
     const fallbackHorizontalPool: Array<SubjectPlacement['horizontal']> =
-      orientation === 'portrait'
-        ? ['center', 'left', 'right', 'center']
-        : ['left', 'right', 'center', 'far-right', 'far-left'];
+      isCloseContactTwoShot
+        ? ['left', 'right']
+        : orientation === 'portrait'
+          ? ['center', 'left', 'right', 'center']
+          : ['left', 'right', 'center', 'far-right', 'far-left'];
     const defaultDepthCycle: Array<NonNullable<SubjectPlacement['depth']>> =
       cue.ensembleSubjects.length === 2
-        ? ['foreground', 'midground']
+        ? (isCloseContactTwoShot ? ['foreground', 'foreground'] : ['foreground', 'midground'])
         : ['foreground', 'midground', 'background', 'midground', 'background'];
 
     const usedSlots = new Set<string>();

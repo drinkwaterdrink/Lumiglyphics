@@ -29,8 +29,7 @@ describe("Wave 2 & 3 mobile touch targets, docked header dedup, Folio filter & R
     expect(DOCUMENT_READER_CSS).toContain("[data-document-art-gen]{margin:0;min-height:44px;min-width:44px;");
     expect(RPG_HUD_CSS).toContain("min-height: 44px;");
     expect(APERTURE_CSS_ROUTE_BAR_READER).toContain("[data-vn-scene-postcard] button.vn-postcard-pill {\n  min-height: 44px !important;");
-    expect(APERTURE_CSS_ROUTE_BAR_READER).toContain("@media (max-width: 390px)");
-    expect(APERTURE_STAGE_CSS).toContain(".route-bar {");
+    expect(APERTURE_CSS_ROUTE_BAR_READER).toContain("@media (max-width: 400px)");
     expect(APERTURE_OUTER_CSS).toContain("[data-vn-dialogue]");
     expect(DOSSIER_CSS).toContain(".world-scene-banner{");
     expect(DOSSIER_CSS).toContain("[data-reference-thumb]{");

@@ -821,3 +821,36 @@ test('Wave C style categories cover every built-in style and stage accent uses r
   expect(APERTURE_CSS_LENS_FOLIO).toContain('--vn-scene-rim-tint');
   expect(APERTURE_CSS_LENS_FOLIO).toContain('.caption-head [data-vn-speaker]');
 });
+
+test('close-contact two-shot places both subjects in shared foreground on adjacent left/right', async () => {
+  const { resolveImageOutputPlan } = await import('./image-output-plan.js');
+  const shot = resolveShotSpec({
+    brief: {
+      scene: 'Freecss Tower, Suite 4',
+      subjects: 'Brida Kessel: tall woman\nAleister Crowley: strawberry-blonde young man',
+      action: 'Brida Kessel holding Aleister Crowley\'s wrist, checking his pulse',
+      composition: 'medium two-shot',
+      lighting: 'grey window daylight',
+      subjectMode: 'ensemble',
+      framing: 'upper body',
+      referencePolicy: 'none',
+      sources: [],
+      conflicts: [],
+    },
+    outputPlan: resolveImageOutputPlan({ modelId: 'fixture-model', requestedRatio: '1:1' }),
+    cue: {
+      paragraphIndex: 1,
+      imageTemplateId: 'ensemble',
+      visualDescription: 'Brida Kessel holding Aleister Crowley\'s wrist, checking his pulse',
+      ensembleSubjects: [
+        { name: 'Brida Kessel', appearance: 'tall woman' },
+        { name: 'Aleister Crowley', appearance: 'strawberry-blonde young man' },
+      ],
+    } as any,
+  });
+
+  expect(shot.composition.subjectPlacements).toHaveLength(2);
+  expect(shot.composition.subjectPlacements[0]?.depth).toBe('foreground');
+  expect(shot.composition.subjectPlacements[1]?.depth).toBe('foreground');
+  expect(shot.composition.subjectPlacements.map(p => p.horizontal).sort()).toEqual(['left', 'right']);
+});

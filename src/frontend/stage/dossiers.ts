@@ -38,6 +38,7 @@ export class StageDossiers {
  private characterDnaLibrary:Record<string,CharacterDNA>={};
  private characterDnaSaver?:(dna:CharacterDNA)=>void;
  private tooltipPopover:HTMLElement|null=null;
+ private tooltipTrigger:HTMLElement|null=null;
  private tooltipDismissCleanup:(()=>void)|null=null;
  private tooltipHolding=false;
  private readonly occurrenceCorrections=new Map<string,ReferenceOccurrenceCorrection>();
@@ -208,6 +209,9 @@ export class StageDossiers {
   this.tray.type='button';this.tray.dataset.vnReferences='';this.tray.dataset.vnControl='references';this.tray.innerHTML='<span data-vn-control-icon aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 5.5c-3-2-6.5-2-9-1v14c2.5-1 6-1 9 1 3-2 6.5-2 9-1v-14c-2.5-1-6-1-9 1Z"/><path d="M12 5.5v14M6 8h3M6 11h3M15 8h3M15 11h3"/></svg></span>';this.tray.title='World Lens';this.tray.setAttribute('aria-label','World Lens');this.tray.hidden=true;
   this.tray.onclick=event=>{event.stopPropagation();this.dismissTooltipPopover();this.dismissTrackPill();if(this.workspace)this.workspace.open('story',this.tray);else this.openReferences();};controls.append(this.tray);
   this.bindHighlightTracker();
+ }
+ setDramaticIronyLens(enabled:boolean):void {
+  this.card.setDramaticIronyLens(enabled);
  }
  setStoryDna(storyDna:StoryDNASet):void {
   this.storyDna=storyDna;
@@ -431,9 +435,6 @@ export class StageDossiers {
       events.push({id:`item:${e.id}`,kind:'item',label:e.name,detail:e.facts[0]?.value??'',paragraphIndex:e.firstParagraph??0,sourceFingerprint:snapshot.at.key.sourceFingerprint,revision:snapshot.at.key.revision});
      }
     }
-    for(const clock of Object.values(this.storyDna.worldClocks?.clocks??{})){
-     events.push({id:`thread:${clock.id}`,kind:'thread',label:clock.title,detail:`${clock.kind} · ${clock.steps} steps${clock.paused?' (paused)':''}`,paragraphIndex:0,sourceFingerprint:snapshot.at.key.sourceFingerprint,revision:snapshot.at.key.revision});
-    }
     const changesSinceLastVisit=computeWorldLensChanges(events,this.worldLensCheckpoints.get(chatId),currentIdx,branchKey);
     this.pendingWorldLensVisit={chatId,checkpoint:advanceWorldLensCheckpoint(chatId,branchKey,currentIdx,events)};
     return {
@@ -590,12 +591,17 @@ export class StageDossiers {
  setPreferences(value:TooltipPreferences):void{const next=normalizeTooltipPreferences(value);if(JSON.stringify(next)===JSON.stringify(this.prefs))return;this.prefs=next;this.resetLinkBudget();this.dismissTooltipPopover();this.dismissTrackPill();this.card.close();this.dossierOpen?.(false);if(this.ready)this.refresh(this.index);else{clearEntityAnchors(this.text);this.tray.hidden=true;}}
  cursor(index:number):void{if(index!==this.index){this.dismissTooltipPopover();this.dismissTrackPill();this.card.close();this.dossierOpen?.(false);this.npcActionToolsHandler?.(null);this.index=index;this.ready=false;this.tray.hidden=true;}}
  private snapshot(){return this.snapshotAt(this.index);}
- private dismissTooltipPopover():void {
+ private dismissTooltipPopover(restoreFocus=false):void {
+  const trigger=this.tooltipTrigger;
+  this.tooltipTrigger=null;
   if(this.tooltipDismissCleanup){this.tooltipDismissCleanup();this.tooltipDismissCleanup=null;}
   if(this.tooltipPopover){this.tooltipPopover.remove();this.tooltipPopover=null;}
   if(this.tooltipHolding){
    this.tooltipHolding=false;
    if(!this.card.isOpen())this.release();
+  }
+  if(restoreFocus&&trigger?.isConnected&&typeof trigger.focus==='function'){
+   trigger.focus({preventScroll:true});
   }
  }
  private dismissTrackPill():void {
@@ -618,7 +624,7 @@ export class StageDossiers {
    this.showTrackSelectionPill(phrase,rect);
   };
   const onDocClick=(e:Event)=>{
-   const path=typeof e.composedPath==='function'?e.composedPath():[];
+   const path: (EventTarget | undefined)[]=typeof e.composedPath==='function'?e.composedPath():[];
    const inside=path.length>0?path.includes(this.trackPill!):Boolean(e.target&&typeof (this.trackPill as any)?.contains==='function'&&(this.trackPill as any).contains(e.target));
    if(this.trackPill&&!inside)this.dismissTrackPill();
   };
@@ -715,6 +721,7 @@ export class StageDossiers {
   const snapshot=this.snapshot();if(!snapshot){this.open(id,trigger);return;}
   if(this.tooltipPopover?.dataset.entityId===id){this.dismissTooltipPopover();return;}
   this.dismissTooltipPopover();
+  this.tooltipTrigger=trigger;
   this.tooltipHolding=true;
   this.hold();
   const current=eligibleEntities(snapshot.entities,this.prefs,snapshot.at.key.chatId).some(e=>e.id===id);
@@ -730,6 +737,7 @@ export class StageDossiers {
 
   const pop=document.createElement('div');
   pop.className='vn-inline-tooltip-popover';
+  pop.style.maxWidth='calc(100vw - 20px)';
   pop.dataset.entityId=id;
   if(matchedDoc)pop.dataset.docId=matchedDoc.id;
   pop.setAttribute('role','dialog');
@@ -744,7 +752,7 @@ export class StageDossiers {
   const strong=document.createElement('strong');strong.textContent=entity.name;
   const small=document.createElement('small');small.textContent=matchedDoc?`${matchedDoc.kind.charAt(0).toUpperCase()+matchedDoc.kind.slice(1)} · Document`:entity.kind==='npc'?'Character':entity.kind==='place'?'Location DNA':'Item / Artifact';
   title.append(strong,small);
-  const closeBtn=document.createElement('button');closeBtn.type='button';closeBtn.className='vn-inline-tooltip-close';closeBtn.textContent='×';closeBtn.setAttribute('aria-label','Close summary');closeBtn.onclick=()=>this.dismissTooltipPopover();
+  const closeBtn=document.createElement('button');closeBtn.type='button';closeBtn.className='vn-inline-tooltip-close';closeBtn.textContent='×';closeBtn.setAttribute('aria-label','Close summary');closeBtn.onclick=()=>this.dismissTooltipPopover(true);
   head.append(thumb,title,closeBtn);
   const body=document.createElement('p');body.className='vn-inline-tooltip-body';
   const matchedLoc=entity.kind==='place'?findMatchingLocation(this.storyDna.locations,entity.name):undefined;
@@ -843,7 +851,7 @@ export class StageDossiers {
     folio.type='button';
     folio.className='vn-inline-tooltip-cta';
     folio.textContent='Open in Character Folio →';
-    folio.onclick=()=>this.open(id,trigger);
+    folio.onclick=()=>{this.dismissTooltipPopover();this.open(id,trigger);};
     pop.append(folio);
    }
   this.root.append(pop);
@@ -868,7 +876,7 @@ export class StageDossiers {
   this.tooltipPopover=pop;
   const doc=this.root.ownerDocument;
   const onDocClick=()=>{this.dismissTooltipPopover();};
-  const onKeyDown=(e:KeyboardEvent)=>{if(e.key==='Escape')this.dismissTooltipPopover();};
+  const onKeyDown=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();this.dismissTooltipPopover(true);}};
   doc?.addEventListener?.('click',onDocClick);
   doc?.addEventListener?.('keydown',onKeyDown);
   this.tooltipDismissCleanup=()=>{doc?.removeEventListener?.('click',onDocClick);doc?.removeEventListener?.('keydown',onKeyDown);};

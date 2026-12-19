@@ -2,11 +2,13 @@
  * Edge-to-edge Fullscreen Image Lightbox for History & Artwork Review Studio.
  */
 import { deepActiveElement, trapFocusWithin } from "../image-review/focus-trap.js";
+import { VN_SHELL_PRESET_TOKENS_CSS } from "../theme/palette-tokens.js";
 import { escapeHtml } from "../../shared/html-escape.js";
 import { downloadSceneKeepsake } from "./keepsake-card.js";
 
 export interface LightboxGalleryItem {
   src: string;
+  previousSrc?: string | undefined;
   title?: string | undefined;
   subtitle?: string | undefined;
   prompt?: string | undefined;
@@ -24,13 +26,14 @@ export interface LightboxOptions extends LightboxGalleryItem {
 }
 
 const LIGHTBOX_CSS = `
+${VN_SHELL_PRESET_TOKENS_CSS.replaceAll(":host(", ".vn-lightbox-backdrop")}
 .vn-lightbox-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 999999;
+  z-index: 2147483600;
   display: none;
   flex-direction: column;
-  background: color-mix(in srgb, var(--vn-shell-panel, #04080c) 94%, #000);
+  background: color-mix(in srgb, var(--vn-shell-panel, #04080c) 95%, #000);
   color: var(--vn-shell-text, #f4f6fb);
   font-family: var(--vn-shell-family, system-ui);
   backdrop-filter: blur(16px);
@@ -52,24 +55,25 @@ const LIGHTBOX_CSS = `
   to { opacity: 1; transform: scale(1); }
 }
 .vn-lightbox-header {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
+  flex: none;
   z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: max(12px, env(safe-area-inset-top)) 16px 12px;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.4) 70%, transparent 100%);
+  gap: 10px;
+  padding: max(10px, env(safe-area-inset-top)) 12px 10px;
+  background: color-mix(in srgb, var(--vn-shell-panel, #080c12) 88%, #000);
+  border-bottom: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.14));
   pointer-events: auto;
+  transition: opacity 180ms ease;
 }
 .vn-lightbox-title-group {
   min-width: 0;
-  color: #f4f6fb;
+  flex: 1;
+  color: var(--vn-shell-text, #f4f6fb);
 }
 .vn-lightbox-title {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   margin: 0;
   overflow: hidden;
@@ -78,18 +82,36 @@ const LIGHTBOX_CSS = `
 }
 .vn-lightbox-subtitle {
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--vn-shell-muted, rgba(255, 255, 255, 0.72));
   margin-top: 2px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.vn-lightbox-actions {
+.vn-lightbox-header-right {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-left: 12px;
-  flex-shrink: 0;
+  gap: 8px;
+  flex: none;
+}
+.vn-lightbox-dock {
+  flex: none;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 12px max(12px, env(safe-area-inset-bottom));
+  background: color-mix(in srgb, var(--vn-shell-panel, #080c12) 90%, #000);
+  border-top: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.14));
+  pointer-events: auto;
+  transition: opacity 180ms ease;
+}
+.vn-lightbox-backdrop.vn-lightbox-chrome-hidden .vn-lightbox-header,
+.vn-lightbox-backdrop.vn-lightbox-chrome-hidden .vn-lightbox-dock {
+  opacity: 0;
+  pointer-events: none;
 }
 .vn-lightbox-btn {
   display: inline-flex;
@@ -255,6 +277,8 @@ export class FullscreenLightbox {
   private currentOptions: LightboxOptions | null = null;
   private galleryItems: readonly LightboxGalleryItem[] = [];
   private galleryIndex = 0;
+  private compareActive = false;
+  private activeItem: LightboxGalleryItem | null = null;
   private touchStartY = 0;
   private touchStartX = 0;
   private panStartX = 0;
@@ -284,14 +308,9 @@ export class FullscreenLightbox {
           <h3 class="vn-lightbox-title"></h3>
           <div class="vn-lightbox-subtitle"></div>
         </div>
-        <div class="vn-lightbox-actions">
-          <button type="button" class="vn-lightbox-btn" data-action="face-ref" hidden title="Set as face reference">Face Ref</button>
-          <button type="button" class="vn-lightbox-btn" data-action="outfit-ref" hidden title="Set as outfit reference">Outfit Ref</button>
-          <button type="button" class="vn-lightbox-btn" data-action="delete" hidden title="Delete image">Delete</button>
-          <button type="button" class="vn-lightbox-btn" data-action="keepsake" title="Save keepsake card">Keepsake</button>
-          <button type="button" class="vn-lightbox-btn" data-action="zoom-toggle" title="Toggle zoom">100%</button>
-          <button type="button" class="vn-lightbox-btn" data-action="info-toggle" aria-expanded="false" title="Prompt details">Info</button>
-          <button type="button" class="vn-lightbox-btn vn-lightbox-close" data-action="close" aria-label="Close" title="Close (Esc)">✕</button>
+        <div class="vn-lightbox-header-right">
+          <button type="button" class="vn-lightbox-btn" data-action="compare" hidden aria-pressed="false" title="Compare with previous take">Compare</button>
+          <button type="button" class="vn-lightbox-btn vn-lightbox-close" data-action="close" aria-label="Close" title="Close (Esc)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
         </div>
       </div>
       <div class="vn-lightbox-viewport" data-viewport>
@@ -299,6 +318,14 @@ export class FullscreenLightbox {
       </div>
       <div class="vn-lightbox-rail" hidden data-rail aria-label="Gallery navigation"></div>
       <div class="vn-lightbox-info-drawer" hidden data-drawer></div>
+      <div class="vn-lightbox-dock" data-dock>
+        <button type="button" class="vn-lightbox-btn" data-action="face-ref" hidden title="Set as face reference">Face Ref</button>
+        <button type="button" class="vn-lightbox-btn" data-action="outfit-ref" hidden title="Set as outfit reference">Outfit Ref</button>
+        <button type="button" class="vn-lightbox-btn" data-action="keepsake" title="Save keepsake card">Keepsake</button>
+        <button type="button" class="vn-lightbox-btn" data-action="zoom-toggle" title="Toggle zoom">100%</button>
+        <button type="button" class="vn-lightbox-btn" data-action="info-toggle" aria-expanded="false" title="Prompt details">Info</button>
+        <button type="button" class="vn-lightbox-btn" data-action="delete" hidden title="Delete image">Delete</button>
+      </div>
     `;
 
     this.backdrop.append(style, content);
@@ -318,6 +345,12 @@ export class FullscreenLightbox {
     }
     FullscreenLightbox.instance.show(options);
     return FullscreenLightbox.instance;
+  }
+
+  public static destroyActive(): void {
+    if (!FullscreenLightbox.instance) return;
+    FullscreenLightbox.instance.destroy();
+    FullscreenLightbox.instance = null;
   }
 
   private handleKeyDown = (e: KeyboardEvent): void => {
@@ -376,7 +409,18 @@ export class FullscreenLightbox {
       if (item && this.currentOptions?.onDelete) { this.currentOptions.onDelete(item, this.galleryIndex); this.close(); }
     });
     const infoBtn = this.backdrop.querySelector('[data-action="info-toggle"]') as HTMLButtonElement;
+    const compareBtn = this.backdrop.querySelector('[data-action="compare"]') as HTMLButtonElement;
     const closeBtn = this.backdrop.querySelector('[data-action="close"]') as HTMLButtonElement;
+
+    compareBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!this.activeItem?.previousSrc) return;
+      this.compareActive = !this.compareActive;
+      compareBtn.classList.toggle("active", this.compareActive);
+      compareBtn.setAttribute("aria-pressed", String(this.compareActive));
+      this.img.src = this.compareActive ? this.activeItem.previousSrc : this.activeItem.src;
+    });
 
     closeBtn.addEventListener("click", (e) => {
       e.preventDefault();
@@ -393,7 +437,11 @@ export class FullscreenLightbox {
       if (e.target === viewport) {
         this.close();
       } else if (e.target === this.img) {
-        this.toggleZoom();
+        if (this.zoomLevel === 1) {
+          this.backdrop.classList.toggle("vn-lightbox-chrome-hidden");
+        } else {
+          this.toggleZoom();
+        }
       }
     });
 
@@ -515,20 +563,6 @@ export class FullscreenLightbox {
     }
     const viewport = this.backdrop.querySelector("[data-viewport]") as HTMLElement;
     const zoomBtn = this.backdrop.querySelector('[data-action="zoom-toggle"]') as HTMLButtonElement;
-    const keepsakeBtn = this.backdrop.querySelector('[data-action="keepsake"]') as HTMLButtonElement | null;
-    keepsakeBtn?.addEventListener("click", (e) => {
-      e.preventDefault(); e.stopPropagation();
-      const item = this.galleryItems[this.galleryIndex] ?? this.currentOptions;
-      if (!item) return;
-      void downloadSceneKeepsake({
-        title: item.title,
-        subtitle: item.subtitle,
-        imageUrl: item.src,
-        accent: this.backdrop.style.getPropertyValue("--vn-shell-accent").trim() || undefined,
-        panel: this.backdrop.style.getPropertyValue("--vn-shell-panel").trim() || undefined,
-        text: this.backdrop.style.getPropertyValue("--vn-shell-text").trim() || undefined,
-      });
-    });
 
     this.applyTransform();
     if (level > 1) {
@@ -557,9 +591,11 @@ export class FullscreenLightbox {
   }
 
   private applyThemeTokens(themeSource?: HTMLElement): void {
-    if (typeof getComputedStyle !== "function") return;
-    const source = themeSource ?? document.querySelector<HTMLElement>("[data-vn-root], [data-vn-shell]") ?? document.documentElement;
+    const source = themeSource ?? (typeof document?.querySelector === "function" ? document.querySelector<HTMLElement>("[data-vn-root], [data-vn-shell]") : null) ?? document.documentElement;
     if (!source) return;
+    const preset = themeSource?.dataset?.vnPreset ?? source.dataset?.vnPreset;
+    if (preset) this.backdrop.dataset.vnPreset = preset;
+    if (typeof getComputedStyle !== "function") return;
     const style = getComputedStyle(source);
     const props = [
       "--vn-shell-bg",
@@ -612,6 +648,15 @@ export class FullscreenLightbox {
   }
 
   private presentItem(item: LightboxGalleryItem): void {
+    this.activeItem = item;
+    this.compareActive = false;
+    const compareBtn = this.backdrop.querySelector('[data-action="compare"]') as HTMLButtonElement | null;
+    if (compareBtn) {
+      compareBtn.hidden = !item.previousSrc;
+      compareBtn.classList.remove("active");
+      compareBtn.setAttribute("aria-pressed", "false");
+    }
+    this.backdrop.classList.remove("vn-lightbox-chrome-hidden");
     this.titleEl.textContent = item.title ?? "Story Artwork";
     this.subtitleEl.textContent = item.subtitle ?? "";
     this.subtitleEl.hidden = !item.subtitle;
@@ -688,5 +733,13 @@ export class FullscreenLightbox {
     const returnTo = this.previousFocus;
     this.previousFocus = null;
     if (returnTo?.isConnected && returnTo.getClientRects().length) returnTo.focus({ preventScroll: true });
+  }
+
+  public destroy(): void {
+    this.close();
+    this.backdrop.remove();
+    if (FullscreenLightbox.instance === this) {
+      FullscreenLightbox.instance = null;
+    }
   }
 }

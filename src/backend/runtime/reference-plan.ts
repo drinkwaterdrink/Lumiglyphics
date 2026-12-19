@@ -77,6 +77,11 @@ function gatherReferenceCandidates(options: ResolveReferencePlanOptions): Array<
     return candidates;
   }
 
+  if (!options.referenceImages?.length && options.brief?.subjectMode === 'none') {
+    return candidates;
+  }
+
+  const isEnsemble = options.brief?.subjectMode === 'ensemble' || (options.cue?.ensembleSubjects?.length ?? 0) >= 2;
   const chars = options.characterDNALibrary
     ? (('characters' in options.characterDNALibrary ? options.characterDNALibrary.characters : options.characterDNALibrary) as Record<string, CharacterDNA>)
     : undefined;
@@ -121,7 +126,7 @@ function gatherReferenceCandidates(options: ResolveReferencePlanOptions): Array<
             label: `${dna.name} outfit reference`,
             dataUrl: secondaryUrl,
             mimeType: mimeOf(secondaryUrl),
-            priority: 2,
+            priority: isEnsemble ? 3 : 2,
           });
         }
       }
@@ -159,7 +164,7 @@ function gatherReferenceCandidates(options: ResolveReferencePlanOptions): Array<
               label: `${dna.name} character reference`,
               dataUrl: memberUrl,
               mimeType: mimeOf(memberUrl),
-              priority: 2,
+              priority: 1,
             });
             continue;
           }
@@ -175,7 +180,7 @@ function gatherReferenceCandidates(options: ResolveReferencePlanOptions): Array<
             label: `${member.name} character portrait`,
             dataUrl: memberUrl,
             mimeType: memberPortrait.mimeType ?? 'image/png',
-            priority: 2,
+            priority: 1,
           });
         }
       }
@@ -186,7 +191,7 @@ function gatherReferenceCandidates(options: ResolveReferencePlanOptions): Array<
 }
 
 function finalizeAttachedRefs(items: ReadonlyArray<ReferenceItem & { byteSize?: number }>, maxRefs = MAX_ATTACHED_REFS): ReferencePlan {
-  const capped = items.slice(0, Math.max(1, Math.min(MAX_ATTACHED_REFS, maxRefs))).map((item, idx) => ({
+  const capped = items.slice(0, Math.max(0, Math.min(MAX_ATTACHED_REFS, maxRefs))).map((item, idx) => ({
     ...item,
     wireIndex: idx + 1,
     ...(item.byteSize !== undefined ? { byteSize: item.byteSize } : {}),

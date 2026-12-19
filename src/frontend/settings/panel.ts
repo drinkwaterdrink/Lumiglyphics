@@ -239,6 +239,7 @@ code { font-family: var(--lumiverse-font-mono, ui-monospace, "Cascadia Mono", Co
 [data-group-head] h3 { flex: 1 1 auto; }
 [data-group-head] > small { flex-basis: 100%; }
 [data-apply-chip] { display: inline-flex; align-items: center; gap: .3rem; padding: .05rem .55rem; border: 1px solid color-mix(in srgb, var(--set-warning) 55%, transparent); border-radius: 999px; color: var(--set-warning-ink); font-size: .72rem; font-weight: 650; letter-spacing: .02em; white-space: nowrap; }
+[data-autosave-chip] { display: inline-flex; align-items: center; gap: .25rem; padding: .05rem .5rem; border: 1px solid color-mix(in srgb, var(--set-border) 80%, transparent); border-radius: 999px; color: var(--set-muted); font-size: .72rem; font-weight: 550; letter-spacing: .02em; white-space: nowrap; }
 [data-field] { display: grid; gap: .35rem; min-width: 0; }
 [data-template-fields] { display: grid; gap: .9rem; padding: .75rem 0; }
 [data-template-choices] { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .2rem .75rem; }
@@ -369,7 +370,7 @@ label[data-check] small { margin-top: .1rem; }
 [data-home-shortcuts] { display: flex; flex-wrap: wrap; gap: .42rem; margin: .85rem 0 .25rem; }
 [data-home-shortcuts] button { min-height: 2.2rem; padding: .34rem .78rem; border: 1px solid var(--set-border); border-radius: 999px; background: color-mix(in srgb, var(--set-accent) 9%, var(--set-field)); color: var(--set-text); font: 600 .8rem/1.2 inherit; cursor: pointer; }
 [data-home-shortcuts] button:hover { border-color: var(--set-accent); background: color-mix(in srgb, var(--set-accent) 18%, var(--set-field)); }
-[data-typography-preview-grid] { display: grid; grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: .45rem; margin-top: .5rem; max-height: 14rem; overflow-y: auto; padding-right: .2rem; }
+[data-typography-preview-grid] { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(11.5rem, 100%), 1fr)); gap: .45rem; margin-top: .5rem; max-height: 14rem; overflow-y: auto; padding-right: .2rem; }
 [data-typography-card] { display: grid; gap: .2rem; text-align: left; padding: .5rem .68rem; min-height: 3.4rem; border: 1px solid var(--set-border); border-radius: .6rem; background: var(--set-field); color: var(--set-text); cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease; }
 [data-typography-card]:hover { border-color: color-mix(in srgb, var(--set-accent) 65%, transparent); }
 [data-typography-card][aria-pressed="true"] { border-color: var(--set-accent); background: color-mix(in srgb, var(--set-accent) 16%, var(--set-field)); box-shadow: inset 2px 0 0 var(--set-accent); }
@@ -389,7 +390,9 @@ label[data-check] small { margin-top: .1rem; }
 input, select, textarea, button { scroll-margin: 4.5rem 0 8.5rem; }
 
 @media (pointer: coarse) {
-  :is([data-jump], [data-text-fx-code], [data-sample-label]) button { min-height: 2.75rem; }
+  :is([data-jump], [data-text-fx-code], [data-sample-label], [data-home-shortcuts], [data-audio-audition-row]) button,
+  [data-style-category-tab],
+  .settings-sub-btn { min-height: 2.75rem; min-width: 2.75rem; }
 }
 @container (max-width: 520px) {
   [data-row] { grid-template-columns: 1fr; }
@@ -459,7 +462,7 @@ function more(html: string): string {
 }
 
 function group(title: string, body: string, options: { id?: string; apply?: boolean; help?: string; find?: string } = {}): string {
-  const chip = options.apply ? `<span data-apply-chip>Use Save changes</span>` : "";
+  const chip = options.apply ? `<span data-apply-chip>Save changes</span>` : options.find !== "" ? `<span data-autosave-chip>Auto-saves</span>` : "";
   const help = options.help ? `<small>${options.help}</small>` : "";
   return `<section data-group${options.id ? ` data-group-id="${options.id}"` : ""}${options.apply ? " data-apply-group" : ""} ${options.find ?? find(title)}><header data-group-head><h3>${esc(title)}</h3>${chip}${help}</header>${body}</section>`;
 }
@@ -863,7 +866,11 @@ export class VisualNovelSettingsPanel {
               <label data-check ${find("Smart preset dialogue extraction", "smart dialogue extract tags eidos dialogue speech thought attribute speaker nameplate")}><input name="smartDialogueExtraction" type="checkbox" /><span>Smart preset dialogue extraction<small>Automatically extracts custom preset tags (&lt;dialogue&gt;, &lt;eidos_dialogue&gt;, &lt;thought&gt;) and assigns the correct speaker nameplate</small></span></label>
               <label data-check ${find("Stage beat pacing", "smart beat segmentation chunk split long paragraphs dialogue pacing mobile")}><input name="smartBeatSegmentation" type="checkbox" /><span>Stage beat pacing<small>Breaks dense prose walls and multi-speaker lines into visual novel beats on dialogue and scene transitions</small></span></label>
               <label data-check ${find("Mind ledger & thought cabinet", "mind ledger thought cabinet secrets known facts false beliefs theory of mind mystery")}><input name="mindLedgerEnabled" type="checkbox" /><span>Mind ledger &amp; thought cabinet<small>Track character secrets, known facts, false beliefs, and narrative mysteries inside Character Folio and World Lens</small></span></label>
+              <label data-check ${find("Dramatic Irony & Fog-of-War Lens", "dramatic irony fog of war epistemic lens secrets perspectives who knows unaware experimental")}><input name="dramaticIronyLensEnabled" type="checkbox" /><span>Dramatic Irony &amp; Fog-of-War Lens (Experimental)<small>Groups character knowledge by topic inside World Lens Perspectives so you can spot secrets and knowledge gaps at a glance</small></span></label>
+              <label data-check ${find("Hands-Free Audio Drama / Commute Mode", "hands free audio drama commute mode listen auto play podcast pocket controls experimental")}><input name="commuteModeEnabled" type="checkbox" /><span>Hands-Free Audio Drama / Commute Mode (Experimental)<small>Shows a calm, thumb-friendly listen-along bar with large Previous / Play-Pause / Next buttons and headphone media controls</small></span></label>
               <label data-check ${find("Chapter codex auto-archive", "chapter codex auto archive timeline scene memory summary world lens")}><input name="chapterCodexEnabled" type="checkbox" /><span>Chapter codex auto-archive<small>Automatically archive completed scene locations and key visual moments into the World Lens Chapter Codex</small></span></label>
+              <label data-check ${find("Pre-Turn Narrative Director", "pre turn narrative director interceptor continuity world clocks story threads pacing prompt")}><input name="narrativeDirectorEnabled" type="checkbox" /><span>Pre-Turn Narrative Director<small>Whispers a short, spoiler-safe continuity &amp; pacing note (World Clocks, Story Threads, scene &amp; cast) to the story AI before each reply. Visible in Lumiverse Prompt Breakdown.</small></span></label>
+              <label data-field ${find("Narrative Director mode", "narrative director mode deterministic instant ai assisted continuity pacing")}><span>Narrative Director mode</span><select name="narrativeDirectorMode"><option value="deterministic">Instant — State Brief (0 extra AI calls)</option><option value="ai-assisted">AI-Assisted — Tailored Scene Direction (quick LLM call, falls back to Instant)</option></select><small>Instant builds the note directly from tracked state. AI-Assisted asks your planner connection to polish it into 2–4 concise director sentences before the story AI writes.</small></label>
             `, { find: find("Smart AI reader & filtering", "smart filter prose dialogue extraction cognition trace preset metadata") })}
             ${group("Your turn", `
               <label data-field ${find("How you reply", "reply mode cyoa choose suggestions write standard")}><span>How you reply</span><select name="mode"><option value="standard">Write your own reply</option><option value="cyoa">Choose from suggestions</option></select></label>
@@ -903,6 +910,7 @@ export class VisualNovelSettingsPanel {
             ${group("Scene", `
               <label data-check ${find("Dynamic atmospheric lighting", "lighting atmospheric mood firelight night storm color grade ambient scene tint tone")}><input name="atmosphericLighting" type="checkbox" /><span>Dynamic atmospheric lighting<small>Subtly tone-grades scene lighting to match night, firelight, storm, or morning moods</small></span></label>
               <label data-check ${find("Contextual sentiment lighting", "sentiment lighting danger crimson memory sepia romance rose vignette tone")}><input name="sentimentLighting" type="checkbox" /><span>Contextual sentiment lighting<small>Subtly grades visual tone with crimson tension pulses, nostalgic memory sepia, or intimate rose warmth</small></span></label>
+              <label data-check ${find("Unified Living Atmosphere", "living atmosphere engine unified weather time of day lighting ambient audio experimental")}><input name="livingAtmosphereEnabled" type="checkbox" /><span>Unified Living Atmosphere (Experimental)<small>Automatically coordinates time-of-day lighting, weather particles, and ambient soundscapes from scene atmosphere while respecting indoor/outdoor spaces</small></span></label>
               <label data-check ${find("Readability scrim gradient", "scrim gradient dark fade top bottom dialogue readability pure artwork clean")}><input name="readabilityScrim" type="checkbox" /><span>Readability scrim gradient<small>Top and bottom dark gradient overlay for text legibility. Turn off for 100% pure, unfiltered artwork.</small></span></label>
               <label data-check><input name="castMode" type="checkbox" /><span>Cast view<small>New replies can allocate an Environment background and up to two selected, present characters within your existing picture budget. Compatible saved art uses no new slot. A budget of one permits one new picture, not one of each. Arranges rectangular portraits and highlights the speaker; action, ensemble and Manga pictures keep their normal view. Off by default.</small></span></label>
               <label data-field ${find('Remember off-scene portraits','absent cast dim hide presence')}><span>Off-scene portraits</span><select name="castAbsenceDisplay"><option value="hide">Hide (default)</option><option value="dim">Dim in a labeled Off scene tray</option></select><small>Cast view only. Shows previously revealed, compatible art from this scene; never adds absent people to new pictures.</small></label>
@@ -1041,7 +1049,7 @@ export class VisualNovelSettingsPanel {
               <div data-row>
                 <label data-field ${find('Document image connection','document model connection ideogram gpt text prop')}>
                   <span>Document & prop connection (optional)</span>
-                  <input type="text" name="documentImageConnectionId" placeholder="Same as scene image connection" />
+                  <select name="documentImageConnectionId" data-connection-select="image" data-empty-label="Same as scene image connection" aria-label="Document & prop connection"><option value="">Same as scene image connection</option></select>
                 </label>
                 <label data-field ${find('Document image model','document model override ideogram gpt qwen seedream')}>
                   <span>Document & prop model (optional)</span>
@@ -2249,6 +2257,8 @@ export class VisualNovelSettingsPanel {
       case "chromaticLutEnabled": return { chromaticLutEnabled: checked };
       case "mindLedgerEnabled": return { mindLedgerEnabled: checked };
       case "chapterCodexEnabled": return { chapterCodexEnabled: checked };
+      case "narrativeDirectorEnabled": return { narrativeDirectorEnabled: checked };
+      case "narrativeDirectorMode": return { narrativeDirectorMode: target.value === "ai-assisted" ? "ai-assisted" : "deterministic" };
       case "imagePromptBudgetOverride": return {imagePromptBudgetOverride:checked};
       case "imagePromptBudget": {
         const value=Number(target.value);
@@ -2355,6 +2365,9 @@ export class VisualNovelSettingsPanel {
       case "readabilityScrim": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, readabilityScrim: checked }) };
       case "directorAi": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, directorAi: checked }) };
       case "sentimentLighting": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, sentimentLighting: checked }) };
+      case "livingAtmosphereEnabled": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, livingAtmosphereEnabled: checked }) };
+      case "dramaticIronyLensEnabled": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, dramaticIronyLensEnabled: checked }) };
+      case "commuteModeEnabled": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, commuteModeEnabled: checked }) };
       case "smartProseFilter": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, smartProseFilter: checked }) };
       case "smartDialogueExtraction": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, smartDialogueExtraction: checked }) };
       case "smartBeatSegmentation": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, smartBeatSegmentation: checked }) };
@@ -2839,7 +2852,7 @@ export class VisualNovelSettingsPanel {
   private syncFromConfig(config: VisualNovelConfig): void {
     this.control<HTMLSelectElement>("imageOutputAspectRatio").value = config.imageOutputAspectRatio;
     this.control<HTMLSelectElement>("documentImageMode").value = config.documentImageMode === "auto" ? "auto" : "on-click";
-    this.control<HTMLInputElement>("documentImageConnectionId").value = config.documentImageConnectionId ?? "";
+    this.control<HTMLSelectElement>("documentImageConnectionId").value = config.documentImageConnectionId ?? "";
     this.control<HTMLInputElement>("documentImageModel").value = config.documentImageModel ?? "";
     this.control<HTMLInputElement>("persistentCastArt").checked = config.persistentCastArt;
     this.control<HTMLInputElement>("persistentLocationArt").checked = config.persistentLocationArt;
@@ -2919,6 +2932,10 @@ export class VisualNovelSettingsPanel {
     this.control<HTMLInputElement>("chromaticLutEnabled").checked = config.chromaticLutEnabled !== false;
     this.control<HTMLInputElement>("mindLedgerEnabled").checked = config.mindLedgerEnabled !== false;
     this.control<HTMLInputElement>("chapterCodexEnabled").checked = config.chapterCodexEnabled !== false;
+    this.control<HTMLInputElement>("narrativeDirectorEnabled").checked = config.narrativeDirectorEnabled === true;
+    const directorModeSelect = this.control<HTMLSelectElement>("narrativeDirectorMode");
+    directorModeSelect.value = config.narrativeDirectorMode === "ai-assisted" ? "ai-assisted" : "deterministic";
+    directorModeSelect.disabled = config.narrativeDirectorEnabled !== true;
     this.control<HTMLInputElement>("imagePromptBudgetOverride").checked=config.imagePromptBudgetOverride;
     this.control<HTMLInputElement>("imagePromptBudget").value=String(config.imagePromptBudget);
     this.control<HTMLInputElement>("imagePromptBudget").disabled=!config.imagePromptBudgetOverride;
@@ -3008,6 +3025,9 @@ export class VisualNovelSettingsPanel {
     if (scrimCtrl) scrimCtrl.checked = config.readerPreferences.readabilityScrim !== false;
     this.control<HTMLInputElement>("directorAi").checked = config.readerPreferences.directorAi !== false;
     this.control<HTMLInputElement>("sentimentLighting").checked = config.readerPreferences.sentimentLighting !== false;
+    this.control<HTMLInputElement>("livingAtmosphereEnabled").checked = config.readerPreferences.livingAtmosphereEnabled === true;
+    this.control<HTMLInputElement>("dramaticIronyLensEnabled").checked = config.readerPreferences.dramaticIronyLensEnabled === true;
+    this.control<HTMLInputElement>("commuteModeEnabled").checked = config.readerPreferences.commuteModeEnabled === true;
     this.control<HTMLInputElement>("smartProseFilter").checked = config.readerPreferences.smartProseFilter !== false;
     this.control<HTMLInputElement>("smartDialogueExtraction").checked = config.readerPreferences.smartDialogueExtraction !== false;
     this.control<HTMLInputElement>("smartBeatSegmentation").checked = config.readerPreferences.smartBeatSegmentation !== false;
@@ -3369,14 +3389,18 @@ export class VisualNovelSettingsPanel {
     const state = this.connectionStates[kind];
     const options = buildConnectionSelectOptions(state.options, selectedId);
     for (const select of this.root.querySelectorAll<HTMLSelectElement>(`select[data-connection-select="${kind}"]`)) {
-      select.replaceChildren(...options.map((item) => {
+      const isDocImageSelect = kind === "image" && select.name === "documentImageConnectionId";
+      const targetSelectedId = isDocImageSelect ? (this.config.documentImageConnectionId ?? null) : selectedId;
+      const targetOptions = isDocImageSelect ? buildConnectionSelectOptions(state.options, targetSelectedId) : options;
+      const emptyLabel = select.dataset.emptyLabel;
+      select.replaceChildren(...targetOptions.map((item) => {
         const option = document.createElement("option");
         option.value = item.value;
-        option.textContent = item.label;
+        option.textContent = item.value === "" && emptyLabel ? emptyLabel : item.label;
         if (item.missing) option.dataset.missing = "true";
         return option;
       }));
-      select.value = selectedId ?? "";
+      select.value = targetSelectedId ?? "";
     }
     if (kind === "planner") {
       const sidecarId = this.config.sidecarConnectionId;

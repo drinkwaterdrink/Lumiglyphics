@@ -256,6 +256,12 @@ export class AssetScheduler {
 
   private pruneTerminalJobs(maxEntries = 256): void {
     if (this.scheduled.size <= maxEntries) return;
+    for (const [ownerKey, jobId] of this.promptOwners) {
+      const item = this.scheduled.get(jobId);
+      if (!item || terminal(item.job.status)) {
+        this.promptOwners.delete(ownerKey);
+      }
+    }
     const ownerIds = new Set(this.promptOwners.values());
     for (const [jobId, item] of this.scheduled) {
       if (this.scheduled.size <= maxEntries) break;

@@ -51,6 +51,33 @@ export type FoleyKind =
   | "bell_toll"
   | "paper_tear";
 
+export function resolveProceduralFoley(query: string): FoleyKind | null {
+  const q = query.trim().toLowerCase().replace(/[_-]+/g, " ");
+  if (!q) return null;
+  const rules: ReadonlyArray<readonly [RegExp, FoleyKind]> = [
+    [/\b(?:sword|blade|dagger|katana|steel|unsheathe|sheathe|draw)\b/, "sword_draw"],
+    [/\b(?:door|creak|hinge|gate|shutter)\b/, "door_creak"],
+    [/\b(?:footstep|step|footfall|walk|boot|stride|pace)\b/, "footstep"],
+    [/\b(?:thunder|lightning|clap|boom|storm)\b/, "thunder_crack"],
+    [/\b(?:heart|heartbeat|pulse|thump)\b/, "heartbeat"],
+    [/\b(?:glass|clink|cup|goblet|bottle|toast|wine|mug)\b/, "glass_clink"],
+    [/\b(?:coin|gold|purse|metal|clink|jingle)\b/, "coin_clink"],
+    [/\b(?:lock|unlock|latch|key|click|bolt)\b/, "lock_click"],
+    [/\b(?:bell|toll|chime_bell|gong|tower)\b/, "bell_toll"],
+    [/\b(?:magic|spell|cast|arcane|mana|sparkle|shimmer)\b/, "magic_cast"],
+    [/\b(?:tear|rip|shred|paper_tear)\b/, "paper_tear"],
+    [/\b(?:page|book|flip|turn|journal)\b/, "page_turn"],
+    [/\b(?:parchment|scroll|letter|write|quill|paper)\b/, "parchment"],
+    [/\b(?:dice|roll|d20|check)\b/, "dice_roll"],
+    [/\b(?:bond|affection|trust|romance)\b/, "bond_chime"],
+    [/\b(?:discover|clue|reveal|chime|eureka|insight)\b/, "chime_discovery"],
+  ];
+  for (const [pattern, kind] of rules) {
+    if (pattern.test(q)) return kind;
+  }
+  return null;
+}
+
 export const BUILTIN_AMBIENT_AUDITION_LIST: readonly { id: AmbientPresetKind; label: string }[] = [
   { id: "rain", label: "🌧️ Rain" },
   { id: "storm", label: "⛈️ Storm" },
@@ -627,9 +654,10 @@ export class AmbientSynth {
   private updateGainTargets(): void {
     if (!this.ctx || !this.masterGain || !this.duckGain) return;
     const indoorScale = this.indoor ? 0.68 : 1;
-    const targetMaster = !this.enabled || this.userTrackActive || !this.activePreset
+    const trackScale = this.userTrackActive ? 0.3 : 1;
+    const targetMaster = !this.enabled || !this.activePreset
       ? 0
-      : this.volume * 0.26 * indoorScale;
+      : this.volume * 0.26 * indoorScale * trackScale;
     try {
       this.masterGain.gain.setTargetAtTime(targetMaster, this.ctx.currentTime, 0.2);
       this.duckGain.gain.setTargetAtTime(this.duckFactor, this.ctx.currentTime, 0.15);
@@ -654,7 +682,7 @@ export class AmbientSynth {
   }
 
   private canPlayInterval(): boolean {
-    return !this.disposed && Boolean(this.ctx && this.ctx.state === "running") && this.enabled && !this.userTrackActive;
+    return !this.disposed && Boolean(this.ctx && this.ctx.state === "running") && this.enabled;
   }
 
   private createNoiseBuffer(ctx: AudioContext, seconds: number, color: "pink" | "brown"): AudioBuffer {

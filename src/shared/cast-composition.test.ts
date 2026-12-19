@@ -72,7 +72,7 @@ test('a revealed present speaker gets a name without borrowing another portrait'
     entities:[{id:'r', name:'Rin', kind:'npc', aliases:[], firstParagraph:0, facts:[]}]
   }] };
   const portraits = selectCastComposition(t, 0)!.portraits;
-  expect(portraits[0]).toEqual({ name:'Rin', active:true, asset:null });
+  expect(portraits[0]).toEqual({ name:'Rin', active:true, asset:null, placeholderKind:'unresolved' });
   expect(portraits[1]?.asset?.imageUrl).toBe('/Mira');
   t.presentation.snapshots[0]!.stateByEntity.r!.presence = 'absent';
   expect(selectCastComposition(t, 0)!.portraits.map(entry => entry.name)).toEqual(['Mira']);

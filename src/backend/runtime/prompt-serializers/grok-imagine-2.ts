@@ -104,8 +104,8 @@ export function serializeGrokImagine2(input: SerializerInput): SerializerResult 
 
   // 7. Composition & camera framing & crop (P1)
   const spatialText = brief.subjectMode === 'ensemble' ? formatSpatialPlacements(shotSpec) : '';
-  const cameraText = formatCameraFraming(shotSpec);
-  const safeAreaText = formatDialogueSafeArea(shotSpec);
+  const cameraText = formatCameraFraming(shotSpec, styleDNA);
+  const safeAreaText = formatDialogueSafeArea(shotSpec, brief.subjectMode);
   const compParts = [
     spatialText ? `${spatialText}.` : '',
     cameraText ? `Camera framing: ${cameraText}.` : '',

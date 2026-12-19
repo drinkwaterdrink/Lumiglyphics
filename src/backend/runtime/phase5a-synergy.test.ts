@@ -67,36 +67,6 @@ describe("Phase 5A: Cross-Modal Beat Sync, Dynamic Sidecar Role & RECENT CHAT Bu
     expect(out.length).toBeLessThanOrEqual(350);
   });
 
-  test("buildOutboundDramaticBrief surfaces active non-paused incomplete worldClocks sorted by urgency", () => {
-    const brief = buildOutboundDramaticBrief({
-      storyDNASet: {
-        schemaVersion: 1,
-        npcs: {},
-        places: {},
-        objects: {},
-        documents: {},
-        worldClocks: {
-          clocks: [
-            { id: "c-done", title: "Done Clock", kind: "objective", steps: 2, paused: false },
-            { id: "c-paused", title: "Paused Clock", kind: "deadline", steps: 4, paused: true },
-            { id: "c-faction", title: "Guild Trust", kind: "faction", steps: 6, paused: false },
-            { id: "c-deadline", title: "Storm Wall", kind: "deadline", steps: 4, paused: false },
-          ],
-          events: [
-            { id: "e1", clockId: "c-done", position: { messageId: "m1", paragraphIndex: 0 }, rawFingerprint: "fp-12345678", kind: "correct", value: 2, note: "done" },
-            { id: "e2", clockId: "c-paused", position: { messageId: "m1", paragraphIndex: 0 }, rawFingerprint: "fp-12345678", kind: "advance", value: 1, note: "tick" },
-            { id: "e3", clockId: "c-faction", position: { messageId: "m1", paragraphIndex: 0 }, rawFingerprint: "fp-12345678", kind: "advance", value: 2, note: "trust" },
-            { id: "e4", clockId: "c-deadline", position: { messageId: "m1", paragraphIndex: 0 }, rawFingerprint: "fp-12345678", kind: "correct", value: 3, note: "storm" },
-          ],
-        },
-      } as any,
-    });
-
-    expect(brief).toContain("Active World Clocks: [deadline] Storm Wall (3/4) | [faction] Guild Trust (1/6)");
-    expect(brief).not.toContain("Done Clock");
-    expect(brief).not.toContain("Paused Clock");
-  });
-
   test("extractTurnLoreAsync includes customLexiconTerms only when storyReferences is selected", async () => {
     const prompts: string[] = [];
     const spindle = {

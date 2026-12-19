@@ -475,6 +475,13 @@ export function formatCharacterDNAToTags(
   const visualDemeanor = filterVisualDemeanor(dna.demeanor);
   if (visualDemeanor) dedupedTags.push(visualDemeanor);
 
+  if (Array.isArray(dna.transientConditions) && dna.transientConditions.length > 0) {
+    for (const cond of dna.transientConditions.slice(0, 3)) {
+      const cleaned = cond.trim();
+      if (cleaned) dedupedTags.push(cleaned);
+    }
+  }
+
   return dedupedTags.filter(Boolean);
 }
 
@@ -550,6 +557,13 @@ export function formatCharacterDNAToPromptClause(
   const visualDemeanor = filterVisualDemeanor(dna.demeanor);
   if (visualDemeanor) {
     deduped.push(visualDemeanor);
+  }
+
+  if (Array.isArray(dna.transientConditions) && dna.transientConditions.length > 0) {
+    for (const cond of dna.transientConditions.slice(0, 3)) {
+      const cleaned = cond.trim();
+      if (cleaned) deduped.push(cleaned);
+    }
   }
 
   return deduped.filter(Boolean).join(', ');

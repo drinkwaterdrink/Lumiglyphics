@@ -5,7 +5,8 @@ import { SpeechController, splitSpeechChunks, type SpeechAudioElement, type Spee
 import { inferAutoDeliveryTag } from "./delivery.js";
 import { autoCastVoicesForCast } from "./voice-resolution.js";
 import type { TtsProfileSnapshot, TtsTransport } from "./transport.js";
-import { AmbientSynth, normalizeAmbientPreset } from "../stage/ambient-synth.js";
+import { AmbientSynth, normalizeAmbientPreset, resolveProceduralFoley } from "../stage/ambient-synth.js";
+import { speechCursorFor } from "../host/controller.js";
 import { AudioEngine, createMockAudioPlayer } from "../stage/audio-engine.js";
 
 function makeCursor(paragraphIndex: number, text: string, extra?: Partial<SpeechCursor>): SpeechCursor {
@@ -152,6 +153,72 @@ describe("Wave B — Zero-Gap Audiobook, Procedural Audio & Auto-Cast", () => {
     controller.dispose();
   });
 
+  test("Wave 1D: SpeechController re-applies playbackRate when audio.src resets rate on next message", async () => {
+    let playbackRate = 1;
+    let defaultPlaybackRate = 1;
+    let currentSrc = "";
+    const audio: SpeechAudioElement = {
+      get src() { return currentSrc; },
+      set src(val: string) {
+        currentSrc = val;
+        // Simulate HTML5 <audio> resetting playbackRate to defaultPlaybackRate on new media load
+        playbackRate = 1;
+      },
+      volume: 1,
+      get playbackRate() { return playbackRate; },
+      set playbackRate(v: number) { playbackRate = v; },
+      get defaultPlaybackRate() { return defaultPlaybackRate; },
+      set defaultPlaybackRate(v: number) { defaultPlaybackRate = v; },
+      currentTime: 0,
+      play: async () => {},
+      pause: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    let urls = 0;
+    const controller = new SpeechController({
+      transport: {
+        listProfiles: async () => [],
+        listVoices: async () => [],
+        getProfile: async (connectionId) => ({
+          id: connectionId,
+          name: "Narrator",
+          provider: "openrouter_tts",
+          model: "gemini-2.5-flash-tts",
+          voice: "v1",
+          isDefault: false,
+          updatedAt: "rev-1",
+          parametersFingerprint: "p1",
+        }),
+        synthesize: async (input) => new Blob([input.text], { type: "audio/mpeg" }),
+      },
+      createAudio: () => audio,
+      createObjectUrl: () => `blob:mock-${++urls}`,
+      revokeObjectUrl: () => {},
+    });
+    controller.setSettings({
+      ...DEFAULT_SPEECH_SETTINGS,
+      enabled: true,
+      narrator: { connectionId: "conn-1", voice: "v1" },
+    });
+    controller.setActive(true);
+    controller.setVisible(true);
+    controller.setPlaybackRate(1.5);
+
+    controller.setCursor(makeCursor(0, "Message one."));
+    await controller.playCurrent();
+    expect(audio.playbackRate).toBe(1.5);
+    expect(audio.defaultPlaybackRate).toBe(1.5);
+
+    // Move to a brand-new messageId (next message): src assignment resets playbackRate=1, controller must restore 1.5
+    controller.setCursor({ ...makeCursor(0, "Message two."), messageId: "msg-2", sourceFingerprint: "fp-2" }, { autoplay: true });
+    await new Promise((r) => setTimeout(r, 25));
+    expect(audio.playbackRate).toBe(1.5);
+    expect(audio.defaultPlaybackRate).toBe(1.5);
+
+    controller.dispose();
+  });
+
   test("AmbientSynth normalizes presets, handles indoor muffling, and no-ops safely without AudioContext", () => {
     expect(normalizeAmbientPreset("Heavy Rain")).toBe("heavy_rain");
     expect(normalizeAmbientPreset("Thunderstorm")).toBe("storm");
@@ -238,4 +305,39 @@ test("Wave E: expanded procedural soundscapes, foley SFX, typography presets, an
   const { APERTURE_CSS_SHEETS_STAGE_PALETTES } = await import("../theme/aperture/sheets-stage-palettes.js");
   expect(APERTURE_CSS_SHEETS_STAGE_PALETTES).toContain('[data-vn-typography="editorial"]');
   expect(APERTURE_CSS_SHEETS_STAGE_PALETTES).toContain("vn-theme-cursor-blink");
+});
+
+test("Phase 2B CIN-01/CIN-06: resolveProceduralFoley maps planner SFX cues and speechCursorFor forwards aliases & poseExpressionId", () => {
+  expect(resolveProceduralFoley("heavy door creak")).toBe("door_creak");
+  expect(resolveProceduralFoley("unsheathe sword")).toBe("sword_draw");
+  expect(resolveProceduralFoley("distant thunder")).toBe("thunder_crack");
+  expect(resolveProceduralFoley("coin purse")).toBe("coin_clink");
+  expect(resolveProceduralFoley("unknown_xyz_cue")).toBeNull();
+
+  const cursor = speechCursorFor(
+    {
+      chatId: "chat-1",
+      messageId: "m-1",
+      swipeId: 0,
+      sourceFingerprint: "fp-1",
+      revision: 0,
+      speaker: "Mira",
+      paragraphs: ["She draws her breath."],
+      choices: [],
+      assets: [
+        {
+          jobId: "j-1",
+          paragraphIndex: 0,
+          status: "generated",
+          source: "generated",
+          stageAsset: { role: "portrait", expression: "sigh" },
+        } as any,
+      ],
+      status: "ready",
+    },
+    0,
+    ["Mira", "The Captain"],
+  );
+  expect(cursor?.aliases).toEqual(["Mira", "The Captain"]);
+  expect(cursor?.poseExpressionId).toBe("sigh");
 });

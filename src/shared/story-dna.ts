@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { TurnKeySchema } from './turn-key.js';
 import { ReadingPositionSchema } from './reading-position.js';
-import { WorldClockCommandSchema, WorldClockLedgerSchema } from './world-clocks.js';
 
 export const LocationSpatialAnchorsSchema = z.object({
   lightSourceAxis: z.enum(['left', 'right', 'backlit', 'overhead', 'ambient']).optional(),
@@ -132,6 +131,7 @@ export const StoryLoreEventSchema = z.object({
   npcBeliefs: z.array(z.object({
     npc: z.string().trim().min(1).max(120), topic: z.string().trim().min(1).max(120),
     belief: z.string().trim().min(1).max(400), status: z.enum(['knows', 'suspects', 'unaware']).optional(),
+    isSecret: z.boolean().optional(),
     paragraphIndex: z.number().int().nonnegative().optional(),
   }).strict()).max(24),
   threadUpdates: z.array(z.object({
@@ -158,12 +158,11 @@ export const StoryDNASetSchema = z.object({
   npcBeliefs: z.record(z.string(), z.array(NpcBeliefSchema).max(12)).optional(),
   loreEvents: z.array(StoryLoreEventSchema).max(96).optional(),
   loreHeads: z.array(TurnKeySchema).max(192).optional(),
-  worldClocks: WorldClockLedgerSchema.optional(),
   hiddenLoreThreads: z.array(z.string().max(200)).max(96).optional(),
   deletedLocations: z.record(z.string(), LocationDNASchema).optional(),
   deletedItems: z.record(z.string(), ItemDNASchema).optional(),
   revision: z.number().int().nonnegative().default(0),
-}).strict();
+});
 export type StoryDNASet = z.infer<typeof StoryDNASetSchema>;
 
 export function storyLoreThreadId(title: string): string {
@@ -510,14 +509,6 @@ export type StoryAutofillResult =
   | { error: string };
 
 export const StoryDnaRequestSchema = z.discriminatedUnion('action', [
-  z.object({
-    type: z.literal('vn_story_dna'),
-    action: z.literal('world_clock'),
-    chatId: z.string().min(1).max(256),
-    requestId: z.string().min(1).max(160),
-    command: WorldClockCommandSchema,
-    readingPosition: ReadingPositionSchema.optional(),
-  }).strict(),
   z.object({
     type: z.literal('vn_story_dna'),
     action: z.literal('list'),

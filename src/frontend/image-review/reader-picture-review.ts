@@ -14,6 +14,8 @@ export class ReaderPictureReview {
   private readonly approveNext: HTMLButtonElement;
   private readonly skip: HTMLButtonElement;
   private readonly switchSubject: HTMLButtonElement;
+  private readonly chooseCast: HTMLButtonElement;
+  private readonly retryPlan: HTMLButtonElement;
   private readonly studio: HTMLButtonElement;
 
   constructor(mount: HTMLElement, private readonly actions: {
@@ -23,6 +25,8 @@ export class ReaderPictureReview {
     approveNext: () => void;
     skip: () => void;
     switchSubjectMode?: () => void;
+    chooseCast?: () => void;
+    retryPlan?: () => void;
     studio: () => void;
     visibility: (open: boolean) => void;
   }) {
@@ -61,6 +65,8 @@ export class ReaderPictureReview {
         <button type="button" data-approve-next hidden>Approve &amp; show next</button>
         <button type="button" data-skip>Skip picture</button>
         <button type="button" data-switch-subject hidden></button>
+        <button type="button" data-choose-cast hidden>Choose visible cast</button>
+        <button type="button" data-retry-plan hidden title="Calls the story-reader model to reconsider this reply">Retry planning</button>
         <button type="button" data-studio>Open in Art Studio</button>
       </footer>`;
     root.append(this.dialog);
@@ -73,6 +79,8 @@ export class ReaderPictureReview {
     this.approveNext = this.dialog.querySelector('[data-approve-next]')!;
     this.skip = this.dialog.querySelector('[data-skip]')!;
     this.switchSubject = this.dialog.querySelector('[data-switch-subject]')!;
+    this.chooseCast = this.dialog.querySelector('[data-choose-cast]')!;
+    this.retryPlan = this.dialog.querySelector('[data-retry-plan]')!;
     this.studio = this.dialog.querySelector('[data-studio]')!;
     this.dialog.querySelector<HTMLButtonElement>('[data-close]')!.onclick = () => this.close();
     this.dialog.onclose = () => { if (!this.open) actions.visibility(false); };
@@ -82,6 +90,8 @@ export class ReaderPictureReview {
     this.approveNext.onclick = actions.approveNext;
     this.skip.onclick = actions.skip;
     this.switchSubject.onclick = () => actions.switchSubjectMode?.();
+    this.chooseCast.onclick = () => actions.chooseCast?.();
+    this.retryPlan.onclick = () => actions.retryPlan?.();
     this.studio.onclick = actions.studio;
     mount.append(host);
   }
@@ -119,6 +129,14 @@ export class ReaderPictureReview {
     this.switchSubject.hidden = !switchSubjectLabel || !record;
     this.switchSubject.textContent = switchSubjectLabel ?? '';
     this.switchSubject.disabled = pending || !record || !switchSubjectLabel;
+    const emptyEnsemble = Boolean(record && (
+      (record.imagePromptMetadata?.brief?.subjectMode === 'ensemble' && (record.imagePromptMetadata.brief.ensembleCast?.length ?? 0) === 0) ||
+      notice.includes('No visible cast was resolved')
+    ));
+    this.chooseCast.hidden = !emptyEnsemble || !this.actions.chooseCast;
+    this.chooseCast.disabled = pending || !emptyEnsemble;
+    this.retryPlan.hidden = !emptyEnsemble || !this.actions.retryPlan;
+    this.retryPlan.disabled = pending || !emptyEnsemble;
     this.updateApproval(changed, pending, Boolean(record), notice, records.length > 1);
   }
 

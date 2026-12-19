@@ -113,7 +113,12 @@ export async function saveBackdropArt(
         };
         index.entries.push(next);
         if (index.entries.length > MAX_SCENE_ART_ENTRIES) {
-          index.entries.sort((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt));
+          index.entries.sort((a, b) => {
+            const aProtected = a.approvedMode ? 1 : 0;
+            const bProtected = b.approvedMode ? 1 : 0;
+            if (aProtected !== bProtected) return bProtected - aProtected;
+            return b.lastUsedAt.localeCompare(a.lastUsedAt);
+          });
           index.entries = index.entries.slice(0, MAX_SCENE_ART_ENTRIES);
         }
       }

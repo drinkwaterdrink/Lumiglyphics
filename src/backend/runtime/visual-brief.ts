@@ -266,12 +266,22 @@ export function resolveTemplateIdentity(
     || Object.entries(appearances ?? {}).find(([key]) => areNamesEquivalent(key, name))?.[1]?.trim()
     || dnaAppearance;
   const resolved = cue.resolvedIdentity?.trim() || (sameCharacter ? scene.identityPrompt?.trim() : "") || "";
+  const rawIdentity = optimizeAppearanceTextForImagePrompt(cue.visualSources?.includes("manual subject correction") ? resolved : saved || resolved);
+  const genderHint = cue.subjectCategory === "female" || scene.subjectCategory === "female"
+    ? "female"
+    : cue.subjectCategory === "male" || scene.subjectCategory === "male"
+      ? "male"
+      : "";
+  const hasGenderWord = /\b(?:female|male|woman|man|girl|boy|nonbinary|non-binary)\b/i.test(rawIdentity);
+  const identity = rawIdentity && genderHint && !hasGenderWord && /^(?:female|male)$/i.test(genderHint)
+    ? `${rawIdentity}, ${genderHint.toLowerCase()}`
+    : rawIdentity;
   return {
     name,
     sameCharacter,
     saved,
     resolved,
-    identity: optimizeAppearanceTextForImagePrompt(cue.visualSources?.includes("manual subject correction") ? resolved : saved || resolved),
+    identity,
     lockedDNA
   };
 }
@@ -299,7 +309,64 @@ export function buildVisualBrief(
   const appearance = attire ? applyAttireOverride(identity, attire) : identity;
   const subject = cue.subjectCategory ?? scene.subjectCategory;
   const subjectLabel = subject === "female" ? "One visible woman" : subject === "male" ? "One visible man" : "One visible character";
-  const cleanedVisualDescription = sanitizeVisualNarrativeDescription(cue.visualDescription);
+  let cleanedVisualDescription = sanitizeVisualNarrativeDescription(cue.visualDescription);
+  const chars = characterDNALibrary
+    ? (('characters' in characterDNALibrary ? characterDNALibrary.characters : characterDNALibrary) as Record<string, CharacterDNA>)
+    : undefined;
+
+  const deletedLibrary = (characterDNALibrary && 'deleted' in characterDNALibrary ? characterDNALibrary.deleted : undefined) as Record<string, CharacterDNA> | undefined;
+  const isMemberExcluded = (n: string) => isScenarioTitle(n) || Boolean(deletedLibrary && (findCharacterDNA(deletedLibrary, n) || findMatchingCharacterId(deletedLibrary, n)));
+
+  // Ground secondary named cast members in solo descriptions so bare real-world/celebrity names
+  // (e.g. "Aleister Crowley") never reach image models without their story visual DNA.
+  if (!noPeople && !ensemble && cleanedVisualDescription) {
+    const appearanceEntries = Object.entries(appearances ?? {});
+    const candidateMap = new Map<string, { displayName: string; rawAppearance: string }>();
+
+    for (const dna of Object.values(chars ?? {})) {
+      if (!dna?.name || isMemberExcluded(dna.name) || areNamesEquivalent(dna.name, name)) continue;
+      const formatted = formatCharacterDNAForImagePrompt(dna, { includeOutfit: false });
+      if (formatted) candidateMap.set(characterAppearanceKey(dna.name), { displayName: dna.name, rawAppearance: formatted });
+    }
+    for (const [appName, appText] of appearanceEntries) {
+      if (!appName || !appText?.trim() || isMemberExcluded(appName) || areNamesEquivalent(appName, name)) continue;
+      const k = characterAppearanceKey(appName);
+      if (!candidateMap.has(k)) candidateMap.set(k, { displayName: appName, rawAppearance: appText.trim() });
+    }
+    for (const castName of scene.cast) {
+      if (!castName || isMemberExcluded(castName) || areNamesEquivalent(castName, name)) continue;
+      const k = characterAppearanceKey(castName);
+      if (!candidateMap.has(k)) {
+        const cont = Object.entries(scene.continuity?.characters ?? {}).find(([cn]) => areNamesEquivalent(cn, castName))?.[1];
+        const contApp = cont?.appearance ? Object.values(cont.appearance).filter(Boolean).join(", ") : "";
+        if (contApp) candidateMap.set(k, { displayName: castName, rawAppearance: contApp });
+      }
+    }
+
+    const rawVisible = (cue as { visibleCharacters?: readonly string[] }).visibleCharacters;
+    const allowedVisible = rawVisible?.length
+      ? rawVisible.map((v: string) => v.trim()).filter(Boolean)
+      : null;
+    for (const { displayName, rawAppearance } of candidateMap.values()) {
+      if (allowedVisible && !allowedVisible.some((v: string) => areNamesEquivalent(v, displayName))) continue;
+      const escaped = displayName.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (!escaped) continue;
+      const nameRe = new RegExp(`\\b${escaped}\\b(?!\\s*\\()`, "i");
+      const match = nameRe.exec(cleanedVisualDescription);
+      if (!match) continue;
+      if (!allowedVisible) {
+        const before = cleanedVisualDescription.slice(Math.max(0, match.index - 40), match.index);
+        if (/\b(?:from|about|of|for|remembering|recalling|mentioning|thinking of|dreaming of|missing|letter from|note from|message from|owned by|belonged to)\s+$/i.test(before)) {
+          continue;
+        }
+      }
+      const concise = optimizeAppearanceTextForImagePrompt(rawAppearance).slice(0, 140).replace(/[,\s]+$/, "");
+      if (concise && isUsableIdentity(displayName, concise.split(/[,;\n]/))) {
+        cleanedVisualDescription = cleanedVisualDescription.replace(nameRe, (matched) => `${matched} (${concise})`);
+      }
+    }
+  }
+
   const rawPose = noPeople || ensemble ? "" : poseById(POSE_EXPRESSION_CATALOGUE, cue.poseExpressionId).suffix;
   const pose = sanitizePoseExpression(rawPose, {
     keepWeightBrackets: false,
@@ -312,12 +379,6 @@ export function buildVisualBrief(
     cleanedVisualDescription,
     environment.persistentElements
   );
-  const chars = characterDNALibrary
-    ? (('characters' in characterDNALibrary ? characterDNALibrary.characters : characterDNALibrary) as Record<string, CharacterDNA>)
-    : undefined;
-
-  const deletedLibrary = (characterDNALibrary && 'deleted' in characterDNALibrary ? characterDNALibrary.deleted : undefined) as Record<string, CharacterDNA> | undefined;
-  const isMemberExcluded = (n: string) => isScenarioTitle(n) || Boolean(deletedLibrary && (findCharacterDNA(deletedLibrary, n) || findMatchingCharacterId(deletedLibrary, n)));
   type Member = NonNullable<VisualBrief["ensembleCast"]>[number];
   type CueEnsembleMember = NonNullable<VisualCue["ensembleSubjects"]>[number];
   type ResolvedEnsembleMember = Member & {
@@ -523,7 +584,11 @@ export function buildVisualBrief(
       direction:pose.slice(0,1000),shortened:!ensemble&&(identity.length>4000||(attire?.length??0)>2000||pose.length>1000),
       subjectsInPositive:template.positive.includes('{{subjects}}'),subjectsInNegative:template.negative.includes('{{subjects}}'),
     }}:{}),
-    scene: text([environment.location, locClause, environment.description, ...relevantPersistentElements, environment.timeOfDay, environment.weather]),
+    scene: (() => {
+      const indoorClosed = isEnclosedInterior(environment.location, environment.description)
+        && !/\b(?:window|windowsill|skylight|glass|pane|balcony|open roof|collapsed roof|archway|doorway)\b/i.test(`${environment.description ?? ""} ${cleanedVisualDescription}`);
+      return text([environment.location, locClause, environment.description, ...relevantPersistentElements, environment.timeOfDay, indoorClosed ? null : environment.weather]);
+    })(),
     subjects: noPeople ? "" : ensemble ? group : text([subjectLabel, appearance, template.category === "portrait" ? pose : ""]),
     action: noPeople ? (template.category === "detail" || template.category === "custom" ? text([(cue.visualFocus ?? "").slice(0, 1200), ...activeItemClauses], 2400) : text([...activeItemClauses], 2400)) : text([cleanedVisualDescription, ...activeItemClauses, compileActionProp(cue.action), template.category === "portrait" ? "" : pose]),
     composition: `${cue.shotHint?.preferredShotSize ?? template.framing}; ${cue.shotHint?.preferredAngle ? `${cue.shotHint.preferredAngle} perspective` : template.cameraPolicy === "fixed" ? "eye-level view" : "dynamic narrative perspective"}; ${noPeople ? "no people" : ensemble ? (cue.shotHint?.spatialRelationships?.length ? `${members.length} visible characters staged naturally in the scene (${cue.shotHint.spatialRelationships.slice(0, 4).join("; ")})${cue.shotHint.sceneStagingNote ? `; ${cue.shotHint.sceneStagingNote}` : ""}` : `${members.length} visible characters staged naturally across room depths in active posture, including every listed subject; distinct faces and silhouettes`) : "one visible character"}; keep the lower quarter clear for dialogue`,

@@ -19,13 +19,16 @@ function cleanActionAndDirection(rawAction?: string, rawDirection?: string): str
   let act = (rawAction ?? '').trim();
   const dir = (rawDirection ?? '').trim();
 
-  // If act contains raw {{...}} or ^^^ / !? from a stored brief, sanitize its semicolon segments
-  if (/\{\{|\[\[|\^\^|!\?|rectangular mouth|wavy mouth/i.test(act)) {
+  // If act contains raw {{...}}, emoticons, or Danbooru camera/pose tags from a stored brief, sanitize its semicolon segments
+  const hasTagNoise = (s: string) =>
+    /\{\{|\[\[|\^\^|!\?|rectangular mouth|wavy mouth|(?:^|,\s*)(?::3|:o|:p|:i|from side|from behind|doyagao|akanbe|jitome|tareme)(?:\s*,|$)/i.test(s);
+
+  if (hasTagNoise(act)) {
     const segments = act.split(/\s*;\s*/).filter(Boolean);
     const cleanedSegments: string[] = [];
     const seenSegs = new Set<string>();
     for (const seg of segments) {
-      const cleanedSeg = /\{\{|\[\[|\^\^|!\?|rectangular mouth|wavy mouth/i.test(seg)
+      const cleanedSeg = hasTagNoise(seg)
         ? sanitizePoseExpression(seg, {
             keepWeightBrackets: false,
             stripAnimeTropes: true,
@@ -41,13 +44,13 @@ function cleanActionAndDirection(rawAction?: string, rawDirection?: string): str
     act = cleanedSegments.join('; ');
   }
 
-  const cleanDir = /\{\{|\[\[|\^\^|!\?|rectangular mouth|wavy mouth/i.test(dir)
+  const cleanDir = dir
     ? sanitizePoseExpression(dir, {
         keepWeightBrackets: false,
         stripAnimeTropes: true,
         hasActiveSceneAction: act.length > 40
       })
-    : dir;
+    : '';
 
   if (!act && !cleanDir) return undefined;
   if (!cleanDir) return act;
@@ -64,7 +67,8 @@ function cleanActionAndDirection(rawAction?: string, rawDirection?: string): str
     return act;
   }
 
-  return `${act}, ${cleanDir}`;
+  const trimmedAct = act.replace(/[.;,\s]+$/, '');
+  return trimmedAct ? `${trimmedAct}, ${cleanDir}` : cleanDir;
 }
 
 export function sanitizeQuoteAndUnitNotation(text: string): string {
@@ -101,6 +105,8 @@ export function formatSceneProse(sceneText: string): string {
     .trim();
 }
 
+const HAS_CLOTHING_REGEX = /\b(?:wearing|dressed in|outfit|coat|jacket|shirt|pants|trousers|dress|robe|suit|hoodie|sweater|uniform|vest|skirt|armor|armour|plate|chainmail|mail|cuirass|gauntlets|cloak|cape|mantle|tunic|gown|kimono|yukata|hanfu|qipao|cheongsam|corset|bodice|doublet|jerkin|tabard|surcoat|toga|sari|kaftan|shawl|poncho|cardigan|blouse|turtleneck|jeans|shorts|leggings|tights|overalls|jumpsuit|romper|swimsuit|bikini|lingerie|nightgown|pajamas|pyjamas|bathrobe|apron|scrubs|cassock|habit|parka|trench|blazer|tuxedo|capelet|brigandine|pauldrons|greaves)\b/i;
+
 export function parseSubjectsFromBrief(brief: VisualBrief, cue?: VisualCue): SubjectFact[] {
   if (brief.subjectMode === 'none') return [];
 
@@ -122,7 +128,7 @@ export function parseSubjectsFromBrief(brief: VisualBrief, cue?: VisualCue): Sub
           appearance = sanitizedRest.slice(0, wearingMatch.index).trim();
           attire = wearingMatch[1]!.trim();
         } else {
-          const hasClothing = /\b(?:wearing|dressed in|outfit|coat|jacket|shirt|pants|trousers|dress|robe|suit|hoodie|sweater|uniform|vest|skirt)\b/i.test(sanitizedRest);
+          const hasClothing = HAS_CLOTHING_REGEX.test(sanitizedRest);
           if (!hasClothing && !isNarrativeUndressed) {
             attire = 'scene-appropriate casual clothing';
           }
@@ -155,7 +161,7 @@ export function parseSubjectsFromBrief(brief: VisualBrief, cue?: VisualCue): Sub
   let attire = brief.subjectPreparation?.attire ? sanitizeQuoteAndUnitNotation(brief.subjectPreparation.attire) : undefined;
   
   if (!attire) {
-    const hasClothing = /\b(?:wearing|dressed in|outfit|coat|jacket|shirt|pants|trousers|dress|robe|suit|hoodie|sweater|uniform|vest|skirt)\b/i.test(sanitizedAppearance);
+    const hasClothing = HAS_CLOTHING_REGEX.test(sanitizedAppearance);
     if (!hasClothing && !isNarrativeUndressed) {
       attire = 'everyday clothing suitable for the scene';
     }

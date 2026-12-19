@@ -17,7 +17,6 @@ export function filterStoryDnaForActiveBranch(
   set: StoryDNASet,
   activeTags: ReadonlySet<string>,
   reader?: ReadingPosition,
-  clockFingerprints?: ReadonlyMap<string, string>,
 ): StoryDNASet {
   const branch = [...activeTags];
   const cursorTag = reader ? sourceSwipeTag(reader.key) : undefined;
@@ -117,11 +116,11 @@ export function filterStoryDnaForActiveBranch(
     }];
   });
   for (const event of loreEvents) {
-    for (const { npc, topic, belief, status } of event.npcBeliefs) {
+    for (const { npc, topic, belief, status, isSecret } of event.npcBeliefs) {
       const npcKey = Object.keys(npcBeliefs).find(name => name.toLowerCase() === npc.toLowerCase()) ?? npc;
       const previous = (npcBeliefs[npcKey] ?? []).filter(item => item.topic.toLowerCase() !== topic.toLowerCase());
       npcBeliefs[npcKey] = [...previous, {
-        topic, belief, ...(status !== undefined ? { knowledgeStatus: status } : {}), knowsSecret: false, updatedAt: 0,
+        topic, belief, ...(status !== undefined ? { knowledgeStatus: status } : {}), knowsSecret: Boolean(isSecret), updatedAt: 0,
         seenInSwipes: [sourceSwipeTag(event.key)],
       }].slice(-12);
     }
@@ -143,18 +142,6 @@ export function filterStoryDnaForActiveBranch(
     }
   }
   const { loreHeads: _loreHeads, hiddenLoreThreads: _hiddenThreads, ...view } = set;
-  const worldClocks = set.worldClocks;
-  let clockEvents: NonNullable<StoryDNASet['worldClocks']>['events'] = [];
-  if (worldClocks && clockFingerprints && reader) {
-    const branchOrder = new Map(branch.map((tag, index) => [tag, index]));
-    clockEvents = worldClocks.events.filter(event => {
-      const { key, paragraphIndex } = event.position;
-      return key.chatId === reader.key.chatId &&
-        clockFingerprints.get(sourceSwipeTag(key)) === event.rawFingerprint && isVisible(key, paragraphIndex);
-    }).sort((left, right) => (branchOrder.get(sourceSwipeTag(left.position.key)) ?? 0) -
-      (branchOrder.get(sourceSwipeTag(right.position.key)) ?? 0) ||
-      left.position.paragraphIndex - right.position.paragraphIndex);
-  }
   return {
     ...view,
     locations,
@@ -164,6 +151,5 @@ export function filterStoryDnaForActiveBranch(
     ...(chapterCodex !== undefined ? { chapterCodex } : {}),
     npcBeliefs,
     ...(set.loreEvents ? { loreEvents } : {}),
-    ...(worldClocks ? { worldClocks: { clocks: worldClocks.clocks, events: clockEvents } } : {}),
   };
 }

@@ -18,7 +18,10 @@ export function serializeGenericTags(input: SerializerInput): SerializerResult {
     tags.push('no humans', 'scenery');
   } else if (brief.subjectMode === 'ensemble') {
     tags.push(`${subjects.length}characters`, 'multiple people');
-    subjects.forEach(s => tags.push(s.name, s.appearance));
+    subjects.forEach(s => {
+      tags.push(s.name, s.appearance);
+      if (s.attire) tags.push(s.attire.replace(/;\s*|\n+/g, ', '));
+    });
   } else {
     const main = subjects[0];
     const cat = cue?.subjectCategory;

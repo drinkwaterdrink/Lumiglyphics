@@ -80,7 +80,7 @@ export function serializeFlux3(input: SerializerInput): SerializerResult {
   }
 
   // Camera & framing (P1)
-  const cameraText = formatCameraFraming(shotSpec);
+  const cameraText = formatCameraFraming(shotSpec, styleDNA);
   if (cameraText) {
     sections.push({
       id: 'camera-framing',
@@ -115,7 +115,7 @@ export function serializeFlux3(input: SerializerInput): SerializerResult {
   }
 
   // Constraints & references (P2 / P3)
-  const safeAreaText = formatDialogueSafeArea(shotSpec);
+  const safeAreaText = formatDialogueSafeArea(shotSpec, brief.subjectMode);
   const refDirectives = formatReferenceDirectives(referencePlan);
   const extras = [...(safeAreaText ? [safeAreaText] : []), ...refDirectives];
   if (extras.length > 0) {

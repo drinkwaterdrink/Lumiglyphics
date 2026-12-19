@@ -1,5 +1,5 @@
 {
-  "version": "0.2.47-beta.191",
+  "version": "0.2.82-beta.191",
   "name": "Lumiglyphics",
   "identifier": "lumiglyphics",
   "author": "drinkwaterdrink; based on Cue by japolino",
@@ -9,6 +9,7 @@
   "permissions": [
     "app_manipulation",
     "generation",
+    "interceptor",
     "cors_proxy",
     "chat_mutation",
     "image_gen",

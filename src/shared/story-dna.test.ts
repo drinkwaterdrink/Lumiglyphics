@@ -194,3 +194,23 @@ test('Wave 1: preserves taverns/manors/stations in Location DNA, splits personal
   expect(set.documents?.['doc-flyer-1']?.sections.map((s) => s.text)).toEqual(['Track 9 closes at midnight.']);
   expect(set.documents?.['doc-flyer-1']?.sourceMessageIds).toEqual(['msg-1', 'msg-2']);
 });
+
+test('Wave 1B NAR-04: StoryLoreEvent preserves isSecret on projected npcBeliefs', async () => {
+  const { filterStoryDnaForActiveBranch } = await import('../backend/runtime/story-dna-projection.js');
+  const set: any = { locations: {}, items: {}, revision: 0 };
+  const key = { chatId: 'c1', assistantMessageId: 'm1', swipeId: 0, sourceFingerprint: 'fp-12345678', revision: 0 };
+  set.loreEvents = [{
+    key,
+    paragraphIndex: 0,
+    npcBeliefs: [
+      { npc: 'Mira', topic: 'Public Fact', belief: 'The gate is locked', status: 'knows', isSecret: false, paragraphIndex: 0 },
+      { npc: 'Mira', topic: 'Private Motive', belief: 'She forged the pass', status: 'knows', isSecret: true, paragraphIndex: 0 },
+    ],
+    threadUpdates: [],
+    wardrobeDeltas: [],
+  }];
+  const projected = filterStoryDnaForActiveBranch(set, new Set(['m1::0']), { version: 1, key, paragraphIndex: 0 });
+  const beliefs = projected.npcBeliefs?.Mira ?? [];
+  expect(beliefs.find((b) => b.topic === 'Public Fact')?.knowsSecret).toBe(false);
+  expect(beliefs.find((b) => b.topic === 'Private Motive')?.knowsSecret).toBe(true);
+});

@@ -944,6 +944,28 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   transform: scale(1.06) !important;
 }
 
+@media (pointer: coarse) {
+  [data-vn-root] {
+    --vn-caption-hit-padding: 0;
+  }
+  .reader-progress {
+    position: relative !important;
+    z-index: 46 !important;
+    height: auto !important;
+    min-height: 44px !important;
+  }
+  .reader-step-nav {
+    --vn-step-hit-size: 44px;
+    --vn-step-hit-height: 44px;
+    z-index: 46 !important;
+  }
+  [data-vn-control="previous"].nav-step-btn::after,
+  [data-vn-continue].nav-step-btn::after,
+  [data-vn-root][data-vn-preset] [data-vn-continue].nav-step-btn::after {
+    inset: 0 !important;
+  }
+}
+
 [data-vn-continue]::before,
 [data-vn-root][data-vn-adjustable-sheet="true"] [data-vn-continue]::before {
   display: none !important;
@@ -1015,26 +1037,26 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* #1 Subtle Ken Burns Camera Parallax (GPU transform-only, disabled under reduced-motion) */
+/* #1 Subtle Ken Burns Camera Parallax (independent translate/scale composes with transform parallax) */
 @keyframes vn-kb-drift {
-  0% { transform: translate3d(0%, 0%, 0) scale(1); }
-  50% { transform: translate3d(-1.1%, -0.8%, 0) scale(1.035); }
-  100% { transform: translate3d(0%, 0%, 0) scale(1); }
+  0% { translate: 0% 0%; scale: 1; }
+  50% { translate: -1.1% -0.8%; scale: 1.035; }
+  100% { translate: 0% 0%; scale: 1; }
 }
 @keyframes vn-kb-establish {
-  0% { transform: translate3d(-1.4%, 0%, 0) scale(1.02); }
-  50% { transform: translate3d(1.4%, -0.6%, 0) scale(1.04); }
-  100% { transform: translate3d(-1.4%, 0%, 0) scale(1.02); }
+  0% { translate: -1.4% 0%; scale: 1.02; }
+  50% { translate: 1.4% -0.6%; scale: 1.04; }
+  100% { translate: -1.4% 0%; scale: 1.02; }
 }
 @keyframes vn-kb-closeup {
-  0% { transform: translate3d(0%, 0.4%, 0) scale(1); }
-  50% { transform: translate3d(0%, -0.8%, 0) scale(1.045); }
-  100% { transform: translate3d(0%, 0.4%, 0) scale(1); }
+  0% { translate: 0% 0.4%; scale: 1; }
+  50% { translate: 0% -0.8%; scale: 1.045; }
+  100% { translate: 0% 0.4%; scale: 1; }
 }
 @keyframes vn-kb-shoulder {
-  0% { transform: translate3d(0.9%, 0%, 0) scale(1.015); }
-  50% { transform: translate3d(-0.9%, -0.5%, 0) scale(1.038); }
-  100% { transform: translate3d(0.9%, 0%, 0) scale(1.015); }
+  0% { translate: 0.9% 0%; scale: 1.015; }
+  50% { translate: -0.9% -0.5%; scale: 1.038; }
+  100% { translate: 0.9% 0%; scale: 1.015; }
 }
 [data-vn-scene][data-vn-ken-burns="drift"] {
   --reader-camera-shot: vn-kb-drift 22s ease-in-out infinite;
@@ -1049,8 +1071,8 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   --reader-camera-shot: vn-kb-shoulder 20s ease-in-out infinite;
 }
 @keyframes vn-kb-gentle {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.012); }
+  0%, 100% { scale: 1; }
+  50% { scale: 1.012; }
 }
 @media (prefers-reduced-motion: no-preference) {
   [data-vn-root]:not([data-vn-effect-intensity="off"], [data-vn-camera-enabled="false"])

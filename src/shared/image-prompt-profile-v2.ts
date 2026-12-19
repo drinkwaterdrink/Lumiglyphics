@@ -268,7 +268,7 @@ export function resolveRouteDialect(
       dialect: 'novelai',
       family: 'novelai',
       negativePolicy: 'native',
-      features: { references: false }
+      features: { references: true }
     };
   }
 
@@ -314,13 +314,13 @@ export function resolveRouteDialect(
     };
   }
 
-  // 2. OpenAI GPT Image 2.5 (Flare and Sunburst share dialect, distinct exactModel)
+  // 2. OpenAI GPT Image (1 / 2 / 2.5 Flare and Sunburst share dialect, distinct exactModel)
   if (
     normModel === 'openai/gpt-image-2.5/flare/text-to-image' ||
     normModel === 'openai/gpt-image-2.5/flare/edit' ||
     normModel === 'openai/gpt-image-2.5/sunburst/text-to-image' ||
     normModel === 'openai/gpt-image-2.5/sunburst/edit' ||
-    normModel.includes('gpt-image-2.5')
+    /gpt-image-(?:1|2(?:\.5)?)(?:[\/._-]|$)/.test(normModel)
   ) {
     return {
       dialect: 'gpt-image-2.5',
@@ -376,13 +376,13 @@ export function resolveRouteDialect(
     };
   }
 
-  // 5. Nano Banana 2.1 (Google / provider aliases)
+  // 5. Nano Banana 2 / 2.1 / Pro (Google / provider aliases)
   if (
     normModel === 'nano-banana-2.1' ||
     normModel === 'gemini-nano-banana-2.1' ||
     normModel === 'google/nano-banana-2.1' ||
     normModel.includes('nano-banana-2.1') ||
-    /^(?:google\/)?(?:gemini-)?nano-banana-2\.1(?:\/.*)?$/.test(normModel)
+    /^(?:google\/)?(?:gemini-)?nano-banana-(?:2(?:\.1)?|pro)(?:\/.*)?$/.test(normModel)
   ) {
     return {
       dialect: 'nano-banana-2.1',
@@ -474,7 +474,25 @@ export function resolveRouteDialect(
     };
   }
 
-  // 13. Tag-driven community models
+  // 13. Google Imagen / Gemini Flash Image & Midjourney aliases
+  if (/imagen[-_.]?[34]/.test(normModel) || /gemini-2\.5-flash-image/.test(normModel)) {
+    return {
+      dialect: 'generic-prose',
+      family: 'google',
+      negativePolicy: 'positive-only',
+      features: { references: true, exactText: true }
+    };
+  }
+  if (/midjourney/.test(normModel)) {
+    return {
+      dialect: 'generic-prose',
+      family: 'midjourney',
+      negativePolicy: 'positive-only',
+      features: { references: true }
+    };
+  }
+
+  // 14. Tag-driven community models
   if (
     /(?:danbooru|pony|illustrious|animagine|aniflatmix|artiwaifu|wai-illustrious|hentai|anime|tags)/.test(normModel)
   ) {
@@ -534,7 +552,7 @@ export function resolveImagePromptProfileV2(
     flux3: 6000,
     'gpt-image-2.5': 32000,
     'grok-imagine-2': 8000,
-    'qwen-image-3': 800,
+    'qwen-image-3': resolution.promptExpansion?.enabled === false ? 2000 : 800,
     'nano-banana-2.1': 50000,
     'seedream-5': /lite/i.test(rawModel) ? 3000 : 5000,
     'recraft-v4': 10000,

@@ -1,5 +1,6 @@
 import type { ScenePassage } from "./scene-recap.js";
 import { renderStageBacklogContent } from "./stage-backlog.js";
+import { CommuteAudioBar } from "./commute-bar.js";
 import type { QuickDirectorOutfitOption } from "./quick-director.js";
 import {ParagraphReadAlong,type SpeechPlaybackProgress} from '../speech/read-along.js';
 import type {SpeechTagMarker} from '../speech/controller.js';
@@ -20,13 +21,13 @@ import { StageDossiers } from "./dossiers.js";
 import { extractSceneRimTint } from "./chromatic-rim.js";
 import { FullscreenLightbox } from "./fullscreen-lightbox.js";
 import { createScenePostcardPopover, renderWorldAtmosphereStrip } from "./world-strip.js";
-import { atmosphereForPosition } from "../../shared/scene-atmosphere.js";
+import { atmosphereForPosition, resolveLivingAtmosphere } from "../../shared/scene-atmosphere.js";
 import type { TooltipPreferences } from "../../shared/dossiers.js";
 import { inferredSceneOutfits, type StoryDnaRequester, type StoryDNASet } from "../../shared/story-dna.js";
 import type { LocationArtAction, LocationArtLibrary } from "../../shared/stage-assets.js";
 import { findCharacterDNA, type CharacterDNA } from "../../shared/character-dna.js";
 import { gameMoveKey, type GameMoveSnapshot } from '../../shared/game-moves.js';
-import { mergeInteractionDraft, STORY_STEERING_CHIPS, toggleSteeringNote } from '../../shared/scene-interactions.js';
+import { buildContextStoryChoices, hasSteeringNote, mergeInteractionDraft, STORY_STEERING_CHIPS, toggleContextChoiceDraft, toggleSteeringNote } from '../../shared/scene-interactions.js';
 import { ReplyDraftEditor } from './interaction-tray.js';
 import {
   escapeHtml,
@@ -41,7 +42,6 @@ import { TypewriterAudioSynthesizer } from "./typewriter-audio.js";
 import { APERTURE_STAGE_PRESET_PALETTES } from "../theme/aperture/sheets-stage-palettes.js";
 import type { FoleyKind } from "./ambient-synth.js";
 import { normalizeReaderPreferences, type ReaderPreferences } from "../../shared/reader-preferences.js";
-import type { RehearsalScene } from "./scene-rehearsal.js";
 import {
   createInitialVnStageState,
   reduceVnStage,
@@ -272,6 +272,7 @@ export class VnStage {
   private quickReplyInput: HTMLTextAreaElement | null = null;
   private dossiers!: StageDossiers;
   readonly workspace: ReaderWorkspace;
+  private readonly commuteBar: CommuteAudioBar;
   private readonly progress: HTMLElement;
   private readonly readingState: HTMLElement;
   private readonly sceneHud: HTMLElement | null;
@@ -299,6 +300,9 @@ export class VnStage {
   private readonly inputForm: HTMLFormElement;
   private readonly steeringBar: HTMLElement;
   private readonly steeringButtons: Array<{ chip: (typeof STORY_STEERING_CHIPS)[number]; button: HTMLButtonElement }> = [];
+  private readonly contextChoicesBar: HTMLElement;
+  private turnPresentation: TurnView["presentation"] | undefined;
+  private contextChoicesSignature = "";
   private readonly input: HTMLTextAreaElement;
   private readonly submitButton: HTMLButtonElement;
   private readonly exitButton: HTMLButtonElement;
@@ -451,6 +455,18 @@ export class VnStage {
     shell.addEventListener("lumiglyphics:bookmark-toggle", () => { this.toggleBookmark(); });
     shell.addEventListener("lumiglyphics:skip-toggle", () => { this.toggleSkip(); });
     this.preparationPreview=new PreparationPreview(this.root);
+    this.commuteBar = new CommuteAudioBar({
+      onPrevious: () => this.previous(),
+      onTogglePlay: () => this.toggleAutoPlay(),
+      onNext: () => this.advance(),
+      onExit: () => {
+        this.toggleAutoPlay(false);
+        this.callbacks.onReaderPreferencesChange?.(
+          normalizeReaderPreferences({ ...this.readerPreferences, commuteModeEnabled: false }),
+        );
+      },
+    });
+    this.root.append(this.commuteBar.element);
     this.applyThemePreset(options.themePreset ?? "lumiverse");
     this.scene = queryRequired(this.themeRoot, "[data-vn-scene]");
     this.castStage = new CastStage(this.root,this.createImage);
@@ -515,6 +531,12 @@ export class VnStage {
       this.steeringBar.append(btn);
       this.steeringButtons.push({ chip, button: btn });
     }
+    this.contextChoicesBar = document.createElement("div");
+    this.contextChoicesBar.dataset.vnContextChoices = "";
+    this.contextChoicesBar.setAttribute("role", "group");
+    this.contextChoicesBar.setAttribute("aria-label", "Suggested story actions");
+    this.contextChoicesBar.hidden = true;
+    this.inputForm.insertBefore(this.contextChoicesBar, this.input);
     this.inputForm.insertBefore(this.steeringBar, this.input);
     this.submitButton = queryRequired(this.themeRoot, "[data-vn-submit]");
     this.moveDraftEditor=new ReplyDraftEditor(()=>this.state.draft,(text,mode)=>{
@@ -551,7 +573,7 @@ export class VnStage {
     this.dossiers=new StageDossiers(this.root,this.dialogueText,queryRequired(this.themeRoot,"[data-vn-controls]"),()=>{this.toggleSkip(false);this.holdAutoPlay();},()=>this.checkAutoPlay(),prefs=>this.callbacks.onTooltipPreferencesChange?.(prefs),{
       current:()=>this.state.draft,
       apply:text=>this.storeReplyDraft(text),
-      focus:()=>{this.syncComposeUi();if(selectVnStageView(this.state).showStandardInput)this.input.focus();else{const p=this.state.draft.trim().slice(0,36);this.setActivity(p?`Drafted: "${p}…" (tap ✎ to edit/send)`:'Action saved to Reply Draft (tap ✎ to edit).','success');this.focus();}}
+      focus:()=>{this.syncComposeUi();if(selectVnStageView(this.state).showStandardInput)this.input.focus();else{const p=this.state.draft.trim().slice(0,36);this.setActivity(p?`Drafted: "${p}…" (tap the message bar to edit/send)`:'Action saved to Reply Draft (tap the message bar to edit).','success');this.focus();}}
     },onDocumentToggle,onDossierToggle,()=>null);
     this.dossiers.connectWorkspace(this.workspace, shell);
     this.dossiers.setParagraphJumper((idx) => { this.jumpToParagraph(idx); this.focus(); });
@@ -743,7 +765,7 @@ export class VnStage {
     if (this.bondBannerTimer) { clearTimeout(this.bondBannerTimer); this.bondBannerTimer = null; }
   }
 
-  private dismissScenePostcard(): void {
+  public dismissScenePostcard(): void {
     this.scenePostcardCleanup?.();
     this.scenePostcardCleanup = null;
     this.scenePostcardEl?.remove();
@@ -1153,6 +1175,11 @@ export class VnStage {
   }
 
   setReaderPreferences(rawPreferences: Partial<ReaderPreferences>): void { const preferences = normalizeReaderPreferences({ ...this.readerPreferences, ...rawPreferences });
+    this.dossiers.setDramaticIronyLens(preferences.dramaticIronyLensEnabled === true);
+    const commuteOn = preferences.commuteModeEnabled === true;
+    if (commuteOn) this.root.dataset.vnCommuteMode = "true";
+    else delete this.root.dataset.vnCommuteMode;
+    this.commuteBar.setEnabled(commuteOn);
     if (preferences.readabilityScrim === false) {
       this.root.dataset.vnScrimEnabled = "false";
     } else {
@@ -1416,6 +1443,7 @@ export class VnStage {
     if (this.destroyed) return;
     if (this.isTyping) this.completeTypewriter();
     this.dossiers.refresh(this.state.currentParagraphIndex);
+    this.renderContextChoices();
     const shell = this.outerRoot.querySelector<HTMLElement>("[data-vn-shell]");
     if (shell) shell.dataset.vnDossierOpen = "true";
     this.dossiers.openEntityFromStage(id, trigger ?? this.root);
@@ -1483,6 +1511,14 @@ export class VnStage {
       this.resetAutoRing();
     }
     this.renderReadingState();
+    const view = selectVnStageView(this.state);
+    this.commuteBar.update({
+      playing: this.isAutoPlay,
+      current: this.state.currentParagraphIndex + 1,
+      total: Math.max(1, this.state.paragraphs.length),
+      canPrevious: this.state.currentParagraphIndex > 0,
+      canNext: view.canAdvance,
+    });
   }
 
   /** Footer line that names the current playback mode in plain words. */
@@ -1597,6 +1633,8 @@ export class VnStage {
 
   reset(): void {
     this.pendingChoiceId = null;
+    this.turnPresentation = undefined;
+    this.renderContextChoices();
     this.bondBranch = undefined;
     this.bondAffinities.clear();
     this.bondSnapshots.clear();
@@ -1650,6 +1688,8 @@ export class VnStage {
     this.pendingChoiceId = null;
     this.choiceEchoes = [];
     this.activeSteeringIds.clear();
+    this.turnPresentation = undefined;
+    this.renderContextChoices();
     // A new reply/branch must not inherit another turn's read flags or backlog.
     this.readParagraphIds.clear();this.backlogEntries.length=0;this.currentRenderedParagraphId="";this.currentRenderedFormatted="";
     this.lastScrubberKey = "";
@@ -1675,6 +1715,7 @@ export class VnStage {
     this.dismissedErrors.clear();
     this.castStage.set(null,0);
     this.dossiers.setTurnMedia(null);this.dossiers.setContext(turn.presentation,turn.paragraphs.map(p=>p.text),turn.referenceHistory);
+    this.turnPresentation = turn.presentation;
     if(turn.documentAssets)this.dossiers.setDocumentAssets(turn.documentAssets);
     if (turn.rpgMode !== undefined) this.rpgMode = turn.rpgMode;
     this.rpgState = turn.rpgState ?? null;
@@ -1786,6 +1827,10 @@ export class VnStage {
       }
     }
     const paragraphs=this.state.paragraphs.map(p=>p.text);
+    if (patch.presentation !== undefined) {
+      this.turnPresentation = patch.presentation;
+      this.renderContextChoices();
+    }
     this.dossiers.patchLore(patch.presentation,paragraphs,patch.referenceHistory);
     this.renderSceneHud();
     const sceneSpan=this.themeRoot.querySelector<HTMLElement>("[data-vn-caption-scene]");
@@ -1970,6 +2015,7 @@ export class VnStage {
     this.resetDisplayEvaluation();this.displayExecutor.dispose();
     this.sceneLoad?.abort();this.sceneLoad=null;
     this.workspace.destroy();
+    this.commuteBar.destroy();
     this.castStage.destroy();
     this.rpgHud.destroy();
     this.dossiers.destroy();
@@ -1995,28 +2041,6 @@ export class VnStage {
 
   getActiveSceneImage(): HTMLImageElement {
     return this.activeImageEl;
-  }
-
-  sceneForRehearsal(): RehearsalScene | null {
-    const paragraph = this.state.paragraphs[this.state.currentParagraphIndex];
-    if (!paragraph || this.isReadingUserParagraph()) return null;
-    const image = this.isCrossfading() && this.incomingImageEl.complete && this.incomingImageEl.naturalWidth
-      ? this.incomingImageEl : this.activeImageEl;
-    const art = image.dataset.vnEmpty === 'true' || !image.complete || !image.naturalWidth
-      ? null : image.currentSrc || image.getAttribute('src');
-    const cap = paragraph.effectLimit;
-    const artId = this.state.displayedImage?.url.match(/\/api\/v1\/images\/([^/?#]+)/)?.[1] ?? (art ? art.match(/\/api\/v1\/images\/([^/?#]+)/)?.[1] ?? null : null);
-    return {
-      art,
-      imageId: artId ? decodeURIComponent(artId) : null,
-      fit: image.dataset.vnSceneImageFit === 'contain' ? 'contain' : 'cover',
-      portraits: this.castStage.rehearsalPortraits(),
-      text: stripUnknownPresetTags(paragraph.text).slice(0, 6000),
-      speaker: paragraph.speaker ?? '',
-      effectCap: this.effectIntensity === 'off' || cap === 'off' ? 'off'
-        : this.effectIntensity === 'gentle' || cap === 'gentle' ? 'gentle' : 'full',
-      tint: SCENE_LIGHTS[this.atmosphereFor(paragraph.text, paragraph.ambient ?? paragraph.cue?.ambient)]?.tint ?? 'transparent',
-    };
   }
 
   getIncomingSceneImage(): HTMLImageElement {
@@ -2804,6 +2828,10 @@ export class VnStage {
         const dy = touch.clientY - touchStartY;
         const dt = performance.now() - touchStartTime;
 
+        // Android edge-back gesture exclusion zone (24px on left/right edges)
+        const vw = globalThis.innerWidth || 0;
+        if (touchStartX < 24 || (vw > 0 && touchStartX > vw - 24)) return;
+
         // Check if user is scrolling inside dialogue text or scrollable card
         const target = event.target as HTMLElement | null;
         if (isInteractiveTarget(target)) return;
@@ -2830,7 +2858,7 @@ export class VnStage {
       this.toggleHud();
     });
     this.scene.addEventListener("pointermove", (event) => {
-      if (this.effectIntensity === "off" || this.workspace.isOpen()) return;
+      if (event.pointerType === "touch" || this.effectIntensity === "off" || this.workspace.isOpen()) return;
       const rect = this.scene.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
       const nx = ((event.clientX - rect.left) / rect.width - 0.5) * 12;
@@ -3184,6 +3212,20 @@ export class VnStage {
       ? null
       : atmosphereForPosition({ worldAtmosphere: [...this.state.worldAtmosphere] }, this.state.currentParagraphIndex);
     this.ambientOverlay.dataset.vnIndoor = atmo?.indoor ? "true" : "false";
+    if (
+      this.readerPreferences?.livingAtmosphereEnabled === true &&
+      this.effectIntensity !== "off" &&
+      this.ambientOverride === undefined &&
+      !this.currentAmbient &&
+      atmo
+    ) {
+      const living = resolveLivingAtmosphere({
+        snapshot: atmo,
+        explicitAmbient: null,
+        location: this.dossiers.scenePostcardSummary().locationName,
+      });
+      if (living.ambientEffect) this.applyAmbient(living.ambientEffect);
+    }
     renderWorldAtmosphereStrip(this.workspace.worldStrip, atmo, {
       documentCount: this.dossiers.scenePostcardSummary().documents.length,
       expanded: Boolean(this.scenePostcardEl),
@@ -3301,13 +3343,15 @@ export class VnStage {
     try {
       const cachedRoll = this.pendingRpgRoll?.paragraphs === paragraphs && this.pendingRpgRoll?.choiceId === choice.id
         ? this.pendingRpgRoll.value
-        : this.rpgHud.resolveChoiceSubmission(choice);
+        : await this.rpgHud.resolveChoiceSubmissionAsync(choice);
       this.pendingRpgRoll = { paragraphs, choiceId: choice.id, value: cachedRoll };
       await this.callbacks.onChoice({ ...choice, value: cachedRoll });
       this.pendingRpgRoll = null;
     } catch (error) {
       if (this.state.paragraphs === paragraphs && this.state.phase === "submitting") {
         this.pendingChoiceId = null;
+    this.turnPresentation = undefined;
+    this.renderContextChoices();
         this.dispatch({ type: "submit-failed", error: errorMessage(error) });
         [...this.choiceList.querySelectorAll<HTMLButtonElement>("[data-vn-choice]")]
           .find(button => button.dataset.vnChoiceId === choice.id)?.focus({ preventScroll: true });
@@ -3397,6 +3441,58 @@ export class VnStage {
       this.activeSteeringIds.clear();
     } catch (error) {
       this.dispatch({ type: "submit-failed", error: errorMessage(error) });
+    }
+  }
+
+  private renderContextChoices(): void {
+    const view = selectVnStageView(this.state);
+    if (!view.showStandardInput || this.state.isUserTurn || !this.turnPresentation) {
+      this.contextChoicesBar.hidden = true;
+      if (this.contextChoicesSignature !== "") {
+        this.contextChoicesBar.replaceChildren();
+        this.contextChoicesSignature = "";
+      }
+      return;
+    }
+    const turnKey = this.turnPresentation.version === 2
+      ? this.turnPresentation.key
+      : this.turnPresentation.snapshots[0]?.at.key;
+    const choices = buildContextStoryChoices(this.turnPresentation, this.state.currentParagraphIndex, { ...(turnKey ? { turnKey } : {}), maxChoices: 3 });
+    const draft = this.state.draft;
+    const signature = JSON.stringify(choices.map((c) => [c.id, c.label, c.draft, c.kind !== "document" && draft.includes(c.draft.trim())]));
+    if (signature === this.contextChoicesSignature) {
+      this.contextChoicesBar.hidden = choices.length === 0;
+      return;
+    }
+    this.contextChoicesSignature = signature;
+    this.contextChoicesBar.replaceChildren();
+    this.contextChoicesBar.hidden = choices.length === 0;
+    for (const choice of choices) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.vnContextChoice = choice.id;
+      const isActive = choice.kind !== "document" && draft.includes(choice.draft.trim());
+      if (choice.kind === "document") {
+        btn.dataset.vnStoryObject = choice.entityId;
+        btn.title = "Open document reader (with reply actions inside)";
+      } else {
+        btn.setAttribute("aria-pressed", String(isActive));
+        if (isActive) btn.dataset.active = "true";
+        btn.title = isActive ? "Tap to remove from your reply" : "Insert into your reply (editable before sending)";
+      }
+      btn.textContent = `${choice.icon} ${choice.label}`;
+      btn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (choice.kind === "document" && this.dossiers.openDocumentById(choice.entityId, btn)) {
+          return;
+        }
+        const toggled = toggleContextChoiceDraft(this.state.draft, choice.draft);
+        if (toggled === null || !this.storeReplyDraft(toggled.next)) return;
+        this.renderContextChoices();
+        this.input.focus();
+        this.input.setSelectionRange?.(toggled.next.length, toggled.next.length);
+      });
+      this.contextChoicesBar.append(btn);
     }
   }
 
@@ -3694,6 +3790,7 @@ export class VnStage {
     }
     this.dossiers.refresh(this.state.currentParagraphIndex);
     this.renderSceneSuggestions();
+    this.renderContextChoices();
     this.renderSceneHud();
     this.renderScrubber();
     this.speechReadAlong.invalidateWords();
@@ -3938,7 +4035,18 @@ export class VnStage {
     const lower = text.toLocaleLowerCase();
     const unquotedLower = text.replace(/["“”][^"“”]*["“”]/g, " ").toLocaleLowerCase();
     let atmosphere = "";
-    if (this.readerPreferences?.sentimentLighting !== false) {
+    if (this.readerPreferences?.livingAtmosphereEnabled === true) {
+      const atmo = this.state.worldAtmosphere?.length
+        ? atmosphereForPosition({ worldAtmosphere: [...this.state.worldAtmosphere] }, this.state.currentParagraphIndex)
+        : null;
+      const living = resolveLivingAtmosphere({
+        snapshot: atmo,
+        explicitAmbient: ambient ?? null,
+        location: this.dossiers.scenePostcardSummary().locationName,
+      });
+      if (living.lightingMood) atmosphere = living.lightingMood;
+    }
+    if (!atmosphere && this.readerPreferences?.sentimentLighting !== false) {
       if (/\b(blood|bleed|danger|threat|kill|strike|weapon|blade|sword|gun|attack|peril|scream|wound|fatal)\b/.test(unquotedLower)) {
         atmosphere = "danger_crimson";
       } else if (/\b(remember|memory|flashback|years ago|past|once upon|nostalgia|forgotten|reminisce|childhood)\b/.test(unquotedLower)) {
@@ -4385,7 +4493,6 @@ export class VnStage {
           button.setAttribute("data-vn-choice", "");
           button.dataset.vnChoiceId = choice.id;
           button.textContent = choice.label;
-          this.rpgHud.decorateChoiceButton(button, choice);
           if (choice.disabled && !choice.lockedReason) {
             const reason = document.createElement("span");
             reason.dataset.vnChoiceLock = "";
@@ -4395,6 +4502,7 @@ export class VnStage {
           button.disabled = Boolean(choice.disabled) || isBusy;
           if (choice.disabled) button.setAttribute("aria-disabled", "true");
           item.append(button);
+          this.rpgHud.decorateChoiceButton(button, choice);
           return item;
         }),
       );
@@ -4437,7 +4545,7 @@ export class VnStage {
   private syncSteeringChips(isBusy = selectVnStageView(this.state).isBusy): void {
     for (const { chip, button } of this.steeringButtons) {
       button.disabled = isBusy;
-      button.setAttribute("aria-pressed", String(this.activeSteeringIds.has(chip.id)));
+      button.setAttribute("aria-pressed", String(this.activeSteeringIds.has(chip.id) || hasSteeringNote(this.state.draft, chip.note)));
     }
   }
 }

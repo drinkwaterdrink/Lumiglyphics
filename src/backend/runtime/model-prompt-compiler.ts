@@ -13,6 +13,7 @@ import {
   type PromptBudgetPlan
 } from './prompt-budget.js';
 import { getPromptSerializer } from './prompt-serializers/index.js';
+import { filterEmptySceneSuffix } from './prompt-serializers/helpers.js';
 import { fitPromptDocumentToBudget } from './prompt-fit-v2.js';
 import { lintCompiledPrompt, type PromptLintResult } from './prompt-lint.js';
 
@@ -129,7 +130,8 @@ function extractTemplateDirective(template?: ImageTemplate | null): { positiveDi
   if (!builtin || template.positive !== builtin.positive) {
     const stripped = template.positive
       .replace(/\{\{(?:style|scene|subjects|action|composition|lighting|suffix|negative)\}\}/gi, '')
-      .replace(/^\s*(?:SUBJECT|CAST|SETTING|ACTION|MOMENT|INTERACTION|LIGHTING|SCENE):\s*$/gim, '')
+      .replace(/(?:^|\n)\s*[A-Z][A-Z0-9 &\/-]{1,40}:\s*(?=\n|$)/g, '\n')
+      .replace(/\b[A-Z][A-Z0-9]*(?:\s*(?:&|\/|-)\s*[A-Z][A-Z0-9]*|\s+[A-Z][A-Z0-9]*){0,4}:\s*/g, '')
       .split('\n')
       .map(line => line.trim())
       .filter(line => line.length > 0)
@@ -246,21 +248,33 @@ export function compileModelPrompt(input: ModelPromptCompilerInput): ModelPrompt
   const cleanPrefix = profile.dialect === 'flux3-klein'
     ? rawPrefix.replace(/\bphotorealistic\b/gi, 'lifelike natural')
     : rawPrefix;
-  const isIdeogramJson = profile.dialect === 'ideogram-v4' && profile.ideogramMode !== 'structured-prose';
+  const isIdeogramDialect = profile.dialect === 'ideogram-v4';
+  const isIdeogramJson = isIdeogramDialect && profile.ideogramMode !== 'structured-prose';
+  const isSubjectFirstDialect = profile.dialect === 'grok-imagine-2';
+  const insertAfterLeadingP0 = (list: PromptSection[], section: PromptSection): PromptSection[] => {
+    const firstNonP0 = list.findIndex(s => s.priority !== 0);
+    const idx = firstNonP0 >= 0 ? firstNonP0 : list.length;
+    return [...list.slice(0, idx), section, ...list.slice(idx)];
+  };
+
   const kleinConsumedPrefix = profile.dialect === 'flux3-klein' && sections.some(s => s.id === 'medium-optics-opening' && s.text.toLowerCase().startsWith(cleanPrefix.toLowerCase()));
-  if (cleanPrefix && !isIdeogramJson && !kleinConsumedPrefix) {
+  let prefixPrependedAtZero = false;
+  if (cleanPrefix && !isIdeogramDialect && !kleinConsumedPrefix) {
     const prefixText = isTagDialect ? cleanPrefix.replace(/[,;:\s]+$/, '') : formatProseSentence(cleanPrefix, false);
     if (prefixText) {
-      sections = [
-        {
-          id: 'style-prefix',
-          priority: 0,
-          required: true,
-          compressible: false,
-          text: prefixText
-        },
-        ...sections
-      ];
+      const prefixSection: PromptSection = {
+        id: 'style-prefix',
+        priority: 0,
+        required: true,
+        compressible: false,
+        text: prefixText
+      };
+      if (isSubjectFirstDialect) {
+        sections = insertAfterLeadingP0(sections, prefixSection);
+      } else {
+        sections = [prefixSection, ...sections];
+        prefixPrependedAtZero = true;
+      }
     }
   }
 
@@ -271,17 +285,23 @@ export function compileModelPrompt(input: ModelPromptCompilerInput): ModelPrompt
       ? templateDirective.positiveDirective.replace(/[,;:\s]+$/, '')
       : formatProseSentence(templateDirective.positiveDirective, true);
     if (directiveText) {
-      sections = [
-        ...sections.slice(0, cleanPrefix ? 1 : 0),
-        {
-          id: 'template-directive',
-          priority: 0,
-          required: true,
-          compressible: false,
-          text: directiveText
-        },
-        ...sections.slice(cleanPrefix ? 1 : 0)
-      ];
+      const directiveSection: PromptSection = {
+        id: 'template-directive',
+        priority: 0,
+        required: true,
+        compressible: false,
+        text: directiveText
+      };
+      if (isSubjectFirstDialect) {
+        sections = insertAfterLeadingP0(sections, directiveSection);
+      } else {
+        const insertIdx = prefixPrependedAtZero ? 1 : 0;
+        sections = [
+          ...sections.slice(0, insertIdx),
+          directiveSection,
+          ...sections.slice(insertIdx)
+        ];
+      }
     }
   }
 
@@ -302,11 +322,11 @@ export function compileModelPrompt(input: ModelPromptCompilerInput): ModelPrompt
     ];
   }
 
-  const rawSuffix = styleDNA.suffix?.trim() ?? '';
+  const rawSuffix = filterEmptySceneSuffix(styleDNA.suffix?.trim() ?? '', brief.subjectMode);
   const cleanSuffix = profile.dialect === 'flux3-klein'
     ? rawSuffix.replace(/\bphotorealistic\b/gi, 'lifelike natural')
     : rawSuffix;
-  if (cleanSuffix && !isIdeogramJson) {
+  if (cleanSuffix && !isIdeogramDialect) {
     const suffixText = isTagDialect ? cleanSuffix.replace(/^[,;:\s]+/, '').replace(/[,;:\s]+$/, '') : formatProseSentence(cleanSuffix, false);
     if (suffixText) {
       const constraintsIdx = sections.findIndex(s => s.id === 'constraints' || s.id === 'sec-constraints' || s.id === 'references');

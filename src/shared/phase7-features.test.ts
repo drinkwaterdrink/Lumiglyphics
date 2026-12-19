@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { detectChoiceEchoes, extractConfirmedChoices } from "./choice-echoes.js";
 import { selectSmartFramingRatio } from "./image-output-plan.js";
-import { changeRehearsalPreset, DEFAULT_READER_PREFERENCES } from "./reader-preferences.js";
+import { DEFAULT_READER_PREFERENCES, normalizeReaderPreferences } from "./reader-preferences.js";
 import { buildSidecarSystemPrompt } from "../backend/runtime/planner.js";
 import { deriveSidecarReceipt } from "./sidecar-receipt.js";
 import { previewTextFiltering } from "../backend/runtime/filter-preview.js";
@@ -91,10 +91,9 @@ describe("Phase 7 · Optional choice echoes and cross-system integration", () =>
     });
     expect(framing.requestedRatio).toBe("16:9");
 
-    const cropped = changeRehearsalPreset(DEFAULT_READER_PREFERENCES, {
-      action: "set_stage_crop",
-      imageId: "img-scene",
-      focalPoint: { x: 25, y: 40 },
+    const cropped = normalizeReaderPreferences({
+      ...DEFAULT_READER_PREFERENCES,
+      stageCrops: { "img-scene": { x: 25, y: 40 } },
     });
     expect(cropped.stageCrops?.["img-scene"]).toEqual({ x: 25, y: 40 });
 
