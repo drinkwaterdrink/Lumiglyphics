@@ -130,17 +130,26 @@ export function resolveCueTimeline(input: {
       (updates[names.get(key) ?? name] ??= {}).wardrobe = { attire: next };
       wardrobe.set(key, next); names.set(key, names.get(key) ?? name);
     };
+    // A paragraph summary may describe the final outfit even for an earlier cue.
+    const tracked=new Set<string>();
+    for(let i=cursor;i<changes.length && changes[i]!.paragraphIndex===p;i++){
+      const change=changes[i]!;
+      if(!['hold','drop','transfer'].includes(change.operation))tracked.add(characterAppearanceKey(change.subject));
+    }
+    const summaryDress=(name:string,attire:string|null|undefined)=>{
+      if(!tracked.has(characterAppearanceKey(name)))dress(name,attire);
+    };
     for (const proposal of input.proposals.filter((s) => s.startParagraph === p)) {
       const openingCue = input.cues.find((c) => c.paragraphIndex === p && valid(c));
       character = valid(proposal) || proposal.cast.map((n) => valid(n)).find(Boolean) || valid(openingCue)
         || (p === 0 && available.length === 1 ? available[0]!.name : "") || character;
-      dress(canon(proposal) || character, proposal.attire);
+      summaryDress(canon(proposal) || character, proposal.attire);
     }
     // Match the planner's first-cue-wins deduplication policy.
     const cue = input.cues.find((c) => c.paragraphIndex === p);
     if (cue) {
       character = valid(cue) || character;
-      dress(canon(cue) || character, cue.attire);
+      summaryDress(canon(cue) || character, cue.attire);
     }
     const move=(name:string,item:string,add:boolean)=>{
       const key=characterAppearanceKey(name);

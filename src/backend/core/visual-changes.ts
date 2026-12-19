@@ -40,12 +40,20 @@ export function orderedChanges(raw:readonly unknown[], source:readonly string[],
     if(/["“”]|\b(?:not|never|no|would|could|might|will|if|should|plans?|intends?|remembers?|imagines?|recalled|like|wishes?|asks?|reaches?)\b|n['’]t\b/i.test(clause))return [];
     const subject=resolve(change.subject);
     const recipient=change.recipient && resolve(change.recipient);
-    const lower=change.evidence.toLowerCase();
-    if(!subject || !verbs[change.operation].test(change.evidence) ||
-       !lower.includes(change.item.toLowerCase()) ||
-       !lower.includes(change.subject.toLowerCase()))return [];
-    if(change.operation==='transfer' && (!recipient||recipient===subject||!lower.includes(change.recipient!.toLowerCase())))return [];
-    if(change.operation==='modify' && !change.value)return [];
+    const tokens=(s:string)=>s.toLowerCase().match(/[\p{L}\p{N}]+/gu)??[];
+    const phrase=(s:string)=>' '+tokens(s).join(' ')+' ';
+    const contains=(s:string,part:string)=>tokens(part).length>0 && phrase(s).includes(phrase(part));
+    const verb=verbs[change.operation].exec(change.evidence);
+    if(!subject || !verb || !contains(change.evidence.slice(0,verb.index),change.subject)
+      || !contains(change.evidence,change.item))return [];
+    if(change.operation==='transfer' && (!recipient||recipient===subject||
+      !contains(change.evidence.slice(verb.index),change.recipient!)))return [];
+    if(change.operation==='modify'){
+      if(!change.value || !contains(change.value,change.item))return [];
+      const stem=(s:string)=>s.replace(/(?:ed|s)$/,'');
+      const supported=new Set(tokens(change.evidence).map(stem));
+      if(tokens(change.value).some(word=>!supported.has(stem(word))))return [];
+    }
     return [{...change,subject,recipient,end}];
   }).sort((a,b)=>a.paragraphIndex-b.paragraphIndex||a.end-b.end);
 }

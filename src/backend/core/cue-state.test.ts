@@ -29,6 +29,12 @@ test('order changes within the paragraph, persist events beyond the cue, and iso
   {subject:'Aleister',paragraphIndex:2,operation:'transfer',item:'key',recipient:'Valentina',evidence:source[2]},
   {subject:'Aleister',paragraphIndex:1,operation:'replace',item:'dress',evidence:'Aleister might change.'}
  ]});
+ const conflicting=resolveCueTimeline({...base,cues:[{paragraphIndex:1,character:'Aleister',depictedThrough:'might change',attire:'dry coat'}],changes:[
+  {subject:'Aleister',paragraphIndex:1,operation:'remove',item:'jacket',evidence:'Aleister removes his jacket'},
+  {subject:'Aleister',paragraphIndex:1,operation:'modify',item:'sleeve',value:'purple sleeve',evidence:'Aleister rolls up one sleeve'}
+ ]});
+ expect(conflicting.attireAt('Aleister',1)).toBe(base.previousAttire);
+ expect(conflicting.attireAt('Aleister',2)).toBe('gray shirt, ring');
  expect(timeline.attireAt('Aleister',3)).toContain('dry coat');
  expect(timeline.attireAt('Aleister',1)).toBe('gray shirt, ring');
  expect(timeline.attireAt('Aleister',2)).toContain('one rolled sleeve');
