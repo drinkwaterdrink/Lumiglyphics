@@ -384,6 +384,15 @@ test("buildVisualBrief grounds secondary named cast in solo cues and preserves g
   );
 
   assert.ok(brief.subjects.includes("female"), "preserves gender in solo identity");
+  for (const [visualDescription, ensembleSubjects] of [
+    [cue.visualDescription, []],
+    ["Brida reads a letter from Aleister Crowley.", [{name:"Aleister Crowley",appearance:"blue eyes"}]],
+    ["Brida talks about Aleister Crowley.", undefined],
+  ] as const) {
+    const solo = buildVisualBrief(config, scene, {...cue, visualDescription, ensembleSubjects} as any,
+      {"Aleister Crowley":"unruly strawberry-blonde hair, glacial-blue eyes"});
+    assert.doesNotMatch(solo.action, /strawberry-blonde|glacial-blue/);
+  }
   assert.ok(
     brief.action.includes("Aleister Crowley (Age 18, unruly strawberry-blonde hair, glacial-blue eyes, male)"),
     "grounds secondary named character inside solo cue action"

@@ -17,14 +17,14 @@ Rollback on the destination only. Revert later first-parent implementation commi
 - [x] 3. Existing planner, continuity, Character DNA, style, review and correction contracts were extended.
 - [ ] 4. Ordered evidence, held items, temporary appearance, time jumps, locks, transfer, reopening and alternate swipes have coverage. Arbitrary natural-language changes, multiple marks in the same slot and branch-wide partial invalidation remain limited.
 - [ ] 5. Recent framing, Director AI off, reset, style placement and style budgeting have coverage. Legacy and structured JSON style provenance remains incomplete.
-- [ ] 6. Cast changes now include comparison, undo and fresh reference binding. Further coverage is needed for partial visibility and reference-limited models.
+- [ ] 6. Cast changes now include comparison, undo and fresh reference binding. Klein shoulder shots and bounded cast references have regression coverage. Unstructured descriptions and other camera occlusions remain limited.
 - [x] 7. Guided and automatic rewrite, cancel, retry, restore, local comparison and mobile checks are implemented. Cancelling an already submitted request cannot guarantee a remote refund.
 - [ ] 8. Fork, swipe, chat ownership, document, adapter, speech and effect checks are included. Long-running real host behavior still needs observation.
 - [ ] 9. Local verification results and limitations follow. No paid requests or physical device runs.
 
 ## Evidence
 
-A configured Klein prefix ending in a period appeared twice before the fix and once afterward. Deliberately identical prefix and suffix still appear twice. Two overlapping mock document requests caused two image calls before the change and one afterward. The new wardrobe path adds no planner call and clones a map only when attire changes. The full latency and cache benchmark is pending.
+A configured Klein prefix ending in a period appeared twice before the fix and once afterward. Deliberately identical prefix and suffix still appear twice. Two overlapping mock document requests caused two image calls before the change and one afterward. The new wardrobe path adds no planner call and clones a map only when attire changes. See the measured preview and review timings below. Production cache rates remain unknown.
 
 The merged baseline passed 2,640 unit tests. The initial 50-suite Playwright run had six failures. Targeted reruns passed cast-preparation, folio-reveal, music-policies, prepared-brief, reader-picture-status and reading. The ten named blueprint suites passed including the retry queue rerun. The separate Artwork contracts fixture exercises touch emulation and validates frontend correction and rewrite messages. The screenshots use synthetic placeholders. Prompt verification cannot guarantee rendered likeness.
 
@@ -100,3 +100,11 @@ The same generation fixture in the backend controller tests ran with one picture
 Runner load varied considerably. These samples do not establish a production speedup. There were no retries in the measured one-call case. Cache behavior is tested separately with a three-turn scenario requiring two provider calls and reuse on the third turn. No production cache hit rate is implied.
 
 The full isolated suite passed 2,666 tests across 282 files in 162.87 seconds. The display rule test now waits for its observed worker result instead of assuming an 80 ms startup. Runtime deadlines are unchanged. All type checks, both builds, bundle verification, generated status and validation sandbox passed.
+
+## 0.2.82-beta.196
+
+Klein two-person shoulder framing now projects the foreground appearance into the positive prompt, layout and approval checks. Reverse angles swap the roles. Reframing from the source brief restores the face. A separate facial clause such as “blue eyes” disappears while “black curls” and “blue jacket” remain. Mixed clauses retain visible facts and may still include facial details. The full source brief remains available to the editor. Solo action enrichment respects explicit empty lists and skips indirect mentions.
+
+Automatic references use the final ensemble list. With a one-reference limit and a removed speaker, only the first remaining identity is attached. An explicit outfit change suppresses the saved clothing reference. This is a local comparison without additional model calls or storage migration. The resolver cannot infer the clothing shown in an unlabeled portrait.
+
+Bun run test passed 2,667 tests in 282 files in 180.28 seconds. The final reference edit landed during that run. A separate rerun of images, council-wave3, v2-request-builder and visual-brief passed all 81 tests afterward. All three type checks, both builds, bundle verification, generated status, validation sandbox and the ten desktop browser suites passed. Chromium touch checks passed at 360, 390 and 412 CSS pixels. The three direction screenshots show the input and actions clear of the footer. No live provider or physical Android test was performed.

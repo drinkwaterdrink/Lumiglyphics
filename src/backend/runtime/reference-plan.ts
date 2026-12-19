@@ -98,7 +98,11 @@ function gatherReferenceCandidates(options: ResolveReferencePlanOptions): Array<
   };
 
   if (options.cue) {
-    const characterName = options.cue.character || options.brief?.subjectPreparation?.name;
+    const visible = options.brief?.ensembleCast ?? options.cue.ensembleSubjects;
+    const lead = options.cue.character || options.brief?.subjectPreparation?.name;
+    // A cast edit can leave the original speaker on the story cue.
+    const primary = visible?.find(member => lead && normalizeCharacterName(member.name) === normalizeCharacterName(lead));
+    const characterName = visible ? primary?.name : lead;
     if (characterName) {
       const normalized = normalizeCharacterName(characterName);
 
@@ -118,7 +122,10 @@ function gatherReferenceCandidates(options: ResolveReferencePlanOptions): Array<
           });
         }
         const secondaryUrl = hydrateDataUrl(dna?.secondaryReferenceImageUrl);
-        if (dna && secondaryUrl) {
+        const currentOutfit = primary?.attire;
+        const outfitMatches = currentOutfit === undefined ||
+          (currentOutfit.trim() !== '' && currentOutfit.trim().toLowerCase() === dna?.activeOutfit?.trim().toLowerCase());
+        if (dna && secondaryUrl && outfitMatches) {
           candidates.push({
             imageId: dna.secondaryReferenceImageId || `ref-${dna.id}-attire`,
             role: 'clothing',
@@ -148,8 +155,8 @@ function gatherReferenceCandidates(options: ResolveReferencePlanOptions): Array<
       }
     }
 
-    if (options.cue.ensembleSubjects && options.cue.ensembleSubjects.length > 0) {
-      for (const member of options.cue.ensembleSubjects) {
+    if (visible?.length) {
+      for (const member of visible) {
         if (!member.name || candidates.some(r => r.subject && areNamesEquivalent(r.subject, member.name))) continue;
 
         if (chars) {

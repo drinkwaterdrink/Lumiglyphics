@@ -2,6 +2,10 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.196
+
+FLUX.3 Klein over-the-shoulder pictures keep the facing character in focus and omit hidden facial details from the near silhouette. Changing the angle restores the full description. Cast edits also exclude removed people and conflicting saved outfits from automatic ensemble references.
+
 ## Testing release 0.2.82-beta.195
 
 The director now tracks temporary hair changes, visible marks and held items separately from outfits. Clear time jumps release uncertain details. The standard planner can consider the four most recent shots without another call.

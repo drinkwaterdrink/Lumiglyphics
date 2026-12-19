@@ -5,6 +5,8 @@ import {resolveImagePromptProfileV2} from '../../shared/image-prompt-profile-v2.
 import {templateSnapshot,type VisualBrief,type ImagePromptMetadata} from '../../shared/image-templates.js';
 import type {VisualCue} from '../../shared/contracts.js';
 const config=normalizeConfig({imagePromptEngineVersion:2,promptPrefix:'watercolor illustration',selectedSharedStyleId:''});
+import {assertEnsembleAppearance} from './prompt-protection.js';
+
 function fixture(mode:'one'|'none'|'ensemble'='one',fixed=false){
  const template=templateSnapshot({...config.imageTemplates[0]!,subjectMode:mode,cameraPolicy:fixed?'fixed':'directed',category:mode==='none'?'environment':'portrait'});
  const cue={cueId:'cue',assetJobId:'job',paragraphIndex:0,sceneId:'scene',sceneRevision:1,kind:'flattened_scene',action:null,expression:null,promptDelta:'',character:'Mira',ensembleSubjects:mode==='ensemble'?[{name:'Mira',appearance:'silver hair'},{name:'Jo',appearance:'black curls'}]:undefined,imageTemplate:template} as VisualCue;
@@ -35,4 +37,32 @@ test('reframe and incompatible shot context keep deterministic current framing',
  }
  expect(buildV2ImageRequest({...input,previousShot,rebuild:{reframe:true}} as any).request.shotSpec).toEqual(buildV2ImageRequest({...input,rebuild:{reframe:true}}).request.shotSpec);
  expect(input.request).not.toHaveProperty('shotSpec');
+});
+
+test('Klein shoulder shots protect visible facts and restore the full cast on reframe',()=>{
+ const input=fixture('ensemble');
+ input.request.model='blackforestlabs/flux-3/klein/text-to-image';
+ input.profile=resolveImagePromptProfileV2('nanogpt',input.request.model);
+ input.brief.ensembleCast=[
+  {name:'Mira',appearance:'silver hair, green eyes',attire:'green coat'},
+  {name:'Jo',appearance:'black curls, blue eyes',attire:'blue jacket'}
+ ];
+ input.brief.subjects='Mira: silver hair, green eyes; wearing green coat\nJo: black curls, blue eyes; wearing blue jacket';
+ const before=structuredClone(input);
+ const {request}=buildV2ImageRequest({...input,rebuild:{manualCamera:{angle:'over-the-shoulder'}}});
+ expect(request.prompt).toContain('green eyes');
+ expect(request.prompt).not.toContain('blue eyes');
+ expect(request.prompt).toContain('black curls');
+ expect(request.prompt).toContain('blue jacket');
+ expect(JSON.stringify(request.parameters)).not.toContain('blue eyes');
+ expect(request.shotSpec?.composition.subjectPlacements?.find(p=>p.subject==='Jo')?.depth).toBe('foreground');
+ assertEnsembleAppearance(request.ensembleCast,request.prompt,undefined);
+ expect(input).toEqual(before);
+ const front=buildV2ImageRequest({...input,request,rebuild:{manualCamera:{angle:'eye-level'}}});
+ expect(front.request.prompt).toContain('blue eyes');
+ expect(front.request.ensembleCast).toEqual(input.brief.ensembleCast);
+ const reverse=buildV2ImageRequest({...input,cue:{...input.cue,character:'Jo'},rebuild:{manualCamera:{angle:'over-the-shoulder'}}});
+ expect(reverse.request.prompt).toContain('blue eyes');
+ expect(reverse.request.prompt).not.toContain('green eyes');
+ assertEnsembleAppearance(reverse.request.ensembleCast,reverse.request.prompt,undefined);
 });

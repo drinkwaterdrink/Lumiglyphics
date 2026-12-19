@@ -347,7 +347,7 @@ export function buildVisualBrief(
       }
     }
 
-    const rawVisible = (cue as { visibleCharacters?: readonly string[] }).visibleCharacters;
+    const rawVisible = cue.ensembleSubjects?.map(member => member.name) ?? (cue as { visibleCharacters?: readonly string[] }).visibleCharacters;
     const allowedVisible = rawVisible
       ? rawVisible.map((v: string) => v.trim()).filter(Boolean)
       : null;
@@ -358,7 +358,7 @@ export function buildVisualBrief(
       const nameRe = new RegExp(`\\b${escaped}\\b(?!\\s*\\()`, "i");
       const match = nameRe.exec(cleanedVisualDescription);
       if (!match) continue;
-      if (!allowedVisible) {
+      {
         const before = cleanedVisualDescription.slice(Math.max(0, match.index - 40), match.index);
         if (/\b(?:from|about|of|for|remembering|recalling|mentioning|thinking of|dreaming of|missing|letter from|note from|message from|owned by|belonged to)\s+$/i.test(before)) {
           continue;

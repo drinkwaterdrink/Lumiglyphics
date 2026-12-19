@@ -248,6 +248,7 @@ export function serializeFlux3Klein(input: SerializerInput): SerializerResult {
     const hasDirectedPlacements = placements.length >= 2;
     const isOts = shotSpec.camera.angle === 'over-the-shoulder';
     const primarySubjects = subjects.slice(0, 3);
+    const focalIndex = shoulderFocalIndex(primarySubjects, shotSpec.camera.focusTarget);
     const charWidth = Number((0.85 / Math.min(primarySubjects.length, 3)).toFixed(2));
     const ensembleClauses: string[] = [];
 
@@ -255,9 +256,9 @@ export function serializeFlux3Klein(input: SerializerInput): SerializerResult {
       const slug = s.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || `subject_${i + 1}`;
       const label = `character_${slug}`;
       const attireStr = s.attire ? `, wearing ${s.attire}` : '';
-      const otsRole = isOts && i === 0
+      const otsRole = isOts && i === 1 - focalIndex
         ? '; in out-of-focus foreground frame edge, dorsal over-the-shoulder silhouette'
-        : isOts && i === 1
+        : isOts && i === focalIndex
           ? '; tack-sharp midground focal subject facing camera'
           : '';
 
@@ -424,4 +425,8 @@ export function serializeFlux3Klein(input: SerializerInput): SerializerResult {
     parameterHints: Object.keys(parameterHints).length > 0 ? parameterHints : undefined,
     warnings
   };
+}
+
+export function shoulderFocalIndex(subjects: readonly {name:string}[], focus?:string): 0|1 {
+  return focus && subjects[0]?.name.trim().toLowerCase() === focus.trim().toLowerCase() ? 0 : 1;
 }

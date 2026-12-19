@@ -417,6 +417,20 @@ describe("Council Wave 3 verification", () => {
     expect(ensemblePlan.references.map(r => r.subject)).toEqual(["Brida", "Aleister", "Tavi"]);
     expect(ensemblePlan.references.every(r => r.role === "identity")).toBe(true);
 
+    const edited = (names: string[], maxRefs: number, attire = "green shirt") => resolveReferencePlan({
+      brief: {scene:"Dorm", subjects:"", action:"", composition:"", lighting:"", subjectMode:"ensemble",
+        framing:"wide", referencePolicy:"character", sources:[], conflicts:[],
+        ensembleCast:names.map(name => ({name, appearance:"tall", attire}))},
+      cue: {character:"Brida", ensembleSubjects:[{name:"Brida",appearance:"tall"}]} as any,
+      characterDNALibrary: chars, maxRefs,
+    }).references;
+    chars.a.activeOutfit = "old coat";
+    expect(edited([], 3)).toEqual([]);
+    expect(edited(["Aleister","Tavi"], 1).map(r=>r.subject)).toEqual(["Aleister"]);
+    expect(edited(["Brida","Tavi"], 3).map(r=>r.role)).toEqual(["identity","identity"]);
+    expect(edited(["Brida","Tavi"], 3, "").map(r=>r.role)).toEqual(["identity","identity"]);
+    expect(edited(["Brida","Tavi"], 3, "old coat").map(r=>r.role)).toEqual(["identity","identity","clothing"]);
+
     const zeroCap = resolveReferencePlan({
       cue: { paragraphIndex: 0, character: "Brida" } as any,
       characterDNALibrary: { version: 1, characters: chars, deleted: {} },
