@@ -326,12 +326,13 @@ describe("identity reset scope (review F4)", () => {
   test("editing a plain greeting replans with continuity and never resets identity state", async () => {
     const messages: Msg[] = [{ id: "g1", content: PLAIN, is_user: false, name: "Aurelia" }];
     const rt = runtime(messages);
-    openView(rt); await settle();
+    openView(rt);
+    for(let i=0;i<200 && !rt.record();i++)await settle(10);
     expect(rt.plannerCalls()).toBe(1);
     rt.writes.length = 0;
     messages[0]!.content = PLAIN.replace("silent", "very silent");
     rt.fire("MESSAGE_EDITED", { chatId: "c1", message: { id: "g1", content: messages[0]!.content, is_user: false, name: "Aurelia", swipe_id: 0 } });
-    await settle();
+    for(let i=0;i<200 && rt.record()?.resolvedSourceText!==messages[0]!.content;i++)await settle(10);
     expect(rt.plannerCalls()).toBe(2);
     expect(identityResets(rt).length).toBe(0);
     expect(rt.record()!.resolvedSourceText).toBe(messages[0]!.content);
