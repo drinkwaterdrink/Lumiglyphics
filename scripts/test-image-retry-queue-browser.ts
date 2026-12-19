@@ -34,14 +34,14 @@ try{
   await page.evaluate(()=>(window as any).imageFixture.studio.showError('A prompt rewrite failed; queued pictures stay queued.'));
   assert.match(await studio.locator('[data-queue-status]').innerText(),/1 queued.*1 retry running/,'prompt failures preserve the queue view');
   await studio.getByRole('tab',{name:/^Scene/}).click();
-  await studio.getByRole('button',{name:'Retry unfinished',exact:true}).click();actions=await page.evaluate(()=>(window as any).imageFixture.actions);assert.deepEqual(actions.at(-1).jobIds,['job-4','job-5']);
+  await studio.getByRole('button',{name:/^Retry unfinished \(2\)/}).click();actions=await page.evaluate(()=>(window as any).imageFixture.actions);assert.deepEqual(actions.at(-1).jobIds,['job-4','job-5']);
   await studio.getByRole('tab',{name:'Picture',exact:true}).click();
   await pickPicture(0);
   if (await studio.locator('[data-live-expand]').isVisible() && (await studio.locator('[data-live-expand]').innerText()).includes('Expand')) await studio.locator('[data-live-expand]').click();
   await studio.getByRole('button',{name:'Regenerate picture',exact:true}).click();actions=await page.evaluate(()=>(window as any).imageFixture.actions);assert.deepEqual(actions.at(-1).jobIds,['job-0']);
   assert.equal(actions.some((a:any)=>a.type==='vn_prepare_image'||a.type==='vn_image_review'),false,'quick actions never open a review');
   await studio.getByRole('tab',{name:/^Scene/}).click();
-  await studio.getByRole('button',{name:'Clear queued retries',exact:true}).click();actions=await page.evaluate(()=>(window as any).imageFixture.actions);assert.equal(actions.at(-1).action,'clear');
+  await studio.getByRole('button',{name:/^Clear queued \(/}).click();actions=await page.evaluate(()=>(window as any).imageFixture.actions);assert.equal(actions.at(-1).action,'clear');
   await page.evaluate(()=>{const f=(window as any).imageFixture;f.studio.setRetryQueue({...f.multi,activeJobId:'job-2',jobIds:[]});});
   await studio.getByRole('tab',{name:'Picture',exact:true}).click();
   await pickPicture(1);

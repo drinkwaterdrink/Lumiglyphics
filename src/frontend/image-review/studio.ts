@@ -816,10 +816,7 @@ export class ImageStudio {
         <button type="button" data-enrich-submit style="flex:none;min-height:44px;min-width:44px;padding:6px 14px;border-radius:8px;background:color-mix(in srgb,var(--accent) 22%,var(--vn-shell-button,#252632));border:1px solid var(--accent);color:#fff;font-weight:650;font-size:12px;cursor:pointer;white-space:nowrap">✨ Enrich</button>
       </div>
     `;
-    enrichSection.querySelector<HTMLButtonElement>('[data-enrich-submit]')!.onclick = () => {
-      const guidance = enrichSection.querySelector<HTMLInputElement>('[data-enrich-guidance]')?.value.trim();
-      this.enrichPrompt(guidance);
-    };
+
     editor.append(enrichSection);
     const validation=document.createElement('small');validation.dataset.validation='';validation.role='alert';validation.hidden=true;editor.append(validation);
     const changed=document.createElement('div');changed.dataset.rewriteChanged='';changed.hidden=true;
@@ -1237,12 +1234,19 @@ export class ImageStudio {
     const enrichInput = enrichSection.querySelector<HTMLInputElement>('[data-enrich-guidance]')!;
     const enrichSubmit = enrichSection.querySelector<HTMLButtonElement>('[data-enrich-submit]')!;
     enrichSubmit.className = 'chip-btn';
+    enrichSubmit.onclick = () => this.enrichPrompt(enrichInput.value.trim());
+    enrichInput.onkeydown = event => {
+      if (event.key !== 'Enter' || event.isComposing || event.repeat) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!enrichSubmit.disabled) enrichSubmit.click();
+    };
     const quickAutoRewrite = document.createElement('button');
     quickAutoRewrite.type = 'button';
     quickAutoRewrite.className = 'chip-btn';
     quickAutoRewrite.dataset.quickRewriteAuto = '';
     quickAutoRewrite.textContent = 'Auto Rewrite';
-    quickAutoRewrite.onclick = () => this.regeneratePrompt();
+    quickAutoRewrite.onclick = () => this.enrichPrompt();
     quickRewriteBar.append(enrichInput, enrichSubmit, quickAutoRewrite);
     cameraStyleWrap.append(quickRewriteBar);
 
@@ -1265,7 +1269,10 @@ export class ImageStudio {
     aiRewriteBtn.onclick = () => {
       quickRewriteBar.hidden = !quickRewriteBar.hidden;
       aiRewriteBtn.setAttribute('aria-expanded', String(!quickRewriteBar.hidden));
-      if (!quickRewriteBar.hidden) enrichInput.focus({ preventScroll: false });
+      if (!quickRewriteBar.hidden) {
+        enrichInput.focus({ preventScroll: true });
+        quickRewriteBar.scrollIntoView?.({ block: 'center' });
+      }
     };
 
     controlsSection.append(threeSelects, templateApplyRow, template.querySelector('[data-template-confirm]')!, cameraStyleWrap);
@@ -2886,7 +2893,9 @@ export class ImageStudio {
     }
     for (const selector of ["[data-generate]", "[data-skip]", "[data-reset]"]) { this.el<HTMLButtonElement>(selector).disabled = !editable; this.el<HTMLButtonElement>(selector).hidden = record?.state !== "review"; }
     const enrich=this.el<HTMLButtonElement>('[data-enrich-submit]');enrich.disabled=!editable||record?.canRegeneratePrompt===false||!!record&&this.rerolling.has(record.requestId)||this.preparing.has(this.selectedJob);
-    enrich.textContent=!!record&&(this.rerolling.has(record.requestId)||this.preparing.has(this.selectedJob))?'Enriching…':'Enrich wording';
+    enrich.textContent=!!record&&(this.rerolling.has(record.requestId)||this.preparing.has(this.selectedJob))?'Rewriting…':'Apply direction';
+    const auto = this.root.querySelector<HTMLButtonElement>('[data-quick-rewrite-auto]');
+    if (auto) auto.disabled = enrich.disabled;
     const busy = this.turn?.assets.some((entry) => entry.status === "queued" || entry.status === "generating");
     const unfinished=(this.turn?.assets??[]).filter(entry=>entry.source!=='cache'&&!['browser_ready','generated'].includes(entry.status));
     const retryable=!!asset&&asset.source!=='cache'&&['failed','cancelled','generated','browser_ready'].includes(asset.status)&&record?.state!=='review';
@@ -3584,7 +3593,7 @@ export class ImageStudio {
       modBtn.disabled = !editable;
     }
     const aiRewriteBtn = this.root.querySelector<HTMLButtonElement>('[data-quick-ai-rewrite]');
-    if (aiRewriteBtn) aiRewriteBtn.disabled = !editable || record?.canRegeneratePrompt === false;
+    if (aiRewriteBtn) aiRewriteBtn.disabled = this.el<HTMLButtonElement>('[data-enrich-submit]').disabled;
   }
   private decide(action: "generate" | "skip"): void {
     const record = this.record(); if (!this.turn || record?.state !== "review" || this.submitted.has(record.requestId) || this.rebuilding.has(record.requestId) || this.rerolling.has(record.requestId)) return;

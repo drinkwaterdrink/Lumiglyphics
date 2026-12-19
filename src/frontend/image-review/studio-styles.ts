@@ -538,7 +538,17 @@ section[data-state="generating"] [data-thumbnail]::after {
 
 /* Inline AI Rewrite Bar */
 [data-quick-rewrite-bar] {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  scroll-margin-block: 16px;
+}
+[data-quick-rewrite-bar] input {
+  grid-column: 1 / -1;
+  width: 100%;
+  box-sizing: border-box;
+}
+[data-quick-rewrite-bar] button { min-height: 44px; }
+[data-quick-rewrite-bar] {
   gap: 6px;
   align-items: center;
   margin-top: 2px;

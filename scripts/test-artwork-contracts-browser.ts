@@ -10,7 +10,8 @@ const bundle=await build.outputs[0]!.text();
 const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:request=>new URL(request.url).pathname==='/fixture.js'?new Response(bundle,{headers:{'Content-Type':'text/javascript'}}):new Response('<!doctype html><html><head><title>Artwork contracts</title><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0"><script type="module" src="/fixture.js"></script></body></html>',{headers:{'Content-Type':'text/html'}})});
 const browser=await chromium.launch({headless:true});
 try {
-  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const page=await browser.newPage({viewport:{width:Number(process.env.QA_WIDTH || 390),height:844},isMobile:true,hasTouch:true});
+  page.setDefaultTimeout(6000);
   const errors:string[]=[];
   page.on('pageerror',error=>errors.push(error.message));
   page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
@@ -26,13 +27,17 @@ try {
       turn.assets[0]={...turn.assets[0],status:'generated',imageId:'current',imageUrl:'/api/v1/images/current'};
       f.studio.setConfig({...f.config,generateImages:true});f.studio.setTurn(turn);f.studio.open();
     },state);
-    await studio.getByRole('tab',{name:'Prompt',exact:true}).click();
-    await studio.locator('[data-enrich-guidance]').fill('longer hair, warmer lighting');
-    await studio.locator('[data-enrich-submit]').click();
+    await studio.getByRole('tab',{name:'Picture',exact:true}).click();
+    const launch=studio.locator('[data-quick-ai-rewrite]');
+    if(await launch.getAttribute('aria-expanded')!=='true') await launch.click();
+    await studio.locator('[data-enrich-guidance]').fill('cool light, preserve both people');
+    if(process.env.LUMIGLYPHICS_QA_DIR) await page.screenshot({path:join(process.env.LUMIGLYPHICS_QA_DIR,'direction-'+page.viewportSize()!.width+'.png')});
+    if(state==='review') await studio.locator('[data-enrich-guidance]').press('Enter');
+    else await studio.locator('[data-enrich-submit]').tap();
     assert.equal(await studio.locator('[data-enrich-submit]').isDisabled(),true,'one in-flight enrichment disables duplicate submission');
     const action=await page.evaluate(()=>(window as any).imageFixture.actions.at(-1));
     assert.equal(action.type,state==='review'?'vn_enrich_image_prompt':'vn_prepare_image');
-    assert.equal(action.guidance,'longer hair, warmer lighting');
+    assert.equal(action.guidance,'cool light, preserve both people');
     assert.match(action.edits.prompt,/green coat/);
     if(state==='approved')assert.equal(action.promptOperation,'enrich');
   }
@@ -42,6 +47,8 @@ try {
     turn.imageRequests[0].state='approved';f.studio.setTurn(turn);f.studio.open();
   });
   await studio.getByRole('tab',{name:'Picture',exact:true}).click();
+  await studio.locator('[data-tab="advanced"]').click();
+  await studio.getByText('Previous Versions & Request History',{exact:true}).click();
   const thumbnail=studio.locator('[data-versions-strip] img');
   assert.equal(await thumbnail.count(),1);
   assert.equal(await thumbnail.getAttribute('onerror'),null);
