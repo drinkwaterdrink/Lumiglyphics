@@ -264,6 +264,7 @@ export function formatSkillCheckBreakdown(
 }
 
 export class RpgStageController {
+  constructor(private readonly rollD20?:()=>number) {}
   private rpgMode: RpgMode = "off";
   private rpgState: RpgState | null = null;
   private rollLog: Array<{ stat: string; dc: number; natural: number; total: number; tier: SkillCheckOutcome["tier"] }> = [];
@@ -456,7 +457,7 @@ export class RpgStageController {
     const payload = choice.value;
     if (this.rpgMode === "off" || !choice.check) return payload;
     const { check, sources } = evaluateContextualSkillCheckDetailed(choice.check, this.rpgState?.vitals);
-    const outcome = resolveSkillCheck(check);
+    const outcome = resolveSkillCheck(check,this.rollD20);
     this.showRollTheatre(outcome, sources);
     return formatSkillCheckSubmission(payload, outcome);
   }
@@ -465,7 +466,7 @@ export class RpgStageController {
     const payload = choice.value;
     if (this.rpgMode === "off" || !choice.check) return Promise.resolve(payload);
     const { check, sources } = evaluateContextualSkillCheckDetailed(choice.check, this.rpgState?.vitals);
-    const outcome = resolveSkillCheck(check);
+    const outcome = resolveSkillCheck(check,this.rollD20);
     const formatted = formatSkillCheckSubmission(payload, outcome);
     const canPushEffort = Boolean(this.theatreEl)
       && this.rpgMode === "full"

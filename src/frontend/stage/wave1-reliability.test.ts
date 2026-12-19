@@ -168,7 +168,8 @@ describe("Wave 1 reliability & interaction state regressions", () => {
     const hudEl = document.createElement("div");
     hudEl.setAttribute("data-vn-hud", "");
     stage.append(sceneEl, hudEl);
-    const hud = new RpgStageController();
+    // Natural 1 and 20 bypass Push Effort. Exercise an ordinary failed roll.
+    const hud = new RpgStageController(()=>10);
     hud.mount(sceneEl, hudEl);
     hud.update("full", {
       mode: "full",

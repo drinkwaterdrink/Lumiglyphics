@@ -3548,7 +3548,7 @@ export class ImageStudio {
       castRow.replaceChildren();
       const brief=record?.imagePromptMetadata?.brief;
       const visible=brief?.ensembleCast?.map(m=>m.name) ?? (brief?.subjectPreparation?.name?[brief.subjectPreparation.name]:asset?.stageAsset?.characters??(asset?.stageAsset?.character?[asset.stageAsset.character]:[]));
-      const roster=this.turn?.subjectCandidates??[];
+      const roster=(this.turn?.subjectCandidates??[]).map(c=>typeof c==='string'?{name:String(c),appearance:''}:c).filter(c=>c?.name);
       const norm=(n:string)=>n.trim().toLowerCase();
       const choices=new Map<string,{name:string;id?:string;active:boolean;aliases:string[]}>();
       const include=(name:string,active:boolean,id?:string)=>{

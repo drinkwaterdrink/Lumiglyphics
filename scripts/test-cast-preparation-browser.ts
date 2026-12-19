@@ -14,6 +14,8 @@ try{
    f.current=t;f.studio.setTurn(t);f.studio.open();
   });
   const studio=page.locator('[data-image-studio]'),brief=studio.locator('[data-prepared-brief]'),cast=brief.locator('[data-cast-preparation]');
+  await studio.locator('[data-tab="advanced"]').click();
+  await studio.getByText('Model Capabilities, Brief & Budget',{exact:true}).click();
   await brief.locator(':scope > summary').click();await cast.locator('summary').click();
   await cast.getByText('saved appearance',{exact:true}).waitFor();
   assert.match(await cast.innerText(),/saved appearance/);assert.match(await cast.innerText(),/red coat/);
