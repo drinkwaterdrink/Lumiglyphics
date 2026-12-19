@@ -1,6 +1,6 @@
 # Visual direction implementation checkpoint
 
-Development branch `Testing-(Codex)`. This is an intermediate checkpoint. The recorded scene remains a release gate.
+Development branch `Testing-(Codex)`. The recording is represented by synthetic reproduction tests. The real provider payload from the recording is unknown.
 
 ## 1. Merge and recovery
 
@@ -13,14 +13,14 @@ Rollback on the destination only. Revert later first-parent implementation commi
 ## Implementation checklist
 
 - [x] 1. Merge, branch ancestry and clean dependency installation.
-- [ ] 2. Synthetic rainy window tests cover punctuation duplication, named contact, split aliases and cast operations. The recording does not prove a provider failure. Full passage-to-dispatch replay remains open.
-- [x] 3. Separate identity and wardrobe preferences in planner hints and report wardrobe conflicts. Use existing correction, compiler, continuity and review mechanisms.
-- [ ] 4. Share paragraph wardrobe maps and freeze secondary and persona outfits at the cue. Ordered evidence, held items and transfers now use distinct snapshots. Explicit absence across all fallbacks and edit invalidation remain open.
-- [ ] 5. Feed recent framing to the director, preserve Director AI off and distinguish independent Klein prefix and suffix. Expand manual resets, budget guarantees and model coverage.
-- [ ] 6. Structured cast addition/removal, duplicate-tap guard, search, scoped validation and reframe. Edited or pinned drafts are protected by blocking the rebuild. A diff-based merge, stronger role and reference verification and complete final dispatch checks remain open.
-- [ ] 7. Stable guidance submission, Enter, IME guard, shared busy control, mobile layout and recognized orchid delimiters. Two-picture inspection is available in Advanced. Full rewrite cancellation and recovery remain open.
-- [ ] 8. Rebase active fork selection, copy registry, restore cached scene and continuity together, suppress read-only restoration writes and coalesce document requests. Complete host access, adapter cancellation and sidecar audit remain open.
-- [ ] 9. Run release checks again after remaining implementation. No live provider calls or physical Android verification.
+- [x] 2. The four-picture synthetic passage reaches the mock Klein adapter through planning, serialization, correction, held review, invalid edits, fresh approval and regeneration. Independent browser tests cover the completed-picture route. The recording cannot establish the provider's historical input.
+- [x] 3. Existing planner, continuity, Character DNA, style, review and correction contracts were extended.
+- [ ] 4. Ordered evidence, held items, temporary appearance, time jumps, locks, transfer, reopening and alternate swipes have coverage. Arbitrary natural-language changes, multiple marks in the same slot and branch-wide partial invalidation remain limited.
+- [ ] 5. Recent framing, Director AI off, reset, style placement and style budgeting have coverage. Legacy and structured JSON style provenance remains incomplete.
+- [ ] 6. Cast changes now include comparison, undo and fresh reference binding. Further coverage is needed for partial visibility and reference-limited models.
+- [x] 7. Guided and automatic rewrite, cancel, retry, restore, local comparison and mobile checks are implemented. Cancelling an already submitted request cannot guarantee a remote refund.
+- [ ] 8. Fork, swipe, chat ownership, document, adapter, speech and effect checks are included. Long-running real host behavior still needs observation.
+- [ ] 9. Local verification results and limitations follow. No paid requests or physical device runs.
 
 ## Evidence
 
@@ -81,3 +81,22 @@ Non-JSON rewrites reserve literal style occurrences from the current draft along
 Compare cast changes shows the differing span for each prompt and earlier pins. Restoring wording is undoable. Only selected numeric sampling and dimensions edits transfer for matching providers and models. New references and positioned tags come from the replacement. Eight comparisons are retained locally per active turn. Freeform text is available for review rather than being merged into a different cast automatically.
 
 The ten requested browser suites passed. The first speech-stage run caught the expanding dock crossing Exit at 375 px. Removing the upward slide and adding clearance fixed it. Added touch coverage for portrait-to-landscape rotation, restoring and undoing a draft, preserving seed 42 and excluding stale character tags at 360, 390 and 412 px. The 18 focused UI tests, type checks, builds, bundle, status and validation passed.
+
+## 0.2.82-beta.195
+
+The standard planner receives the last four framing labels when Director AI is enabled and the separate framing pass is off. One mocked planner call verified the bounded context and its absence with direction disabled. Visual events map plain evidence back to the tagged paragraph and require a unique span. Local pronouns require a single named antecedent. Explicit character IDs must agree with the supplied name or alias. A hair condition and a visible mark use existing continuity appearance fields. Visible details are frozen per cue member. Recognized time jumps clear these temporary fields and held props while retaining wardrobe. A newly introduced condition does not change identity DNA. These rules deliberately leave uncertain cases unresolved. Detection is English-centric and does not infer every time jump.
+
+The replay now checks 145 assertions. In each paired dispatch it rejects a hair swap with zero calls, approves an edited lighting phrase and verifies the sanitized image request. The out-of-order test verifies dry coat, rolled sleeve, handoff, tied hair, style and early regeneration. A separate matrix covers four outfit snapshots under all four combinations of identity and wardrobe locks, including explicit empty attire.
+
+### Offline performance comparison
+
+The same generation fixture in the backend controller tests ran with one picture, review enabled and mocked storage and text generation. Each batch discarded three warmups and collected twelve samples. Two batches per revision ran in alternating order. The values below are the seventh sorted samples, measured from opening the reader to its first preview message and first stored review draft. They exclude screen painting, network and image rendering.
+
+| Revision | First reading preview, ms | Artwork review draft, ms | Planner calls | Positive characters |
+| --- | --- | --- | --- | --- |
+| Merged 80ef892 | 25.1 / 23.7 | 115.6 / 110.9 | 1 | 692 |
+| Beta 195 candidate | 10.1 / 24.7 | 42.1 / 92.2 | 1 | 692 |
+
+Runner load varied considerably. These samples do not establish a production speedup. There were no retries in the measured one-call case. Cache behavior is tested separately with a three-turn scenario requiring two provider calls and reuse on the third turn. No production cache hit rate is implied.
+
+The full isolated suite passed 2,666 tests across 282 files in 162.87 seconds. The display rule test now waits for its observed worker result instead of assuming an 80 ms startup. Runtime deadlines are unchanged. All type checks, both builds, bundle verification, generated status and validation sandbox passed.

@@ -2,17 +2,21 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
-## Testing release 0.2.82-beta.192
+## Testing release 0.2.82-beta.195
 
-In Artwork, Close-up and Wide now replace each other, as do Golden Hour and Noir. Reset to Director clears those quick choices and restores automatic framing for the current draft. The reader also stops scanning older World Lens entries once it confirms the 128-entry history is full. See the [implementation and test notes](docs/blueprint/README.md).
+The director now tracks temporary hair changes, visible marks and held items separately from outfits. Clear time jumps release uncertain details. The standard planner can consider the four most recent shots without another call.
+
+## Testing release 0.2.82-beta.194
+
+After a cast change, open Compare cast changes to review the previous draft, the new wording and any earlier pins. You can restore your wording and undo the restore. Same-model numeric camera and sampling edits carry forward. The replacement uses fresh character tags and references.
 
 ## Testing release 0.2.82-beta.193
 
 Artwork preserves literal style placements during rewriting, including intentionally identical openings and endings. When required wording exceeds the model limit, the complete draft stays available for review. A character library read error also requires review so you can check the portrait and outfit.
 
-## Testing release 0.2.82-beta.194
+## Testing release 0.2.82-beta.192
 
-After a cast change, open Compare cast changes to review the previous draft, the new wording and any earlier pins. You can restore your wording and undo the restore. Same-model numeric camera and sampling edits carry forward. The replacement uses fresh character tags and references.
+In Artwork, Close-up and Wide now replace each other, as do Golden Hour and Noir. Reset to Director clears those quick choices and restores automatic framing for the current draft. The reader also stops scanning older World Lens entries once it confirms the 128-entry history is full. See the [implementation and test notes](docs/blueprint/README.md).
 
 ## Quick start
 

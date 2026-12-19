@@ -44,7 +44,7 @@ export function correctVisualSubject(
     const slots: Member[] = cue.imageTemplate?.subjectMode === "ensemble"
       ? cue.ensembleSubjects ?? options.briefCast ?? []
       : cue.imageTemplate?.subjectMode === "none" || !cue.character ? []
-      : [{ name:cue.character, appearance:cue.resolvedIdentity ?? "", ...(cue.resolvedAttire != null ? {attire:cue.resolvedAttire} : {}) }];
+      : [{ ...cue.ensembleSubjects?.find(m=>m.name===cue.character), name:cue.character, appearance:cue.resolvedIdentity ?? "", ...(cue.resolvedAttire != null ? {attire:cue.resolvedAttire} : {}) }];
     const count = slots.filter(matches).length;
     if (count !== (subject.operation === "remove" ? 1 : 0)) throw new Error("Cast changed or ambiguous. Check the current preview.");
     const next = slots.filter(m=>!matches(m));
@@ -67,7 +67,9 @@ export function correctVisualSubject(
     const first=next[0]!;
     const {shotHint,characterId,attire,ensembleOverflow,...base} = cue;
     const clean = subject.operation === "remove" ? clearSubjectDirection(base) : base;
-    return {...clean, character:first.name,characterId:first.rosterId ?? characterIdFor(first.name),
+    const moments=next.map(member=>member.moment).filter((m):m is string=>!!m&&!clean.visualDescription?.includes(m));
+    const visualDescription=[...moments,clean.visualDescription].filter(Boolean).join(". ").slice(0,4000);
+    return {...clean, visualDescription, character:first.name,characterId:first.rosterId ?? characterIdFor(first.name),
       resolvedIdentity:first.appearance,resolvedAttire:first.attire ?? null,
       subjectCategory:subjectCategoryFromTags(first.appearance),ensembleSubjects:next,removedSubjects:removed.slice(-16),
       imageTemplate:templateSnapshot(template),visualSources:["manual visible cast"]};

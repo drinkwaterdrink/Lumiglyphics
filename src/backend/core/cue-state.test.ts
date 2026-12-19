@@ -45,3 +45,22 @@ test('order changes within the paragraph, persist events beyond the cue, and iso
  expect(timeline.attireAt('Aleister',0)).toBe(base.previousAttire);
  expect(resolveCueTimeline(base).attireAt('Aleister',3)).toBe(base.previousAttire);
 });
+
+test("formatting, unique pronouns and a time jump keep transient appearance separate from wardrobe",()=>{
+ const source=["Mira waits. She ties her <shake>hair</shake>. Mira wears a red mark.","Mira holds a key.","Three days later, Mira arrives."];
+ const changes=[
+  {paragraphIndex:0,subject:"She",operation:"modify",slot:"hair",item:"hair",value:"tied hair",evidence:"She ties her hair"},
+  {paragraphIndex:0,subject:"Mira",operation:"add",slot:"mark",item:"red mark",evidence:"Mira wears a red mark"},
+  {paragraphIndex:1,subject:"Mira",operation:"hold",item:"key",evidence:"Mira holds a key"}
+ ];
+ const input={paragraphs:3,source,changes,proposals:[],roster:[{name:"Mira",description:"blue eyes"}],appearances:{},baseline:{name:"Mira",identity:"blue eyes"},previousCharacter:"Mira",previousAttire:"green coat",continuity:{revision:0,characters:{},facts:{}},isPersona:()=>false,isReset:()=>false,cues:[{paragraphIndex:0,character:"Mira",depictedThrough:"She ties her hair"}]};
+ const result=resolveCueTimeline(input);
+ expect(result.appearanceAt("Mira",0)).toEqual(["tied hair"]);
+ expect(result.appearanceAt("Mira",1)).toEqual(["tied hair","red mark"]);
+ expect(result.appearanceAt("Mira",2)).toEqual([]);
+ expect(result.heldAt("Mira",1)).toEqual(["key"]);
+ expect(result.heldAt("Mira",2)).toEqual([]);
+ expect(result.attireAt("Mira",2)).toBe("green coat");
+ const uncertain=resolveCueTimeline({...input,roster:[...input.roster,{name:"Sara",description:"green eyes"}],source:["Mira meets Sara. She ties her hair.",...source.slice(1)]});
+ expect(uncertain.appearanceAt("Mira",0)).toEqual([]);
+});

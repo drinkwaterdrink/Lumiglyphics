@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SpindleAPI } from "lumiverse-spindle-types";
+import { ImageReviewGate } from "./image-review.js";
 import { correctVisualSubject } from "./subject-resolution.js";
 import { generateAssets,createAssetJobs } from "./images.js";
 import { normalizeConfig, DEFAULT_CONFIG } from "../../config.js";
@@ -523,11 +524,12 @@ test("rainy window replay freezes four shots across a transfer and a swipe befor
    a:{id:"a",name:a,aliases:["Aleister"],tags:"strawberry blond hair, blue eyes",subjectCategory:"male" as const}
  };
  const previousContinuity={revision:1,characters:Object.fromEntries([[a,"damp jacket over gray shirt, ring"],[v,"burgundy wrap dress"]].map(([name,attire])=>[name!,{present:true,appearance:{},wardrobe:{attire},pose:null,expression:null,props:[]} ])),facts:{}};
- const lines=["Valentina cups Aleister’s chin beside a rainy window. He says he might change.","Aleister removes his jacket. Aleister rolls up one sleeve.","Aleister hands Valentina the key.","Valentina holds Aleister’s hand.","Aleister puts on a dry coat."];
+ const lines=["Valentina cups Aleister’s chin beside a rainy window. He says he might change.","Aleister removes his jacket. Aleister rolls up one sleeve.","Aleister hands Valentina the key.","Valentina holds Aleister’s hand. Valentina ties her <shake>hair</shake>.","Aleister puts on a dry coat."];
  const changes=[
    {subject:"Aleister",paragraphIndex:1,operation:"remove",item:"jacket",evidence:"Aleister removes his jacket"},
    {subject:"Aleister",paragraphIndex:1,operation:"modify",item:"sleeve",value:"one rolled sleeve",evidence:"Aleister rolls up one sleeve"},
    {subject:"Aleister",paragraphIndex:2,operation:"transfer",item:"key",recipient:"Valentina",evidence:lines[2]},
+   {subject:"Valentina",characterId:"v",paragraphIndex:3,operation:"modify",slot:"hair",item:"hair",value:"tied hair",evidence:"Valentina ties her hair"},
    {subject:"Aleister",paragraphIndex:4,operation:"add",item:"dry coat",evidence:lines[4]}
  ];
  async function replay(swipe:number){
@@ -542,9 +544,11 @@ test("rainy window replay freezes four shots across a transfer and a swipe befor
  expect(plan.visualCues).toHaveLength(4);
  expect(plan.visualCues.map(c=>c.ensembleSubjects?.find(m=>m.name===a)?.attire)).toEqual(["damp jacket over gray shirt, ring","gray shirt, ring","gray shirt, ring, one rolled sleeve","gray shirt, ring, one rolled sleeve, dry coat"]);
  expect(plan.visualCues[2]?.visualDescription).toContain(v+" holds key");
+ expect(plan.terminalContinuity.characters[v]?.appearance.hairCondition).toBe("tied hair");
+ expect(plan.visualCues[1]?.visualDescription).not.toContain("tied hair");
  expect((await replay(1)).visualCues[1]?.ensembleSubjects?.find(m=>m.name===a)?.attire).toContain("damp jacket");
  const sent:any[]=[];
- const spindle:any={userStorage:{getJson:async(_:string,o:any)=>o?.fallback,setJson:async()=>{}},imageGen:{listConnections:async()=>[{id:"fake",provider:"nanogpt",model,is_default:true}],generate:async(req:any)=>{sent.push(req);return {imageId:"mock"};}}};
+ const spindle:any={userStorage:{getJson:async(_:string,o:any)=>o?.fallback,setJson:async()=>{}},imageGen:{getConnection:async()=>({id:"fake",provider:"nanogpt",model,is_default:true}),listConnections:async()=>[{id:"fake",provider:"nanogpt",model,is_default:true}],generate:async(req:any)=>{sent.push(req);return {imageId:"mock"};}}};
  for(const i of [3,1,2,0,0]){
    const cue=plan.visualCues[i]!;
    expect(cue.ensembleSubjects?.map(s=>s.name)).toEqual([v,a]);
@@ -561,15 +565,31 @@ test("rainy window replay freezes four shots across a transfer and a swipe befor
    }
    const turn={...plan,visualCues:[i===3?restored:cue]};
    const n=sent.length;
-   const jobs=await generateAssets(spindle,turn,createAssetJobs(turn,cfg),cfg,new AbortController().signal,()=>{},"test");
+   const stages:string[]=[];
+   const gate=new ImageReviewGate(async record=>{
+     stages.push(record.state);
+     if(record.state!=="review")return;
+     expect(sent).toHaveLength(n);
+     const missing=record.prompt.replaceAll("strawberry blond hair","black hair");
+     expect(()=>gate.decide(record.requestId,"generate",{prompt:missing})).toThrow();
+     expect(sent).toHaveLength(n);
+     expect(gate.decide(record.requestId,"generate",{prompt:record.prompt+" Cool window light."})).toBe(true);
+   });
+   const jobs=await generateAssets(spindle,turn,createAssetJobs(turn,cfg),cfg,new AbortController().signal,()=>{},"test",{
+     beforeGenerate:(job,request,meta,signal)=>gate.prepare(job.jobId,job.paragraphIndex,request,meta,true,signal)
+   });
+   expect(stages).toEqual(["review","approved"]);
    expect(jobs[0]?.error??null).toBeNull();
    expect(sent).toHaveLength(n+1);
    const prompt=sent[n].prompt;
+   expect(prompt).toContain("Cool window light.");
    for(const trait of [v,a,"curly black hair","strawberry blond hair","burgundy wrap dress","ring","gray shirt","Muted teal shadows"])expect(prompt).toContain(trait);
    expect(prompt.match(/iPhone 11/g)).toHaveLength(1);
    expect(prompt.includes("damp jacket")).toBe(i===0);
    expect(prompt.includes("dry coat")).toBe(i===3);
    expect(prompt.includes("rolled sleeve")).toBe(i>=2);
+   expect(prompt.includes("tied hair")).toBe(i>=2);
+   expect(prompt.includes("holds key")).toBe(i>=2);
    expect(prompt).not.toContain("orchid:bite");
    expect(sent[n].negativePrompt).toBeUndefined();
  }
@@ -583,5 +603,24 @@ test("text effects alone share the main plan and never alter the source or doubl
    expect(result.usedFallback).toBe(false);
    expect(result.plan.paragraphs[0]?.text.includes("<shake>tilts</shake>")).toBe(expected);
    expect(result.plan.panelSource).toBe(content);
+ }
+});
+
+test("the ordinary planner sees only four prior shots with direction enabled and no extra call",async()=>{
+ for(const directorAi of [false,true]){
+   const {spindle}=memorySpindle();
+   const calls:string[]=[];
+   spindle.generate={raw:async (request:any)=>{
+     calls.push(request.messages[1].content);
+     return {content:JSON.stringify({scenes:[scene],cues:[{paragraphIndex:0,character:"Kitsune"}]})};
+   }} as any;
+   await planTurn(spindle,{chatId:"chat",message,content,previousScene:previousKitsuneScene(),
+     previousContinuity:previousKitsuneScene().continuity,recentMessages:[],
+     config:{...config,imageFramingDirector:false,readerPreferences:{...config.readerPreferences,directorAi}},
+     singleCharacter:seedSingleCharacter("Kitsune",KITSUNE_TAGS),characterAppearance:{Kitsune:KITSUNE_TAGS},
+     recentShots:["obsolete-shot","wide","reaction","two-shot","close-up"]});
+   expect(calls).toHaveLength(1);
+   expect(calls[0]).not.toContain("obsolete-shot");
+   expect(calls[0]?.includes('["wide","reaction","two-shot","close-up"]')).toBe(directorAi);
  }
 });

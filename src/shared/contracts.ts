@@ -254,6 +254,7 @@ export type PlannerShotHint = z.infer<typeof PlannerShotHintSchema>;
 
 export const VisualCueKindSchema = z.enum(["flattened_scene", "background", "sprite"]);
 const CueMembersSchema = z.array(z.object({
+    moment:z.string().max(1000).optional(),
     slotId:z.string().trim().min(1).max(160).optional(),
     rosterId:z.string().trim().min(1).max(160).optional(),
     name:z.string().trim().min(1).max(256),

@@ -342,7 +342,7 @@ export function buildVisualBrief(
       const k = characterAppearanceKey(castName);
       if (!candidateMap.has(k)) {
         const cont = Object.entries(scene.continuity?.characters ?? {}).find(([cn]) => areNamesEquivalent(cn, castName))?.[1];
-        const contApp = cont?.appearance ? Object.values(cont.appearance).filter(Boolean).join(", ") : "";
+        const contApp = cont?.appearance ? Object.entries(cont.appearance).filter(([key])=>key!=="visibleMark"&&key!=="hairCondition").map(([,value])=>value).filter(Boolean).join(", ") : "";
         if (contApp) candidateMap.set(k, { displayName: castName, rawAppearance: contApp });
       }
     }
@@ -437,7 +437,7 @@ export function buildVisualBrief(
     
     // Continuity fallback if Character DNA or saved appearance is not yet recorded
     const cont = Object.entries(scene.continuity?.characters ?? {}).find(([name]) => matchesMember(name))?.[1];
-    const contAppearance = cont?.appearance ? Object.values(cont.appearance).filter(Boolean).join(', ') : undefined;
+    const contAppearance = cont?.appearance ? Object.entries(cont.appearance).filter(([key])=>key!=="visibleMark"&&key!=="hairCondition").map(([,value])=>value).filter(Boolean).join(', ') : undefined;
     const contWardrobe = cont?.wardrobe ? Object.values(cont.wardrobe).filter(Boolean).join(', ') : undefined;
 
     const isCuratedDna = memberDna && (memberDna.locked || !memberDna.autoDiscovered);

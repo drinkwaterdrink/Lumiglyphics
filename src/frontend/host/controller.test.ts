@@ -24,7 +24,11 @@ import { REFERENCE_IMAGE_MAX_BYTES } from "../../protocol.js";
 import type { FrontendRequest } from "../../protocol.js";
 
 /** Lets the display-rule guard finish its (fallback) probe before asserting. */
-const flushProbe=()=>new Promise<void>(resolve=>setTimeout(resolve,80));
+async function flushProbe(calls:readonly string[]){
+  // The actual worker deadline is 500 ms. Observe the applied result, not
+  // whether worker startup happened to fit an 80 ms sleep on this machine.
+  for(let i=0;i<100&&calls.at(-1)==="regex:";i++)await new Promise<void>(resolve=>setTimeout(resolve,10));
+}
 
 test('music attenuation ignores missing/misaligned metadata and never amplifies saved volume',()=>{
  const view={paragraphs:['A','B','C'],musicLimits:['quiet','mute',null]} as TurnView;
@@ -146,7 +150,7 @@ describe("applyVisualConfigToStage (live controller config application)", () => 
       "css:[data-vn-dialogue] { border-color: red; }",
       "regex:",
     ]);
-    await flushProbe();
+    await flushProbe(stage.calls);
     expect(stage.calls.at(-1)).toBe("regex:/§([^§]+)§/g => $1");
   });
 
@@ -168,7 +172,7 @@ describe("applyVisualConfigToStage (live controller config application)", () => 
     expect(stage.calls[1]).toBe("fit:none");
     expect(stage.calls[2]).toBe("css:body {}");
     expect(stage.calls[3]).toBe("regex:");
-    await flushProbe();
+    await flushProbe(stage.calls);
     expect(stage.calls.at(-1)).toBe("regex:foo => bar");
   });
 

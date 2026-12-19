@@ -390,3 +390,26 @@ test("buildVisualBrief grounds secondary named cast in solo cues and preserves g
   );
   assert.ok(!brief.action.includes(":3") && !brief.action.includes("from side"));
 });
+
+test('a wardrobe lock is independent of identity across early, removed and replacement layers',()=>{
+ const aleister=createEmptyCharacterDNA('Aleister Crowley');
+ aleister.hair.color='strawberry blond';
+ aleister.eyes.color='blue';
+ aleister.activeOutfit='damp jacket';
+ const pair=templateSnapshot(DEFAULT_CONFIG.imageTemplates.find(t=>t.id==='two-shot')!);
+ for(const identity of [true,false])for(const wardrobe of [true,false]){
+   aleister.locked=identity;
+   aleister.lockActiveWardrobe=wardrobe;
+   for(const attire of ['dry coat, ring','','gray shirt, one rolled sleeve, ring','damp jacket, gray shirt, ring']){
+     const brief=buildVisualBrief(DEFAULT_CONFIG,scene,{...cue,character:'Valentina',imageTemplate:pair,
+       ensembleSubjects:[{name:'Valentina',appearance:'black hair, brown eyes',attire:'burgundy wrap dress'},
+         {name:aleister.name,appearance:'strawberry blond hair, blue eyes, damp jacket',attire}]},undefined,{[aleister.id]:aleister});
+     const partner=brief.ensembleCast?.find(c=>c.name===aleister.name);
+     assert.ok(partner);
+     assert.match(partner.appearance,/strawberry blond/i);
+     assert.equal(partner.attire??'',wardrobe?'damp jacket':attire);
+     if(!wardrobe&&!attire.includes('jacket'))assert.doesNotMatch(brief.subjects,/jacket/i);
+     assert.match(brief.subjects,/burgundy wrap dress/i);
+   }
+ }
+});

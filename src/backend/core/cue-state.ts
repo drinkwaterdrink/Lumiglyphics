@@ -47,7 +47,7 @@ export function resolveCueTimeline(input: {
   continuity: ContinuityState;
   isPersona: (name: string | null | undefined) => boolean;
   isReset: (value: string) => boolean;
-}): { snapshots: CueSnapshot[]; deltas: IndexedContinuityDelta[]; heldAt(name:string,p:number):readonly string[]; terminalAttire(name:string):string|null; attireAt(name: string, paragraph: number): string | null } {
+}): { snapshots: CueSnapshot[]; deltas: IndexedContinuityDelta[]; appearanceAt(name:string,p:number):readonly string[]; heldAt(name:string,p:number):readonly string[]; terminalAttire(name:string):string|null; attireAt(name: string, paragraph: number): string | null } {
   const registry = input.registry ?? {};
   const canon = (reference: Reference | string | null | undefined): string => {
     if (reference === null || reference === undefined) return "";
@@ -60,6 +60,9 @@ export function resolveCueTimeline(input: {
   // Share unchanged wardrobe maps across adjacent frames.
   let wardrobe = new Map<string, string | null>();
   const frames: ReadonlyMap<string, string | null>[] = [];
+  type Condition = {hair?:string;mark?:string};
+  let conditions=new Map<string,Condition>();
+  const conditionFrames:ReadonlyMap<string,Condition>[]=[];
   let held = new Map<string,string[]>();
   const heldFrames: ReadonlyMap<string,string[]>[] = [];
   const names = new Map<string, string>();
@@ -70,6 +73,8 @@ export function resolveCueTimeline(input: {
     const key = characterAppearanceKey(canonical);
     if (!names.has(key)) names.set(key, canonical);
     held.set(key,state.props);
+    const {hairCondition,visibleMark}=state.appearance;
+    if(hairCondition||visibleMark)conditions.set(key,{...(hairCondition?{hair:hairCondition}:{}),...(visibleMark?{mark:visibleMark}:{})});
     const attire = state.wardrobe.attire ?? null;
     if (!wardrobe.has(key) || (wardrobe.get(key) === null && attire !== null)) wardrobe.set(key, attire);
   }
@@ -110,17 +115,55 @@ export function resolveCueTimeline(input: {
     const name = canon(reference);
     return name && !input.isPersona(name) ? name : "";
   };
-  const changes=orderedChanges(input.changes??[],input.source??[],label=>{
+  const known=[...new Set([...Object.values(registry).map(r=>r.name),...available.map(r=>r.name),...names.values(),baselineName,input.personaName].filter((n):n is string=>!!n))];
+  const changes=orderedChanges(input.changes??[],input.source??[],(label,before,id)=>{
+    const explicit=id&&Object.hasOwn(registry,id)?registry[id]:undefined;
+    if(id&&!explicit)return;
+    if(/^(?:he|she|they|it)$/i.test(label)){
+      // Require one named antecedent in local narration. Never use a picture's
+      // primary subject as evidence for an ambiguous pronoun.
+      const recent=before.slice(-400).replace(/“[^”]*”|"[^"]*"/g,'');
+      const tokens=' '+recent.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
+      const candidates=known.filter(name=>tokens.includes(' '+name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' '));
+      return candidates.length===1 && (!explicit||explicit.name===candidates[0]) ? candidates[0] : undefined;
+    }
+    if(/^you$/i.test(label)&&input.personaName&&!id)return input.personaName;
+    if(explicit){
+      const aliases=[explicit.name,...explicit.aliases??[]];
+      return aliases.some(n=>characterAppearanceKey(n)===characterAppearanceKey(label))?explicit.name:undefined;
+    }
     if(input.personaName && input.isPersona(label))return input.personaName;
     const person=resolveCharacterReference(registry,{name:label});
     if(person)return person.name;
     const key=characterAppearanceKey(label);
     const matches=available.filter(c=>characterAppearanceKey(c.name)===key);
+    const shorter=known.filter(n=>characterAppearanceKey(n.split(/\s+/)[0]!)===key);
+    if(!matches.length&&!names.has(key)&&shorter.length===1)return shorter[0];
     return matches.length===1 ? matches[0]?.name : names.get(key) ?? (key===characterAppearanceKey(baselineName)?baselineName:undefined);
   });
   let cursor=0;
   for (let p = 0; p < input.paragraphs; p++) {
     const updates: Record<string, CharacterContinuityPatch> = Object.create(null);
+    const condition=(name:string,slot:"hair"|"mark",value:string|null)=>{
+      const key=characterAppearanceKey(name);
+      if(conditionFrames.at(-1)===conditions)conditions=new Map(conditions);
+      const next={...conditions.get(key)};
+      if(value)next[slot]=value;
+      else delete next[slot];
+      if(next.hair||next.mark)conditions.set(key,next);
+      else conditions.delete(key);
+      names.set(key,name);
+      const patch=(updates[name]??={});
+      (patch.appearance??={})[slot==="hair"?"hairCondition":"visibleMark"]=value;
+    };
+    if(/^\s*(?:(?:\d+|one|two|three|four|five|several|many|a few)\s+(?:days?|weeks?|months?|years?)\s+later|the next (?:morning|day|week))\b/i.test(input.source?.[p]??"")){
+      for(const key of [...conditions.keys()]){
+        const name=names.get(key)!;
+        condition(name,"hair",null);condition(name,"mark",null);
+      }
+      for(const [key,items] of held)if(items.length)(updates[names.get(key)??key]??={}).props=[];
+      held=new Map();
+    }
     const dress = (name: string, attire: string | null | undefined) => {
       if (attire==null || !name) return;
       const key = characterAppearanceKey(name);
@@ -134,7 +177,7 @@ export function resolveCueTimeline(input: {
     const tracked=new Set<string>();
     for(let i=cursor;i<changes.length && changes[i]!.paragraphIndex===p;i++){
       const change=changes[i]!;
-      if(!['hold','drop','transfer'].includes(change.operation))tracked.add(characterAppearanceKey(change.subject));
+      if((!change.slot||change.slot==='wardrobe')&&!['hold','drop','transfer'].includes(change.operation))tracked.add(characterAppearanceKey(change.subject));
     }
     const summaryDress=(name:string,attire:string|null|undefined)=>{
       if(!tracked.has(characterAppearanceKey(name)))dress(name,attire);
@@ -156,6 +199,7 @@ export function resolveCueTimeline(input: {
       const props=(held.get(key)??[]).filter(v=>v.toLowerCase()!==item.toLowerCase());
       if(add)props.push(item);
       if(heldFrames.at(-1)===held)held=new Map(held);
+      names.set(key,name);
       held.set(key,props);
       (updates[names.get(key)??name]??={}).props=props;
     };
@@ -165,7 +209,9 @@ export function resolveCueTimeline(input: {
         if(change.paragraphIndex!==p||change.end>end)break;
         cursor++;
         const {subject,operation,item,recipient}=change;
-        if(operation==='hold'||operation==='drop'||operation==='transfer'){
+        if(change.slot==="hair"||change.slot==="mark"){
+          condition(subject,change.slot,operation==="remove"?null:operation==="modify"?change.value!:item);
+        }else if(operation==='hold'||operation==='drop'||operation==='transfer'){
           move(subject,item,operation==='hold');
           if(operation==='transfer'&&recipient)move(recipient,item,true);
         }else{
@@ -178,11 +224,13 @@ export function resolveCueTimeline(input: {
     const identity = identityFor(character);
     frames.push(wardrobe);
     heldFrames.push(held);
+    conditionFrames.push(conditions);
     snapshots.push({ character, ...describe(character, identity), identity, attire: wardrobe.get(characterAppearanceKey(character)) ?? null });
     applyThrough(Infinity);
     if (Object.keys(updates).length) deltas.push({ paragraphIndex: p, delta: { characterUpdates: updates, forgetCharacters: [], factUpdates: {} } });
   }
   return { snapshots, deltas,
+    appearanceAt:(name,p)=>Object.values(conditionFrames[p]?.get(characterAppearanceKey(canon(name)))??{}),
     heldAt:(name,p)=>heldFrames[p]?.get(characterAppearanceKey(canon(name)))??[],
     terminalAttire:name=>wardrobe.get(characterAppearanceKey(canon(name)))??null,
     attireAt(name, paragraph) {
