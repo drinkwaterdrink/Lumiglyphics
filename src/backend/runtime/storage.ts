@@ -740,11 +740,13 @@ export async function loadChatState(spindle: SpindleAPI, chatId: string, userId?
     if(value===undefined||value===null)return null;
     try{return parse(value);}catch{spindle.log?.warn?.(`Saved ${label} cache is unavailable; continuing without that optional cache.`);return null;}
   };
+  const activeTurnPath = typeof raw.activeTurnPath === 'string' &&
+      raw.activeTurnPath.startsWith(`turns/${safeStorageSegment(chatId)}/`) &&
+      /^turns\/[^/\\]+\/(?!\.{1,2}\/)[^/\\]+\/[^/\\]+\.json$/.test(raw.activeTurnPath) ? raw.activeTurnPath : null;
   return {
     schemaVersion: 1,
-    activeTurnPath: typeof raw.activeTurnPath === 'string' &&
-      raw.activeTurnPath.startsWith(`turns/${safeStorageSegment(chatId)}/`) &&
-      /^turns\/[^/\\]+\/(?!\.{1,2}\/)[^/\\]+\/[^/\\]+\.json$/.test(raw.activeTurnPath) ? raw.activeTurnPath : null,
+    activeTurnPath,
+    ...(raw.activeTurnPath && !activeTurnPath ? { invalidPath:true } : {}),
     latestScene: optionalCache(raw.latestScene,value=>SceneStateSchema.parse(value),'scene'),
     terminalContinuity: optionalCache(raw.terminalContinuity,value=>TurnPlanSchema.shape.terminalContinuity.parse(value),'continuity'),
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date(0).toISOString()

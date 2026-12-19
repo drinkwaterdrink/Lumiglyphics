@@ -51,7 +51,12 @@ try{
  await quick.getByRole('button',{name:'Open in Art Studio',exact:true}).click();
  assert.ok(await page.locator('[data-image-studio] section').isVisible());
  const studio=page.locator('[data-image-studio]');
- await studio.getByRole('tab',{name:/Words$/}).click();
+ const expandWords=async()=>{
+   await studio.locator('[data-tab=picture]').click();
+   const expand=studio.locator('[data-live-expand]');
+   if(await expand.isVisible() && (await expand.innerText()).includes('Expand')) await expand.click();
+ };
+ await expandWords();
  assert.equal(await studio.getByLabel('Positive prompt',{exact:true}).inputValue(),'Draft shared with Art Studio');
  await studio.getByLabel('Positive prompt',{exact:true}).fill('My edited portrait');
  await studio.locator('[data-prompt-actions] summary').click();
@@ -76,8 +81,8 @@ try{
  assert.match(await badge.innerText(),/1 needs review/);
  assert.equal(await page.evaluate(()=>(window as any).hostFixture.stage().getState().assetProgress.busy),false,'writer failure clears local activity');
  assert.equal(await studio.getByLabel('Positive prompt',{exact:true}).inputValue(),'My edited portrait','failed rewrite keeps the local draft');
- await studio.getByRole('tab',{name:/Camera$/}).click();
- await studio.locator('[data-template-tools] > summary').click();
+ await studio.locator('[data-tab=picture]').click();
+
  await studio.getByLabel('Picture template',{exact:true}).selectOption('environment');
  await studio.getByRole('button',{name:'Use template',exact:true}).click();
  if(await studio.locator('[data-template-confirm]').isVisible())await studio.getByRole('button',{name:'Replace with template',exact:true}).click();
@@ -99,7 +104,7 @@ try{
  await page.screenshot({path:'.cache/browser-fixtures/reader-picture-status.png'});
  await page.evaluate(()=>{const f=(window as any).hostFixture;const t=f.turn('A',1);t.assets=[{jobId:'job',cueId:'cue',paragraphIndex:0,status:'failed'}];t.imageRequests=[{...f.current.imageRequests.at(-1),requestId:'failed-request',state:'approved'}];f.current=t;f.state(t);});
  await page.getByRole('button',{name:'Open Art Studio',exact:true}).click();
- await studio.getByRole('tab',{name:/Words$/}).click();
+ await expandWords();
  await studio.getByLabel('Positive prompt',{exact:true}).fill('An edited recovery portrait');
  await studio.getByRole('button',{name:'Prepare edited preview',exact:true}).click();
  assert.match(await badge.innerText(),/1 preparing/);
@@ -154,9 +159,11 @@ try{
   assert.deepEqual([afterNext.at(-1).action, afterNext.at(-1).jobId, afterNext.at(-1).requestId], ['generate', 'job-1', 'req-1']);
   assert.equal(await quick.locator('select').inputValue(), 'job-2');
   await quick.getByRole('button', { name: 'Open in Art Studio', exact: true }).click();
-  await studio.getByRole('tab', { name: /Words$/ }).click();
+  await expandWords();
+  await studio.locator('[data-tab=picture]').click();
   await studio.locator('[data-strip-pick="job-3"]').click();
   await studio.getByLabel('Positive prompt', { exact: true }).fill('Edited draft for job-3');
+  await studio.locator('[data-tab=scene]').click();
   assert.equal(await studio.locator('[data-edited-excluded="job-3"]').isVisible(), true, 'edited draft is excluded from unedited batch selection');
   await studio.locator('[data-select-picture="job-2"]').check();
   await studio.locator('[data-select-picture="job-5"]').check();
@@ -174,6 +181,7 @@ try{
    ['generate', 'job-2', 'req-2'],
    ['generate', 'job-5', 'req-5'],
   ]);
+  await studio.locator('[data-tab=picture]').click();
   await studio.locator('[data-strip-pick="job-3"]').click();
   assert.equal(await studio.getByLabel('Positive prompt', { exact: true }).inputValue(), 'Edited draft for job-3');
   await page.locator('[data-workspace-close]').click();

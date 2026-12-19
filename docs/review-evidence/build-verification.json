@@ -1,22 +1,22 @@
 {
-  "checkedAt": "2026-12-19T09:39:28.400Z",
+  "checkedAt": "2026-12-19T14:52:05.240Z",
   "identifier": "lumiglyphics",
   "version": "0.2.82-beta.191",
   "entries": [
     {
       "entry": "dist/backend.js",
-      "bytes": 2046575,
-      "sha256": "ec7e9d05d72f2f24a4b3671d1446e87a4e90985d4f8185ba81ac5861b978539d"
+      "bytes": 2054785,
+      "sha256": "1e3fc15048d118352756d7e2f1df203bd7de8e7fcdd7850e37866f532d2fe9dc"
     },
     {
       "entry": "dist/frontend.js",
-      "bytes": 2487190,
-      "sha256": "9f0e927d7908ee08a4eaf2a2c7a97620392909086ff98c7347579ddaaa5e2f2a"
+      "bytes": 2490790,
+      "sha256": "88246e98f2146730509f07429279c0c42600f70b3c0162ff3b16393bc82f94ee"
     },
     {
       "entry": "demo/demo.js",
-      "bytes": 2083407,
-      "sha256": "a805d1012280931a55e151f1edbfd26903584a05cd379353bc6967bcbe17f13b"
+      "bytes": 2084088,
+      "sha256": "41069df3df3853e4a202226a785ca5b00b642e2405ef363c6b87cbcf19c409b5"
     }
   ],
   "localStaticPatterns": {

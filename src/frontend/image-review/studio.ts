@@ -1949,10 +1949,10 @@ export class ImageStudio {
     if(destination==='output'){
       try{JSON.parse(this.el<HTMLTextAreaElement>('[data-parameters]').value);}catch{invalidParameters=true;}
     }
-    const tab = invalidParameters || destination === 'subject' ? 'history' : destination === 'prompt' ? 'prompt' : destination === 'output' || destination === 'template' ? 'camera' : 'picture';
-    this.switchTab(tab);
     const selector=destination==='prompt'?'[data-positive]':destination==='subject'?'[data-subject-mode]':destination==='template'?'[data-template]':this.el('[data-output-options]').hidden||this.el('[data-output-fields]').hidden?'[data-parameters]':'[data-output-size]';
     const target=this.el<HTMLElement>(invalidParameters?'[data-parameters]':selector);
+    const panel=target.closest<HTMLElement>('[data-tab-panel]')?.dataset.tabPanel;
+    this.switchTab(destination==='prompt'?'prompt':panel??'picture');
     for(let parent=target.parentElement;parent;parent=parent.parentElement)if(parent.tagName?.toUpperCase()==='DETAILS')(parent as any).open=true;
     target.scrollIntoView({block:'nearest'});target.focus({preventScroll:true});
   }
@@ -3190,6 +3190,40 @@ export class ImageStudio {
     const triage = this.root.querySelector<HTMLElement>('[data-picture-triage]');
     if (triage) {
       triage.hidden = planning || assets.length < 2;
+      let picks = triage.querySelector<HTMLElement>('[data-batch-picks]');
+      if (!picks) {
+        picks = document.createElement('div');
+        picks.dataset.batchPicks = '';
+        picks.className = 'chip-row';
+        triage.append(picks);
+      }
+      picks.replaceChildren();
+      assets.forEach((asset,index)=>{
+        const id=asset.jobId;
+        if (!reviewByJob.has(id)) return;
+        const label=document.createElement('label');
+        label.style.cssText='display:flex;align-items:center;min-height:44px;gap:6px';
+        label.textContent='Picture '+(index+1);
+        if (uneditedByJob.has(id)) {
+          const check=document.createElement('input');
+          check.type='checkbox';
+          check.dataset.selectPicture=id;
+          check.checked=this.selectedBatchJobs.has(id);
+          check.onchange=()=>{
+            if(check.checked)this.selectedBatchJobs.add(id);
+            else this.selectedBatchJobs.delete(id);
+            this.renderPictureStripAndTriage();
+            for(const item of triage.querySelectorAll<HTMLInputElement>('[data-select-picture]')){
+              if(item.dataset.selectPicture===id)item.focus({preventScroll:true});
+            }
+          };
+          label.prepend(check);
+        } else {
+          label.dataset.editedExcluded=id;
+          label.textContent+=' · Edited, review separately';
+        }
+        picks.append(label);
+      });
       const filterBtn = triage.querySelector<HTMLButtonElement>('[data-filter-attention]')!;
       filterBtn.setAttribute('aria-pressed', String(this.filterAttention));
       filterBtn.textContent = `Needs attention (${attentionJobs.size})`;

@@ -643,6 +643,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
   color: var(--aperture-accent-contrast, #11241c) !important;
 }
 
+[data-vn-reader-header] .round-ghost[data-action="chat-exit"] { min-height:44px !important; }
 [data-vn-reader-header] .round-ghost {
   position: relative !important;
   width: 32px;

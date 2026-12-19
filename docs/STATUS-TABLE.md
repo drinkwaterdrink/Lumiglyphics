@@ -8,9 +8,9 @@ Test counts here are file counts. The live test count appears in the `bun test` 
 | Extension version | 0.2.82-beta.191 |
 | Theme presets | 14 |
 | Image prompt families | 14 |
-| Source files (non-test, src/) | 325 |
-| Source lines (non-test, src/) | 107,823 |
-| Unit test files (src/) | 280 |
+| Source files (non-test, src/) | 326 |
+| Source lines (non-test, src/) | 108,058 |
+| Unit test files (src/) | 282 |
 | Browser suite scripts (test:*) | 50 |
 | Declared Spindle permissions | 11 |
 

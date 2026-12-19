@@ -1268,6 +1268,7 @@ export async function sendState(
   // The scene cache follows the chat the user is looking at, not background requests.
   if (views.isOpen(userId, chatId)) noteActiveChat(spindle, userId, chatId);
   const chatState = await loadChatState(spindle, chatId, userId);
+  if ("invalidPath" in chatState) spindle.log.warn("Invalid saved turn path, rebuilding it from chat.");
   let record: StoredTurnRecord | null = null;
   try {
     record = await loadTurnRecord(spindle, chatState.activeTurnPath, userId);
