@@ -64,3 +64,17 @@ test("formatting, unique pronouns and a time jump keep transient appearance sepa
  const uncertain=resolveCueTimeline({...input,roster:[...input.roster,{name:"Sara",description:"green eyes"}],source:["Mira meets Sara. She ties her hair.",...source.slice(1)]});
  expect(uncertain.appearanceAt("Mira",0)).toEqual([]);
 });
+
+test("visible marks coexist and removing one preserves the other across turns",()=>{
+ const source=["Mira wears a red mark.", "Mira wears a blue mark.", "Mira removes the red mark."];
+ const result=resolveCueTimeline({
+  paragraphs:source.length,source,proposals:[],roster:[{name:"Mira",description:"blue eyes"}],
+  appearances:{},baseline:{name:"Mira",identity:"blue eyes"},previousCharacter:"Mira",
+  previousAttire:"green coat",continuity:{revision:0,characters:{},facts:{}},isPersona:()=>false,isReset:()=>false,
+  cues:[],changes:source.map((evidence,paragraphIndex)=>({paragraphIndex,subject:"Mira",slot:"mark",
+    item:paragraphIndex===1?"blue mark":"red mark",operation:paragraphIndex===2?"remove":"add",evidence}))
+ });
+ expect(result.appearanceAt("Mira",0)).toEqual(["red mark"]);
+ expect(result.appearanceAt("Mira",1)).toEqual(["red mark","blue mark"]);
+ expect(result.appearanceAt("Mira",2)).toEqual(["blue mark"]);
+});

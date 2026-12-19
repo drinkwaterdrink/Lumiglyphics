@@ -252,6 +252,7 @@ describe('Ideogram V4 Native Prompting Engine', () => {
 
     // 2. High level incorporates prefix and medium
     expect(parsed.high_level_description).toContain('masterpiece visual novel key visual');
+    expect(result.prompt.split('masterpiece visual novel key visual')).toHaveLength(2);
     expect(parsed.high_level_description).toContain('dark fantasy anime illustration');
 
     // 3. Style description incorporates aesthetics, art_style and suffix

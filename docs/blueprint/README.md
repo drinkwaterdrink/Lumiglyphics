@@ -108,3 +108,11 @@ Klein two-person shoulder framing now projects the foreground appearance into th
 Automatic references use the final ensemble list. With a one-reference limit and a removed speaker, only the first remaining identity is attached. An explicit outfit change suppresses the saved clothing reference. This is a local comparison without additional model calls or storage migration. The resolver cannot infer the clothing shown in an unlabeled portrait.
 
 Bun run test passed 2,667 tests in 282 files in 180.28 seconds. The final reference edit landed during that run. A separate rerun of images, council-wave3, v2-request-builder and visual-brief passed all 81 tests afterward. All three type checks, both builds, bundle verification, generated status, validation sandbox and the ten desktop browser suites passed. Chromium touch checks passed at 360, 390 and 412 CSS pixels. The three direction screenshots show the input and actions clear of the footer. No live provider or physical Android test was performed.
+
+## 0.2.82-beta.197
+
+Ideogram places a configured prefix once during structured compilation. Its rewrite checks compare literal occurrences in decoded prompt fields, including deliberate repetition, before accepting a candidate. Prompts without saved style provenance retain their existing handling. Visible marks can coexist and be removed separately through the existing continuity slot. No planner call, storage migration or new setting was added.
+
+The full suite passed 2,669 tests across 282 files in 169.18 seconds. Type checks, both builds, bundle verification, status checks and the validation sandbox passed. Chromium host lifecycle, preparation preview and Artwork correction browser suites passed. The host lifecycle suite loads the real controller through a test fixture. An installed Lumiverse host soak, physical Android run, paid provider output and full downstream continuity invalidation after historical edits remain open.
+
+See [What changed](WHAT-CHANGED.md) for the feature inventory and [Gemini handoff](GEMINI-HANDOFF.md) for the continuation prompt.

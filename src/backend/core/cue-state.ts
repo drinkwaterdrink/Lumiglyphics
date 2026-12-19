@@ -210,7 +210,16 @@ export function resolveCueTimeline(input: {
         cursor++;
         const {subject,operation,item,recipient}=change;
         if(change.slot==="hair"||change.slot==="mark"){
-          condition(subject,change.slot,operation==="remove"?null:operation==="modify"?change.value!:item);
+          if (change.slot === "hair") {
+            condition(subject, "hair", operation === "remove" ? null : change.value ?? item);
+          } else {
+            const key = characterAppearanceKey(subject);
+            const marks = (conditions.get(key)?.mark ?? "").split("; ").filter(Boolean);
+            const remaining = marks.filter(mark => mark.toLowerCase() !== item.toLowerCase() &&
+              mark.toLowerCase() !== change.value?.toLowerCase());
+            if (operation !== "remove") remaining.push(change.value ?? item);
+            condition(subject, "mark", remaining.join("; ") || null);
+          }
         }else if(operation==='hold'||operation==='drop'||operation==='transfer'){
           move(subject,item,operation==='hold');
           if(operation==='transfer'&&recipient)move(recipient,item,true);
@@ -230,7 +239,7 @@ export function resolveCueTimeline(input: {
     if (Object.keys(updates).length) deltas.push({ paragraphIndex: p, delta: { characterUpdates: updates, forgetCharacters: [], factUpdates: {} } });
   }
   return { snapshots, deltas,
-    appearanceAt:(name,p)=>Object.values(conditionFrames[p]?.get(characterAppearanceKey(canon(name)))??{}),
+    appearanceAt:(name,p)=>Object.values(conditionFrames[p]?.get(characterAppearanceKey(canon(name)))??{}).flatMap(part=>part.split("; ")),
     heldAt:(name,p)=>heldFrames[p]?.get(characterAppearanceKey(canon(name)))??[],
     terminalAttire:name=>wardrobe.get(characterAppearanceKey(canon(name)))??null,
     attireAt(name, paragraph) {

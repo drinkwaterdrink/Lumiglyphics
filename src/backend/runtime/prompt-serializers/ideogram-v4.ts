@@ -186,7 +186,8 @@ export function serializeIdeogramV4(input: SerializerInput): SerializerResult {
   const isDirectJson = profile.ideogramMode !== 'structured-prose';
 
   const cameraText = formatCameraFraming(shotSpec, styleDNA) || 'medium shot';
-  const prefix = styleDNA?.prefix?.trim() ? `${styleDNA.prefix.trim()}. ` : '';
+  const configuredPrefix = styleDNA?.prefix?.trim() || '';
+  const prefix = configuredPrefix ? configuredPrefix + (/[.!?]$/.test(configuredPrefix) ? ' ' : '. ') : '';
   const suffix = styleDNA?.suffix?.trim() || '';
   const medium = styleDNA?.medium?.trim() || '';
 
@@ -222,13 +223,13 @@ export function serializeIdeogramV4(input: SerializerInput): SerializerResult {
     // 2. Style description (photo vs art branches)
     const styleDescription: Record<string, unknown> = {};
     if (isPhoto) {
-      styleDescription.aesthetics = [prefix, 'Atmospheric cinematic realism with balanced dynamic range, authentic surface textures, and fine tonal gradation.', suffix].filter(Boolean).join(' ').trim();
+      styleDescription.aesthetics = ['Atmospheric cinematic realism with balanced dynamic range, authentic surface textures, and fine tonal gradation.', suffix].filter(Boolean).join(' ').trim();
       styleDescription.lighting = brief.lighting ? `${brief.lighting.trim()}, providing natural directional fill and soft ambient falloff.` : 'Natural ambient lighting with soft directional fill and atmospheric bounce.';
       styleDescription.photo = `Shot on a full-frame sensor with a ${shotSpec?.camera?.lens || '35mm'} prime lens, f/1.8 aperture, tack-sharp focal plane, and natural depth of field.`;
       styleDescription.medium = 'photograph';
       styleDescription.color_palette = palette;
     } else {
-      styleDescription.aesthetics = [prefix, 'Intricate visual novel illustration with expressive character artistry, clean silhouette definition, and rich environmental depth.'].filter(Boolean).join(' ').trim();
+      styleDescription.aesthetics = 'Intricate visual novel illustration with expressive character artistry, clean silhouette definition, and rich environmental depth.';
       styleDescription.lighting = brief.lighting ? `${brief.lighting.trim()}, creating gentle rim lighting and volumetric atmospheric mood.` : 'Cinematic atmospheric lighting with gentle rim accents and balanced contrast.';
       styleDescription.medium = 'digital_illustration';
       styleDescription.art_style = [medium ? `${medium} style.` : '', 'Crisp refined line art combined with layered volumetric shading, clean material textures, and painterly environmental depth.', suffix].filter(Boolean).join(' ').trim();

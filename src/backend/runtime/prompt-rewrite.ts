@@ -5,6 +5,7 @@ import {createPromptAnchors,expandPromptAnchors} from './prompt-anchors.js';
 import {promptWriterFields} from './prompt-writer-fields.js';
 import {rewriteBudgetPlan} from './prompt-budget.js';
 import {retainedSceneEvidence} from '../../shared/prompt-scene-evidence.js';
+import type {StyleDNA} from '../../shared/style-dna.js';
 import type {SpindleAPI} from 'lumiverse-spindle-types';
 import {z} from 'zod';
 import type {VisualNovelConfig} from '../../config.js';
@@ -37,6 +38,32 @@ function ideogramProtectionText(prompt: string): string {
     return parts.length > 0 ? parts.join('\n') : prompt;
   } catch {
     return prompt;
+  }
+}
+
+// Match literal wording from the saved draft, including intentional repeats.
+function assertIdeogramStyle(original: string, candidate: string, style?: StyleDNA): void {
+  if (!style?.prefix && !style?.suffix) return;
+  const fields = (prompt: string): string[] => {
+    if (!prompt.trimStart().startsWith('{')) return [prompt];
+    const values: string[] = [];
+    const collect = (value: unknown): void => {
+      if (typeof value === 'string') values.push(value);
+      else if (value && typeof value === 'object') Object.values(value).forEach(collect);
+    };
+    collect(JSON.parse(prompt));
+    return values;
+  };
+  const literals = new Set([style.prefix?.trim(), style.suffix?.trim()].filter((text): text is string => Boolean(text)));
+  const before = fields(original);
+  const after = fields(candidate);
+  const count = (values: string[], literal: string) =>
+    values.reduce((sum, value) => sum + value.split(literal).length - 1, 0);
+  for (const literal of literals) {
+    const expected = count(before, literal);
+    if (expected && count(after, literal) !== expected) {
+      throw new Error('Keep every existing configured style placement verbatim, including deliberate repeats.');
+    }
   }
 }
 
@@ -301,6 +328,7 @@ export async function rewriteImagePrompt(spindle:SpindleAPI,request:ImageGenerat
    }
    const total=parsed.prompt.length+parsed.negativePrompt.length;
    if(total>maximum){targetHighVar=rewriteBudgetPlan(profile,anchors.expandedCharacters,request.negativePrompt?.length??0,Math.min(high,Math.floor(high*maximum/total*.9))).targetCombinedCharacters;throw new Error(`The writer returned ${total.toLocaleString()} combined characters; the limit is ${maximum.toLocaleString()}.`);}
+   if (isIdeogram) assertIdeogramStyle(request.prompt, parsed.prompt, request.styleSnapshot);
    assertPromptProtection(isIdeogram?ideogramProtectionText(parsed.prompt):parsed.prompt,protection);
    if(mode==='reroll'&&parsed.prompt.replace(/\s+/g,' ')===request.prompt.trim().replace(/\s+/g,' '))throw new Error('The positive prompt was not regenerated.');
    if(mode==='reroll'&&attempt===0&&!isIdeogram&&request.prompt.length>=900&&parsed.prompt.length<Math.floor(request.prompt.length*0.65)){
@@ -459,6 +487,7 @@ export async function enrichImagePrompt(
       if (total > maximum) {
         throw new Error(`Enriched prompt exceeds maximum length (${total}/${maximum}).`);
       }
+      if (isIdeogram) assertIdeogramStyle(request.prompt, parsed.prompt, request.styleSnapshot);
       assertPromptProtection(isIdeogram ? ideogramProtectionText(parsed.prompt) : parsed.prompt, protection);
       const result = applyImageEdits(request, parsed);
       assertEffectivePromptBudget(result);

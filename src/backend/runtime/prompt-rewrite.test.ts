@@ -346,3 +346,19 @@ test('guided changes protect both identical style placements without restoring u
  expect((await rewrite("A traveller.")).prompt).toBe("A traveller in cool light.");
  expect(calls).toHaveLength(2);
 });
+
+test('Ideogram rewrites keep deliberate repeated style wording across JSON fields',async()=>{
+ const style='Ink on "vellum".';
+ const draft=(scene:string,suffix:string)=>JSON.stringify({
+   high_level_description:style+' '+scene,
+   style_description:{art_style:suffix},
+   compositional_deconstruction:{background:'Quiet station',elements:[]}
+ });
+ const frozen={...request,model:'ideogram/v4/instant',styleSnapshot:{prefix:style,suffix:style},prompt:draft('Old light.',style)};
+ const good=draft('Cool light.',style);
+ const answer=(prompt:string)=>({content:JSON.stringify({prompt,negativePrompt:''})});
+ const {spindle,calls}=api([answer(draft('Cool light.','')),answer(good)]);
+ const result=await rewriteImagePrompt(spindle,frozen,undefined,normalizeConfig({}),'u',new AbortController().signal,'reroll');
+ expect(result.prompt).toBe(good);
+ expect(calls).toHaveLength(2);
+});
