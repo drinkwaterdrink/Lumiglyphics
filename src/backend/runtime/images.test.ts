@@ -163,11 +163,12 @@ test('overlong compiled prompts are rewritten once before review and remain unde
 
 test('Z-Image automatic preparation fits reordered identity facts and chooses a supported portrait size',async()=>{
  const sent:any[]=[];let writers=0;
+ const style='Natural candid cellphone photograph. '.repeat(24).trim();
  const connection={id:'image',provider:'nanogpt',model:'z-image-turbo',updated_at:1};
- const spindle={userStorage:{getJson:async(_:string,o:any)=>o.fallback},connections:{list:async()=>[{id:'writer',provider:'openrouter',model:'writer',is_default:true}]},generate:{raw:async()=>{writers++;return {content:JSON.stringify({prompt:'One visible character: red coat, green eyes, silver hair. In a quiet library at night under lamplight; eye-level full body view, lower quarter clear for dialogue. Candid cellphone photograph, natural texture.',negativePrompt:''})};}},imageGen:{getConnection:async()=>connection,generate:async(r:any)=>{sent.push(r);return {imageId:'result'};}}} as any;
- const config=normalizeConfig({imageConnectionId:'image',referenceAnchoring:false,imageOutputAspectRatio:'9:16',promptPrefix:'Natural candid cellphone photograph. '.repeat(70)});
+ const spindle={userStorage:{getJson:async(_:string,o:any)=>o.fallback},connections:{list:async()=>[{id:'writer',provider:'openrouter',model:'writer',is_default:true}]},generate:{raw:async()=>{writers++;return {content:JSON.stringify({prompt:style+' One visible character: red coat, green eyes, silver hair. In a quiet library at night under lamplight; eye-level full body view, lower quarter clear for dialogue. Candid cellphone photograph, natural texture.',negativePrompt:''})};}},imageGen:{getConnection:async()=>connection,generate:async(r:any)=>{sent.push(r);return {imageId:'result'};}}} as any;
+ const config=normalizeConfig({imageConnectionId:'image',referenceAnchoring:false,imageOutputAspectRatio:'9:16',promptPrefix:style,promptSuffix:''});
  const template={...config.imageTemplates.find(t=>t.id==='action')!,positive:'{{style}} {{subjects}} {{scene}} {{composition}}',negative:'{{negative}}'};
- const turn=plan([{...cue(undefined),imageTemplate:templateSnapshot(template),resolvedIdentity:'silver hair, green eyes, red coat'}]);
+ const turn=plan([{...cue(undefined),visualDescription:'Old library books and a wooden desk under warm lighting. '.repeat(24),imageTemplate:templateSnapshot(template),resolvedIdentity:'silver hair, green eyes, red coat'}]);
  const jobs=await generateAssets(spindle,turn,createAssetJobs(turn,config),config,new AbortController().signal,()=>{},'user',{
   beforeGenerate:async(_job,request,metadata)=>{
    expect(request.prompt.length+(request.negativePrompt?.length??0)).toBeLessThanOrEqual(1200);
@@ -176,7 +177,23 @@ test('Z-Image automatic preparation fits reordered identity facts and chooses a 
   }
  });
  expect(writers).toBe(1);expect(jobs[0]?.status).toBe('generated');expect(sent).toHaveLength(1);
- expect(sent[0].promptProfile).toBeUndefined();expect(sent[0].prompt).toContain('silver hair');
+ expect(sent[0].promptProfile).toBeUndefined();expect(sent[0].prompt).toContain('silver hair');expect(sent[0].prompt).toContain(style);
+});
+
+test('Z-Image keeps a mandatory style larger than the budget for review without spending',async()=>{
+ const connection={id:'image',provider:'nanogpt',model:'z-image-turbo',updated_at:1};
+ const style='Natural candid cellphone photograph. '.repeat(70).trim();
+ let calls=0;
+ const spindle:any={userStorage:{getJson:async(_:string,o:any)=>o.fallback},connections:{list:async()=>[{id:'writer',provider:'openrouter',model:'writer',is_default:true}]},generate:{raw:async()=>{calls++;}},imageGen:{getConnection:async()=>connection,generate:async()=>{calls++;}}};
+ const config=normalizeConfig({imageConnectionId:'image',referenceAnchoring:false,reviewImages:false,promptPrefix:style});
+ const turn=plan([{...cue(undefined),imageTemplate:templateSnapshot(config.imageTemplates.find(t=>t.id==='action')!),resolvedIdentity:'silver hair, green eyes, red coat'}]);
+ let preview='',notice='';
+ await generateAssets(spindle,turn,createAssetJobs(turn,config),config,new AbortController().signal,()=>{},'user',{
+   beforeGenerate:async(_job,request,metadata)=>{preview=request.prompt;notice=metadata.promptAdaptationError??'';return request;}
+ });
+ expect(preview).toContain(style);
+ expect(notice).toContain('style');
+ expect(calls).toBe(0);
 });
 
 test('failed automatic model adaptation explains the failure and retains the complete draft',async()=>{
@@ -833,4 +850,22 @@ test('a stream error after provider progress never starts another paid attempt',
  const jobs=await generateAssets(spindle,turn,createAssetJobs(turn,config),config,new AbortController().signal,()=>{},'stream-user');
  expect(jobs[0]?.status).toBe('failed');
  expect(sync).toBe(0);
+});
+
+test("an unreadable DNA library is distinguished from an empty library before review",async()=>{
+ for(const failure of [false,true]){
+   const spindle:any={userStorage:{getJson:async(path:string,o:any)=>{
+     if(failure&&path.endsWith('character-dna.json'))throw new Error('private storage details');
+     return o.fallback;
+   }},imageGen:{generate:async()=>({imageId:"mock"})}};
+   const cfg=normalizeConfig({referenceAnchoring:false});
+   const turn=plan([{...cue("idle"),character:"Mira",resolvedIdentity:"blue eyes, black hair",imageTemplate:templateSnapshot(cfg.imageTemplates.find(t=>t.subjectMode==="one")!)}]);
+   let warning:string|undefined;
+   await generateAssets(spindle,turn,createAssetJobs(turn,cfg),cfg,new AbortController().signal,()=>{},"user",{
+     beforeGenerate:async(_job,request,metadata)=>{warning=metadata.requiresIdentityReview?metadata.promptAdaptationError:undefined;return request;}
+   });
+   if(failure)expect(warning).toContain("could not be read");
+   else expect(warning??'').not.toContain("could not be read");
+   expect(warning??'').not.toContain("private storage details");
+ }
 });

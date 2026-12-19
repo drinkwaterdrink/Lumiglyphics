@@ -31,7 +31,7 @@ export function createPromptAnchors(
   prompt:string,
   protection:PromptProtection,
   pinnedClauses?:readonly string[],
-  options?:{dialect?:string;maxPinnedCharacters?:number}
+  options?:{dialect?:string;maxPinnedCharacters?:number;style?:{prefix?:string|undefined;suffix?:string|undefined}|undefined}
 ):PromptAnchors{
  const blocks=protection.exact?[protection.exact]:protection.subjects.length?
   protection.subjects.map(subject=>`${subject.name}: ${subject.facts.join(', ')}`):protection.facts.length?[protection.facts.join('; ')]:[];
@@ -78,6 +78,20 @@ export function createPromptAnchors(
   usedPinnedChars+=text.length;
  }
 
+ // Bind each literal placement independently. Never reconstruct a slot that
+ // the user removed, or replace a substring of a longer word.
+ const styleFields=[...new Set([options?.style?.prefix,options?.style?.suffix]
+   .map(value=>value?.trim()??'').filter(Boolean))].sort((a,b)=>b.length-a.length);
+ for(const text of styleFields){
+  if(text.includes('[[LG_'))continue;
+  const escaped=text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  maskedPrompt=maskedPrompt.split(/(\[\[LG_(?:CAST|PIN)_\d+_\d+\]\])/g).map((part,index)=>index%2?part:part.replace(new RegExp('(?<![\\p{L}\\p{N}])'+escaped+'(?![\\p{L}\\p{N}])','gu'),()=>{
+   if(pinnedEntries.length>=40)throw new Error('Too many repeated style placements to rewrite safely. Your draft is retained.');
+   const token=`[[LG_PIN_${namespace}_${pinnedEntries.length}]]`;
+   pinnedEntries.push({token,text});
+   return token;
+  })).join('');
+ }
  const allEntries=[...entries,...pinnedEntries];
  return {
   entries,
@@ -97,8 +111,12 @@ export function expandPromptAnchors(prompt:string,anchors:PromptAnchors,negative
  const suppliedPins=[...prompt.matchAll(pinMarker)].map(match=>match[0]);
  const pinned=anchors.pinnedEntries??[];
  if(!suppliedCast.length&&!suppliedPins.length){
+  const required=new Map<string,number>();
   for(const p of pinned){
-   if(!prompt.toLowerCase().includes(p.text.toLowerCase())){
+   const key=p.text.toLowerCase();
+   const count=(required.get(key)??0)+1;
+   required.set(key,count);
+   if(prompt.toLowerCase().split(key).length-1<count){
     throw new Error(`Required pinned clause "${p.text}" was omitted from the rewritten prompt.`);
    }
   }

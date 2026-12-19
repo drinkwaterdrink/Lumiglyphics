@@ -6,6 +6,10 @@ Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visu
 
 In Artwork, Close-up and Wide now replace each other, as do Golden Hour and Noir. Reset to Director clears those quick choices and restores automatic framing for the current draft. The reader also stops scanning older World Lens entries once it confirms the 128-entry history is full. See the [implementation and test notes](docs/blueprint/README.md).
 
+## Testing release 0.2.82-beta.193
+
+Artwork preserves literal style placements during rewriting, including intentionally identical openings and endings. When required wording exceeds the model limit, the complete draft stays available for review. A character library read error also requires review so you can check the portrait and outfit.
+
 ## Quick start
 
 1. Use a Lumiverse build with Spindle extension support and Bun 1.4.0 or newer. [Install and enable the extension](#test-in-lumiverse).

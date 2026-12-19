@@ -1509,10 +1509,17 @@ export async function generateAssets(
   const anchorable = plan.visualCues.some(cueUsesCharacterReference) && referenceAnchoringEnabled(config) && provider !== null && (REFERENCE_PROVIDERS.has(provider) || Boolean(profileV2ForAnchor?.features.references));
   const cardSource = anchorable && config.referenceSource === "card";
 
+  let dnaWarning="";
   const [initialPortraits, characterAppearance, characterDNALibrary, storyDNASet] = await Promise.all([
     anchorable ? loadPortraits(spindle, plan.key.chatId, userId).catch(() => ({} as Record<string, StoredPortrait>)) : Promise.resolve({} as Record<string, StoredPortrait>),
     loadCharacterAppearance(spindle, userId, plan.key.chatId).catch(() => ({} as CharacterAppearanceMap)),
-    loadCharacterDNALibrary(spindle, plan.key.chatId, userId).catch(() => ({ version: 1 as const, characters: {} })),
+    loadCharacterDNALibrary(spindle, plan.key.chatId, userId).then(library=>{
+      if(library.warnings?.length)dnaWarning="Some character entries could not be read. Check the cast and outfits before approving.";
+      return library;
+    }).catch(()=>{
+      dnaWarning="The character library could not be read. Identity and wardrobe locks are unverified. Check the preview or retry.";
+      return {version:1 as const,characters:{}};
+    }),
     loadStoryDNASet(spindle, plan.key.chatId, userId).catch(() => ({ locations: {}, items: {}, revision: 0 }))
   ]);
   const portraits: Record<string, StoredPortrait> = { ...initialPortraits };
@@ -2028,7 +2035,11 @@ export async function generateAssets(
           frozen=adaptation.request;
           const promptWasRewritten=adaptation.rewritten;
           if(adaptation.error)baseMetadata.promptAdaptationError=adaptation.error;
-          if(!config.reviewImages && !cacheOptions.skipAutomaticPromptRepair && (frozen.promptProfileV2 || frozen.promptProfile)) {
+          if(dnaWarning && cue.imageTemplate?.subjectMode!=="none" && (cue.character||cue.ensembleSubjects?.length)){
+            baseMetadata.requiresIdentityReview=true;
+            baseMetadata.promptAdaptationError=[dnaWarning,adaptation.error].filter(Boolean).join(" ");
+          }
+          if(!adaptation.error && !config.reviewImages && !cacheOptions.skipAutomaticPromptRepair && (frozen.promptProfileV2 || frozen.promptProfile)) {
             const maxAllowed = frozen.promptProfileV2?.hardMaxCharacters ?? frozen.promptProfile?.maxCharacters ?? 3000;
             const negMode = frozen.promptProfileV2 ? (frozen.promptProfileV2.negativePolicy === 'positive-only' ? 'positive-only' : 'dual') : (frozen.promptProfile?.negativeMode ?? 'dual');
             const isStructuredJsonPrompt = frozen.promptProfileV2?.dialect === 'ideogram-v4' && frozen.prompt.trim().startsWith('{');

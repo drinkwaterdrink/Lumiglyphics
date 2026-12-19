@@ -146,6 +146,7 @@ export type RebuildOptions = {
 };
 
 export type ImagePreparationMetadata = {
+  requiresIdentityReview?:boolean;
   provider: string;
   connectionRevision?: number;
   referenceSummary?: string;

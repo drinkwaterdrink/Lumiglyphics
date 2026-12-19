@@ -330,3 +330,19 @@ test('a guided two-shot edit sends the literal direction once and retains both o
  expect(result.prompt).toContain('Cool light.');
  expect(original.prompt).toBe(subjects);
 });
+
+test('guided changes protect both identical style placements without restoring user removals',async()=>{
+ const style="Ink on vellum.";
+ const styled={...request,styleSnapshot:{prefix:style,suffix:style} as any,prompt:style+" A traveller. "+style};
+ const {spindle,calls}=api([]);
+ (spindle.generate as any).raw=async(r:any)=>{
+   calls.push(r);
+   const input=JSON.parse(r.messages[1].content);
+   const markers=input.currentPrompt.match(/\[\[LG_PIN_\d+_\d+\]\]/g)??[];
+   return {content:JSON.stringify({prompt:[markers[0],"A traveller in cool light.",markers[1]].filter(Boolean).join(" "),negativePrompt:""})};
+ };
+ const rewrite=(prompt:string)=>enrichImagePrompt(spindle,{...styled,prompt},undefined,normalizeConfig({}),'u',new AbortController().signal,'cool light');
+ expect((await rewrite(styled.prompt)).prompt).toBe(style+" A traveller in cool light. "+style);
+ expect((await rewrite("A traveller.")).prompt).toBe("A traveller in cool light.");
+ expect(calls).toHaveLength(2);
+});

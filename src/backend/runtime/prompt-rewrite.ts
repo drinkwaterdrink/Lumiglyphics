@@ -213,14 +213,14 @@ export async function rewriteImagePrompt(spindle:SpindleAPI,request:ImageGenerat
  const protection=promptProtection(request.prompt,metadata,mode==='fit');
  const anchors=isIdeogram
   ? {entries:[],expandedCharacters:0,maskedPrompt:request.prompt}
-  : createPromptAnchors(request.prompt,protection,pinnedClauses,{dialect,maxPinnedCharacters:Math.floor(maximum*0.25)});
+  : createPromptAnchors(request.prompt,protection,pinnedClauses,{dialect,style:request.styleSnapshot,maxPinnedCharacters:Math.floor(maximum*0.25)});
  const draftCombinedLen=request.prompt.length+(request.negativePrompt?.length??0);
  const rerollPreferredHigh=mode==='reroll'
   ? Math.min(maximum,Math.max(targetHigh,Math.ceil(draftCombinedLen*1.12)))
   : targetHigh;
  const budget=rewriteBudgetPlan(profile,anchors.expandedCharacters,request.negativePrompt?.length??0,(userBudget||isIdeogram||isFluxKlein||mode==='reroll')?rerollPreferredHigh:undefined);
  const generatedLimit=Math.max(budget.generatedLimit,Math.min(maximum,rerollPreferredHigh));
- if(!budget.feasible)throw new Error(`Required cast identity details use ${anchors.expandedCharacters.toLocaleString()} of ${maximum.toLocaleString()} characters, leaving too little room for the scene. Shorten the saved appearance wording for this picture, reduce the visible group, or choose a model with a larger limit. Clicking Fit again cannot resolve this fixed budget conflict. Your draft is retained.`);
+ if(!budget.feasible)throw new Error(`Required cast identity details, pinned wording and style use ${anchors.expandedCharacters.toLocaleString()} of ${maximum.toLocaleString()} characters, leaving too little room for the scene. Shorten the style or saved appearance wording for this picture, reduce the visible group, or choose a model with a larger limit. Clicking Fit again cannot resolve this fixed budget conflict. Your draft is retained.`);
 
  const high=Math.min(maximum,Math.max(budget.targetCombinedCharacters,rerollPreferredHigh));
  const rerollFloor=mode==='reroll'?Math.min(Math.floor(high*0.92),Math.floor(request.prompt.length*0.9)):0;
@@ -371,8 +371,9 @@ export async function enrichImagePrompt(
   const protection = promptProtection(request.prompt, metadata, false);
   const anchors = isIdeogram
     ? { entries: [], expandedCharacters: 0, maskedPrompt: request.prompt }
-    : createPromptAnchors(request.prompt, protection, pinnedClauses, { dialect, maxPinnedCharacters: Math.floor(maximum * 0.25) });
+    : createPromptAnchors(request.prompt, protection, pinnedClauses, { dialect, style:request.styleSnapshot, maxPinnedCharacters: Math.floor(maximum * 0.25) });
 
+  if(anchors.expandedCharacters>maximum)throw new Error("Required identity, pinned wording and style exceed the model limit. Shorten them or choose a larger model. Your draft is retained.");
   const dialectInstructions = isIdeogram
     ? [
         '5. Model Format: IDEOGRAM V4 DIRECT JSON: Format "prompt" as valid Ideogram Direct JSON (or output the JSON directly) with keys high_level_description, style_description (aesthetics, lighting, photo, medium, color_palette), and compositional_deconstruction (background, elements with bboxes). Return negativePrompt as an empty string.',

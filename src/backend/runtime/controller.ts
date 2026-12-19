@@ -1564,7 +1564,7 @@ async function startAssets(
           const approvals=imageRetryQueues.get(key);
           const approvedInBatch=!options.onlyJobId&&approvals?.scope===JSON.stringify(record.plan.key)&&approvals.approvedJobIds.delete(job.jobId);
           if(approvedInBatch)manualJobs.add(job.jobId);
-          const isReview = requiresReview && !approvedInBatch;
+          const isReview = metadata.requiresIdentityReview===true || Boolean(metadata.promptAdaptationError) || (requiresReview && !approvedInBatch);
           if (!isReview) {
             const max = draft.promptProfile?.maxCharacters ?? 3000;
             const curTotal = draft.prompt.length + (draft.negativePrompt?.length ?? 0);
