@@ -129,12 +129,14 @@ export function assertEnsembleAppearance(
     const fallback = required.length ? required : [physical[0] ?? facts[0]];
     const trait = fallback[0];
     if (!trait) throw new Error(`No usable appearance was resolved for "${member.name}". Add appearance details in Character Folio and prepare this picture again.`);
-    return { name: member.name, facts: fallback.filter((f): f is string => Boolean(f)) };
+    const clothing = sanitizeQuoteAndUnitNotation(member.attire ?? "").split(/[,;\n]+/)
+      .map(f=>f.trim()).filter(f=>tokenize(f).length);
+    return { name: member.name, facts: [...fallback.filter((f): f is string => Boolean(f)), ...clothing] };
   });
   if (captions.length) {
     for (const [index, { name, facts }] of subjects.entries()) {
       const tags: unknown = captions[index]?.tags;
-      if (typeof tags !== 'string' || !containsTokenSequence(tokenize(tags), tokenize(facts[0]!))) {
+      if (typeof tags !== 'string' || !facts.every(fact=>containsTokenSequence(tokenize(tags),tokenize(fact)))) {
         throw new Error(`The positioned caption for "${name}" is missing its appearance. Prepare this picture again.`);
       }
     }
@@ -143,6 +145,6 @@ export function assertEnsembleAppearance(
   try {
     assertPromptProtection(positive, { exact: '', facts: [], minimumCharacters: 0, subjects });
   } catch (error) {
-    throw new Error("The ensemble prompt is missing a named cast member or their appearance. Restore the cast descriptions in this picture's preview before generating.", { cause: error });
+    throw new Error("The ensemble prompt is missing a named cast member or their appearance. " + (error instanceof Error ? error.message : "Review cast and clothing before generating."), { cause: error });
   }
 }

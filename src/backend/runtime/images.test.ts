@@ -1,3 +1,4 @@
+import {assertEnsembleAppearance} from './prompt-protection.js';
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_CONFIG } from "../../config.js";
 import { TurnPlanSchema, type SceneState, type TurnPlan, type VisualCue } from "../../shared/contracts.js";
@@ -768,4 +769,33 @@ test('V2 same-picture rebuild receives the frozen camera snapshot and preserves 
    return rebuilt.request;
   }
  });expect(jobs[0]?.status).toBe('generated');expect(sent).toHaveLength(1);
+});
+
+test("rainy window reaches the sanitized positive-only Klein request with both grounded subjects",async()=>{
+  const model="blackforestlabs/flux-3/klein/text-to-image";
+  const config=normalizeConfig({imageModel:model,imagePromptEngineVersion:2,referenceAnchoring:false,selectedSharedStyleId:"",promptPrefix:"Shot on iPhone 11.",promptSuffix:"Muted teal shadows.",reviewImages:false});
+  const shot={...cue("idle"),character:"Valentina",visualDescription:"Valentina cups Aleister’s chin beside a rainy window.",
+    imageTemplate:templateSnapshot(config.imageTemplates.find(t=>t.id==="two-shot")!),
+    ensembleSubjects:[{name:"Valentina",appearance:"brown eyes, curly black hair",attire:"burgundy wrap dress"},{name:"Aleister Crowley",appearance:"sturdy build, strawberry blond hair, blue eyes",attire:"damp jacket"}]};
+  const turn=plan([shot]);
+  const sent:any[]=[];
+  const spindle:any={userStorage:{getJson:async(_:string,o:any)=>o?.fallback,setJson:async()=>{}},imageGen:{
+    listConnections:async()=>[{id:"fake",provider:"nanogpt",model,is_default:true}],
+    generate:async(req:any)=>{sent.push(req);return {imageId:"mock"};}
+  }};
+  const jobs=await generateAssets(spindle,turn,createAssetJobs(turn,config),config,new AbortController().signal,()=>{},"test");
+  expect(jobs[0]?.error??null).toBeNull();
+  expect(sent).toHaveLength(1);
+  expect(sent[0].negativePrompt).toBeUndefined();
+  expect(sent[0].ensembleCast).toBeUndefined();
+  expect(sent[0].prompt.match(/iPhone 11/g)).toHaveLength(1);
+  for(const text of ["Valentina","curly black hair","burgundy wrap dress","Aleister Crowley","strawberry blond hair","damp jacket","Muted teal shadows"])expect(sent[0].prompt).toContain(text);
+});
+
+test("last dispatch check rejects a missing jacket or swapped position before spending credits",()=>{
+ const cast=[{name:"Valentina",appearance:"curly black hair, brown eyes",attire:"burgundy wrap dress"},{name:"Aleister",appearance:"strawberry blond hair, blue eyes",attire:"damp jacket"}];
+ const text="Valentina: curly black hair, brown eyes, burgundy wrap dress. Aleister: strawberry blond hair, blue eyes, damp jacket.";
+ expect(()=>assertEnsembleAppearance(cast,text,undefined)).not.toThrow();
+ expect(()=>assertEnsembleAppearance(cast,text.replace("damp jacket","gray shirt"),undefined)).toThrow(/Aleister/);
+ expect(()=>assertEnsembleAppearance(cast,text,[{tags:"curly black hair, blue eyes, burgundy wrap dress"},{tags:"strawberry blond hair, brown eyes, damp jacket"}])).toThrow(/Valentina/);
 });
