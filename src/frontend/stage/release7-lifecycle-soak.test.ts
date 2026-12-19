@@ -131,7 +131,8 @@ describe("Release 7: Frontend 30-cycle & Backend 25-cycle lifecycle soak", () =>
 
     expect(openedSurfaceConstructs).toBe(30);
     expect(unopenedSurfaceConstructs).toBe(0);
-  }, { timeout: 15000 });
+  // All 30 cycles share one DOM and listener ledger. A loaded Windows runner can take 41s.
+  }, { timeout: 75000 });
 
   test("25 cycles of registerVisualNovelBackend + session.dispose() leave zero leaked host listeners", () => {
     const handlers = new Map<string, Set<(...args: unknown[]) => void>>();

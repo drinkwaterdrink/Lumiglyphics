@@ -252,7 +252,8 @@ describe("volatile macro resolution never looks like a new scene (review F1)", (
 describe("stored fingerprint upgrade (records from before intake v2)", () => {
   test("a legacy record fingerprinted on raw text is current for a plain message", async () => {
     const rt = runtime([{ id: "m1", content: PLAIN, is_user: false, name: "Aurelia" }]);
-    openView(rt); await settle();
+    openView(rt);
+    for(let i=0;i<200 && !rt.record();i++)await settle(10);
     const record = rt.record()!;
     delete (record as Partial<StoredTurnRecord>).source;
     delete (record as Partial<StoredTurnRecord>).resolvedSourceText;
@@ -264,7 +265,8 @@ describe("stored fingerprint upgrade (records from before intake v2)", () => {
 
   test("a legacy record fingerprinted on volatile resolved text replans once, without an identity reset, and is upgraded", async () => {
     const rt = runtime([{ id: "g1", content: VOLATILE, is_user: false, name: "Aurelia" }], { resolveText: alternating });
-    openView(rt); await settle();
+    openView(rt);
+    for(let i=0;i<200 && !rt.record();i++)await settle(10);
     const record = rt.record()!;
     // What 15afca9 stored: a fingerprint of the fully resolved (volatile) text and no `source` marker.
     record.plan.key.sourceFingerprint = fingerprintForMessage({ id: "g1", swipe_id: 0, content: "Dusk light fills the chamber.\n\nAurelia lowers the report." });
