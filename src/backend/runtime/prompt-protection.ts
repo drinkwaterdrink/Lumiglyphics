@@ -101,6 +101,8 @@ export function assertPromptProtection(prompt:string,protection:PromptProtection
  for(const [index,lock] of protection.subjects.entries()){
   const owned=mentions.filter(m=>m.subject===index);
   if(!owned.length)throw new Error(`A required cast member was omitted from the rewritten prompt: "${lock.name}".`);
+  // An intact declaration may itself describe contact with another named actor.
+  if (containsTokenSequence(promptTokens, tokenize([lock.name, ...lock.facts].join(' ')))) continue;
   const valid=owned.some(mention=>{
    const next=mentions.find(m=>m.index>mention.index&&m.subject!==index);
    const section=promptTokens.slice(mention.index,next?.index??promptTokens.length);

@@ -1,7 +1,7 @@
 import {resolveImagePromptProfile} from "../../shared/image-prompt-profile.js";
 import {expect,test} from 'bun:test';
 import {normalizeConfig} from '../../config.js';
-import {rewriteImagePrompt,assertEffectivePromptBudget} from './prompt-rewrite.js';
+import {enrichImagePrompt,rewriteImagePrompt,assertEffectivePromptBudget} from './prompt-rewrite.js';
 import type {SpindleAPI} from 'lumiverse-spindle-types';
 const request={prompt:'A silver-haired traveller waits at a rainy station.',negativePrompt:'blurry, text',parameters:{seed:9,negativePrompt:'old'},connection_id:'image',model:'flux'};
 function api(outputs:unknown[]){const calls:any[]=[];return {calls,spindle:{connections:{list:async()=>[{id:'writer',provider:'openrouter',model:'writer',is_default:true}]},generate:{raw:async(r:any)=>{calls.push(r);return outputs.shift();}}} as unknown as SpindleAPI};}
@@ -309,4 +309,11 @@ test('Wave 1B AI-03: rewriteImagePrompt retry merges feedback into single user m
   expect(attempt).toBe(2);
   expect(seenRoles).toEqual([['system', 'user'], ['system', 'user']]);
   expect(res.prompt).toContain('courtyard');
+});
+
+test('guided lighting changes cannot silently discard a second outfit',async()=>{
+ const subjects='Valentina: brown eyes, burgundy dress\nAleister: strawberry blond hair, damp jacket';
+ const answer={content:JSON.stringify({prompt:subjects.replace(', damp jacket','')+'\nCool light.',negativePrompt:''})};
+ const {spindle}=api([answer,answer]);
+ await expect(enrichImagePrompt(spindle,{...request,prompt:subjects},{brief:{subjects,subjectMode:'ensemble'},template:{name:'Two-shot',category:'custom'}} as any,normalizeConfig({}),'u',new AbortController().signal,'cool light')).rejects.toThrow();
 });

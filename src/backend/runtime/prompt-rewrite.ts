@@ -301,7 +301,7 @@ export async function rewriteImagePrompt(spindle:SpindleAPI,request:ImageGenerat
    }
    const total=parsed.prompt.length+parsed.negativePrompt.length;
    if(total>maximum){targetHighVar=rewriteBudgetPlan(profile,anchors.expandedCharacters,request.negativePrompt?.length??0,Math.min(high,Math.floor(high*maximum/total*.9))).targetCombinedCharacters;throw new Error(`The writer returned ${total.toLocaleString()} combined characters; the limit is ${maximum.toLocaleString()}.`);}
-   if(!expanded.usedAnchors)assertPromptProtection(isIdeogram?ideogramProtectionText(parsed.prompt):parsed.prompt,protection);
+   assertPromptProtection(isIdeogram?ideogramProtectionText(parsed.prompt):parsed.prompt,protection);
    if(mode==='reroll'&&parsed.prompt.replace(/\s+/g,' ')===request.prompt.trim().replace(/\s+/g,' '))throw new Error('The positive prompt was not regenerated.');
    if(mode==='reroll'&&attempt===0&&!isIdeogram&&request.prompt.length>=900&&parsed.prompt.length<Math.floor(request.prompt.length*0.65)){
     throw new Error(`The rewritten prompt shrank from ${request.prompt.length.toLocaleString()} to ${parsed.prompt.length.toLocaleString()} characters. Preserve the full visual richness, lighting, textures, style aesthetics, and comparable length (${low.toLocaleString()}–${high.toLocaleString()} chars) of the original draft.`);
@@ -458,9 +458,7 @@ export async function enrichImagePrompt(
       if (total > maximum) {
         throw new Error(`Enriched prompt exceeds maximum length (${total}/${maximum}).`);
       }
-      if (!guidance?.trim() && !expanded.usedAnchors) {
-        assertPromptProtection(isIdeogram ? ideogramProtectionText(parsed.prompt) : parsed.prompt, protection);
-      }
+      assertPromptProtection(isIdeogram ? ideogramProtectionText(parsed.prompt) : parsed.prompt, protection);
       const result = applyImageEdits(request, parsed);
       assertEffectivePromptBudget(result);
       return result;
