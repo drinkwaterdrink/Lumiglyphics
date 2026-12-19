@@ -1,3 +1,4 @@
+import {isFrontendRequest} from '../src/protocol.js';
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import {join} from 'node:path';
@@ -19,6 +20,30 @@ try {
   await page.goto(`http://127.0.0.1:${server.port}`);
   assert.equal(await page.title(),'Artwork contracts');
   const studio=page.locator('[data-image-studio]');
+  await page.evaluate(()=>{
+    const f=(window as any).imageFixture,turn=structuredClone(f.turn);
+    turn.subjectCandidates=[{name:'Aleister',appearance:''},{name:'Aleister Crowley',rosterId:'a',aliases:['Aleister'],appearance:'strawberry blond hair, blue eyes'},...Array.from({length:12},(_,i)=>({name:'Extra '+i,appearance:''}))];
+    turn.imageRequests[0].state='review';
+    turn.imageRequests[0].prompt='Valentina cups Aleister’s chin';
+    turn.assets[0].stageAsset={character:'Valentina'};
+    f.studio.setConfig({...f.config,generateImages:true});f.studio.setTurn(turn);f.studio.open();
+  });
+  await studio.locator('[data-tab=picture]').click();
+  const chip=studio.locator('[data-cast-key="a"]');
+  assert.equal(await studio.locator('[data-cast-key]').filter({hasText:'Aleister'}).count(),1);
+  assert.equal(await chip.getAttribute('aria-pressed'),'false');
+  await chip.tap();
+  assert.equal(await chip.getAttribute('aria-pressed'),'true');
+  await chip.evaluate(b=>(b as HTMLButtonElement).click());
+  const sent=await page.evaluate(()=>(window as any).imageFixture.actions);
+  assert.equal(sent.filter((a:any)=>a.type==='vn_correct_image_subject').length,1);
+  assert.equal(isFrontendRequest(sent.at(-1)),true);
+  assert.equal(sent.at(-1).subject.operation,'add');
+  await page.evaluate(()=>(window as any).imageFixture.studio.showError('Roster changed'));
+  assert.equal(await chip.getAttribute('aria-pressed'),'false');
+  await studio.locator('[data-cast-search]').fill('Extra 11');
+  assert.equal(await studio.locator('[data-cast-key]:visible').count(),1);
+  await studio.locator('[data-cast-search]').fill('');
   for(const state of ['review','approved']) {
     await page.evaluate(state=>{
       const f=(window as any).imageFixture;
@@ -31,11 +56,13 @@ try {
     const launch=studio.locator('[data-quick-ai-rewrite]');
     if(await launch.getAttribute('aria-expanded')!=='true') await launch.click();
     await studio.locator('[data-enrich-guidance]').fill('cool light, preserve both people');
+    await studio.locator('[data-quick-rewrite-bar]').evaluate(el=>el.scrollIntoView({block:'center'}));
     if(process.env.LUMIGLYPHICS_QA_DIR) await page.screenshot({path:join(process.env.LUMIGLYPHICS_QA_DIR,'direction-'+page.viewportSize()!.width+'.png')});
     if(state==='review') await studio.locator('[data-enrich-guidance]').press('Enter');
     else await studio.locator('[data-enrich-submit]').tap();
     assert.equal(await studio.locator('[data-enrich-submit]').isDisabled(),true,'one in-flight enrichment disables duplicate submission');
     const action=await page.evaluate(()=>(window as any).imageFixture.actions.at(-1));
+    assert.equal(isFrontendRequest(action),true);
     assert.equal(action.type,state==='review'?'vn_enrich_image_prompt':'vn_prepare_image');
     assert.equal(action.guidance,'cool light, preserve both people');
     assert.match(action.edits.prompt,/green coat/);

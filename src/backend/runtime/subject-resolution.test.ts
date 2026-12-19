@@ -94,3 +94,18 @@ test('ensemble_member rejects catch-all labels, insufficient details, and suppor
  expect(scoped.ensembleSubjects![0]?.name).toBe('Aleister');
  expect(scoped.ensembleSubjects![1]?.appearance).toBe('auburn hair, amber eyes');
 });
+
+test('cast changes rebuild a picture and never import off-camera slots from a solo cue',()=>{
+ const val={...cue,character:'Valentina',resolvedIdentity:'brown eyes, curly black hair',resolvedAttire:'burgundy wrap dress'};
+ const subject={kind:'cast_change' as const,operation:'add' as const,name:'Aleister',rosterId:'aleister',revision:1,baseRequestId:'review'};
+ expect(SubjectCorrectionSchema.safeParse(subject).success).toBe(true);
+ const pair=correctVisualSubject(val,subject,registry,templates);
+ expect(pair.ensembleSubjects?.map(m=>m.name)).toEqual(['Valentina','Aleister']);
+ expect(pair.ensembleSubjects?.[0]?.attire).toBe('burgundy wrap dress');
+ expect(()=>correctVisualSubject(pair,subject,registry,templates)).toThrow();
+ const solo=correctVisualSubject(pair,{...subject,operation:'remove'},registry,templates);
+ expect(solo.imageTemplate?.subjectMode).toBe('one');
+ expect(solo.character).toBe('Valentina');
+ expect(solo.ensembleSubjects?.map(m=>m.name)).toEqual(['Valentina']);
+ expect(correctVisualSubject(solo,subject,registry,templates).ensembleSubjects).toHaveLength(2);
+});

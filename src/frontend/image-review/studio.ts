@@ -74,6 +74,7 @@ export class ImageStudio {
   private studioLayoutMode: 'unified' | 'tabs' = 'tabs';
   private promptEditorExpanded = false;
   private draftFocalPoint: { x: number; y: number } = { x: 50, y: 36 };
+  private pendingCast = new Map<string,{key:string;active:boolean}>();
   private rebuilding = new Set<string>();
   private rerolling = new Set<string>();
   private cursor = 0;
@@ -1171,7 +1172,7 @@ export class ImageStudio {
     const castSection = document.createElement('div');
     castSection.className = 'studio-section-block';
     castSection.dataset.visibleCastSection = '';
-    castSection.innerHTML = `<div class="field-label">Visible Cast (updates prompt live)</div><div class="chip-row" data-cast-chips></div>`;
+    castSection.innerHTML = `<div class="field-label">Visible Cast · prepares a new preview</div><input type="search" data-cast-search aria-label="Search visible cast" placeholder="Find a character" hidden><div class="chip-row" data-cast-chips></div>`;
 
     const controlsSection = document.createElement('div');
     controlsSection.className = 'studio-section-block';
@@ -2401,7 +2402,7 @@ export class ImageStudio {
     if(!turn||(this.planningChat&&turn.chatId!==this.planningChat))this.planningChat='';
     if(this.turn?.chatId!==turn?.chatId||!turn)this.setOpen(false);
     if(this.turn?.chatId!==turn?.chatId)this.preferences.clear();
-    if (this.turn?.chatId !== turn?.chatId || this.turn?.sourceFingerprint !== turn?.sourceFingerprint || this.turn?.messageId !== turn?.messageId || this.turn?.swipeId !== turn?.swipeId || this.turn?.revision !== turn?.revision) { this.quickReview.close();this.batchReview.close();this.selectedBatchJobs.clear();this.filterAttention=false;this.quickPending=undefined;this.quickNotice='';this.workspaceScroll=0;this.lastOpenCursor=null;this.editHistories.clear();this.drafts.clear(); this.previousWording.clear(); this.submitted.clear(); this.preparing.clear();this.preparationStarts.clear(); this.rebuilding.clear(); this.rerolling.clear(); this.selectedJob = ""; this.selectedRequest = ""; this.recoveryJob = "";this.retryQueueJobs.clear();this.retryActive=null;this.draftFocalPoint={x:50,y:36}; }
+    if (this.turn?.chatId !== turn?.chatId || this.turn?.sourceFingerprint !== turn?.sourceFingerprint || this.turn?.messageId !== turn?.messageId || this.turn?.swipeId !== turn?.swipeId || this.turn?.revision !== turn?.revision) { this.quickReview.close();this.batchReview.close();this.selectedBatchJobs.clear();this.filterAttention=false;this.quickPending=undefined;this.quickNotice='';this.workspaceScroll=0;this.lastOpenCursor=null;this.editHistories.clear();this.drafts.clear(); this.previousWording.clear(); this.submitted.clear(); this.preparing.clear();this.preparationStarts.clear(); this.rebuilding.clear();this.pendingCast.clear(); this.rerolling.clear(); this.selectedJob = ""; this.selectedRequest = ""; this.recoveryJob = "";this.retryQueueJobs.clear();this.retryActive=null;this.draftFocalPoint={x:50,y:36}; }
     this.replanning = false;this.recovering=null;
     this.turn = turn;
     if (this.quickPending) {
@@ -2417,6 +2418,10 @@ export class ImageStudio {
           : previous?.state === 'approved' ? 'Picture approved.'
           : previous?.state === 'skipped' ? 'Picture skipped.' : 'This review is no longer available.';
       }
+    }
+    for (const id of this.pendingCast.keys()) {
+      const old = turn?.imageRequests?.find(r=>r.requestId===id);
+      if (!old || turn?.imageRequests?.filter(r=>r.jobId===old.jobId).at(-1)?.requestId!==id) this.pendingCast.delete(id);
     }
     for(const pending of [this.rerolling,this.rebuilding])for(const id of pending){
       const record=turn?.imageRequests?.find(record=>record.requestId===id);
@@ -2604,7 +2609,7 @@ export class ImageStudio {
     this.preparing.clear();
     this.preparationStarts.clear();
     this.rerolling.clear();
-    this.rebuilding.clear();
+    this.rebuilding.clear();this.pendingCast.clear();
     this.studioError = error;
     this.render();
     this.setNotice(error);
@@ -3538,41 +3543,61 @@ export class ImageStudio {
     const posField = this.el<HTMLTextAreaElement>('[data-positive]');
     const editable = !posField.readOnly && !planning;
     if (castSection && castRow) {
+      const buttonKey=(this.root.activeElement as HTMLElement|null)?.dataset?.castKey;
       castRow.replaceChildren();
-      const brief = record?.imagePromptMetadata?.brief;
-      const activeNames = new Set<string>();
-      if (brief?.ensembleCast?.length) {
-        for (const m of brief.ensembleCast) activeNames.add(m.name);
-      } else if (brief?.subjectPreparation?.name) {
-        activeNames.add(brief.subjectPreparation.name);
-      } else if (asset?.stageAsset?.characters?.length) {
-        for (const c of asset.stageAsset.characters) activeNames.add(c);
-      } else if (asset?.stageAsset?.character) {
-        activeNames.add(asset.stageAsset.character);
-      }
-      const candidates = (this.turn?.subjectCandidates ?? []).map(c => c.name).filter(Boolean);
-      const allNames = [...new Set([...activeNames, ...candidates])].slice(0, 10);
-      castSection.hidden = planning || !asset || allNames.length === 0;
-      for (const name of allNames) {
-        const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const presentInDraft = new RegExp(`\\b${escaped}\\b`, 'i').test(posField.value) || activeNames.has(name);
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'chip-btn';
-        btn.setAttribute('aria-pressed', String(presentInDraft));
-        btn.disabled = !editable;
-        btn.textContent = presentInDraft ? `${name} ×` : `+ ${name}`;
-        btn.onclick = () => {
-          if (posField.readOnly) return;
-          const cur = posField.value;
-          const re = new RegExp(`(?:,\\s*)?(?:featuring\\s+)?\\b${escaped}\\b`, 'i');
-          posField.value = re.test(cur)
-            ? cur.replace(re, '').replace(/^[,\s]+|[,\s]+$/g, '').trim()
-            : (cur.trim() ? `${cur.trim()}, featuring ${name}` : `featuring ${name}`);
-          posField.dispatchEvent(new Event('input', { bubbles: true }));
+      const brief=record?.imagePromptMetadata?.brief;
+      const visible=brief?.ensembleCast?.map(m=>m.name) ?? (brief?.subjectPreparation?.name?[brief.subjectPreparation.name]:asset?.stageAsset?.characters??(asset?.stageAsset?.character?[asset.stageAsset.character]:[]));
+      const roster=this.turn?.subjectCandidates??[];
+      const norm=(n:string)=>n.trim().toLowerCase();
+      const choices=new Map<string,{name:string;id?:string;active:boolean;aliases:string[]}>();
+      const include=(name:string,active:boolean,id?:string)=>{
+        const matches=roster.filter(c=>c.rosterId&&(id?c.rosterId===id:[c.name,...c.aliases??[]].some(a=>norm(a)===norm(name))));
+        const person=matches.length===1?matches[0]:undefined;
+        const key=person?.rosterId??'name:'+norm(name);
+        if(!choices.has(key))choices.set(key,{name:person?.name??name,...(person?.rosterId?{id:person.rosterId}:{}),active,aliases:person?.aliases??[]});
+      };
+      visible.forEach(n=>include(n,true));
+      roster.forEach(c=>include(c.name,false,c.rosterId));
+      castSection.hidden=planning||!asset||!record||!choices.size;
+      const search=this.el<HTMLInputElement>('[data-cast-search]');
+      if(search.dataset.castRequest!==record?.requestId)search.value='';
+      search.dataset.castRequest=record?.requestId??'';
+      search.hidden=choices.size<=10;
+      const pending=record&&this.pendingCast.get(record.requestId);
+      for(const [key,person] of choices){
+        const btn=document.createElement('button');
+        btn.type='button';
+        btn.className='chip-btn';
+        btn.dataset.castKey=key;
+        btn.dataset.search=norm([person.name,...person.aliases].join(' '));
+        const active=pending?.key===key?pending.active:person.active;
+        btn.setAttribute('aria-pressed',String(active));
+        btn.setAttribute('aria-disabled',String(!editable||!!pending));
+        btn.textContent=active?person.name+' ×':'+ '+person.name;
+        btn.onclick=()=>{
+          if(!editable||!record||!this.turn||this.pendingCast.has(record.requestId)||this.record()?.requestId!==record.requestId)return;
+          if(this.drafts.has(this.draftKey(record))||this.currentPinnedClauseTexts().length){
+            this.setNotice('Cast changes rebuild the prompt. Review or reset your edits and pins first.');
+            return;
+          }
+          this.pendingCast.set(record.requestId,{key,active:!active});
+          const review=record.state==='review';
+          if(review)this.rebuilding.add(record.requestId);else this.beginPreparation(this.selectedJob);
+          this.render();
+          this.setNotice(active?'Reframing without '+person.name+'. Check the action before approval.':'Preparing a preview with '+person.name+'…');
+          try{
+            this.send({type:'vn_correct_image_subject',version:1,...this.recoveryScope(),jobId:this.selectedJob,
+              ...(review?{reviewRequestId:record.requestId}:{}),
+              subject:{kind:'cast_change',operation:active?'remove':'add',name:person.name,
+                ...(person.id?{rosterId:person.id}:{}),revision:this.turn.revision,baseRequestId:record.requestId}});
+          }catch(error){this.showError(error instanceof Error?error.message:String(error));}
         };
         castRow.append(btn);
+        if(buttonKey===key)btn.focus?.({preventScroll:true});
       }
+      const filter=()=>{for(const b of castRow.querySelectorAll<HTMLElement>('[data-cast-key]'))b.hidden=!search.hidden&&!b.dataset.search?.includes(norm(search.value));};
+      search.oninput=filter;
+      filter();
     }
     const shapeSelect = this.root.querySelector<HTMLSelectElement>('[data-quick-shape]');
     if (shapeSelect) {

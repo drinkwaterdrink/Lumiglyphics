@@ -30,6 +30,42 @@ export function correctVisualSubject(
   templates: ImageTemplate[],
   options: SubjectCorrectionOptions = {}
 ): VisualCue {
+  if (subject.kind === "cast_change") {
+    type Member = NonNullable<VisualCue["ensembleSubjects"]>[number];
+    const dna = options.dnaLibrary;
+    const people = (dna && ("characters" in dna ? dna.characters : dna)) as Record<string,CharacterDNA> | undefined;
+    const id = subject.rosterId;
+    const person = id && people && Object.hasOwn(people,id) ? people[id] : undefined;
+    const entry = id ? (Object.hasOwn(registry,id) ? registry[id] : undefined) : resolveCharacterReference(registry,{name:subject.name});
+    if (id && (person?.name ?? entry?.name) !== subject.name) throw new Error("Roster changed. Refresh this picture.");
+    const name = person?.name ?? entry?.name ?? subject.name;
+    const keys = new Set([name,...(person?.aliases ?? entry?.aliases ?? [])].map(n=>n.toLowerCase()));
+    const matches = (m: Member) => id && m.rosterId ? m.rosterId === id : keys.has(m.name.toLowerCase());
+    const slots: Member[] = cue.imageTemplate?.subjectMode === "ensemble"
+      ? cue.ensembleSubjects ?? options.briefCast ?? []
+      : cue.imageTemplate?.subjectMode === "none" || !cue.character ? []
+      : [{ name:cue.character, appearance:cue.resolvedIdentity ?? "", ...(cue.resolvedAttire ? {attire:cue.resolvedAttire} : {}) }];
+    const count = slots.filter(matches).length;
+    if (count !== (subject.operation === "remove" ? 1 : 0)) throw new Error("Cast changed or ambiguous. Check the current preview.");
+    const next = slots.filter(m=>!matches(m));
+    if (subject.operation === "add") {
+      const appearance = (person ? formatCharacterDNAForImagePrompt(person,{includeOutfit:false}) : entry?.tags ?? "").slice(0,1200);
+      if (!isUsableIdentity(name,distillVisualTags(appearance))) throw new Error("Add appearance details for " + name + " in the folio first.");
+      next.push({name,appearance,...(id?{rosterId:id}:{})});
+    }
+    if (!next.length || next.length>16) throw new Error("Choose a no-people template for an empty scene or keep 1–16 people.");
+    const mode = next.length === 1 ? "one" : "ensemble";
+    const compatible = templates.filter(t=>t.enabled && t.subjectMode===mode);
+    const template = compatible.find(t=>t.id===cue.imageTemplate?.id) ?? compatible.find(t=>t.category==="portrait") ?? compatible[0];
+    if (!template) throw new Error("Enable a compatible template first.");
+    const first=next[0]!;
+    const {shotHint,characterId,attire,ensembleOverflow,...base} = cue;
+    const clean = subject.operation === "remove" ? clearSubjectDirection(base) : base;
+    return {...clean, character:first.name,characterId:first.rosterId ?? characterIdFor(first.name),
+      resolvedIdentity:first.appearance,resolvedAttire:first.attire ?? null,
+      subjectCategory:subjectCategoryFromTags(first.appearance),ensembleSubjects:next,
+      imageTemplate:templateSnapshot(template),visualSources:["manual visible cast"]};
+  }
   if (subject.kind === "ensemble_member") {
     if (cue.imageTemplate?.subjectMode !== "ensemble") {
       throw new Error("Choose an ensemble template before repairing a single cast slot.");

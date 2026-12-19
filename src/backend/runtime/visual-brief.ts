@@ -393,7 +393,7 @@ export function buildVisualBrief(
   };
   const plannedMembers: CueEnsembleMember[] = ensemble ? cue.ensembleSubjects ?? scene.cast.map(name => ({name,appearance:""})) : [];
   const candidates: CueEnsembleMember[] = [...plannedMembers];
-  if (ensemble && cue.shotHint?.spatialRelationships?.length) {
+  if (ensemble && !cue.visualSources?.includes("manual visible cast") && cue.shotHint?.spatialRelationships?.length) {
     const folio = Object.values(chars ?? {}).filter(member => !isMemberExcluded(member.name));
     const otherRoster = [...new Set([...scene.cast, ...Object.keys(appearances ?? {})])]
       .filter(name => !isMemberExcluded(name) && !(chars && findMatchingCharacterId(chars, name)))

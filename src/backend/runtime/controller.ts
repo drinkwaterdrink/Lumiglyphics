@@ -1612,6 +1612,14 @@ async function prepareSingleImageUnlocked(spindle: SpindleAPI, request: Extract<
   if(correction && Number(record.plan.key.swipeId??0)!==correction.swipeId) throw new Error('This correction belongs to an older swipe.');
   const job = record.jobs.find((entry) => entry.jobId === request.jobId);
   if (!job || ![...record.plan.visualCues, ...(record.plan.cacheCues ?? [])].some((cue) => cue.assetJobId === job.jobId)) throw new Error("This picture cannot be prepared from this turn.");
+  if (correction?.subject.kind === "cast_change") {
+    const base = record.imageRequests?.filter(r => r.jobId === job.jobId).at(-1);
+    if (!base || correction.subject.revision !== record.plan.key.revision ||
+        base.requestId !== correction.subject.baseRequestId ||
+        (base.state === "review" ? base.requestId : undefined) !== correction.reviewRequestId) {
+      throw new Error("The picture changed. Reopen its latest preview before editing the cast.");
+    }
+  }
   const heldReview = correction
     ? (record.imageRequests ?? []).filter(entry =>
         entry.jobId === job.jobId && entry.state === "review"
@@ -1648,7 +1656,7 @@ async function prepareSingleImageUnlocked(spindle: SpindleAPI, request: Extract<
     const briefCast = heldReview?.imagePromptMetadata?.brief?.ensembleCast ?? record.imageRequests?.filter(r => r.jobId === job.jobId).at(-1)?.imagePromptMetadata?.brief?.ensembleCast;
     corrected={
       ...correctVisualSubject(selected,correction.subject,registry,config.imageTemplates,{...(dnaLibrary?{dnaLibrary}:{}),...(cueScene?{sceneCast:cueScene.cast}:{}),...(briefCast?{briefCast}:{})}),
-      visualSources:['manual subject correction'],
+      visualSources:correction.subject.kind === 'cast_change' ? ['manual subject correction','manual visible cast'] : ['manual subject correction'],
       imageTemplateReason:'Manual subject correction',
       presentationRuleTrace:undefined
     };
