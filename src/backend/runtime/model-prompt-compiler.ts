@@ -257,7 +257,7 @@ export function compileModelPrompt(input: ModelPromptCompilerInput): ModelPrompt
     return [...list.slice(0, idx), section, ...list.slice(idx)];
   };
 
-  const kleinConsumedPrefix = profile.dialect === 'flux3-klein' && sections.some(s => s.id === 'medium-optics-opening' && s.text.toLowerCase().startsWith(cleanPrefix.toLowerCase()));
+  const kleinConsumedPrefix = serialized.emittedStylePrefix === true;
   let prefixPrependedAtZero = false;
   if (cleanPrefix && !isIdeogramDialect && !kleinConsumedPrefix) {
     const prefixText = isTagDialect ? cleanPrefix.replace(/[,;:\s]+$/, '') : formatProseSentence(cleanPrefix, false);

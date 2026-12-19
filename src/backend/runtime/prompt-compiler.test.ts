@@ -466,3 +466,21 @@ describe('Model-Aware Prompt Engine v2: Compiler & Budgeting', () => {
     expect(brief.subjects).toContain('tall well-proportioned stature');
   });
 });
+
+it('rainy window keeps independent Klein style slots across repeated previews', () => {
+  const brief = createMockBrief();
+  brief.scene = 'Valentina cups Aleister’s chin at a rainy window.';
+  const profile = resolveImagePromptProfileV2('nanogpt', 'blackforestlabs/flux-3/klein/text-to-image');
+  const outputPlan = resolveImageOutputPlan({ capabilities: profile.outputCapabilities, source: 'catalogue', modelId: profile.exactModel });
+  for (const prefix of ['', 'Shot on iPhone 11.', 'Shot on iPhone 11', 'Shot on iPhone 11,']) {
+    for (const suffix of ['', 'Shot on iPhone 11.', 'Muted teal shadows.']) {
+      const styleDNA = { ...resolveStyleDNA(DEFAULT_CONFIG).styleDNA, prefix, suffix };
+      const shotSpec = resolveShotSpec({ brief, outputPlan, styleDNA });
+      for (let preview = 0; preview < 2; preview++) {
+        const {prompt} = compileModelPrompt({ brief, profile, outputPlan, styleDNA, shotSpec });
+        expect(prompt.match(/iPhone 11/g)?.length ?? 0).toBe(Number(!!prefix) + Number(suffix.includes('iPhone')));
+        if (suffix.includes('teal')) expect(prompt).toContain('Muted teal shadows');
+      }
+    }
+  }
+});

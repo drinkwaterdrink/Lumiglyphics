@@ -21,6 +21,7 @@ export interface SerializerInput {
 }
 
 export interface SerializerResult {
+  emittedStylePrefix?: boolean;
   document: PromptDocument;
   prompt: string;
   negativePrompt?: string | undefined;

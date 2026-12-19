@@ -418,6 +418,7 @@ export function serializeFlux3Klein(input: SerializerInput): SerializerResult {
 
   return {
     document,
+    emittedStylePrefix: hasCustomPhotoPrefix || (!isPhoto && Boolean(styleDNA?.prefix?.trim())),
     prompt,
     negativePrompt: undefined,
     parameterHints: Object.keys(parameterHints).length > 0 ? parameterHints : undefined,
