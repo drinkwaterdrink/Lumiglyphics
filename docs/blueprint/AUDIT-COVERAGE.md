@@ -4,7 +4,7 @@ This checkpoint covers the original Codex Blueprint and traces the earlier audit
 
 | Source | Where to verify delivered changes | Remaining limits |
 | --- | --- | --- |
-| Codex Blueprint | [Implementation checklist and evidence](README.md), [plain-English change guide](WHAT-CHANGED.md), current first-parent Git history | Historical edits are checked when a turn has a usable ancestry certificate. Legacy and unresolved macro history, arbitrary prose and visual occlusion remain bounded cases. |
+| Codex Blueprint | [Implementation checklist and evidence](README.md), [plain-English change guide](WHAT-CHANGED.md), current first-parent Git history | Historical edits are checked through raw ancestry, including macros. Older saves use available predecessor fingerprints before adopting an observed baseline. External macro state, previously unrecorded history, arbitrary prose and visual occlusion remain bounded cases. |
 | Main-3-GPT independent audit and selected roadmap | [Independent findings](../audits/2026-11-01-main-3-gpt-audit.md), [delivery inventory](../implementation/2026-11-03-phase-delivery-inventory.md) and [progress notes](../implementation/2026-11-01-audit-progress.md) | The inventory lists shipped tasks and separate follow-ups. Earlier fixture results do not establish installed-host or physical-device behavior. |
 | Image pipeline audit | [Findings and evaluation plan](../image-pipeline-audit.md), [historical review evidence](../review-evidence/2026-10-22-image-pipeline-audit.md) and the current Blueprint replay | This release used deterministic provider inputs and outputs. Specific provider rendering quality and production billing remain unmeasured. |
 

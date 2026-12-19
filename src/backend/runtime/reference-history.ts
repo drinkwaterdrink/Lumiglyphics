@@ -16,6 +16,12 @@ const MAX_PREFIX=1024,MAX_TEXT=4_000_000,MAX_RECORDS=16;
 export function preserveReferenceLineage(previous:unknown,next:ReferenceLineage|undefined):unknown{return previous!==undefined&&(previous as {version?:unknown}|null)?.version!==1?previous:next;}
 /** Copy primitive values before planning/storage awaits; never retain mutable host objects. */
 export function referenceMessages(messages:readonly unknown[],targetId:string):Message[]|undefined {
+ return snapshotMessages(messages, targetId, false);
+}
+export function sourceAncestryMessages(messages:readonly unknown[], targetId:string):Message[]|undefined {
+ return snapshotMessages(messages, targetId, true);
+}
+function snapshotMessages(messages:readonly unknown[], targetId:string, allowDynamicMacros:boolean):Message[]|undefined {
  const output:Message[]=[];let size=0;const ids=new Set<string>();
  for(const raw of messages){
   if(!raw||typeof raw!=='object')return undefined;const m=raw as Record<string,unknown>;
@@ -26,7 +32,7 @@ export function referenceMessages(messages:readonly unknown[],targetId:string):M
   for(const field of ['name','parent_message_id','branch_id'])if(m[field]!==undefined&&m[field]!==null&&(typeof m[field]!=='string'||String(m[field]).length>256))return undefined;
   // Name/image display macros cannot choose branches. Everything else is unproven ancestry.
   const macros=m.content.replace(/\{\{\s*(?:user|persona|char|character)\s*\}\}|\{\{\s*img\s*::[^{}]*\}\}/gi,'');
-  if(macros.includes('{{')||macros.includes('}}'))return undefined;
+  if(!allowDynamicMacros&&(macros.includes('{{')||macros.includes('}}')))return undefined;
   size+=m.content.length;if(size>MAX_TEXT||output.length>=MAX_PREFIX)return undefined;ids.add(m.id);
   output.push({id:m.id,content:m.content,name:typeof m.name==='string'?m.name:'',role,is_user:role==='user'||m.is_user===true,swipe_id:swipe,parent_message_id:typeof m.parent_message_id==='string'?m.parent_message_id:null,branch_id:typeof m.branch_id==='string'?m.branch_id:null});
   if(m.id===targetId)return output;
@@ -98,14 +104,56 @@ export async function captureReferenceLineage(messages:readonly unknown[],plan:T
   return ReferenceLineageSchema.parse({version:1,key:plan.key,messageCount:frame.messageCount,prefixDigest:frame.prefixDigest,paragraphDigest:await paragraphDigest(plan.paragraphs)});
  }catch{return undefined;}
 }
-// An unavailable certificate is unknown for older saves and macro-driven histories.
+// Raw source ancestry detects edits without running historical macros or granting
+// access to reference history. The two certificates serve different purposes.
+export async function captureSourceAncestry(messages: readonly unknown[], plan: TurnPlan, rawContent: string): Promise<ReferenceLineage | undefined> {
+ const snapshot = snapshotMessages(messages, plan.key.assistantMessageId, true);
+ const target = snapshot?.at(-1);
+ if (!snapshot || !target || target.role !== 'assistant' || target.content !== rawContent || target.swipe_id !== (plan.key.swipeId ?? 0)) return undefined;
+ const frame = (await frames(snapshot, plan.key.chatId))?.at(-1);
+ if (!frame) return undefined;
+ return ReferenceLineageSchema.parse({
+  version: 1, key: plan.key, messageCount: frame.messageCount,
+  prefixDigest: frame.prefixDigest, paragraphDigest: await paragraphDigest(plan.paragraphs),
+ });
+}
+
+export function hasAncestryCertificate(record: StoredTurnRecord): boolean {
+ return [record.sourceAncestry, record.referenceLineage].some(value => {
+  const parsed = ReferenceLineageSchema.safeParse(value);
+  return parsed.success && samePresentationTurn(parsed.data.key, record.plan.key);
+ });
+}
+
+// An unavailable certificate is unknown, rather than evidence of a change.
 export async function hasChangedReferenceAncestry(messages: readonly unknown[], record: StoredTurnRecord): Promise<boolean> {
- const parsed = ReferenceLineageSchema.safeParse(record.referenceLineage);
+ const raw = ReferenceLineageSchema.safeParse(record.sourceAncestry);
+ const fromRaw = raw.success && samePresentationTurn(raw.data.key, record.plan.key);
+ const parsed = fromRaw ? raw : ReferenceLineageSchema.safeParse(record.referenceLineage);
  if (!parsed.success || !samePresentationTurn(parsed.data.key, record.plan.key)) return false;
- const snapshot = referenceMessages(messages, record.plan.key.assistantMessageId);
+ // Both certificates use the same frame digest. Even a previously literal
+ // history can now contain a macro whose insertion must invalidate freshness.
+ const snapshot = sourceAncestryMessages(messages, record.plan.key.assistantMessageId);
  if (!snapshot || (snapshot.at(-1)?.swipe_id ?? 0) !== (record.plan.key.swipeId ?? 0)) return false;
  const frame = (await frames(snapshot, record.plan.key.chatId))?.at(-1);
  return Boolean(frame && (frame.prefixDigest !== parsed.data.prefixDigest || frame.messageCount !== parsed.data.messageCount));
+}
+
+// Older saves cannot prove the original full prefix. Check independently saved
+// assistant sources for positive edit evidence before adopting an observed baseline.
+export async function hasChangedLegacyPredecessor(api: SpindleAPI, messages: readonly unknown[], record: StoredTurnRecord, userId?: string): Promise<boolean> {
+ const snapshot = snapshotMessages(messages, record.plan.key.assistantMessageId, true);
+ if (!snapshot) return false;
+ const predecessors = snapshot.slice(0, -1).filter(message => message.role === 'assistant').slice(-MAX_RECORDS).reverse();
+ for (const message of predecessors) {
+  const prior = await loadTurnRecord(api, turnPath(record.plan.key.chatId, message.id, message.swipe_id), userId).catch(() => null);
+  if (!prior || prior.plan.key.chatId !== record.plan.key.chatId ||
+      prior.plan.key.assistantMessageId !== message.id || (prior.plan.key.swipeId ?? 0) !== message.swipe_id) continue;
+  const fingerprint = prior.source?.rawFingerprint ?? (!needsResolution(message.content) ? prior.plan.key.sourceFingerprint : undefined);
+  if (fingerprint && fingerprint !== fingerprintForMessage(message)) return true;
+  if (await hasChangedReferenceAncestry(messages, prior)) return true;
+ }
+ return false;
 }
 
 async function collect(api:SpindleAPI,target:StoredTurnRecord,userId:string|undefined,deadline:number):Promise<ReferenceHistory|undefined>{

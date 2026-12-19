@@ -52,6 +52,8 @@ export type StoredTurnRecord = {
   presentation?: unknown;
   /** Optional ancestry certificate; unknown future versions remain saved. */
   referenceLineage?: unknown;
+  /** Raw story history for freshness, never permission to reveal past facts. */
+  sourceAncestry?: unknown;
   schemaVersion: 1;
   correctionRequestIds?: string[];
   imageRecoveryRequestIds?: string[];
@@ -820,6 +822,7 @@ export async function loadTurnRecord(
     ...(raw.sidecarState === 'pending' || raw.sidecarState === 'settled' ? { sidecarState: raw.sidecarState } : {}),
     ...(raw.presentation !== undefined ? {presentation:raw.presentation} : {}),
     ...(raw.referenceLineage !== undefined ? {referenceLineage:raw.referenceLineage} : {}),
+    ...(raw.sourceAncestry !== undefined ? {sourceAncestry:raw.sourceAncestry} : {}),
     ...(raw.imageLibrary!==undefined?{imageLibrary:raw.imageLibrary}:{}),
     speaker: raw.speaker,
     ...(Array.isArray(raw.correctionRequestIds) ? {correctionRequestIds:raw.correctionRequestIds.filter(id=>typeof id === "string" && id.length <= 100).slice(-32)} : {}),

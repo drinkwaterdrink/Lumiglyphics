@@ -678,6 +678,46 @@ test('user edits and ancestor deletion immediately invalidate displayed earlier 
  f.fire('MESSAGE_DELETED',{chatId:'chat',messageId:'earlier-assistant'},'reference-events');expect(count()).toBe(2);expect(f.gates).toHaveLength(0);
  f.request({type:'vn_view',chatId:'chat',open:false},'reference-events');
 });
+test('legacy turns adopt a baseline and later macro edits replan without running the ancestor', async () => {
+ const f = generationFixture();
+ const template = (await f.spindle.chat.getMessages('chat'))[0]!;
+ const earlier = {...template, id:'legacy-ancestor', content:'An earlier passage.'};
+ const current = {...template, id:'legacy-current', content:'Mira opens the door.'};
+ const history = [earlier];
+ f.spindle.chat.getMessages = async () => history;
+ f.data.set('config.json',{generateImages:false,includeCharacterContext:false,includePersonaContext:false,includeLorebookContext:false});
+ let calls = 0;
+ f.spindle.generate.raw = async () => { calls++; return {content:JSON.stringify(generationPayload([]))} as any; };
+ registerVisualNovelBackend(f.spindle);
+ await sendState(f.spindle,'chat','legacy-macro',{viewOpen:true});
+ history.push(current);
+ await sendState(f.spindle,'chat','legacy-macro',{viewOpen:true});
+ const path = turnPath('chat',current.id,0);
+ const stored = f.data.get(path) as StoredTurnRecord;
+ const {referenceLineage: unusedReference, sourceAncestry: unusedAncestry, ...legacy} = stored;
+ f.data.set(path,legacy);
+ const before = calls;
+ await sendState(f.spindle,'chat','legacy-macro',{viewOpen:true,readOnly:true});
+ expect((f.data.get(path) as StoredTurnRecord).sourceAncestry).toBeUndefined();
+ await sendState(f.spindle,'chat','legacy-macro',{viewOpen:true});
+ const observed = f.data.get(path) as StoredTurnRecord;
+ expect(observed.sourceAncestry).toBeDefined();
+ expect(observed.referenceLineage).toBeUndefined();
+ expect(calls).toBe(before);
+ earlier.content = '{{getvar::coat}}';
+ await sendState(f.spindle,'chat','legacy-macro',{viewOpen:true});
+ const updated = f.data.get(path) as StoredTurnRecord;
+ expect(updated.plan.key.revision).toBeGreaterThan(stored.plan.key.revision);
+ expect(updated.sourceAncestry).toBeDefined();
+ expect(updated.referenceLineage).toBeUndefined();
+ expect(updated.forceImageReview).toBe(true);
+ expect(calls).toBeGreaterThan(before);
+ const after = calls;
+ await sendState(f.spindle,'chat','legacy-macro',{viewOpen:true});
+ expect(calls).toBe(after);
+ f.request({type:'vn_view',chatId:'chat',open:false},'legacy-macro');
+});
+
 test('a target changed between initial intake and the planning history read receives no ancestry certificate',async()=>{
  const f=generationFixture(),original=(await f.spindle.chat.getMessages('chat'))[0]!;let reads=0;
  f.spindle.chat.getMessages=async()=>{reads++;return [{...original,content:reads===1?original.content:'The target changed before planning.'}];};

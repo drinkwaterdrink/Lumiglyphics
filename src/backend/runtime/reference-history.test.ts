@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {captureReferenceLineage,readReferenceHistory,referenceMessages,preserveReferenceLineage,clearReferenceMemos,referenceMemoStats} from './reference-history.js';
+import {captureReferenceLineage,readReferenceHistory,referenceMessages,preserveReferenceLineage,clearReferenceMemos,referenceMemoStats,captureSourceAncestry,hasChangedReferenceAncestry,hasChangedLegacyPredecessor} from './reference-history.js';
 import {TurnPlanSchema} from '../../shared/contracts.js';
 import {fingerprintForMessage} from './planner.js';
 import {turnPath,loadTurnRecord,type StoredTurnRecord} from './storage.js';
@@ -147,4 +147,30 @@ test('Wave 1: retains ReferenceHistory across Braille blank spacers and preset c
  const api = { chat: { getMessages: async () => messages }, userStorage: { getJson: async (p: string, o: any) => data.get(p) ?? o.fallback } } as unknown as SpindleAPI;
  const history = await readReferenceHistory(api, target, 'user');
  expect(history?.entries.map((e) => `${e.reference.name}:${e.reference.field}`)).toEqual(['Mira Vance:role', 'brass key:materials']);
+});
+
+test('raw macro ancestry detects edits without authorizing earlier reference facts', async () => {
+ const f = await fixture();
+ f.messages[0]!.content = '{{getvar::coat}}';
+ expect(await hasChangedReferenceAncestry(f.messages, f.target)).toBe(true);
+ expect(referenceMessages(f.messages, 'two')).toBeUndefined();
+ f.target.sourceAncestry = await captureSourceAncestry(f.messages, f.target.plan, f.messages[2]!.content);
+ delete f.target.referenceLineage;
+ expect(f.target.sourceAncestry).toBeDefined();
+ expect(await hasChangedReferenceAncestry(f.messages, f.target)).toBe(false);
+ expect(await readReferenceHistory(f.api, f.target, 'user')).toBeUndefined();
+ f.messages[0]!.content = '{{getvar::newCoat}}';
+ expect(await hasChangedReferenceAncestry(f.messages, f.target)).toBe(true);
+ expect(await readReferenceHistory(f.api, f.target, 'user')).toBeUndefined();
+});
+
+test('legacy saves distinguish a proven earlier edit from absent evidence', async () => {
+ const f = await fixture();
+ delete f.target.referenceLineage;
+ delete f.prior.referenceLineage;
+ expect(await hasChangedLegacyPredecessor(f.api, f.messages, f.target, 'user')).toBe(false);
+ f.messages[0]!.content = 'Mira puts on a green coat.';
+ expect(await hasChangedLegacyPredecessor(f.api, f.messages, f.target, 'user')).toBe(true);
+ f.data.clear();
+ expect(await hasChangedLegacyPredecessor(f.api, f.messages, f.target, 'user')).toBe(false);
 });

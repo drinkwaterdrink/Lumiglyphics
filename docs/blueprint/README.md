@@ -10,12 +10,14 @@ Merge 80ef8922089dd655e45197af49af32f108e39618 has these two parents in that ord
 
 Rollback on the destination only. Revert later first-parent implementation commits newest first, then run `git revert -m 1 80ef892`. Compare with the recorded Codex tip. Keep both histories. No destructive migration. Old document art remains stored but the version 3 content key can cause cache misses. Fork copies leave existing destination files alone.
 
+[Audit coverage](AUDIT-COVERAGE.md) maps the original findings to the earlier delivery inventory and this blueprint.
+
 ## Implementation checklist
 
 - [x] 1. Merge, branch ancestry and clean dependency installation.
 - [x] 2. The four-picture synthetic passage reaches the mock Klein adapter through planning, serialization, correction, held review, invalid edits, fresh approval and regeneration. Independent browser tests cover the completed-picture route. The recording cannot establish the provider's historical input.
 - [x] 3. Existing planner, continuity, Character DNA, style, review and correction contracts were extended.
-- [ ] 4. Ordered evidence, held items, temporary appearance, time jumps, locks, transfer, reopening and alternate swipes have coverage. Multiple marks and certified ancestry invalidation have regression coverage. Arbitrary prose and reconstruction of missing intermediate continuity remain limited.
+- [ ] 4. Ordered evidence, held items, temporary appearance, time jumps, locks, transfer, reopening and alternate swipes have coverage. Multiple marks, legacy ancestry baselines and raw macro edits have regression coverage. Historical changes without saved evidence, hidden macro state and reconstruction of missing intermediate continuity remain limited.
 - [ ] 5. Recent framing, Director AI off, reset, style placement and style budgeting have coverage. Legacy and structured JSON style provenance remains incomplete.
 - [ ] 6. Cast changes now include comparison, undo and fresh reference binding. Klein shoulder shots and bounded cast references have regression coverage. Unstructured descriptions and other camera occlusions remain limited.
 - [x] 7. Guided and automatic rewrite, cancel, retry, restore, local comparison and mobile checks are implemented. Cancelling an already submitted request cannot guarantee a remote refund.
@@ -122,3 +124,11 @@ See [What changed](WHAT-CHANGED.md) for the feature inventory and [Gemini handof
 The reader checks saved ancestry before reusing a certified turn. An earlier edit can trigger replanning of the latest reply and prevent the planner from seeding from a known-stale predecessor. Completed picture versions are archived, and replacement jobs require review. Earlier stored records stay available. The controller regression verifies a changed certificate, unchanged earlier storage, a clean seed when no current predecessor exists, and reuse on the next unchanged refresh. The predecessor scan is bounded. It does not reconstruct unplanned intermediate turns or infer ancestry for legacy saves and unverified macro histories.
 
 All 2,669 tests passed across 282 files in 146.43 seconds. Type checks, both builds, bundle verification, generated status, validation sandbox and the Chromium host lifecycle fixture passed. [Audit coverage](AUDIT-COVERAGE.md) traces the original findings and selected work. Installed Lumiverse, physical Android and live-provider acceptance remain unverified.
+
+## 0.2.82-beta.199
+
+Continuity now uses a separate raw-source certificate. Inserting or editing macro syntax can invalidate a turn without replaying historical macros or permitting historical facts to appear in the current view. Older turns check up to 16 saved assistant predecessors for positive edit evidence. An interactive refresh can establish an observed baseline without changing the pictures or planning again. Read-only refresh does not write the baseline. A refreshed turn advances its revision, and a new reply can avoid a known stale predecessor for its continuity seed.
+
+Older history without evidence cannot be reconstructed retroactively. External macro values that change without a host-visible source change cannot be verified from saved messages. A replaced picture still follows the review and history rules introduced in beta.198.
+
+All 2,672 tests passed across 282 files in 120.65 seconds. Type checks, builds, bundle verification, generated status and validation sandbox passed. Chromium host lifecycle, preparation preview and Artwork corrections passed, including 320, 390 and 1280 pixel layouts in the Artwork suite. The Gemini handoff explains installed-host, device and provider acceptance still outstanding.
