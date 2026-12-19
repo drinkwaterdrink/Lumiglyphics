@@ -317,3 +317,16 @@ test('guided lighting changes cannot silently discard a second outfit',async()=>
  const {spindle}=api([answer,answer]);
  await expect(enrichImagePrompt(spindle,{...request,prompt:subjects},{brief:{subjects,subjectMode:'ensemble'},template:{name:'Two-shot',category:'custom'}} as any,normalizeConfig({}),'u',new AbortController().signal,'cool light')).rejects.toThrow();
 });
+
+test('a guided two-shot edit sends the literal direction once and retains both outfits',async()=>{
+ const guidance='cool light, preserve both people';
+ const subjects='Valentina: brown eyes, burgundy dress\nAleister: strawberry blond hair, damp jacket';
+ const {spindle,calls}=api([{content:JSON.stringify({prompt:subjects+'\nCool light.',negativePrompt:''})}]);
+ const original={...request,prompt:subjects};
+ const result=await enrichImagePrompt(spindle,original,{brief:{subjects,subjectMode:'ensemble'},template:{name:'Two-shot',category:'custom'}} as any,normalizeConfig({}),'u',new AbortController().signal,guidance);
+ expect(calls).toHaveLength(1);
+ expect(JSON.parse(calls[0].messages[1].content).userGuidance).toBe(guidance);
+ expect(result.prompt).toContain(subjects);
+ expect(result.prompt).toContain('Cool light.');
+ expect(original.prompt).toBe(subjects);
+});
