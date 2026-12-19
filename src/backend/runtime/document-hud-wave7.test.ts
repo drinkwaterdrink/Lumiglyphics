@@ -213,5 +213,12 @@ characters: []
     expect(seenGenerateInput?.userId).toBe('user-operator-42');
     expect(seenGenerateInput?.connection_id).toBe('conn-default');
     expect(seenStorageUserId).toBe('user-operator-42');
+    seenStorageUserId=undefined;
+    await expect(generateDocumentPropArtwork({
+      spindle:mockSpindle,chatId:'chat-w7',plan,documentId:'document-1',
+      throughParagraphIndex:1,userId:'user-operator-42',isCurrent:()=>count===1,
+    })).rejects.toThrow('no longer requested');
+    expect(count).toBe(2);
+    expect(seenStorageUserId).toBeUndefined();
   });
 });

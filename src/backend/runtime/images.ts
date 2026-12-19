@@ -1230,6 +1230,32 @@ function abortError(signal: AbortSignal): Error {
   return error;
 }
 
+// Cancel local consumption even when an adapter ignores its signal. A pending
+// iterator.return() must not block shutdown or launch a second billed request.
+async function* cancellableEvents<T>(events:AsyncIterable<T>, signal:AbortSignal) {
+  const iterator=events[Symbol.asyncIterator]();
+  let finished=false;
+  try {
+    while(!signal.aborted){
+      const next=await waitForAdapter(iterator.next(),signal);
+      if(next.done){finished=true;return;}
+      yield next.value;
+    }
+    throw abortError(signal);
+  } finally {
+    if(!finished)void Promise.resolve().then(()=>iterator.return?.()).catch(()=>{});
+  }
+}
+
+function waitForAdapter<T>(work:Promise<T>,signal:AbortSignal):Promise<T>{
+  return new Promise((resolve,reject)=>{
+    const stop=()=>reject(abortError(signal));
+    signal.addEventListener("abort",stop,{once:true});
+    if(signal.aborted)stop();
+    work.then(resolve,reject).finally(()=>signal.removeEventListener("abort",stop));
+  });
+}
+
 const REFERENCE_PROVIDERS = new Set(["novelai", "comfyui", "swarmui"]);
 
 /** Whether reference anchoring is enabled for this config (default on). */
@@ -1455,6 +1481,16 @@ export async function generateAssets(
 ): Promise<AssetJob[]> {
   let jobs = [...initialJobs];
   const dispatchedJobs=new Set<string>();
+  let previewProviders:Promise<Set<string>>|undefined;
+  const supportsPreview=async(provider:string,signal:AbortSignal)=>{
+    if(typeof spindle.imageGen?.generateStream!=="function")return false;
+    if(provider==="comfyui"||provider==="swarmui")return true;
+    if(!provider||typeof spindle.imageGen.getProviders!=="function")return false;
+    previewProviders??=spindle.imageGen.getProviders(userId)
+      .then(rows=>new Set(rows.filter(row=>row.capabilities?.websocketPreviewStreaming).map(row=>row.id.toLowerCase())))
+      .catch(()=>new Set<string>());
+    return (await waitForAdapter(previewProviders,signal)).has(provider);
+  };
   const activity=(job:Readonly<AssetJob>,kind:ImageActivityInput['kind'])=>cacheOptions.onActivity?.({key:job.ownerTurnKey,jobId:job.jobId,requestId:cacheOptions.requestIdForJob?.(job.jobId),kind});
   for(const job of jobs)if(job.provider==='cache'&&job.imageId)activity(job,'cache-reuse');
   const placeToken=locationArtToken(spindle,plan.key.chatId,userId);
@@ -2229,24 +2265,38 @@ export async function generateAssets(
           const rawParams = providerOutputParameters(approved.parameters ?? {});
           const safeParams = sanitizeImagePayloadParameters(rawParams, activeProvider, approved.model);
           assertEnsembleAppearance(ensembleCast, providerRequest.prompt, safeParams.characterTags);
+          const canStream=await supportsPreview(activeProvider??"",jobSignal);
           // The last asynchronous boundary: toggles during review/connection refresh
           // are checked again synchronously before the actual provider invocation.
           if(cacheOptions.waitForDispatch){do{await cacheOptions.waitForDispatch(scheduledJob,jobSignal);}while(cacheOptions.canDispatch&&!cacheOptions.canDispatch(scheduledJob));}
           else if(config.dataSaverMode)throw Object.assign(new Error('Automatic pictures are paused by data saver.'),{name:'AbortError'});
           if(signal.aborted)throw abortError(signal);if(jobSignal.aborted)throw abortError(jobSignal);
           const requestId=cacheOptions.requestIdForJob?.(scheduledJob.jobId)??await generateBackendUuid(),attemptId=await generateBackendUuid();
+          if(jobSignal.aborted)throw abortError(jobSignal);
           const recordActivity=(kind:ImageActivityInput['kind'])=>cacheOptions.onActivity?.({key:scheduledJob.ownerTurnKey,jobId:scheduledJob.jobId,requestId,attemptId,kind});
           const generationStarted=Date.now();
           let providerSettled=false;const onProviderAbort=()=>{if(!providerSettled)recordActivity('cancel-unknown');};
           jobSignal.addEventListener('abort',onProviderAbort,{once:true});dispatchedJobs.add(scheduledJob.jobId);recordActivity('provider-start');
+          const generateWithoutStream=()=>{
+            if(jobSignal.aborted)throw abortError(jobSignal);
+            // The non-streaming API has no signal. Keep only the activity receipt
+            // after cancellation, never the image or a continuation of this job.
+            const remote=spindle.imageGen.generate({ ...providerRequest, parameters: safeParams });
+            void remote.then(
+              late=>{if(jobSignal.aborted)recordActivity(late.imageId?'provider-success':'provider-failure');},
+              ()=>{if(jobSignal.aborted)recordActivity('provider-failure');}
+            ).catch(()=>{});
+            return waitForAdapter(remote,jobSignal);
+          };
           let result:Awaited<ReturnType<SpindleAPI['imageGen']['generate']>>;
           try{
-            const canStream = (activeProvider === 'comfyui' || activeProvider === 'swarmui') && typeof spindle.imageGen?.generateStream === 'function';
             if (canStream) {
               let streamedResult: Awaited<ReturnType<SpindleAPI['imageGen']['generate']>> | undefined;
               let fallbackToSync = false;
+              let receivedEvent = false;
               try {
-                for await (const ev of spindle.imageGen.generateStream({ ...providerRequest, parameters: safeParams, signal: jobSignal })) {
+                for await (const ev of cancellableEvents(spindle.imageGen.generateStream({ ...providerRequest, parameters: safeParams, signal: jobSignal }), jobSignal)) {
+                  receivedEvent = true;
                   if (jobSignal.aborted) break;
                   const evRec = ev as { type?: unknown; result?: Awaited<ReturnType<SpindleAPI['imageGen']['generate']>>; imageId?: unknown; imageUrl?: unknown; imageDataUrl?: unknown };
                   if (evRec?.type === 'done' && evRec.result) {
@@ -2254,9 +2304,10 @@ export async function generateAssets(
                   } else if (evRec?.type === 'done' && typeof evRec.imageId === 'string') {
                     streamedResult = evRec as Awaited<ReturnType<SpindleAPI['imageGen']['generate']>>;
                   }
+                  if(streamedResult)break;
                 }
               } catch (streamErr) {
-                if (!jobSignal.aborted && !streamedResult && /not supported|websocketPreviewStreaming|unsupported/i.test(streamErr instanceof Error ? streamErr.message : String(streamErr))) {
+                if (!jobSignal.aborted && !receivedEvent && !streamedResult && /not supported|websocketPreviewStreaming|unsupported/i.test(streamErr instanceof Error ? streamErr.message : String(streamErr))) {
                   fallbackToSync = true;
                 } else {
                   throw streamErr;
@@ -2266,16 +2317,17 @@ export async function generateAssets(
               if (streamedResult) {
                 result = streamedResult;
               } else if (fallbackToSync) {
-                result = await spindle.imageGen.generate({ ...providerRequest, parameters: safeParams });
+                result = await generateWithoutStream();
               } else {
                 throw new Error('The image stream ended without a completed image.');
               }
             } else {
-              result = await spindle.imageGen.generate({ ...providerRequest, parameters: safeParams });
+              result = await generateWithoutStream();
             }
+            if(jobSignal.aborted)throw abortError(jobSignal);
             providerSettled=true;recordActivity(result.imageId?'provider-success':'provider-failure');
           }
-          catch(error){providerSettled=true;recordActivity(jobSignal.aborted?'cancel-unknown':'provider-failure');throw error;}
+          catch(error){providerSettled=true;if(!jobSignal.aborted)recordActivity('provider-failure');throw error;}
           finally{jobSignal.removeEventListener('abort',onProviderAbort);}
 
           observedGenerationMs.push(Date.now() - generationStarted);

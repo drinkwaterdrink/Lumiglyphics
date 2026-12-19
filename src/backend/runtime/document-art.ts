@@ -37,7 +37,11 @@ const DocumentArtLibrarySchema = z.object({
 
 type DocumentArtLibrary = z.infer<typeof DocumentArtLibrarySchema>;
 
-type Runtime = { pending: Map<string,Promise<DocumentAssetView & {cached:boolean}>>; tails: Map<string, Promise<void>> };
+type DocumentFlight = {
+  consumers:Set<()=>boolean>;
+  work:Promise<DocumentAssetView & {cached:boolean}>;
+};
+type Runtime = { pending: Map<string,DocumentFlight>; tails: Map<string, Promise<void>> };
 const runtimes = new WeakMap<object, Runtime>();
 
 function runtime(api: SpindleAPI): Runtime {
@@ -381,6 +385,7 @@ export async function generateDocumentPropArtwork(params: {
   documentId: string;
   throughParagraphIndex: number;
   regenerate?: boolean;
+  isCurrent?: ()=>boolean;
   userId?: string;
 }): Promise<DocumentAssetView & { cached: boolean }> {
   const { spindle, chatId, plan, documentId, throughParagraphIndex, regenerate = false, userId } = params;
@@ -485,9 +490,20 @@ export async function generateDocumentPropArtwork(params: {
   const pending=runtime(spindle).pending;
   const key=canonicalJson([built.contentHash,plan.key,throughParagraphIndex,regenerate,req]);
   const existing=pending.get(key);
-  if(existing)return existing;
+  const current=params.isCurrent??(()=>true);
+  const stopped=()=>Object.assign(new Error("Document picture no longer requested."),{name:"AbortError"});
+  if(!current())throw stopped();
+  if(existing){
+    existing.consumers.add(current);
+    const result=await existing.work;
+    if(!current())throw stopped();
+    return result;
+  }
+  const consumers=new Set([current]);
+  const wanted=()=>Array.from(consumers).some(check=>check());
   const generate=async()=>{
     const generated = await spindle.imageGen.generate(req);
+    if(!wanted())throw stopped();
     if (!generated?.imageId) {
       throw new Error('Document prop image generation finished without an image ID.');
     }
@@ -496,6 +512,7 @@ export async function generateDocumentPropArtwork(params: {
     await transaction(spindle, chatId, userId, async () => {
       if (!spindle.userStorage) return;
       const library = await loadDocumentArt(spindle, chatId, userId);
+      if(!wanted())return;
       const filtered = library.entries.filter(
         (e) => !(e.documentId === targetDoc.id && e.contentHash === built.contentHash),
       );
@@ -529,8 +546,8 @@ export async function generateDocumentPropArtwork(params: {
     };
   };
   const work=generate();
-  pending.set(key,work);
-  try { return await work; }
+  pending.set(key,{work,consumers});
+  try { const result=await work; if(!current())throw stopped(); return result; }
   finally { pending.delete(key); }
 }
 

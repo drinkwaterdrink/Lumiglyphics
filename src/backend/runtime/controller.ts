@@ -429,6 +429,7 @@ export function scheduleSplitHorizonLore(
               spindle,
               chatId: params.chatId,
               plan: updated.plan,
+              isCurrent,
               documentId: doc.id,
               throughParagraphIndex: Math.max(0, updated.plan.paragraphs.length - 1),
               ...(params.userId ? { userId: params.userId } : {}),
@@ -2178,6 +2179,7 @@ async function processAssistantMessage(
               spindle,
               chatId,
               plan: record.plan,
+              isCurrent:()=>!operation.controller.signal.aborted && (intakeEpochs.get(intakeKey)??0)===intakeEpoch,
               documentId: doc.id,
               throughParagraphIndex: Math.max(0, record.plan.paragraphs.length - 1),
               ...(userId ? { userId } : {}),
@@ -3727,6 +3729,9 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
     }
     case "vn_generate_document_image": {
       const action = GenerateDocumentImageRequestSchema.parse(request);
+      const scope=runtimeKey(userId,action.chatId);
+      const epoch=intakeEpochs.get(scope)??0;
+      const stillRequested=()=>current() && (intakeEpochs.get(scope)??0)===epoch;
       const recordPath = turnPath(action.chatId, action.messageId, action.swipeId);
       const loaded = await loadTurnRecord(spindle, recordPath, userId).catch(() => null);
       const fallbackState = !loaded ? await loadChatState(spindle, action.chatId, userId).catch(() => null) : null;
@@ -3735,7 +3740,10 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
         : null;
       const record = (loaded && loaded.plan.key.chatId === action.chatId ? loaded : null)
         ?? (fallbackRecord && fallbackRecord.plan.key.chatId === action.chatId ? fallbackRecord : null);
-      if (!record || record.plan.key.sourceFingerprint !== action.sourceFingerprint) {
+      if(!stillRequested())return;
+      if (!record || record.plan.key.sourceFingerprint !== action.sourceFingerprint ||
+          record.plan.key.assistantMessageId!==action.messageId ||
+          Number(record.plan.key.swipeId??0)!==action.swipeId || record.plan.key.revision!==action.revision) {
         spindle.sendToFrontend({
           type: "vn_document_image",
           chatId: action.chatId,
@@ -3770,10 +3778,12 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
           chatId: action.chatId,
           plan: record.plan,
           documentId: action.documentId,
+          isCurrent:stillRequested,
           throughParagraphIndex: through,
           ...(action.forceRegenerate ? { regenerate: true } : {}),
           ...(userId ? { userId } : {}),
         });
+        if(!stillRequested())return;
         spindle.sendToFrontend({
           type: "vn_document_image",
           chatId: action.chatId,
@@ -3790,6 +3800,7 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
           ...(action.requestId ? { requestId: action.requestId } : {}),
         }, userId);
       } catch (error) {
+        if(!stillRequested())return;
         spindle.sendToFrontend({
           type: "vn_document_image",
           chatId: action.chatId,

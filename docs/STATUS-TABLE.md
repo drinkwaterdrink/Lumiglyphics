@@ -9,7 +9,7 @@ Test counts here are file counts. The live test count appears in the `bun test` 
 | Theme presets | 14 |
 | Image prompt families | 14 |
 | Source files (non-test, src/) | 328 |
-| Source lines (non-test, src/) | 108,345 |
+| Source lines (non-test, src/) | 108,425 |
 | Unit test files (src/) | 282 |
 | Browser suite scripts (test:*) | 50 |
 | Declared Spindle permissions | 11 |

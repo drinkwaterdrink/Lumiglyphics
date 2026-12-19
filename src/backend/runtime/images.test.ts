@@ -738,7 +738,7 @@ test('a provider ignoring abort records unknown cancellation then its actual lat
  const events:any[]=[];let release!:(value:any)=>void,called=false;const controller=new AbortController();
  const spindle={userStorage:{getJson:async(_:string,options:any)=>options.fallback},imageGen:{generate:async()=>{called=true;return new Promise(resolve=>release=resolve);}}} as any;
  const config=normalizeConfig({referenceAnchoring:false}),turn=plan([cue('idle')]);const task=generateAssets(spindle,turn,createAssetJobs(turn,config),config,controller.signal,()=>{},'late-user',{onActivity:event=>{events.push(event);}});
- for(let i=0;i<100&&!called;i++)await new Promise(r=>setTimeout(r,2));expect(called).toBe(true);controller.abort();expect(events.map(e=>e.kind)).toEqual(['provider-start','cancel-unknown']);release({imageId:'late-image'});const result=await task;expect(result[0]?.status).toBe('cancelled');expect(events.map(e=>e.kind)).toEqual(['provider-start','cancel-unknown','provider-success']);
+ for(let i=0;i<100&&!called;i++)await new Promise(r=>setTimeout(r,2));expect(called).toBe(true);controller.abort();expect(events.map(e=>e.kind)).toEqual(['provider-start','cancel-unknown']);const result=await Promise.race([task,new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error('cancel blocked by remote')),500))]);expect(result[0]?.status).toBe('cancelled');release({imageId:'late-image'});await new Promise(r=>setTimeout(r,0));expect(events.map(e=>e.kind)).toEqual(['provider-start','cancel-unknown','provider-success']);
 });
 
 
@@ -798,4 +798,39 @@ test("last dispatch check rejects a missing jacket or swapped position before sp
  expect(()=>assertEnsembleAppearance(cast,text,undefined)).not.toThrow();
  expect(()=>assertEnsembleAppearance(cast,text.replace("damp jacket","gray shirt"),undefined)).toThrow(/Aleister/);
  expect(()=>assertEnsembleAppearance(cast,text,[{tags:"curly black hair, blue eyes, burgundy wrap dress"},{tags:"strawberry blond hair, brown eyes, damp jacket"}])).toThrow(/Valentina/);
+});
+
+test('an advertised preview adapter stops on abort even when its next event never arrives',async()=>{
+ const controller=new AbortController();
+ let streamSignal:AbortSignal|undefined,closed=0,sync=0;
+ const spindle:any={userStorage:{getJson:async(_:string,o:any)=>o.fallback},imageGen:{
+   listConnections:async()=>[{id:'new',provider:'preview-v2',model:'example',is_default:true}],
+   getProviders:async()=>[{id:'preview-v2',capabilities:{websocketPreviewStreaming:{previews:true,status:true}}}],
+   generate:async()=>{sync++;return {imageId:'unexpected'};},
+   generateStream:({signal}:{signal:AbortSignal})=>{
+     streamSignal=signal;
+     return {[Symbol.asyncIterator](){return this;},next:()=>new Promise(()=>{}),return:async()=>{closed++;return {done:true};}};
+   }
+ }};
+ const config=normalizeConfig({referenceAnchoring:false,reviewImages:false}),turn=plan([cue('idle')]);
+ const task=generateAssets(spindle,turn,createAssetJobs(turn,config),config,controller.signal,()=>{},'preview-user');
+ for(let i=0;i<100&&!streamSignal&&!sync;i++)await new Promise(r=>setTimeout(r,3));
+ controller.abort();
+ expect((await task)[0]?.status).toBe('cancelled');
+ expect(streamSignal?.aborted).toBe(true);
+ expect(closed).toBe(1);
+ expect(sync).toBe(0);
+});
+
+test('a stream error after provider progress never starts another paid attempt',async()=>{
+ let sync=0;
+ const spindle:any={userStorage:{getJson:async(_:string,o:any)=>o.fallback},imageGen:{
+   listConnections:async()=>[{id:'local',provider:'comfyui',model:'example',is_default:true}],
+   generate:async()=>{sync++;return {imageId:'unexpected'};},
+   generateStream:async function*(){yield {type:'status',step:1};throw new Error('unsupported preview');}
+ }};
+ const config=normalizeConfig({referenceAnchoring:false,reviewImages:false}),turn=plan([cue('idle')]);
+ const jobs=await generateAssets(spindle,turn,createAssetJobs(turn,config),config,new AbortController().signal,()=>{},'stream-user');
+ expect(jobs[0]?.status).toBe('failed');
+ expect(sync).toBe(0);
 });
