@@ -456,7 +456,7 @@ function generationFixture() {
       list.push(handler);
       handlers.set(event, list);
     },
-    onFrontendMessage: (handler: typeof frontend) => { frontend = handler; },
+    chats: {get:async(id:string)=>({id})}, onFrontendMessage: (handler: typeof frontend) => { frontend = handler; },
     userStorage: {
       getJson: async (path: string, options: { fallback: unknown }) => data.get(path) ?? options.fallback,
       setJson: async (path: string, value: unknown) => { data.set(path, value); }
@@ -1007,7 +1007,7 @@ describe("GENERATION_STARTED abort and ownership invalidation", () => {
 
 describe("Finding #3: vn_retry_turn recovery and settings snapshotting", () => {
   for (const missingIdentity of [false, true]) test(`recovers failed jobs${missingIdentity ? " by replanning unresolved identity" : " with changed settings"}`, async () => {
-    let frontendHandler!: (payload: unknown) => void;
+    let frontendHandler!: (payload: unknown,userId:string) => void;
     const sent: any[] = [];
     const calls: any[] = [];
     const data = new Map<string, unknown>();
@@ -1067,7 +1067,7 @@ describe("Finding #3: vn_retry_turn recovery and settings snapshotting", () => {
 
     const spindle = {
       on: () => {},
-      onFrontendMessage: (fn: any) => { frontendHandler = fn; },
+      chats: {get:async(id:string)=>({id})}, onFrontendMessage: (fn: any) => { frontendHandler = fn; },
       userStorage: {
         getJson: async (path: string, options: any) => data.get(path) ?? options.fallback,
         setJson: async (path: string, value: unknown) => { data.set(path, value); }
@@ -1090,7 +1090,7 @@ describe("Finding #3: vn_retry_turn recovery and settings snapshotting", () => {
     } as any;
 
     registerVisualNovelBackend(spindle);
-    await frontendHandler({ type: "vn_retry_turn", chatId: "chat", messageId: message.id });
+    await frontendHandler({ type: "vn_retry_turn", chatId: "chat", messageId: message.id }, "owner");
 
     // Wait for the asset to finish generating
     for (let i = 0; i < 50; i++) {
@@ -1209,7 +1209,7 @@ describe('scoped picture subject recovery',()=>{
 
 test('role choice persists for the attached card and applies to future planning only',async()=>{
  const f=generationFixture();
- (f.spindle as any).chats={get:async()=>({character_id:'world-card'})};
+ (f.spindle as any).chats={get:async(id:string)=>({id,character_id:'world-card'})};
  f.data.set('config.json',{generateImages:false,includeCharacterContext:false,includePersonaContext:false,includeLorebookContext:false});
  registerVisualNovelBackend(f.spindle);await sendState(f.spindle,'chat','role-user',{viewOpen:true});
  const path=turnPath('chat','assistant-1',0);

@@ -60,7 +60,7 @@ function macroRuntime(messages: Msg[], options: { resolveText?: () => string | P
       list.push(handler);
       handlers.set(event, list);
     },
-    onFrontendMessage: (fn: (payload: unknown, userId: string) => void) => { frontendHandler = fn; },
+    chats: {get:async(id:string)=>({id})}, onFrontendMessage: (fn: (payload: unknown, userId: string) => void) => { frontendHandler = fn; },
     userStorage: {
       getJson: async (path: string, readOptions: { fallback: unknown }) => data.get(path) ?? readOptions.fallback,
       setJson: async (path: string, value: unknown) => { data.set(path, value); }

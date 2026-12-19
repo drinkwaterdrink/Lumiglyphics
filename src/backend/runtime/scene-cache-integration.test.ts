@@ -1020,7 +1020,7 @@ describe("Scene Image Cache Integration", () => {
           if (event === "GENERATION_STARTED") registeredHandler = handler;
           return () => {};
         },
-        onFrontendMessage: () => {},
+        chats: {get:async(id:string)=>({id})}, onFrontendMessage: () => {},
         sendToFrontend: () => {},
         log: { info: () => {}, warn: () => {}, error: () => {} }
       } as unknown as SpindleAPI;
@@ -1078,7 +1078,7 @@ describe("Scene Image Cache Integration", () => {
           if (event === "MESSAGE_DELETED") deleteHandler = handler;
           return () => {};
         },
-        onFrontendMessage: () => {},
+        chats: {get:async(id:string)=>({id})}, onFrontendMessage: () => {},
         sendToFrontend: () => {},
         log: { info: () => {}, warn: () => {}, error: () => {} }
       } as unknown as SpindleAPI;
@@ -1251,7 +1251,7 @@ describe("Scene Image Cache Integration", () => {
           handlers.set(event, [...(handlers.get(event) ?? []), handler]);
           return () => {};
         },
-        onFrontendMessage: (fn: (payload: unknown, userId: string) => void) => { frontend = fn; },
+        chats: {get:async(id:string)=>({id})}, onFrontendMessage: (fn: (payload: unknown, userId: string) => void) => { frontend = fn; },
         userStorage: {
           getJson: async (path: string, options: { fallback: unknown }) => data.get(path) ?? options.fallback,
           setJson: async (path: string, value: unknown) => { data.set(path, value); }

@@ -66,7 +66,7 @@ function fixture(messages: Array<{ id: string; content: string }>) {
       list.push(handler);
       handlers.set(event, list);
     },
-    onFrontendMessage: () => {},
+    chats: {get:async(id:string)=>({id})}, onFrontendMessage: () => {},
     userStorage: {
       getJson: async (path: string, options: { fallback: unknown }) => data.get(path) ?? options.fallback,
       setJson: async (path: string, value: unknown) => { data.set(path, value); }

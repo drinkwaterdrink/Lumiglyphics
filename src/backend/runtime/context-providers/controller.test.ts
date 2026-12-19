@@ -6,7 +6,7 @@ test('source refresh waits for a preceding source configuration save',async()=>{
  let release!:()=>void;const blocked=new Promise<void>(r=>release=r);let saving=false;let reads=0;
  const sent:any[]=[];
  const spindle={
-  on:()=>{},onFrontendMessage:(cb:typeof receive)=>receive=cb,
+  on:()=>{},chats: {get:async(id:string)=>({id})}, onFrontendMessage:(cb:typeof receive)=>receive=cb,
   userStorage:{getJson:async(_:string,o:any)=>stored??o.fallback,setJson:async(_:string,v:any)=>{saving=true;await blocked;stored=v;}},
   rpcPool:{read:async()=>{reads++;return null;}},
   sendToFrontend:(message:any)=>sent.push(message),log:{info:()=>{},warn:()=>{},error:()=>{}},storage:{list:async()=>[]}

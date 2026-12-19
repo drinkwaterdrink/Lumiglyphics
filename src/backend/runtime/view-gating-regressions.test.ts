@@ -48,7 +48,7 @@ test("closing the view during post-plan awaits persists nothing and sends no vn_
     on: (event: string, handler: any) => {
       handlers.set(event, [...(handlers.get(event) ?? []), handler]);
     },
-    onFrontendMessage: (fn: any) => { frontend = fn; },
+    chats: {get:async(id:string)=>({id})}, onFrontendMessage: (fn: any) => { frontend = fn; },
     userStorage: {
       getJson: async (path: string, opts: any) => data.get(path) ?? opts.fallback,
       setJson: async (path: string, val: any) => {
@@ -172,7 +172,7 @@ test("a late view-close cleanup never overwrites a retried turn with cancelled",
     on: (event: string, handler: any) => {
       handlers.set(event, [...(handlers.get(event) ?? []), handler]);
     },
-    onFrontendMessage: (fn: any) => { frontend = fn; },
+    chats: {get:async(id:string)=>({id})}, onFrontendMessage: (fn: any) => { frontend = fn; },
     userStorage: {
       getJson: async (path: string, readOptions: { fallback: unknown }) => {
         if (slowGetJson && path.includes("turns/")) {

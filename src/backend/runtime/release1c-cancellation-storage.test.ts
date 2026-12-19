@@ -87,7 +87,7 @@ function createHostFixture() {
         set?.delete(handler);
       };
     },
-    onFrontendMessage: (handler: (payload: unknown, userId: string) => void) => {
+    chats: {get:async(id:string)=>({id})}, onFrontendMessage: (handler: (payload: unknown, userId: string) => void) => {
       frontendHandlers.add(handler);
       return () => {
         frontendHandlers.delete(handler);

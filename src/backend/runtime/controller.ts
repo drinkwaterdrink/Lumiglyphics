@@ -769,11 +769,18 @@ const debugFlags = new Map<string, boolean>();
 const pendingAudioImports = new Map<string, Promise<void>[]>();
 const inFlightDocumentArt = new Set<string>();
 
-async function requireChatOwnership(spindle: SpindleAPI, chatId: string, userId?: string): Promise<boolean> {
-  if (!chatId) return false;
-  if (typeof spindle.chats?.get !== "function") return true;
-  const chat = await spindle.chats.get(chatId, userId).catch(() => null);
-  return Boolean(chat);
+export async function requireChatOwnership(spindle: SpindleAPI, chatId: string, userId?: string): Promise<boolean> {
+  if (!chatId || !userId) return false;
+  const chats=spindle.chats;
+  try {
+    if (typeof chats?.get === "function") return (await chats.get(chatId,userId))?.id===chatId;
+    if (typeof chats?.getActive === "function" && (await chats.getActive(userId))?.id===chatId) return true;
+    if (typeof chats?.list === "function") {
+      const page=await chats.list({userId,limit:100});
+      return page.data.some(chat=>chat.id===chatId);
+    }
+  } catch { return false; }
+  return false;
 }
 
 const FORK_CLONE_FILES = [
@@ -2588,7 +2595,6 @@ async function handleDeleteImage(
   userId?: string
 ): Promise<void> {
   const request = DeleteImageRequestSchema.parse(rawRequest);
-  if (!await requireChatOwnership(spindle, request.chatId, userId)) throw new Error('This chat is unavailable.');
   const match = request.imageUrl ? /\/api\/v1\/images\/([^/?#]+)/.exec(request.imageUrl) : null;
   const matchId = match && match[1] ? match[1] : undefined;
   const imageId = request.imageId || (matchId ? decodeURIComponent(matchId) : undefined);
@@ -2971,7 +2977,17 @@ async function queueImageRetries(spindle:SpindleAPI,raw:QueueImageRetriesRequest
  if(currentQueue()){if(ids.length>0)entry.queue.enqueue(action.requestId,ids,action.priorityJobIds);else if(action.jobIds!.length>0)entry.queue.markRequest(action.requestId);}
 }
 
-async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendRequest, userId: string): Promise<void> {
+async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendRequest, userId: string, current:()=>boolean): Promise<void> {
+  // Revoking this user's existing view must interrupt pending writes synchronously.
+  if(request.type==="vn_view" && !request.open){
+    if(views.isOpen(userId,request.chatId))closeView(spindle,userId,request.chatId,"vn_view");
+    return;
+  }
+  const scopedChat = request.type==="vn_reading_position" ? request.position.key.chatId
+    : request.type==="vn_external_image" || request.type==="vn_external_image_cancel" ? request.request.chatId
+    : "chatId" in request ? request.chatId : undefined;
+  if (scopedChat !== undefined && !(request.type==='vn_get_state' && scopedChat==='') && !await requireChatOwnership(spindle,scopedChat,userId)) throw new Error("This chat is unavailable.");
+  if (!current()) return;
   if (request.type === "vn_external_image") { await externalImages(spindle).request(request.request, userId); return; }
   if (request.type === "vn_external_image_cancel") { externalImages(spindle).cancel(request.request, userId); return; }
   if (request.type === "vn_external_image_review") {
@@ -2990,7 +3006,6 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
       return;
     }
     case 'vn_set_location_art': {
-      if (!await spindle.chats.get(request.chatId, userId)) throw new Error('This chat is unavailable.');
       const config = await loadConfig(spindle, userId);
       let note: string | undefined;
       if (request.mode === 'clear') {
@@ -3033,7 +3048,6 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
       return;
     }
     case 'vn_cleanup_chat_lore': {
-      if (!await requireChatOwnership(spindle, request.chatId, userId)) throw new Error('This chat is unavailable.');
       const messages = (await spindle.chat.getMessages(request.chatId).catch(() => [])) as NormalizedChatMessage[];
       const activeTags = activeBranchSwipeTags(messages);
       const liveCorpus = messages.map((m) => (typeof m.content === 'string' ? m.content : '')).join('\n').toLowerCase();
@@ -3599,7 +3613,6 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
       return;
     case "vn_get_turn_snapshot": {
       if (typeof request.chatId !== "string" || !request.chatId || typeof request.messageId !== "string" || !request.messageId) return;
-      if (!await requireChatOwnership(spindle, request.chatId, userId)) return;
       const swipeId = typeof request.swipeId === "number" ? request.swipeId : 0;
       const snapshotPath = turnPath(request.chatId, request.messageId, swipeId);
       const snapshotRecord = await loadTurnRecord(spindle, snapshotPath, userId).catch(() => null);
@@ -3617,7 +3630,6 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
     }
     case "vn_reading_position": {
       const { position } = request;
-      if (!await requireChatOwnership(spindle, position.key.chatId, userId)) return;
       const state = await loadChatState(spindle, position.key.chatId, userId);
       const record = await loadTurnRecord(spindle, state.activeTurnPath, userId);
       if (!record || record.plan.key.chatId !== position.key.chatId
@@ -3941,7 +3953,6 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
       return;
     }
     case "vn_retry_turn": {
-      if (!await requireChatOwnership(spindle, request.chatId, userId)) throw new Error("This chat is unavailable.");
       // Retries only come from the open view; never gate explicit user actions.
       openView(spindle, userId, request.chatId);
       const messages = await spindle.chat.getMessages(request.chatId) as NormalizedChatMessage[];
@@ -4242,13 +4253,27 @@ function attachBackendHandlers(spindle: SpindleAPI, session: BackendSession): vo
       spindle.log.error(`Visual novel deletion reconciliation failed: ${errorText(error)}`);
     });
   }));
+  const navigation = new Map<string,symbol>();
   session.track(spindle.onFrontendMessage((payload, userId) => {
     if (session.signal.aborted) return;
-    if (!isFrontendRequest(payload)) return;
-    void handleFrontendMessage(spindle, payload, userId).catch((error) => {
+    if (!isFrontendRequest(payload)) {
+      const type=(payload as {type?:unknown}|null)?.type;
+      if(typeof type==="string" && /^vn_[a-z_]{1,64}$/.test(type)) spindle.sendToFrontend({
+        type:"vn_error",operation:type,error:"Invalid or outdated request. Refresh the reader and try again."
+      },userId);
+      return;
+    }
+    const navigating=payload.type==="vn_view" || (payload.type==="vn_get_state" && payload.viewOpen!==undefined);
+    const ticket=Symbol();
+    if(navigating) navigation.set(userId,ticket);
+    const current=()=>!session.signal.aborted && (!navigating || navigation.get(userId)===ticket);
+    void handleFrontendMessage(spindle, payload, userId,current).catch((error) => {
+      if(!current())return;
       const chatId = "chatId" in payload && typeof payload.chatId === "string" ? payload.chatId : undefined;
       spindle.log.error(`Visual novel frontend request failed: ${errorText(error)}`);
       spindle.sendToFrontend({ type: "vn_error", ...(chatId ? { chatId } : {}), ...("requestId" in payload&&typeof payload.requestId==="string"?{requestId:payload.requestId}:{}),operation: payload.type, error: errorText(error) }, userId);
+    }).finally(() => {
+      if (navigation.get(userId) === ticket) navigation.delete(userId);
     });
   }));
   if (typeof spindle.registerInterceptor === "function") {

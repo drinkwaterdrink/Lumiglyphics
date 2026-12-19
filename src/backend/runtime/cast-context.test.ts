@@ -9,7 +9,7 @@ import {loadCharacterAppearance,type StoredTurnRecord} from './storage.js';
 import {resolveTemplateIdentity} from './visual-brief.js';
 function fixture(){
  const data=new Map<string,any>();const messages:any[]=[{id:'m1',is_user:false,swipe_id:0,content:'<tracker>{"characters":[{"name":"Rena","appearance":{"summary":"silver fur, blue eyes, fox ears"},"clothing":"red coat","aliases":["Ren"]}]}</tracker>'}];
- const api={userStorage:{getJson:async(p:string,o:any)=>structuredClone(data.get(`${o?.userId}:${p}`)??o.fallback),setJson:async(p:string,v:any,o:any)=>data.set(`${o?.userId}:${p}`,structuredClone(v))},chats:{get:async(_:string,user:string)=>user==='u'?{}:null},chat:{getMessages:async()=>messages},log:{warn:()=>{}}} as unknown as SpindleAPI;
+ const api={userStorage:{getJson:async(p:string,o:any)=>structuredClone(data.get(`${o?.userId}:${p}`)??o.fallback),setJson:async(p:string,v:any,o:any)=>data.set(`${o?.userId}:${p}`,structuredClone(v))},chats:{get:async(id:string,user:string)=>user==='u'?{id}:null},chat:{getMessages:async()=>messages},log:{warn:()=>{}}} as unknown as SpindleAPI;
  data.set('u:config.json',{includeSimTrackerContext:true});return {api,data,messages};
 }
 test('context scan returns editable tracker appearance and separate outfit without writes',async()=>{

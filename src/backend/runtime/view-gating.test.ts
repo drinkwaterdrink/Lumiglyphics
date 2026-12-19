@@ -76,7 +76,7 @@ function fixture(options: FixtureOptions = {}) {
     on: (event: string, handler: (...args: unknown[]) => void) => {
       handlers.set(event, [...(handlers.get(event) ?? []), handler]);
     },
-    onFrontendMessage: (fn: (payload: unknown, userId: string) => void) => { frontend = fn; },
+    chats: {get:async(id:string)=>({id})}, onFrontendMessage: (fn: (payload: unknown, userId: string) => void) => { frontend = fn; },
     userStorage: {
       getJson: async (path: string, readOptions: { fallback: unknown }) => data.get(path) ?? readOptions.fallback,
       setJson: async (path: string, value: unknown) => { data.set(path, value); }
@@ -282,6 +282,7 @@ describe("view gating: automatic work only runs for open views", () => {
 
     // The same user opens chat-b: chat-a is displaced and its batch aborted.
     f.request({ type: "vn_view", chatId: "gate-h6-b", open: true }, "user-h6-a");
+    await waitFor(()=>viewRegistry().isOpen("user-h6-a","gate-h6-b"));
     expect(viewRegistry().isOpen("user-h6-a", "gate-h6-a")).toBe(false);
     f.gates[0]!.resolve({ imageId: "late-a", imageUrl: "/api/v1/images/late-a" });
     await settle();

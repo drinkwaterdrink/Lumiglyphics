@@ -225,7 +225,7 @@ describe("Previous Image Versions Restoration & Guided Prompt Enricher", () => {
     const configGate=new Promise<void>(resolve=>{releaseConfig=resolve;});
     const providerGate=new Promise<void>(resolve=>{releaseProvider=resolve;});
     let handler!:(payload:unknown,userId:string)=>Promise<void>;
-    const api:any={on:()=>{},onFrontendMessage:(fn:any)=>{handler=fn;},
+    const api:any={on:()=>{},chats: {get:async(id:string)=>({id})}, onFrontendMessage:(fn:any)=>{handler=fn;},
       userStorage:{getJson:async(p:string,options:any)=>{
         if(timing==='startup'&&p==='config.json'&&data.get(path).jobs[0].status==='queued'&&!configPaused){configPaused=true;await configGate;}
         return data.get(p)??options?.fallback??null;

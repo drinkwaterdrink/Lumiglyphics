@@ -94,7 +94,7 @@ function fixture() {
       list.push(handler);
       handlers.set(event, list);
     },
-    onFrontendMessage: (handler: (payload: unknown, userId: string) => void) => { frontend = handler; },
+    chats: {get:async(id:string)=>({id})}, onFrontendMessage: (handler: (payload: unknown, userId: string) => void) => { frontend = handler; },
     userStorage: {
       getJson: async (path: string, options: { fallback: unknown }) => data.get(path) ?? options.fallback,
       setJson: async (path: string, value: unknown) => { data.set(path, value); }

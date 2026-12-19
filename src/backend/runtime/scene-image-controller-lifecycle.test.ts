@@ -42,7 +42,7 @@ function fixture() {
   });
   const spindle = {
     on: (event: string, handler: (...args: unknown[]) => void) => { handlers.set(event, [...(handlers.get(event) ?? []), handler]); },
-    onFrontendMessage: (fn: (payload: unknown, userId: string) => void) => { frontend = fn; },
+    chats: {get:async(id:string)=>({id})}, onFrontendMessage: (fn: (payload: unknown, userId: string) => void) => { frontend = fn; },
     userStorage: {
       getJson: async (path: string, options: { fallback: unknown }) => data.get(path) ?? options.fallback,
       setJson: async (path: string, value: unknown) => { data.set(path, value); }

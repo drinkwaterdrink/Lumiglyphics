@@ -48,7 +48,7 @@ function runtime(messages: Msg[], opts: { resolveText?: Resolver; generateImages
   let readGate: { match: (path: string) => boolean; promise: Promise<void> } | null = null;
   const spindle = {
     on: (event: string, handler: (...args: unknown[]) => void) => { handlers.set(event, [...(handlers.get(event) ?? []), handler]); },
-    onFrontendMessage: (fn: (payload: unknown, userId: string) => void) => { frontendHandler = fn; },
+    chats: {get:async(id:string)=>({id})}, onFrontendMessage: (fn: (payload: unknown, userId: string) => void) => { frontendHandler = fn; },
     userStorage: {
       getJson: async (path: string, readOptions: { fallback: unknown }) => {
         if (readGate?.match(path)) { const gate = readGate; readGate = null; await gate.promise; }
@@ -441,7 +441,7 @@ describe("vn_refresh (review F6)", () => {
   test("rejects a missing chat id without touching the host", async () => {
     const rt = runtime([{ id: "m1", content: PLAIN, is_user: false, name: "Aurelia" }]);
     rt.frontend({ type: "vn_refresh" }); await settle();
-    expect(rt.sent.length).toBe(0);
+    expect(rt.sent).toEqual([expect.objectContaining({type:"vn_error",operation:"vn_refresh"})]);
     expect(rt.plannerCalls()).toBe(0);
   });
 });
@@ -457,7 +457,8 @@ describe("stale stored turn on reopen (review F7)", () => {
     await settle();
     expect(rt.plannerCalls()).toBe(1);
     rt.sent.length = 0;
-    openView(rt); await settle();
+    openView(rt);
+    for(let i=0;i<100 && rt.record()?.plan.key.assistantMessageId!=="m2";i++)await settle(10);
     const state = rt.sent.find((message) => message.type === "vn_state") as { turn: unknown };
     expect(state.turn).toBeNull();
     expect(rt.plannerCalls()).toBe(2);

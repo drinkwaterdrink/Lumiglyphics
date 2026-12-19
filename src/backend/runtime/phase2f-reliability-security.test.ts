@@ -128,3 +128,15 @@ test('fork owns its selection and keeps registry and appearance files separate',
  assert.deepEqual(store.get('chats/dst/characters.json'),store.get('chats/src/characters.json'));
  assert.deepEqual(store.get('chats/dst/character-registry.json'),store.get('chats/src/character-registry.json'));
 });
+
+test('legacy chat access needs trusted host evidence for the current user',async()=>{
+ const {requireChatOwnership}=await import('./controller.js');
+ const host=(chats:unknown)=>({chats} as unknown as SpindleAPI);
+ assert.equal(await requireChatOwnership(host({}),'other','u'),false);
+ const legacy=host({getActive:async(u:string)=>({id:u+'-active'})});
+ assert.equal(await requireChatOwnership(legacy,'u-active','u'),true);
+ assert.equal(await requireChatOwnership(legacy,'other-active','u'),false);
+ assert.equal(await requireChatOwnership(host({get:async()=>null,getActive:async()=>({id:'chat'})}),'chat','u'),false);
+ assert.equal(await requireChatOwnership(host({get:async()=>({id:'other'})}),'chat','u'),false);
+ assert.equal(await requireChatOwnership(host({list:async()=>({data:[{id:'own'}]})}),'own','u'),true);
+});
