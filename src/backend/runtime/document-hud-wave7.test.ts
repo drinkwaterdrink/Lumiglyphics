@@ -169,6 +169,7 @@ characters: []
 
   test('generateDocumentPropArtwork forwards userId to operator-scoped imageGen & storage APIs', async () => {
     const plan = baseTurnPlan();
+    let count = 0;
     let seenGenerateInput: Record<string, unknown> | undefined;
     let seenListUserId: string | undefined;
     let seenStorageUserId: string | undefined;
@@ -185,6 +186,7 @@ characters: []
           return [{ id: 'conn-default', provider: 'openai', model: 'gpt-image-1', is_default: true }];
         },
         generate: async (req: Record<string, unknown>) => {
+          count++;
           seenGenerateInput = req;
           return { imageId: 'img-doc-1', imageDataUrl: 'data:image/png;base64,AA==', model: 'gpt-image-1', provider: 'openai' };
         },
@@ -194,7 +196,7 @@ characters: []
       },
     } as never;
 
-    const res = await generateDocumentPropArtwork({
+    const request = () => generateDocumentPropArtwork({
       spindle: mockSpindle,
       chatId: 'chat-w7',
       plan,
@@ -203,6 +205,9 @@ characters: []
       userId: 'user-operator-42',
     });
 
+    const [res, second] = await Promise.all([request(),request()]);
+    expect(count).toBe(1);
+    expect(second).toEqual(res);
     expect(res.imageId).toBe('img-doc-1');
     expect(seenListUserId).toBe('user-operator-42');
     expect(seenGenerateInput?.userId).toBe('user-operator-42');

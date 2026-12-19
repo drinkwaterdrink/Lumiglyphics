@@ -421,7 +421,7 @@ export function scheduleSplitHorizonLore(
         const newDocs = updated.plan.storyDocuments.filter((d) => !previousDocIds.has(d.id)).slice(0, remainingSlots);
         for (const doc of newDocs) {
           if (!isCurrent()) break;
-          const docKey = `${params.chatId}:${doc.id}`;
+          const docKey = JSON.stringify([params.userId, updated.plan.key, doc, updated.plan.paragraphs.length]);
           if (inFlightDocumentArt.has(docKey)) continue;
           inFlightDocumentArt.add(docKey);
           try {
@@ -777,6 +777,8 @@ async function requireChatOwnership(spindle: SpindleAPI, chatId: string, userId?
 }
 
 const FORK_CLONE_FILES = [
+  "characters.json",
+  "character-registry.json",
   "character-dna.json",
   "story-dna.json",
   "portraits.json",
@@ -797,6 +799,15 @@ export async function cloneChatVisualStateOnFork(
   if (typeof spindle.userStorage?.getJson !== "function" || typeof spindle.userStorage?.setJson !== "function") return 0;
   const srcSeg = safeStorageSegment(sourceChatId);
   const dstSeg = safeStorageSegment(targetChatId);
+  if (srcSeg === dstSeg) return 0;
+  // Rebase only typed identifiers. Never rewrite narrative or prompt strings.
+  const rebase = (value:unknown):unknown => {
+    if (Array.isArray(value)) return value.map(rebase);
+    if (!value || typeof value !== "object") return value;
+    return Object.fromEntries(Object.entries(value).map(([field,item])=>[
+      field, field==="chatId" && item===sourceChatId ? targetChatId : rebase(item)
+    ]));
+  };
   const opts = userId ? { userId } : {};
   let copied = 0;
   for (const file of FORK_CLONE_FILES) {
@@ -807,7 +818,23 @@ export async function cloneChatVisualStateOnFork(
       if (existingTarget !== null && existingTarget !== undefined) continue;
       const srcData = await spindle.userStorage.getJson<unknown>(srcPath, { fallback: null, ...opts });
       if (srcData === null || srcData === undefined) continue;
-      await spindle.userStorage.setJson(dstPath, srcData, opts);
+      const copy = rebase(srcData);
+      if (file === "state.json" && copy && typeof copy === "object" && "activeTurnPath" in copy) {
+        const path = copy.activeTurnPath;
+        copy.activeTurnPath = null;
+        if (typeof path === "string" && path.startsWith("turns/"+srcSeg+"/") &&
+            /^[^/\\]+\/[^/\\]+\.json$/.test(path.slice(("turns/"+srcSeg+"/").length)) && !path.includes("/../")) {
+          const source = await spindle.userStorage.getJson<StoredTurnRecord|null>(path,{fallback:null,...opts});
+          const key = source?.plan?.key;
+          if (key?.chatId === sourceChatId && path === turnPath(sourceChatId,key.assistantMessageId,key.swipeId)) {
+            const child = turnPath(targetChatId,key.assistantMessageId,key.swipeId);
+            if (await spindle.userStorage.getJson(child,{fallback:null,...opts}) != null) continue;
+            await spindle.userStorage.setJson(child,rebase(source),opts);
+            copy.activeTurnPath = child;
+          }
+        }
+      }
+      await spindle.userStorage.setJson(dstPath, copy, opts);
       copied += 1;
     } catch {
       // Best-effort clone per file
@@ -1269,11 +1296,15 @@ export async function sendState(
         if (latest.id === record.plan.key.assistantMessageId && (record.plan.key.swipeId ?? 0) !== (latest.swipe_id ?? 0)) {
           const swipePath = turnPath(chatId, latest.id, latest.swipe_id ?? 0);
           const swipeRecord = await loadTurnRecord(spindle, swipePath, userId).catch(() => null);
-          if (swipeRecord && relateRecord(swipeRecord, latest, { selectionText: latest.content, stableSelection: true }) === "current") {
+          if (swipeRecord && swipeRecord.plan.key.chatId === chatId && relateRecord(swipeRecord, latest, { selectionText: latest.content, stableSelection: true }) === "current") {
             record = swipeRecord;
             chatState.activeTurnPath = swipePath;
-            activeTurnKeys.set(runtimeKey(userId, chatId), swipeRecord.plan.key);
-            await saveChatState(spindle, chatId, chatState, userId);
+            chatState.latestScene = buildLatestSceneSnapshot(swipeRecord);
+            chatState.terminalContinuity = swipeRecord.plan.terminalContinuity;
+            if (!options.readOnly && (intakeEpochs.get(runtimeKey(userId,chatId)) ?? 0) === sidecarEpoch) {
+              activeTurnKeys.set(runtimeKey(userId, chatId), swipeRecord.plan.key);
+              await saveChatState(spindle, chatId, chatState, userId);
+            }
           }
         }
         const isSame = latest.id === record.plan.key.assistantMessageId;
@@ -2131,7 +2162,7 @@ async function processAssistantMessage(
       void (async () => {
         for (const doc of autoDocs) {
           if (operation.controller.signal.aborted || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch) return;
-          const docKey = `${chatId}:${doc.id}`;
+          const docKey = JSON.stringify([userId, record.plan.key, doc, record.plan.paragraphs.length]);
           if (inFlightDocumentArt.has(docKey)) continue;
           inFlightDocumentArt.add(docKey);
           try {

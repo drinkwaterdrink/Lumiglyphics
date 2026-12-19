@@ -108,3 +108,23 @@ test("Phase 2F CON-02: concurrent migrateCharacterAppearanceStates calls seriali
   ]);
   assert.equal(scans, 1);
 });
+
+test('fork owns its selection and keeps registry and appearance files separate',async()=>{
+ const path='turns/src/msg/0.json';
+ const store=new Map<string,any>([
+  ['chats/src/state.json',{schemaVersion:1,activeTurnPath:path}],
+  ['chats/src/characters.json',{Mira:'silver hair'}],
+  ['chats/src/character-registry.json',{Mira:{id:'m'}}],
+  [path,{plan:{key:{chatId:'src',assistantMessageId:'msg',swipeId:0}},jobs:[]}]
+ ]);
+ const api={userStorage:{
+  getJson:async(p:string,opts:any)=>store.get(p)??opts.fallback,
+  setJson:async(p:string,v:any)=>{store.set(p,v);}
+ }} as unknown as SpindleAPI;
+ await cloneChatVisualStateOnFork(api,'src','dst','user');
+ assert.equal(store.get('chats/dst/state.json').activeTurnPath,'turns/dst/msg/0.json');
+ assert.equal(store.get('turns/dst/msg/0.json').plan.key.chatId,'dst');
+ assert.equal(store.get(path).plan.key.chatId,'src');
+ assert.deepEqual(store.get('chats/dst/characters.json'),store.get('chats/src/characters.json'));
+ assert.deepEqual(store.get('chats/dst/character-registry.json'),store.get('chats/src/character-registry.json'));
+});

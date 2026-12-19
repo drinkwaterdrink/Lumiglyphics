@@ -742,7 +742,9 @@ export async function loadChatState(spindle: SpindleAPI, chatId: string, userId?
   };
   return {
     schemaVersion: 1,
-    activeTurnPath: typeof raw.activeTurnPath === 'string' ? raw.activeTurnPath : null,
+    activeTurnPath: typeof raw.activeTurnPath === 'string' &&
+      raw.activeTurnPath.startsWith(`turns/${safeStorageSegment(chatId)}/`) &&
+      /^turns\/[^/\\]+\/(?!\.{1,2}\/)[^/\\]+\/[^/\\]+\.json$/.test(raw.activeTurnPath) ? raw.activeTurnPath : null,
     latestScene: optionalCache(raw.latestScene,value=>SceneStateSchema.parse(value),'scene'),
     terminalContinuity: optionalCache(raw.terminalContinuity,value=>TurnPlanSchema.shape.terminalContinuity.parse(value),'continuity'),
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date(0).toISOString()

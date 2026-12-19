@@ -37,13 +37,13 @@ const DocumentArtLibrarySchema = z.object({
 
 type DocumentArtLibrary = z.infer<typeof DocumentArtLibrarySchema>;
 
-type Runtime = { tails: Map<string, Promise<void>> };
+type Runtime = { pending: Map<string,Promise<DocumentAssetView & {cached:boolean}>>; tails: Map<string, Promise<void>> };
 const runtimes = new WeakMap<object, Runtime>();
 
 function runtime(api: SpindleAPI): Runtime {
   let r = runtimes.get(api);
   if (!r) {
-    r = { tails: new Map() };
+    r = { pending:new Map(), tails: new Map() };
     runtimes.set(api, r);
   }
   return r;
@@ -201,6 +201,8 @@ export function buildDocumentPropPromptInput(params: {
     .map((quote) => `"${quote.slice(0, 140)}"`);
 
   const contentHash = stableHash64(canonicalJson({
+    turn: params.plan.key,
+    through: params.throughParagraphIndex,
     id: gatedDoc.id,
     kind: gatedDoc.kind,
     name: gatedDoc.name,
@@ -209,7 +211,7 @@ export function buildDocumentPropPromptInput(params: {
     sceneSurfaceKey,
     styleId: params.config.selectedSharedStyleId,
     modelId: params.modelId ?? params.config.documentImageModel ?? params.config.imageModel ?? null,
-    v: 2,
+    v: 3,
   }));
 
   const keyframe = deriveColorScriptKeyframe({
@@ -479,46 +481,57 @@ export async function generateDocumentPropArtwork(params: {
     ...(userId ? { userId } : {}),
   };
 
-  const generated = await spindle.imageGen.generate(req);
-  if (!generated?.imageId) {
-    throw new Error('Document prop image generation finished without an image ID.');
-  }
-
-  const now = Date.now();
-  await transaction(spindle, chatId, userId, async () => {
-    if (!spindle.userStorage) return;
-    const library = await loadDocumentArt(spindle, chatId, userId);
-    const filtered = library.entries.filter(
-      (e) => !(e.documentId === targetDoc.id && e.contentHash === built.contentHash),
-    );
-    filtered.push({
-      id: `docart-${targetDoc.id}-${built.contentHash.slice(0, 8)}`,
-      documentId: targetDoc.id,
-      documentName: targetDoc.name,
-      contentHash: built.contentHash,
-      sceneSurfaceKey: built.sceneSurfaceKey.slice(0, 240),
-      imageId: generated.imageId!,
-      createdAt: new Date(now).toISOString(),
-      lastUsedAt: now,
-    });
-    if (filtered.length > 64) {
-      filtered.sort((a, b) => (a.lastUsedAt ?? 0) - (b.lastUsedAt ?? 0));
-      filtered.splice(0, filtered.length - 64);
+  // Only share identical in-flight work. No payload or key is persisted.
+  const pending=runtime(spindle).pending;
+  const key=canonicalJson([built.contentHash,plan.key,throughParagraphIndex,regenerate,req]);
+  const existing=pending.get(key);
+  if(existing)return existing;
+  const generate=async()=>{
+    const generated = await spindle.imageGen.generate(req);
+    if (!generated?.imageId) {
+      throw new Error('Document prop image generation finished without an image ID.');
     }
-    await spindle.userStorage.setJson(
-      storagePath(chatId),
-      DocumentArtLibrarySchema.parse({ version: 1, entries: filtered }),
-      storageOptions(userId),
-    );
-  }).catch(() => {});
 
-  return {
-    documentId: targetDoc.id,
-    contentHash: built.contentHash,
-    imageId: generated.imageId,
-    imageUrl: `/api/v1/images/${encodeURIComponent(generated.imageId)}`,
-    cached: false,
+    const now = Date.now();
+    await transaction(spindle, chatId, userId, async () => {
+      if (!spindle.userStorage) return;
+      const library = await loadDocumentArt(spindle, chatId, userId);
+      const filtered = library.entries.filter(
+        (e) => !(e.documentId === targetDoc.id && e.contentHash === built.contentHash),
+      );
+      filtered.push({
+        id: `docart-${targetDoc.id}-${built.contentHash.slice(0, 8)}`,
+        documentId: targetDoc.id,
+        documentName: targetDoc.name,
+        contentHash: built.contentHash,
+        sceneSurfaceKey: built.sceneSurfaceKey.slice(0, 240),
+        imageId: generated.imageId!,
+        createdAt: new Date(now).toISOString(),
+        lastUsedAt: now,
+      });
+      if (filtered.length > 64) {
+        filtered.sort((a, b) => (a.lastUsedAt ?? 0) - (b.lastUsedAt ?? 0));
+        filtered.splice(0, filtered.length - 64);
+      }
+      await spindle.userStorage.setJson(
+        storagePath(chatId),
+        DocumentArtLibrarySchema.parse({ version: 1, entries: filtered }),
+        storageOptions(userId),
+      );
+    }).catch(() => {});
+
+    return {
+      documentId: targetDoc.id,
+      contentHash: built.contentHash,
+      imageId: generated.imageId,
+      imageUrl: `/api/v1/images/${encodeURIComponent(generated.imageId)}`,
+      cached: false,
+    };
   };
+  const work=generate();
+  pending.set(key,work);
+  try { return await work; }
+  finally { pending.delete(key); }
 }
 
 
