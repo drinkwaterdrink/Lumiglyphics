@@ -98,6 +98,16 @@ export async function captureReferenceLineage(messages:readonly unknown[],plan:T
   return ReferenceLineageSchema.parse({version:1,key:plan.key,messageCount:frame.messageCount,prefixDigest:frame.prefixDigest,paragraphDigest:await paragraphDigest(plan.paragraphs)});
  }catch{return undefined;}
 }
+// An unavailable certificate is unknown for older saves and macro-driven histories.
+export async function hasChangedReferenceAncestry(messages: readonly unknown[], record: StoredTurnRecord): Promise<boolean> {
+ const parsed = ReferenceLineageSchema.safeParse(record.referenceLineage);
+ if (!parsed.success || !samePresentationTurn(parsed.data.key, record.plan.key)) return false;
+ const snapshot = referenceMessages(messages, record.plan.key.assistantMessageId);
+ if (!snapshot || (snapshot.at(-1)?.swipe_id ?? 0) !== (record.plan.key.swipeId ?? 0)) return false;
+ const frame = (await frames(snapshot, record.plan.key.chatId))?.at(-1);
+ return Boolean(frame && (frame.prefixDigest !== parsed.data.prefixDigest || frame.messageCount !== parsed.data.messageCount));
+}
+
 async function collect(api:SpindleAPI,target:StoredTurnRecord,userId:string|undefined,deadline:number):Promise<ReferenceHistory|undefined>{
  if(!ReferenceLineageSchema.safeParse(target.referenceLineage).success)return undefined;
  const key=target.plan.key,isCurrent=()=>Date.now()<deadline;

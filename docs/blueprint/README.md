@@ -15,7 +15,7 @@ Rollback on the destination only. Revert later first-parent implementation commi
 - [x] 1. Merge, branch ancestry and clean dependency installation.
 - [x] 2. The four-picture synthetic passage reaches the mock Klein adapter through planning, serialization, correction, held review, invalid edits, fresh approval and regeneration. Independent browser tests cover the completed-picture route. The recording cannot establish the provider's historical input.
 - [x] 3. Existing planner, continuity, Character DNA, style, review and correction contracts were extended.
-- [ ] 4. Ordered evidence, held items, temporary appearance, time jumps, locks, transfer, reopening and alternate swipes have coverage. Arbitrary natural-language changes, multiple marks in the same slot and branch-wide partial invalidation remain limited.
+- [ ] 4. Ordered evidence, held items, temporary appearance, time jumps, locks, transfer, reopening and alternate swipes have coverage. Multiple marks and certified ancestry invalidation have regression coverage. Arbitrary prose and reconstruction of missing intermediate continuity remain limited.
 - [ ] 5. Recent framing, Director AI off, reset, style placement and style budgeting have coverage. Legacy and structured JSON style provenance remains incomplete.
 - [ ] 6. Cast changes now include comparison, undo and fresh reference binding. Klein shoulder shots and bounded cast references have regression coverage. Unstructured descriptions and other camera occlusions remain limited.
 - [x] 7. Guided and automatic rewrite, cancel, retry, restore, local comparison and mobile checks are implemented. Cancelling an already submitted request cannot guarantee a remote refund.
@@ -116,3 +116,9 @@ Ideogram places a configured prefix once during structured compilation. Its rewr
 The full suite passed 2,669 tests across 282 files in 169.18 seconds. Type checks, both builds, bundle verification, status checks and the validation sandbox passed. Chromium host lifecycle, preparation preview and Artwork correction browser suites passed. The host lifecycle suite loads the real controller through a test fixture. An installed Lumiverse host soak, physical Android run, paid provider output and full downstream continuity invalidation after historical edits remain open.
 
 See [What changed](WHAT-CHANGED.md) for the feature inventory and [Gemini handoff](GEMINI-HANDOFF.md) for the continuation prompt.
+
+## 0.2.82-beta.198
+
+The reader checks saved ancestry before reusing a certified turn. An earlier edit can trigger replanning of the latest reply and prevent the planner from seeding from a known-stale predecessor. Completed picture versions are archived, and replacement jobs require review. Earlier stored records stay available. The controller regression verifies a changed certificate, unchanged earlier storage, a clean seed when no current predecessor exists, and reuse on the next unchanged refresh. The predecessor scan is bounded. It does not reconstruct unplanned intermediate turns or infer ancestry for legacy saves and unverified macro histories.
+
+All 2,669 tests passed across 282 files in 146.43 seconds. Type checks, both builds, bundle verification, generated status, validation sandbox and the Chromium host lifecycle fixture passed. [Audit coverage](AUDIT-COVERAGE.md) traces the original findings and selected work. Installed Lumiverse, physical Android and live-provider acceptance remain unverified.

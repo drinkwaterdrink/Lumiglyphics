@@ -34,7 +34,7 @@ import {ImageRetryQueue} from './image-retry-queue.js';
 import {QueueImageRetriesSchema,type QueueImageRetriesRequest} from '../../shared/image-retries.js';
 import {managePresentationRules} from './presentation-rules.js';
 import {NarrativePreviewSchema} from '../../shared/preparation-preview.js';
-import {captureReferenceLineage,referenceMessages,readReferenceHistory,preserveReferenceLineage} from './reference-history.js';
+import {captureReferenceLineage,referenceMessages,readReferenceHistory,preserveReferenceLineage,hasChangedReferenceAncestry} from './reference-history.js';
 import {scanCastContext} from "./cast-context.js";
 import {CastGalleryRequestSchema,CastArtRequestSchema} from '../../shared/cast-art.js';
 import {castArtToken,findCastDisplayArt,findSetupDisplayArt,listCastGallery,manageCastArt} from './cast-art.js';
@@ -1325,6 +1325,9 @@ export async function sendState(
         } else if (relateRecord(record, latest, { selectionText: latest.content, stableSelection: true }) !== "current") {
           stale = { message: latest, intake: { text: latest.content, selectionText: latest.content, resolved: true, stableSelection: true }, relation: "changed" };
         } else resumeMessages = messages;
+        if (!stale && await hasChangedReferenceAncestry(messages, record)) {
+          stale = { message: latest, intake: null, relation: "changed" };
+        }
       }
     } catch (error) {
       spindle.log.warn(`Stored turn freshness check failed; sending the stored turn: ${errorText(error)}`);
@@ -1800,7 +1803,13 @@ async function processAssistantMessage(
   }
   const fingerprint = selectionFingerprint(message, intake);
   const rawFingerprint = fingerprintForMessage({ id: message.id, swipe_id: message.swipe_id, content });
-  if (!options?.retry && !options?.forceRegenerate && existing && relation === "current") {
+  // A matching reply can still have a changed story before it.
+  const ancestryMessages = relation === "current" && existing?.referenceLineage
+    ? await spindle.chat.getMessages(chatId).catch(() => undefined) as NormalizedChatMessage[] | undefined
+    : undefined;
+  const staleAncestry = Boolean(existing && ancestryMessages && await hasChangedReferenceAncestry(ancestryMessages, existing));
+  if ((intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch) return;
+  if (!staleAncestry && !options?.retry && !options?.forceRegenerate && existing && relation === "current") {
     // Repeated native edit/state notices must not replan an owned live batch.
     const owner = assetControllers.get(intakeKey), start = pendingAssetStarts.get(intakeKey);
     if (((owner && !owner.signal.aborted) || start) && compareTurnKeys(activeTurnKeys.get(intakeKey) ?? null, existing.plan.key).accepted) {
@@ -1926,9 +1935,20 @@ async function processAssistantMessage(
     const isSwitchingSwipe = !replacesGreeting && Boolean(chatState.activeTurnPath && chatState.activeTurnPath.includes(msgSegment));
     const isSameSwipeReplan = !replacesGreeting && (Boolean(existing) || Boolean(options?.forceRegenerate));
     const isReswipeOrReplan = isSwitchingSwipe || isSameSwipeReplan;
-    const priorTurnRecord = !replacesGreeting && priorAssistantTurn
+    let priorTurnRecord = !replacesGreeting && priorAssistantTurn
       ? await loadTurnRecord(spindle, turnPath(chatId, priorAssistantTurn.id, priorAssistantTurn.swipe_id ?? 0), userId).catch(() => null)
       : null;
+    if (staleAncestry && (!priorTurnRecord || await hasChangedReferenceAncestry(messages, priorTurnRecord))) {
+      priorTurnRecord = null;
+      const earlier = assistantTurns.slice(Math.max(0, currentAssistantIndex - 16), Math.max(0, currentAssistantIndex - 1));
+      for (const candidate of earlier.reverse()) {
+        const prior = await loadTurnRecord(spindle, turnPath(chatId, candidate.id, candidate.swipe_id ?? 0), userId).catch(() => null);
+        if (prior?.referenceLineage && prior.plan.key.chatId === chatId && !await hasChangedReferenceAncestry(messages, prior)) {
+          priorTurnRecord = prior;
+          break;
+        }
+      }
+    }
     const previousTurnRecord = !replacesGreeting && (config.rpgMode !== "off" || config.imageFramingDirector) && (isReswipeOrReplan ? true : chatState.activeTurnPath)
       ? (isReswipeOrReplan ? priorTurnRecord : await loadTurnRecord(spindle, chatState.activeTurnPath!, userId).catch(() => null))
       : null;
@@ -1998,8 +2018,8 @@ async function processAssistantMessage(
       message,
       content: resolved,
       sourceFingerprint: fingerprint,
-      previousScene: replacesGreeting ? null : isReswipeOrReplan ? (priorTurnRecord ? (priorTurnRecord.plan.scenes.at(-1) ?? null) : (options?.retry && existing ? existing.plan.scenes[0] ?? null : null)) : chatState.latestScene,
-      previousContinuity: replacesGreeting ? null : isReswipeOrReplan ? (priorTurnRecord ? priorTurnRecord.plan.terminalContinuity : (options?.retry && existing ? existing.plan.initialContinuity : null)) : chatState.terminalContinuity,
+      previousScene: replacesGreeting ? null : isReswipeOrReplan ? (priorTurnRecord ? (priorTurnRecord.plan.scenes.at(-1) ?? null) : (!staleAncestry && options?.retry && existing ? existing.plan.scenes[0] ?? null : null)) : chatState.latestScene,
+      previousContinuity: replacesGreeting ? null : isReswipeOrReplan ? (priorTurnRecord ? priorTurnRecord.plan.terminalContinuity : (!staleAncestry && options?.retry && existing ? existing.plan.initialContinuity : null)) : chatState.terminalContinuity,
       recentShots: previousTurnRecord?.plan.visualCues.slice(-4).map(c => c.shotHint?.intent || c.imageTemplate?.name || "unspecified"),
       previousRpgState: config.rpgMode !== "off" ? previousTurnRecord?.plan.rpgState ?? null : null,
       splitHorizonLore: true,
@@ -2103,7 +2123,13 @@ async function processAssistantMessage(
       ...(sidecarEnabled(config) ? { sidecarState: 'pending' } : {}),
       cardRole:result.cardRole,
       plannerMode: result.usedFallback ? 'fallback' : 'model',
-      ...(relation === 'current' && existing?.forceImageReview ? {forceImageReview:true} : {}),
+      ...(staleAncestry || (relation === 'current' && existing?.forceImageReview) ? {forceImageReview:true} : {}),
+      ...(staleAncestry && existing ? {
+        previousVersions: existing.jobs.reduce(
+          (history, job) => archiveCurrentImageVersion(existing, job, history),
+          normalizeImageVersionHistory(existing.previousVersions)
+        ),
+      } : {}),
       ...(relation === 'current' && existing?.replanRequestIds ? {replanRequestIds:existing.replanRequestIds} : {}),
       ...(result.cardId ? {cardId:result.cardId} : {}),
       speaker: result.cardRole === "scenario" ? "Narrator" : sanitizeDisplayCharacterName(message.name) || "Narrator",
@@ -3994,7 +4020,14 @@ async function clearDeletedTurn(spindle: SpindleAPI, payload: unknown, userId?: 
   spindle.sendToFrontend({type:'vn_reference_history_invalidated',chatId:candidate.chatId},userId);
   const state = await loadChatState(spindle, candidate.chatId, userId);
   const record = await loadTurnRecord(spindle, state.activeTurnPath, userId);
-  if (!record || record.plan.key.assistantMessageId !== candidate.messageId) return;
+  if (!record) return;
+  if (record.plan.key.assistantMessageId !== candidate.messageId) {
+    if (record.referenceLineage && views.isOpen(userId, candidate.chatId) &&
+        await allowAutomaticWork(spindle, userId, candidate.chatId, "story ancestry changed")) {
+      await sendState(spindle, candidate.chatId, userId);
+    }
+    return;
+  }
   const key = runtimeKey(userId, candidate.chatId);
   bumpIntakeEpoch(userId, candidate.chatId);
   planningQueue.cancelChat(userId, candidate.chatId);
@@ -4038,7 +4071,6 @@ function reconcileMessageEvent(spindle: SpindleAPI, payload: unknown, userId?: s
   const event = eventMessage(payload);
   if (!event)return;
   spindle.sendToFrontend({type:'vn_reference_history_invalidated',chatId:event.chatId},userId);
-  if(event.message.is_user)return;
   const key = runtimeKey(userId, event.chatId);
   const epoch = intakeEpochs.get(key) ?? 0;
   const isCurrent = () => (intakeEpochs.get(key) ?? 0) === epoch && views.isOpen(userId, event.chatId);
@@ -4049,11 +4081,17 @@ function reconcileMessageEvent(spindle: SpindleAPI, payload: unknown, userId?: s
     && (event.message.parent_message_id === undefined || (latest.parent_message_id ?? null) === event.message.parent_message_id));
   void (async () => {
     if (!(await allowAutomaticWork(spindle, userId, event.chatId, "message reconcile")) || !isCurrent()) return;
-    // Ancestor edits invalidate references without moving the reader backwards.
+    // Check earlier edits without moving the reader backwards.
     // A delayed same-ID event must not cancel a newer swipe/content revision.
     const messages = await spindle.chat.getMessages(event.chatId) as NormalizedChatMessage[];
     const latest = [...messages].reverse().find(m => !m.is_user && m.content.trim());
-    if (!matchesEvent(latest) || !isCurrent()) return;
+    if (!isCurrent()) return;
+    if (!matchesEvent(latest)) {
+      if (latest && latest.id !== event.message.id && messages.some(matchesEvent)) {
+        await sendState(spindle, event.chatId, userId);
+      }
+      return;
+    }
     const stored = await loadTurnRecord(spindle, turnPath(event.chatId, event.message.id, event.message.swipe_id), userId);
     if (!isCurrent()) return;
     const intake = await resolveMessageIntake(spindle, event.chatId, event.message.content, userId);

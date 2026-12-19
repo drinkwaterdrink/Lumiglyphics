@@ -14,7 +14,7 @@
 ## Reliability and behind-the-scenes changes
 
 - Merged both testing histories into Testing-(Codex). Conflict resolutions kept session cleanup, fork and interceptor handling, storage locking, scoped caches, cast recovery, reader actions, settings indicators, build integration and CI coverage.
-- Kept picture drafts and async work tied to the right chat, swipe, message, picture and revision. A late response cannot take over another view. Forks rebase selections and restore known swipe state. Concurrent identical document pictures use one image job and stale requests cannot write to a newer turn.
+- Kept picture drafts and async work tied to the right chat, swipe, message, picture and revision. A late response cannot take over another view. Forks rebase selections and restore known swipe state. When a saved story history identifies an earlier edit, the reader replans the latest reply, keeps image history, and holds replacement artwork for review. Concurrent identical document pictures use one image job and stale requests cannot write to a newer turn.
 - Added capability-based cancellation for streaming image adapters, with local handling for late nonstreaming responses. An external provider can still finish a request it already accepted.
 - Routed standalone reader effects through the ordinary planner. Speech and lore can share background scheduling. Inline effect tags stay out of visual text and do not shift a matched evidence span.
 - Bounded history work for World Lens and prompt work for large casts. The benchmark used one planner call with 692 positive characters both before and after. Local timing samples varied. Production latency and cache rates remain unmeasured.

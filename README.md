@@ -2,6 +2,10 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.198
+
+Earlier story edits now invalidate certified later picture plans. Replacement artwork waits for review.
+
 ## Testing release 0.2.82-beta.197
 
 Ideogram keeps each configured style slot once and checks it during rewrites. Stories can carry several visible marks and remove them individually.

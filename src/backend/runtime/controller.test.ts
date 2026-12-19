@@ -658,8 +658,17 @@ test('new plans capture reference ancestry and views retain only verified earlie
  const view=await turnViewWithAudio(f.spindle,current,'retained-reader');expect(view.referenceHistory?.entries[0]).toMatchObject({sourceKey:prior.plan.key,reference:{name:'Mira',value:'silver hair'}});
  const before=calls;messages[0]!.content='An edited earlier reply.';const after=await turnViewWithAudio(f.spindle,current,'retained-reader');
  expect(after.referenceHistory).toBeUndefined();expect(after.status).toBe('ready');expect(calls).toBe(before);
- f.fire('MESSAGE_EDITED',{chatId:'chat',message:messages[0]!},'retained-reader');await new Promise(resolve=>setTimeout(resolve,20));
- expect(calls).toBe(before);expect((f.sent.filter((m:any)=>m.type==='vn_turn').at(-1) as any).turn.messageId).toBe('current-ref');
+ f.fire('MESSAGE_EDITED',{chatId:'chat',message:messages[0]!},'retained-reader');
+ await waitFor(() => (f.data.get(turnPath('chat','current-ref',0)) as StoredTurnRecord).forceImageReview === true);
+ const refreshed = f.data.get(turnPath('chat','current-ref',0)) as StoredTurnRecord;
+ expect(calls).toBeGreaterThan(before);
+ expect((refreshed.referenceLineage as any)?.prefixDigest).not.toBe((current.referenceLineage as any)?.prefixDigest);
+ expect(refreshed.plan.initialContinuity).toEqual({revision:0,characters:{},facts:{}});
+ expect(f.data.get(turnPath('chat','prior-ref',0))).toEqual(prior);
+ const afterRefresh = calls;
+ await sendState(f.spindle,'chat','retained-reader',{viewOpen:true,requestId:'unchanged-session'});
+ expect(calls).toBe(afterRefresh);
+ expect((f.sent.filter((m:any)=>m.type==='vn_turn').at(-1) as any).turn.messageId).toBe('current-ref');
  f.request({type:'vn_view',chatId:'chat',open:false},'retained-reader');
 });
 test('user edits and ancestor deletion immediately invalidate displayed earlier references without generation',async()=>{
