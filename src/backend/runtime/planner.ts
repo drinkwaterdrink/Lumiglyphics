@@ -146,6 +146,7 @@ export function selectDramaticPeakCues<T extends { paragraphIndex: number; visua
 }
 
 export type PlanTurnInput = {
+  recentShots?: readonly string[] | undefined;
   /** Escaped UI transport consumes the same parsed prose before model enrichment. */
   onNarrativePrepared?: (paragraphs: readonly string[]) => void;
   /** Optional live progress and model reasoning updates during scene preparation. */
@@ -2227,7 +2228,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
         const library = await loadCharacterDNALibrary(spindle, input.chatId, input.userId).catch(() => null);
         const outfitHints = library ? [...inferredOutfits].filter(([name]) => {
           const dna = findCharacterDNA(library.characters, name);
-          return !dna?.locked && !dna?.activeWardrobeKey && !(dna?.activeOutfit && !dna.autoDiscovered);
+          return !dna?.lockActiveWardrobe;
         }).slice(-8) : [];
         if (outfitHints.length) visualContext.plannerContext +=
           `\nPrior branch attire (scene continuity, superseded by current visible prose): ${JSON.stringify(outfitHints)}`;
@@ -2500,7 +2501,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
     const name = state.protagonist.name;
     if (isUsableIdentity(name, state.protagonist.tags) && !isScenarioTitle(name) && !appearanceMapKeyFor(turnAppearances, name)) turnAppearances[name] = singleCharacterTagBlock(state);
   }
-  const timeline = resolveCueTimeline({ paragraphs: narrative.paragraphs.length, proposals, cues: planner.cues,
+  const timeline = resolveCueTimeline({ personaName, paragraphs: narrative.paragraphs.length, proposals, cues: planner.cues,
     roster: planner.characters, appearances: turnAppearances, registry: turnRegistry,
     baseline: { name: isScenarioTitle(protagonistName) ? "" : protagonistName, identity: isScenarioTitle(protagonistName) ? "" : identityBlock },
     previousCharacter: (input.previousScene?.character && !isScenarioTitle(input.previousScene.character)) ? input.previousScene.character : (isScenarioTitle(input.singleCharacter.protagonist.name) ? "" : input.singleCharacter.protagonist.name),
@@ -2648,6 +2649,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
   const cacheCandidates = peakSelection ? peakSelection.overflow.slice(0, MAX_CACHE_CUES_PER_TURN) : [];
   if (input.config.imageFramingDirector === true && !useContinuation && selectedCues.length > 0 && !input.signal?.aborted) {
     const directed = await directTurnFramingAsync(spindle, {
+      recentShots: input.recentShots,
       config: input.config,
       paragraphs: promptParagraphs,
       cues: selectedCues,
@@ -2723,7 +2725,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
         currentName:originalSnapshot.character,currentIdentity:originalSnapshot.identity,cueName:cue.character,
         visible:cue.visibleCharacters??activeProposal?.cast??[],paragraph:paragraph?.text??'',persona:visualContext.personaIdentity??null,
       }):null;
-      const pictureSnapshot=personaSubject?{character:personaSubject.name,characterId:characterIdFor(personaSubject.name),subjectCategory:subjectCategoryFromTags(personaSubject.identity),identity:personaSubject.identity,attire:null}:originalSnapshot;
+      const pictureSnapshot=personaSubject?{character:personaSubject.name,characterId:characterIdFor(personaSubject.name),subjectCategory:subjectCategoryFromTags(personaSubject.identity),identity:personaSubject.identity,attire:timeline.attireAt(personaSubject.name,cue.paragraphIndex)}:originalSnapshot;
       // A scenario/card sprite is not a reference for the player's body.
       if(personaSubject)selection={template:{...selection.template,referencePolicy:'none'},fallbackReason:'Selected the present player persona from this paragraph using their own description; no scenario-card portrait reference is used.'};
       // A world card is not a portrait subject. When planning succeeded but
@@ -2746,8 +2748,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
         const savedKey = appearanceMapKeyFor(turnAppearances, canonical);
         const saved = savedKey ? turnAppearances[savedKey] : "";
         const description = saved || (persona ? distillVisualTags(visualContext.personaIdentity?.description ?? "").join(", ") : person?.tags ?? "");
-        const current = timeline.snapshots[cue.paragraphIndex]!;
-        const outfit = characterAppearanceKey(canonical) === characterAppearanceKey(current.character ?? "") ? current.attire : (timeline.snapshots.find(s => characterAppearanceKey(canonical) === characterAppearanceKey(s.character ?? ""))?.attire ?? null);
+        const outfit = timeline.attireAt(canonical, cue.paragraphIndex);
         ensembleSubjects.push({ name: canonical, appearance: description.slice(0,1200), ...(outfit ? {attire:outfit.slice(0,600)} : {}), ...(persona ? {persona:true} : {}) });
       }
       return VisualCueSchema.parse({

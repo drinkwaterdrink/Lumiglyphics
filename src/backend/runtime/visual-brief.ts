@@ -306,6 +306,9 @@ export function buildVisualBrief(
   const conflicts = !noPeople && !ensemble && saved && resolved && saved !== resolved
     ? [manual ? "Manual appearance replaces saved appearance for this picture." : lockedDNA?.locked ? "Locked Character DNA takes precedence over story text drift." : "Saved appearance differs from scene evidence; the saved appearance is used."]
     : [];
+  if (!noPeople && !ensemble && lockedDNA?.lockActiveWardrobe && dnaAttire && cue.resolvedAttire && cue.resolvedAttire !== dnaAttire) {
+    conflicts.push('Wardrobe lock overrides the outfit described in this passage.');
+  }
   const appearance = attire ? applyAttireOverride(identity, attire) : identity;
   const subject = cue.subjectCategory ?? scene.subjectCategory;
   const subjectLabel = subject === "female" ? "One visible woman" : subject === "male" ? "One visible man" : "One visible character";
@@ -443,6 +446,9 @@ export function buildVisualBrief(
     const memberManualAttire = member.attireSource === 'manual slot correction';
 
     const memberDnaWardrobe = (memberDna?.activeWardrobeKey && memberDna.wardrobeStates?.[memberDna.activeWardrobeKey]) || memberDna?.activeOutfit || memberDna?.signatureOutfit;
+    if (!memberManualAttire && memberDna?.lockActiveWardrobe && memberDnaWardrobe && member.attire && member.attire !== memberDnaWardrobe) {
+      conflicts.push(member.name + ': wardrobe lock overrides the story outfit. Use slot repair to change this picture only.');
+    }
     const memberAttire = memberManualAttire
       ? (member.attire?.trim() || undefined)
       : (memberDna?.lockActiveWardrobe && memberDnaWardrobe)

@@ -1886,7 +1886,7 @@ async function processAssistantMessage(
     const priorTurnRecord = !replacesGreeting && priorAssistantTurn
       ? await loadTurnRecord(spindle, turnPath(chatId, priorAssistantTurn.id, priorAssistantTurn.swipe_id ?? 0), userId).catch(() => null)
       : null;
-    const previousTurnRecord = !replacesGreeting && config.rpgMode !== "off" && (isReswipeOrReplan ? true : chatState.activeTurnPath)
+    const previousTurnRecord = !replacesGreeting && (config.rpgMode !== "off" || config.imageFramingDirector) && (isReswipeOrReplan ? true : chatState.activeTurnPath)
       ? (isReswipeOrReplan ? priorTurnRecord : await loadTurnRecord(spindle, chatState.activeTurnPath!, userId).catch(() => null))
       : null;
     const setupToken = castArtToken(spindle, chatId, userId);
@@ -1957,7 +1957,8 @@ async function processAssistantMessage(
       sourceFingerprint: fingerprint,
       previousScene: replacesGreeting ? null : isReswipeOrReplan ? (priorTurnRecord ? (priorTurnRecord.plan.scenes.at(-1) ?? null) : (options?.retry && existing ? existing.plan.scenes[0] ?? null : null)) : chatState.latestScene,
       previousContinuity: replacesGreeting ? null : isReswipeOrReplan ? (priorTurnRecord ? priorTurnRecord.plan.terminalContinuity : (options?.retry && existing ? existing.plan.initialContinuity : null)) : chatState.terminalContinuity,
-      previousRpgState: previousTurnRecord?.plan.rpgState ?? null,
+      recentShots: previousTurnRecord?.plan.visualCues.slice(-4).map(c => c.shotHint?.intent || c.imageTemplate?.name || "unspecified"),
+      previousRpgState: config.rpgMode !== "off" ? previousTurnRecord?.plan.rpgState ?? null : null,
       splitHorizonLore: true,
       loreBranch: activeBranchSwipeTags(messages.slice(0, Math.max(0, messages.findIndex(entry => entry.id === message.id)))),
       recentMessages,
@@ -2778,7 +2779,7 @@ async function replanCurrentTurn(spindle: SpindleAPI, request: Extract<FrontendR
     const replanAssistantTurns = messages.filter(m => !m.is_user && m.content.trim());
     const replanIndex = replanAssistantTurns.findIndex(m => m.id === latest.id);
     const replanPriorMessage = replanIndex > 0 ? replanAssistantTurns[replanIndex - 1] : null;
-    const replanPriorRecord = config.rpgMode !== "off" && replanPriorMessage
+    const replanPriorRecord = (config.rpgMode !== "off" || config.imageFramingDirector) && replanPriorMessage
       ? await loadTurnRecord(spindle, turnPath(action.chatId, replanPriorMessage.id, replanPriorMessage.swipe_id ?? 0), userId).catch(() => null)
       : null;
     const recentMessages = config.includeRecentMessages > 0 ? await resolveContextMessages(spindle, action.chatId, messages.slice(-config.includeRecentMessages), new Map(), userId) : [];
@@ -2791,6 +2792,7 @@ async function replanCurrentTurn(spindle: SpindleAPI, request: Extract<FrontendR
       spindle.sendToFrontend({type:'vn_planning',chatId:action.chatId},userId);
       const result = await planTurn(spindle, {signal:operation.controller.signal,chatId:action.chatId,message:latest,content:intake.text,sourceFingerprint:action.sourceFingerprint,
         previousScene:old.plan.scenes[0] ?? null,previousContinuity:old.plan.initialContinuity,
+        recentShots: replanPriorRecord?.plan.visualCues.slice(-4).map(c => c.shotHint?.intent || c.imageTemplate?.name || "unspecified"),
         previousRpgState:config.rpgMode !== "off" ? (replanPriorRecord?.plan.rpgState ?? null) : null,
         splitHorizonLore: true,
         loreBranch: activeBranchSwipeTags(messages.slice(0, Math.max(0, messages.findIndex(entry => entry.id === latest.id)))),

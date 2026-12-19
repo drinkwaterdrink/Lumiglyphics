@@ -35,6 +35,7 @@ export type CueSnapshot = {
  * the registry declares that alias; an unknown name stays a new subject.
  */
 export function resolveCueTimeline(input: {
+  personaName?: string | undefined;
   paragraphs: number; proposals: Proposal[]; cues: Cue[];
   roster: Array<{ name: string; description: string }>;
   appearances: CharacterAppearanceMap;
@@ -44,16 +45,19 @@ export function resolveCueTimeline(input: {
   continuity: ContinuityState;
   isPersona: (name: string | null | undefined) => boolean;
   isReset: (value: string) => boolean;
-}): { snapshots: CueSnapshot[]; deltas: IndexedContinuityDelta[] } {
+}): { snapshots: CueSnapshot[]; deltas: IndexedContinuityDelta[]; attireAt(name: string, paragraph: number): string | null } {
   const registry = input.registry ?? {};
   const canon = (reference: Reference | string | null | undefined): string => {
     if (reference === null || reference === undefined) return "";
     const ref = typeof reference === "string" ? { character: reference } : reference;
     const name = ref.character ?? "";
+    if (!ref.characterId && input.personaName && input.isPersona(name)) return input.personaName;
     if (!name && !ref.characterId) return "";
     return canonicalCharacterName(registry, { name, characterId: ref.characterId }) || name.trim();
   };
-  const wardrobe = new Map<string, string | null>();
+  // Share unchanged wardrobe maps across adjacent frames.
+  let wardrobe = new Map<string, string | null>();
+  const frames: ReadonlyMap<string, string | null>[] = [];
   const names = new Map<string, string>();
   for (const [name, state] of Object.entries(input.continuity.characters)) {
     // Fold wardrobe recorded under an alias into the canonical entry so a
@@ -107,24 +111,29 @@ export function resolveCueTimeline(input: {
       if (!attire?.trim() || !name) return;
       const key = characterAppearanceKey(name);
       const next = input.isReset(attire) ? null : attire.trim();
-      if ((wardrobe.get(key) ?? null) !== next) updates[names.get(key) ?? name] = { wardrobe: { attire: next } };
+      if (wardrobe.has(key) && wardrobe.get(key) === next) return;
+      if (frames.at(-1) === wardrobe) wardrobe = new Map(wardrobe);
+      updates[names.get(key) ?? name] = { wardrobe: { attire: next } };
       wardrobe.set(key, next); names.set(key, names.get(key) ?? name);
     };
     for (const proposal of input.proposals.filter((s) => s.startParagraph === p)) {
       const openingCue = input.cues.find((c) => c.paragraphIndex === p && valid(c));
       character = valid(proposal) || proposal.cast.map((n) => valid(n)).find(Boolean) || valid(openingCue)
         || (p === 0 && available.length === 1 ? available[0]!.name : "") || character;
-      if (!input.isPersona(canon(proposal))) dress(character, proposal.attire);
+      dress(canon(proposal) || character, proposal.attire);
     }
     // Match the planner's first-cue-wins deduplication policy.
     const cue = input.cues.find((c) => c.paragraphIndex === p);
     if (cue) {
       character = valid(cue) || character;
-      if (!input.isPersona(canon(cue))) dress(character, cue.attire);
+      dress(canon(cue) || character, cue.attire);
     }
     const identity = identityFor(character);
+    frames.push(wardrobe);
     snapshots.push({ character, ...describe(character, identity), identity, attire: wardrobe.get(characterAppearanceKey(character)) ?? null });
     if (Object.keys(updates).length) deltas.push({ paragraphIndex: p, delta: { characterUpdates: updates, forgetCharacters: [], factUpdates: {} } });
   }
-  return { snapshots, deltas };
+  return { snapshots, deltas, attireAt(name, paragraph) {
+    return frames[paragraph]?.get(characterAppearanceKey(canon(name))) ?? null;
+  } };
 }
