@@ -75,3 +75,9 @@ The full isolated run passed 2,660 tests in 69.94 seconds. The three type checks
 ## 0.2.82-beta.193
 
 Non-JSON rewrites reserve literal style occurrences from the current draft alongside identity and pins. The mock writer formerly discarded both identical placements. The corrected request preserves both and respects deliberate removal. A 70-repeat Z-Image prefix cannot fit 1,200 characters. This now retains the full preview without a writer or provider call. The companion feasible-budget test moves length pressure to the scene description and checks the entire shorter prefix. Library errors and recovery warnings require character review without disclosing storage errors. Plain empty libraries remain compatible. The full suite passed 2,663 tests in 64.41 seconds, plus all types, builds, bundle, status and 124 validation checks. Legacy requests without structured style provenance and structured JSON styles still need separate inspection.
+
+## 0.2.82-beta.194
+
+Compare cast changes shows the differing span for each prompt and earlier pins. Restoring wording is undoable. Only selected numeric sampling and dimensions edits transfer for matching providers and models. New references and positioned tags come from the replacement. Eight comparisons are retained locally per active turn. Freeform text is available for review rather than being merged into a different cast automatically.
+
+The ten requested browser suites passed. The first speech-stage run caught the expanding dock crossing Exit at 375 px. Removing the upward slide and adding clearance fixed it. Added touch coverage for portrait-to-landscape rotation, restoring and undoing a draft, preserving seed 42 and excluding stale character tags at 360, 390 and 412 px. The 18 focused UI tests, type checks, builds, bundle, status and validation passed.

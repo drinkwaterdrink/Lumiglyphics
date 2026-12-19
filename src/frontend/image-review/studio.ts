@@ -12,7 +12,7 @@ import {describePictureExplanation} from './picture-explanation.js';
 import {sceneImageCandidatesFor,loadVnImageCandidates} from '../stage/image-loader.js';
 import type {ImageRetryQueueView} from '../../shared/image-retries.js';
 import type {LocalPictureOperations} from './local-operations.js';
-import {promptRevisionSummary} from './prompt-revision.js';
+import {changedWording,promptRevisionSummary} from './prompt-revision.js';
 import {retainedSceneEvidence,changedSceneEvidence,type SceneEvidence} from '../../shared/prompt-scene-evidence.js';
 import {promptProfileSummary} from "../../shared/image-prompt-profile.js";
 import {assertCapabilityOutput} from '../../shared/model-output-capabilities.js';
@@ -33,6 +33,7 @@ import { FullscreenLightbox } from "../stage/fullscreen-lightbox.js";
 import { STUDIO_REDESIGN_CSS } from "./studio-styles.js";
 
 type Draft = { prompt: string; negative: string; parameters: string };
+type CastDraft = Draft & {jobId:string;pins:string[];base:Pick<ImageRequestRecord,"provider"|"model"|"parameters">};
 
 export class ImageStudio {
   private readonly comparison=new VersionComparison();
@@ -76,7 +77,9 @@ export class ImageStudio {
   private studioLayoutMode: 'unified' | 'tabs' = 'tabs';
   private promptEditorExpanded = false;
   private draftFocalPoint: { x: number; y: number } = { x: 50, y: 36 };
-  private pendingCast = new Map<string,{key:string;active:boolean}>();
+  private pendingCast = new Map<string,{key:string;active:boolean;original?:CastDraft}>();
+  private castComparisons=new Map<string,CastDraft>();
+  private clauseStates=new Map<string,{pinned:Set<string>;muted:Set<string>}>();
   private rebuilding = new Set<string>();
   private directorDrafts=new Map<string,{base:string;choices:Map<string,string>}>();
   private cameraRequest="";
@@ -1179,7 +1182,7 @@ export class ImageStudio {
     const castSection = document.createElement('div');
     castSection.className = 'studio-section-block';
     castSection.dataset.visibleCastSection = '';
-    castSection.innerHTML = `<div class="field-label">Visible Cast · prepares a new preview</div><input type="search" data-cast-search aria-label="Search visible cast" placeholder="Find a character" hidden><div class="chip-row" data-cast-chips></div>`;
+    castSection.innerHTML = `<div class="field-label">Visible Cast · prepares a new preview</div><input type="search" data-cast-search aria-label="Search visible cast" placeholder="Find a character" hidden><div class="chip-row" data-cast-chips></div><details data-cast-comparison hidden><summary>Compare cast changes</summary><p>Review the new preview before approval. Your earlier wording may describe the previous cast. References and positions follow the new cast.</p><div style="white-space:pre-wrap;overflow-wrap:anywhere" data-cast-diff></div><button type="button" class="chip-btn" data-cast-original>Edit previous wording</button></details>`;
 
     const controlsSection = document.createElement('div');
     controlsSection.className = 'studio-section-block';
@@ -2455,7 +2458,7 @@ export class ImageStudio {
     if(!turn||(this.planningChat&&turn.chatId!==this.planningChat))this.planningChat='';
     if(this.turn?.chatId!==turn?.chatId||!turn)this.setOpen(false);
     if(this.turn?.chatId!==turn?.chatId)this.preferences.clear();
-    if (this.turn?.chatId !== turn?.chatId || this.turn?.sourceFingerprint !== turn?.sourceFingerprint || this.turn?.messageId !== turn?.messageId || this.turn?.swipeId !== turn?.swipeId || this.turn?.revision !== turn?.revision) { this.quickReview.close();this.batchReview.close();this.selectedBatchJobs.clear();this.filterAttention=false;this.quickPending=undefined;this.quickNotice='';this.workspaceScroll=0;this.lastOpenCursor=null;this.cameraRequest="";this.directorDrafts.clear();this.rewriteJobs.clear();this.directions.clear();this.directionJob="";this.editHistories.clear();this.drafts.clear(); this.previousWording.clear(); this.submitted.clear(); this.preparing.clear();this.preparationStarts.clear(); this.rebuilding.clear();this.pendingCast.clear(); this.rerolling.clear(); this.selectedJob = ""; this.selectedRequest = ""; this.recoveryJob = "";this.retryQueueJobs.clear();this.retryActive=null;this.draftFocalPoint={x:50,y:36}; }
+    if (this.turn?.chatId !== turn?.chatId || this.turn?.sourceFingerprint !== turn?.sourceFingerprint || this.turn?.messageId !== turn?.messageId || this.turn?.swipeId !== turn?.swipeId || this.turn?.revision !== turn?.revision) { this.quickReview.close();this.batchReview.close();this.selectedBatchJobs.clear();this.filterAttention=false;this.quickPending=undefined;this.quickNotice='';this.workspaceScroll=0;this.lastOpenCursor=null;this.cameraRequest="";this.directorDrafts.clear();this.castComparisons.clear();this.clauseStates.clear();this.rewriteJobs.clear();this.directions.clear();this.directionJob="";this.editHistories.clear();this.drafts.clear(); this.previousWording.clear(); this.submitted.clear(); this.preparing.clear();this.preparationStarts.clear(); this.rebuilding.clear();this.pendingCast.clear(); this.rerolling.clear(); this.selectedJob = ""; this.selectedRequest = ""; this.recoveryJob = "";this.retryQueueJobs.clear();this.retryActive=null;this.draftFocalPoint={x:50,y:36}; }
     this.replanning = false;this.recovering=null;
     this.turn = turn;
     if (this.quickPending) {
@@ -2471,6 +2474,24 @@ export class ImageStudio {
           : previous?.state === 'approved' ? 'Picture approved.'
           : previous?.state === 'skipped' ? 'Picture skipped.' : 'This review is no longer available.';
       }
+    }
+    for(const [id,pending] of this.pendingCast){
+      const original=pending.original;
+      if(!original)continue;
+      const latest=turn?.imageRequests?.filter(r=>r.jobId===original.jobId).at(-1);
+      if(!latest||latest.requestId===id||latest.state!=="review")continue;
+      this.castComparisons.set(latest.requestId,original);
+      if(this.castComparisons.size>8)this.castComparisons.delete(this.castComparisons.keys().next().value!);
+      const updated={...latest.parameters};
+      if(original.base.provider===latest.provider&&original.base.model===latest.model){
+        try{
+          const edits=JSON.parse(original.parameters);
+          for(const key of ["seed","steps","width","height","cfg_scale","guidance_scale"]){
+            if(Number.isFinite(edits[key])&&edits[key]!==original.base.parameters?.[key])updated[key]=edits[key];
+          }
+        }catch{/* Invalid edits stay available in the previous draft. */}
+      }
+      this.drafts.set(this.draftKey(latest),{prompt:latest.prompt,negative:latest.negativePrompt??"",parameters:JSON.stringify(updated,null,2)});
     }
     for (const id of this.pendingCast.keys()) {
       const old = turn?.imageRequests?.find(r=>r.requestId===id);
@@ -2829,6 +2850,11 @@ export class ImageStudio {
     history.value = this.selectedRequest;
     this.el<HTMLElement>("[data-history]").hidden = records.length < 2;
     const record = this.record();
+    const clauseKey=record?.jobId??"";
+    let clauses=this.clauseStates.get(clauseKey);
+    if(!clauses){clauses={pinned:new Set(),muted:new Set()};this.clauseStates.set(clauseKey,clauses);}
+    this.pinnedClauses=clauses.pinned;
+    this.mutedClauses=clauses.muted;
     this.activity.setContext(this.turn,record);
     const asset = this.turn?.assets.find((entry) => entry.jobId === this.selectedJob);
     const draft = record ? this.drafts.get(this.draftKey(record)) : (this.selectedJob ? this.drafts.get(`job:${this.selectedJob}`) : undefined);
@@ -3723,11 +3749,32 @@ export class ImageStudio {
       };
       visible.forEach(n=>include(n,true));
       roster.forEach(c=>include(c.name,false,c.rosterId));
-      castSection.hidden=planning||!asset||!record||!choices.size;
+      castSection.hidden=planning||!asset||!record||(!choices.size&&!this.castComparisons.has(record.requestId));
       const search=this.el<HTMLInputElement>('[data-cast-search]');
       if(search.dataset.castRequest!==record?.requestId)search.value='';
       search.dataset.castRequest=record?.requestId??'';
       search.hidden=choices.size<=10;
+      const comparison=this.el<HTMLDetailsElement>('[data-cast-comparison]');
+      const prior=record&&this.castComparisons.get(record.requestId);
+      comparison.hidden=!prior;
+      if(!prior)this.el('[data-cast-diff]').textContent="";
+      if(prior&&record){
+        this.el('[data-cast-diff]').textContent=[
+          "Positive prompt",changedWording(prior.prompt,posField.value),
+          "Negative prompt",changedWording(prior.negative,this.el<HTMLTextAreaElement>('[data-negative]').value),
+          ...(prior.pins.length?["Previous pins",...prior.pins]:[])
+        ].join("\n");
+        const restore=this.el<HTMLButtonElement>('[data-cast-original]');
+        restore.disabled=!editable;
+        restore.onclick=()=>{
+          if(this.record()?.requestId!==record.requestId)return;
+          const draft={prompt:prior.prompt,negative:prior.negative,parameters:this.editSnapshot().parametersText};
+          this.historyFor()?.checkpoint({prompt:draft.prompt,negativePrompt:draft.negative,parametersText:draft.parameters});
+          this.drafts.set(this.draftKey(record),draft);
+          this.render();
+          this.setNotice("Previous wording restored. Check the cast before approving. Undo returns to the new wording.");
+        };
+      }
       const pending=record&&this.pendingCast.get(record.requestId);
       for(const [key,person] of choices){
         const btn=document.createElement('button');
@@ -3741,11 +3788,12 @@ export class ImageStudio {
         btn.textContent=active?person.name+' ×':'+ '+person.name;
         btn.onclick=()=>{
           if(!editable||!record||!this.turn||this.pendingCast.has(record.requestId)||this.record()?.requestId!==record.requestId)return;
-          if(this.drafts.has(this.draftKey(record))||this.currentPinnedClauseTexts().length){
-            this.setNotice('Cast changes rebuild the prompt. Review or reset your edits and pins first.');
-            return;
-          }
-          this.pendingCast.set(record.requestId,{key,active:!active});
+          const pins=this.currentPinnedClauseTexts();
+          const snapshot=this.editSnapshot();
+          const original:CastDraft={jobId:record.jobId,base:{provider:record.provider,model:record.model,parameters:record.parameters},
+            prompt:snapshot.prompt,negative:snapshot.negativePrompt,parameters:snapshot.parametersText,
+            pins};
+          this.pendingCast.set(record.requestId,{key,active:!active,original});
           const review=record.state==='review';
           if(review)this.rebuilding.add(record.requestId);else this.beginPreparation(this.selectedJob);
           this.render();

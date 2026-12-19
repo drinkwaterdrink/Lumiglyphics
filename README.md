@@ -10,6 +10,10 @@ In Artwork, Close-up and Wide now replace each other, as do Golden Hour and Noir
 
 Artwork preserves literal style placements during rewriting, including intentionally identical openings and endings. When required wording exceeds the model limit, the complete draft stays available for review. A character library read error also requires review so you can check the portrait and outfit.
 
+## Testing release 0.2.82-beta.194
+
+After a cast change, open Compare cast changes to review the previous draft, the new wording and any earlier pins. You can restore your wording and undo the restore. Same-model numeric camera and sampling edits carry forward. The replacement uses fresh character tags and references.
+
 ## Quick start
 
 1. Use a Lumiverse build with Spindle extension support and Bun 1.4.0 or newer. [Install and enable the extension](#test-in-lumiverse).

@@ -66,10 +66,11 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   box-shadow: var(--vn-shell-shadow, 0 14px 36px rgba(0, 0, 0, 0.55));
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
+  margin-top: 6px;
   animation: tts-pop 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
 @keyframes tts-pop {
-  from { opacity: 0; transform: translateY(-6px) scale(0.97); }
+  from { opacity: 0; transform: scale(0.97); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 .tts-head {

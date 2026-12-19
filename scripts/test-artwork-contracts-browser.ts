@@ -44,6 +44,37 @@ try {
   await studio.locator('[data-cast-search]').fill('Extra 11');
   assert.equal(await studio.locator('[data-cast-key]:visible').count(),1);
   await studio.locator('[data-cast-search]').fill('');
+  await studio.locator('[data-positive]').evaluate(el=>{
+    (el as HTMLTextAreaElement).value='Valentina at the window, private draft detail';
+    el.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await studio.locator('[data-parameters]').evaluate(el=>{
+    (el as HTMLTextAreaElement).value=JSON.stringify({seed:42,characterTags:['obsolete']});
+    el.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await chip.tap();
+  const castCount=await page.evaluate(()=>{
+    const f=(window as any).imageFixture,turn=structuredClone(f.turn);
+    turn.subjectCandidates=[{name:'Aleister Crowley',rosterId:'a',aliases:['Aleister'],appearance:'blue eyes'}];
+    const old=turn.imageRequests[0];
+    old.state='cancelled';
+    turn.imageRequests.push({...old,requestId:'cast-replacement',state:'review',prompt:'Valentina beside Aleister, damp jacket',parameters:{seed:7}});
+    f.studio.setTurn(turn);
+    return f.actions.length;
+  });
+  await studio.locator('[data-cast-comparison] summary').tap();
+  assert.match(await studio.locator('[data-cast-diff]').innerText(),/private draft detail/);
+  assert.deepEqual(JSON.parse(await studio.locator('[data-parameters]').inputValue()),{seed:42});
+  await studio.locator('[data-cast-original]').tap();
+  assert.match(await studio.locator('[data-positive]').inputValue(),/private draft detail/);
+  await studio.locator('[data-prompt-undo]').evaluate(el=>(el as HTMLButtonElement).click());
+  assert.match(await studio.locator('[data-positive]').inputValue(),/damp jacket/);
+  assert.equal(await page.evaluate(()=>(window as any).imageFixture.actions.length),castCount);
+  const size=page.viewportSize()!;
+  await page.setViewportSize({width:size.height,height:size.width});
+  assert.equal(await studio.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+  await page.setViewportSize(size);
+  await page.evaluate(()=>(window as any).imageFixture.studio.setTurn(null));
   for(const state of ['review','approved']) {
     await page.evaluate(state=>{
       const f=(window as any).imageFixture;
