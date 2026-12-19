@@ -1,3 +1,4 @@
+import { visualExcerpt } from "../../shared/visual-excerpt.js";
 import {ImageActivityPanel} from './image-activity.js';
 import {ReaderPictureReview} from './reader-picture-review.js';
 import {BatchReviewSheet} from './batch-review-sheet.js';
@@ -2764,7 +2765,7 @@ export class ImageStudio {
     this.activity.setContext(this.turn,record);
     const asset = this.turn?.assets.find((entry) => entry.jobId === this.selectedJob);
     const draft = record ? this.drafts.get(this.draftKey(record)) : (this.selectedJob ? this.drafts.get(`job:${this.selectedJob}`) : undefined);
-    this.el<HTMLElement>("[data-scene]").textContent = asset ? this.turn?.paragraphs[asset.paragraphIndex] ?? "" : '';
+    this.el<HTMLElement>("[data-scene]").textContent = asset ? visualExcerpt(this.turn?.paragraphs[asset.paragraphIndex] ?? "") : '';
     const sourceBadge =
       asset?.source === "cache"
         ? asset.stageAsset?.role === "background"
@@ -2803,7 +2804,7 @@ export class ImageStudio {
     if(metadata?.presentationRuleTrace)this.el<HTMLElement>("[data-provenance]").textContent+=`\nTemplate preferences:\n${metadata.presentationRuleTrace.summary}`;
     let initialPos = draft?.prompt ?? record?.prompt ?? "";
     if ((!initialPos || initialPos.startsWith('[{"code"') || initialPos.startsWith('{"code"')) && asset) {
-      initialPos = this.turn?.paragraphs[asset.paragraphIndex] ?? "";
+      initialPos = visualExcerpt(this.turn?.paragraphs[asset.paragraphIndex] ?? "");
     }
     for (const [selector, value] of [["[data-positive]", initialPos], ["[data-negative]", draft?.negative ?? record?.negativePrompt ?? ""], ["[data-parameters]", draft?.parameters ?? JSON.stringify(record?.parameters ?? {}, null, 2)]] as const) { const field = this.el<HTMLTextAreaElement>(selector); if(field.value!==value) field.value = value; field.readOnly = !editable; }
     this.updateCounts();

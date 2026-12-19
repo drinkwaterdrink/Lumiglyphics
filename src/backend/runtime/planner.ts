@@ -54,7 +54,8 @@ import { CameraAngleSchema, CompositionModeSchema, ShotIntentSchema, ShotSizeSch
 import { reduceContinuity } from "../core/continuity.js";
 import { resolveCueTimeline } from "../core/cue-state.js";
 import { repairScenarioSubjects } from "./scenario-subjects.js";
-import { recoverStagedCast } from "./ensemble-cast.js";
+import { visualExcerpt } from "../../shared/visual-excerpt.js";
+import { interactionCast, recoverStagedCast } from "./ensemble-cast.js";
 import { normalizeSpeechDirections, sceneSpeechEnabled, SPEECH_EVENTS, type SpeechDirection } from "../../shared/speech-direction.js";
 import {scenarioPersonaSubject} from './scenario-persona.js';
 import { extractProseAtmosphereDelta, prepareNarrative, type StructuredTurnHints } from "../core/paragraphs.js";
@@ -2647,7 +2648,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
   // add a provider request: only an exact-compatible cached image can turn one
   // into an extra swap (see runtime/images.ts resolveCacheCues).
   const cacheCandidates = peakSelection ? peakSelection.overflow.slice(0, MAX_CACHE_CUES_PER_TURN) : [];
-  if (input.config.imageFramingDirector === true && !useContinuation && selectedCues.length > 0 && !input.signal?.aborted) {
+  if (input.config.readerPreferences?.directorAi !== false && input.config.imageFramingDirector === true && !useContinuation && selectedCues.length > 0 && !input.signal?.aborted) {
     const directed = await directTurnFramingAsync(spindle, {
       recentShots: input.recentShots,
       config: input.config,
@@ -2674,7 +2675,14 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
   const materializeCue = (cue: typeof distinctCues[number], index: number) => {
       const scene = sceneForParagraph(scenes, cue.paragraphIndex);
       const paragraph = promptParagraphs.find((candidate) => candidate.index === cue.paragraphIndex);
-      const stagedCast = recoverStagedCast(cue.visibleCharacters ?? [], cue.shotHint?.spatialRelationships, castRoster);
+      const explicitEmpty = cue.visibleCharacters?.length === 0;
+      const staged = explicitEmpty ? [] : recoverStagedCast(cue.visibleCharacters ?? [], cue.shotHint?.spatialRelationships, castRoster);
+      const canRecover = !explicitEmpty && input.config.readerPreferences?.directorAi !== false &&
+        !cue.visualFocus && (cue.shotHint?.intent === 'two-shot' || cue.shotHint?.intent === 'ensemble' ||
+          input.config.imageTemplates.some(t=>t.id===cue.templateId && t.subjectMode==='ensemble'));
+      const stagedCast = canRecover
+        ? interactionCast(staged.length ? staged : cue.character ? [cue.character] : [], cue.visualDescription?.trim() || paragraph?.text || '', castRoster)
+        : staged;
       const cueIsUser = isPersona(cue.character);
       // When a cue was erroneously aimed at the user/persona (e.g. user dialogue
       // or action), do not copy the user's expression or scan the user's speech
@@ -2759,7 +2767,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
         kind: "flattened_scene",
         imageTemplate: selection.template,
         imageTemplateReason: (selection.fallbackReason ?? ((input.config.dynamicImageTemplates || input.config.imageFramingDirector) ? cue.templateReason || "Selected from story context" : "Default template; dynamic selection is off")).slice(0, 300),
-        visualDescription: cue.visualDescription ?? "",
+        visualDescription: visualExcerpt(cue.visualDescription ?? ""),
         visualFocus: cue.visualFocus ?? "",
         ensembleSubjects: ensembleSubjects.length <= 16 ? ensembleSubjects : [...ensembleSubjects.filter(item => !item.persona).slice(0, ensembleSubjects.some(item => item.persona) ? 15 : 16), ...ensembleSubjects.filter(item => item.persona).slice(0, 1)].slice(0,16),
         ...(ensembleSubjects.length > 16 ? {ensembleOverflow:ensembleSubjects.length-16} : {}),

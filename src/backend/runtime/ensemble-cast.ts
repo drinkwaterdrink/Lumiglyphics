@@ -59,3 +59,25 @@ export function recoverStagedCast(
   }
   return recovered;
 }
+
+/** Resolve direct physical contact only. A mention or ambiguous alias is not staging. */
+export function interactionCast(visible: readonly string[], text: string, roster: readonly RosterMember[]): string[] {
+  const index = new Map<string,string|null>();
+  for (const person of roster) {
+    for (const alias of [person.name,...person.aliases??[]]) {
+      const key=characterAppearanceKey(alias);
+      if(key) index.set(key,index.has(key)&&index.get(key)!==person.name?null:person.name);
+    }
+  }
+  const cast = new Set(visible.map(n=>index.get(characterAppearanceKey(n))??n));
+  const narration=text.slice(0,6000).replace(/“[^”]*”|"[^"]*"/g,'');
+  for (const clause of narration.split(/[.!?;\n]/)) {
+    if(nonVisible.test(clause)||/\b(?:if|would|could|should|might|never|not|imagines?|recalls?|remembers?|plans?|asks?|says?)\b/i.test(clause))continue;
+    const contact=/^\s*(.{1,100}?)\s+(?:cups?|cupped|tilts?|tilted|lifts?|lifted|holds?|held|grabs?|grabbed|takes?|took)\s+(.{1,100}?)['’]s\s+(?:chin|wrist|hand|arm|face|shoulder)\b/iu.exec(clause);
+    if(!contact)continue;
+    const actor=index.get(characterAppearanceKey(contact[1]!));
+    const partner=index.get(characterAppearanceKey(contact[2]!));
+    if(actor&&partner&&(cast.has(actor)||cast.has(partner))){cast.add(actor);cast.add(partner);}
+  }
+  return [...cast];
+}

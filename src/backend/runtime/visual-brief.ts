@@ -14,6 +14,7 @@ import { isScenarioTitle } from "../../shared/card-role.js";
 import { areNamesEquivalent, findMatchingCharacterId } from "../../shared/nicknames.js";
 import { deriveShortAliases, findMatchingLocation, findMatchingItem, formatLocationDNAForImagePrompt, formatItemDNAForImagePrompt, matchesBoundaryCandidate, type StoryDNASet } from "../../shared/story-dna.js";
 import { isEnclosedInterior } from "../../shared/scene-atmosphere.js";
+import { visualExcerpt } from "../../shared/visual-excerpt.js";
 import { recoverStagedCast } from "./ensemble-cast.js";
 
 const text = (values: (string | null | undefined)[], max = 4000) => [...new Set(values.map(value => value?.trim()).filter(Boolean))].join("; ").slice(0, max);
@@ -29,7 +30,7 @@ const PROP_STOP_WORDS = new Set([
  */
 export function sanitizeVisualNarrativeDescription(raw?: string | null): string {
   if (!raw || !raw.trim()) return "";
-  return raw
+  return visualExcerpt(raw)
     .replace(/\b(?:with\s+)?no\s+(?:visible|magical|magic|supernatural|glowing)\s+(?:aura|glow|halo|mana|light)\s*,?\s*(?:only\s+)?/gi, "")
     .replace(/\bwithout\s+any\s+(?:visible\s+)?(?:aura|glow|halo|scars|blood|wounds|weapons)\s*,?\s*/gi, "")
     .replace(/\b(?:no\s+(?:visible|apparent|discernible)\s+(?:scars|wounds|blood|tears|trace|sign)|(?:absent|devoid)\s+of\s+[^,.]+)\s*,?\s*/gi, "")
@@ -347,7 +348,7 @@ export function buildVisualBrief(
     }
 
     const rawVisible = (cue as { visibleCharacters?: readonly string[] }).visibleCharacters;
-    const allowedVisible = rawVisible?.length
+    const allowedVisible = rawVisible
       ? rawVisible.map((v: string) => v.trim()).filter(Boolean)
       : null;
     for (const { displayName, rawAppearance } of candidateMap.values()) {
@@ -393,7 +394,7 @@ export function buildVisualBrief(
   };
   const plannedMembers: CueEnsembleMember[] = ensemble ? cue.ensembleSubjects ?? scene.cast.map(name => ({name,appearance:""})) : [];
   const candidates: CueEnsembleMember[] = [...plannedMembers];
-  if (ensemble && !cue.visualSources?.includes("manual visible cast") && cue.shotHint?.spatialRelationships?.length) {
+  if (ensemble && cue.ensembleSubjects?.length !== 0 && !cue.visualSources?.includes("manual visible cast") && cue.shotHint?.spatialRelationships?.length) {
     const folio = Object.values(chars ?? {}).filter(member => !isMemberExcluded(member.name));
     const otherRoster = [...new Set([...scene.cast, ...Object.keys(appearances ?? {})])]
       .filter(name => !isMemberExcluded(name) && !(chars && findMatchingCharacterId(chars, name)))
