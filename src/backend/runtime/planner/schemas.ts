@@ -75,6 +75,7 @@ export const PlannerSceneSchema = z.object({
 }).strict();
 
 export const PlannerCueSchema = z.object({
+  depictedThrough:z.string().trim().min(1).max(220).optional(),
   paragraphIndex: z.number().int().nonnegative(),
   templateId: z.string().max(96).optional(),
   templateReason: z.string().max(300).optional(),
@@ -146,6 +147,7 @@ export const PlannerAudioCueSchema = z.object({
 });
 
 export const PlannerOutputSchema = z.object({
+  visualChanges:z.array(z.unknown()).max(64).optional(),
   storyReferences: z.unknown().optional(),
   storyDocuments: z.unknown().optional(),
   scenes: z.array(PlannerSceneSchema).default([]),

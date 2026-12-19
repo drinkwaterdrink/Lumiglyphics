@@ -310,7 +310,7 @@ export function buildVisualBrief(
   if (!noPeople && !ensemble && lockedDNA?.lockActiveWardrobe && dnaAttire && cue.resolvedAttire && cue.resolvedAttire !== dnaAttire) {
     conflicts.push('Wardrobe lock overrides the outfit described in this passage.');
   }
-  const appearance = attire ? applyAttireOverride(identity, attire) : identity;
+  const appearance = attire != null ? applyAttireOverride(identity, attire) : identity;
   const subject = cue.subjectCategory ?? scene.subjectCategory;
   const subjectLabel = subject === "female" ? "One visible woman" : subject === "male" ? "One visible man" : "One visible character";
   let cleanedVisualDescription = sanitizeVisualNarrativeDescription(cue.visualDescription);
@@ -454,14 +454,14 @@ export function buildVisualBrief(
       ? (member.attire?.trim() || undefined)
       : (memberDna?.lockActiveWardrobe && memberDnaWardrobe)
         ? memberDnaWardrobe
-        : member.attire
+        : member.attire !== undefined
           ? member.attire
           : (memberDnaWardrobe || contWardrobe || undefined);
     const attireSource: ResolvedEnsembleMember["attireSource"] = memberManualAttire
       ? 'manual slot correction'
       : (memberDna?.lockActiveWardrobe && memberDnaWardrobe)
         ? 'locked DNA'
-        : member.attire
+        : member.attire !== undefined
           ? 'picture cue'
           : memberDnaWardrobe
             ? 'active DNA outfit'
@@ -492,7 +492,7 @@ export function buildVisualBrief(
     let appearanceSource: ResolvedEnsembleMember["appearanceSource"] = 'unavailable';
     let sourceScope: ResolvedEnsembleMember["sourceScope"] = memberManual ? ((member.sourceScope as ResolvedEnsembleMember["sourceScope"]) || 'this picture') : 'this picture';
     for (const candidate of candidateSources) {
-      const cleaned = optimizeAppearanceTextForImagePrompt(memberAttire ? applyAttireOverride(candidate.raw ?? "", "") : candidate.raw ?? "");
+      const cleaned = optimizeAppearanceTextForImagePrompt(memberAttire !== undefined ? applyAttireOverride(candidate.raw ?? "", "") : candidate.raw ?? "");
       if (isUsableIdentity(canonicalName, cleaned.split(/[,;\n]/))) {
         resolvedAppearance = cleaned;
         appearanceSource = candidate.source;
@@ -584,10 +584,10 @@ export function buildVisualBrief(
   return {
     ...(ensemble ? { ensembleCast: boundedCast, ensemblePreparation } : {}),
     ...(!noPeople?{subjectPreparation:{
-      name:ensemble?'Named ensemble':name.slice(0,256),identity:ensemble?'':(attire?applyAttireOverride(identity,''):identity).slice(0,4000),
+      name:ensemble?'Named ensemble':name.slice(0,256),identity:ensemble?'':(attire!=null?applyAttireOverride(identity,''):identity).slice(0,4000),
       identitySource:ensemble?'ensemble snapshot' as const:!identity?'unavailable' as const:manual?'manual correction' as const:lockedDNA?.locked?'locked DNA' as const:saved?'saved appearance' as const:'resolved context' as const,
       attire:ensemble?null:attire?.slice(0,2000)??null,
-      attireSource:ensemble?'not supplied' as const:cue.resolvedAttire!==undefined||cue.attire!=null?'picture cue' as const:sameCharacter&&scene.attire!==undefined&&scene.attire!==null?'scene' as const:dnaAttire?'locked DNA' as const:'not supplied' as const,
+      attireSource:ensemble?'not supplied' as const:lockedDNA?.lockActiveWardrobe&&dnaAttire?'locked DNA' as const:cue.resolvedAttire!==undefined||cue.attire!=null?'picture cue' as const:sameCharacter&&scene.attire!==undefined&&scene.attire!==null?'scene' as const:dnaAttire?'locked DNA' as const:'not supplied' as const,
       direction:pose.slice(0,1000),shortened:!ensemble&&(identity.length>4000||(attire?.length??0)>2000||pose.length>1000),
       subjectsInPositive:template.positive.includes('{{subjects}}'),subjectsInNegative:template.negative.includes('{{subjects}}'),
     }}:{}),

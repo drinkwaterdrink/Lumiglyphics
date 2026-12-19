@@ -1,4 +1,5 @@
-import type { ContinuityState, IndexedContinuityDelta } from "../../shared/contracts.js";
+import {orderedChanges,spanEnd,updateLayers} from "./visual-changes.js";
+import type { CharacterContinuityPatch, ContinuityState, IndexedContinuityDelta } from "../../shared/contracts.js";
 import {
   appearanceMapKeyFor,
   canonicalCharacterName,
@@ -14,7 +15,7 @@ import {
 
 type Reference = { character?: string | null | undefined; characterId?: string | null | undefined };
 type Proposal = Reference & { startParagraph: number; cast: string[]; attire?: string | null | undefined };
-type Cue = Reference & { paragraphIndex: number; attire?: string | null | undefined };
+type Cue = Reference & { depictedThrough?: string | undefined; paragraphIndex: number; attire?: string | null | undefined };
 export type CueSnapshot = {
   character: string;
   /** Stable registry id of `character` (derived from the canonical name when unregistered). */
@@ -35,6 +36,7 @@ export type CueSnapshot = {
  * the registry declares that alias; an unknown name stays a new subject.
  */
 export function resolveCueTimeline(input: {
+  source?: readonly string[]; changes?: readonly unknown[] | undefined;
   personaName?: string | undefined;
   paragraphs: number; proposals: Proposal[]; cues: Cue[];
   roster: Array<{ name: string; description: string }>;
@@ -45,7 +47,7 @@ export function resolveCueTimeline(input: {
   continuity: ContinuityState;
   isPersona: (name: string | null | undefined) => boolean;
   isReset: (value: string) => boolean;
-}): { snapshots: CueSnapshot[]; deltas: IndexedContinuityDelta[]; attireAt(name: string, paragraph: number): string | null } {
+}): { snapshots: CueSnapshot[]; deltas: IndexedContinuityDelta[]; heldAt(name:string,p:number):readonly string[]; terminalAttire(name:string):string|null; attireAt(name: string, paragraph: number): string | null } {
   const registry = input.registry ?? {};
   const canon = (reference: Reference | string | null | undefined): string => {
     if (reference === null || reference === undefined) return "";
@@ -58,6 +60,8 @@ export function resolveCueTimeline(input: {
   // Share unchanged wardrobe maps across adjacent frames.
   let wardrobe = new Map<string, string | null>();
   const frames: ReadonlyMap<string, string | null>[] = [];
+  let held = new Map<string,string[]>();
+  const heldFrames: ReadonlyMap<string,string[]>[] = [];
   const names = new Map<string, string>();
   for (const [name, state] of Object.entries(input.continuity.characters)) {
     // Fold wardrobe recorded under an alias into the canonical entry so a
@@ -65,6 +69,7 @@ export function resolveCueTimeline(input: {
     const canonical = canon(name) || name;
     const key = characterAppearanceKey(canonical);
     if (!names.has(key)) names.set(key, canonical);
+    held.set(key,state.props);
     const attire = state.wardrobe.attire ?? null;
     if (!wardrobe.has(key) || (wardrobe.get(key) === null && attire !== null)) wardrobe.set(key, attire);
   }
@@ -105,15 +110,24 @@ export function resolveCueTimeline(input: {
     const name = canon(reference);
     return name && !input.isPersona(name) ? name : "";
   };
+  const changes=orderedChanges(input.changes??[],input.source??[],label=>{
+    if(input.personaName && input.isPersona(label))return input.personaName;
+    const person=resolveCharacterReference(registry,{name:label});
+    if(person)return person.name;
+    const key=characterAppearanceKey(label);
+    const matches=available.filter(c=>characterAppearanceKey(c.name)===key);
+    return matches.length===1 ? matches[0]?.name : names.get(key) ?? (key===characterAppearanceKey(baselineName)?baselineName:undefined);
+  });
+  let cursor=0;
   for (let p = 0; p < input.paragraphs; p++) {
-    const updates: Record<string, { wardrobe: { attire: string | null } }> = {};
+    const updates: Record<string, CharacterContinuityPatch> = Object.create(null);
     const dress = (name: string, attire: string | null | undefined) => {
-      if (!attire?.trim() || !name) return;
+      if (attire==null || !name) return;
       const key = characterAppearanceKey(name);
       const next = input.isReset(attire) ? null : attire.trim();
       if (wardrobe.has(key) && wardrobe.get(key) === next) return;
       if (frames.at(-1) === wardrobe) wardrobe = new Map(wardrobe);
-      updates[names.get(key) ?? name] = { wardrobe: { attire: next } };
+      (updates[names.get(key) ?? name] ??= {}).wardrobe = { attire: next };
       wardrobe.set(key, next); names.set(key, names.get(key) ?? name);
     };
     for (const proposal of input.proposals.filter((s) => s.startParagraph === p)) {
@@ -128,12 +142,41 @@ export function resolveCueTimeline(input: {
       character = valid(cue) || character;
       dress(canon(cue) || character, cue.attire);
     }
+    const move=(name:string,item:string,add:boolean)=>{
+      const key=characterAppearanceKey(name);
+      const props=(held.get(key)??[]).filter(v=>v.toLowerCase()!==item.toLowerCase());
+      if(add)props.push(item);
+      if(heldFrames.at(-1)===held)held=new Map(held);
+      held.set(key,props);
+      (updates[names.get(key)??name]??={}).props=props;
+    };
+    const applyThrough=(end:number)=>{
+      while(cursor<changes.length){
+        const change=changes[cursor]!;
+        if(change.paragraphIndex!==p||change.end>end)break;
+        cursor++;
+        const {subject,operation,item,recipient}=change;
+        if(operation==='hold'||operation==='drop'||operation==='transfer'){
+          move(subject,item,operation==='hold');
+          if(operation==='transfer'&&recipient)move(recipient,item,true);
+        }else{
+          dress(subject,updateLayers(wardrobe.get(characterAppearanceKey(subject)),change));
+        }
+      }
+    };
+    const cutoff=spanEnd(input.source?.[p]??'',cue?.depictedThrough);
+    applyThrough(cutoff??(cue?.depictedThrough?0:Infinity));
     const identity = identityFor(character);
     frames.push(wardrobe);
+    heldFrames.push(held);
     snapshots.push({ character, ...describe(character, identity), identity, attire: wardrobe.get(characterAppearanceKey(character)) ?? null });
+    applyThrough(Infinity);
     if (Object.keys(updates).length) deltas.push({ paragraphIndex: p, delta: { characterUpdates: updates, forgetCharacters: [], factUpdates: {} } });
   }
-  return { snapshots, deltas, attireAt(name, paragraph) {
+  return { snapshots, deltas,
+    heldAt:(name,p)=>heldFrames[p]?.get(characterAppearanceKey(canon(name)))??[],
+    terminalAttire:name=>wardrobe.get(characterAppearanceKey(canon(name)))??null,
+    attireAt(name, paragraph) {
     return frames[paragraph]?.get(characterAppearanceKey(canon(name))) ?? null;
   } };
 }

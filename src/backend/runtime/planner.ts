@@ -262,6 +262,7 @@ function plannerInstruction(
     "subjectCategory: On each character entry, set 'subjectCategory' to exactly one of female, male, nonbinary, nonhuman, or unknown, based only on explicit gender or presentation. Animal ears, tails, fur, horns, or species (kitsune, catgirl, wolf) never make a character nonhuman; use nonhuman only for a creature, animal, robot, or object that is not a person.",
     "cast & active character: Set 'character' on every scene and cue to the name of the character on screen. If a new or different character enters or speaks, set 'character' to that character. Apply changes only at the paragraph where they happen, never to earlier paragraphs.",
     "When the on-screen character is a KNOWN CHARACTER, also set 'characterId' on that scene or cue to the known id, even if the text calls them by a nickname or descriptive label. Keep 'character' as the label used in the text.",
+    "Optional visualChanges array (max 64) covers all completed visible changes, including unillustrated paragraphs. Each entry has paragraphIndex, subject (exact roster name or verified alias in evidence), operation (add, remove, replace whole outfit using replace, modify, hold, drop, transfer), item (literal noun or garment phrase), value (short visible result for modify only), recipient (transfer only), evidence (unique exact quote under 220 characters including subject and verb). Omit hypotheticals, speech, memories and guesses. For a shot before paragraph end set cue depictedThrough to a unique exact phrase ending at the depicted instant. Never duplicate a visualChanges event in attire.",
     "attire: If the active character changes clothes (e.g. swimsuit, pajamas, armor, sundress, uniform), specify the new outfit tags in 'attire'; otherwise null.",
     "action: When the visible character interacts with a prominent visible prop or performs a bounded physical gesture, specify 'action' (e.g. 'holding brass key in right raised hand', or {action:'holding',object:'brass key',relationship:'in right raised hand'}); otherwise null. Free-form prose and injection tokens are forbidden.",
     "speakers: Attribute EVERY paragraph index to its literal on-screen nameplate name. Use the character's actual name for their dialogue and actions. When the text is written from the player's first-person point of view, use the player/persona name. Use \"Narrator\" for omniscient scene narration that belongs to no character. Never use the story or scenario card title as a speaker name.",
@@ -603,6 +604,7 @@ function normalizeCue(value: unknown): unknown {
     ?? 0;
   return {
     paragraphIndex: Math.max(0, Math.floor(rawPIdx)),
+    ...(typeof record.depictedThrough==="string" && record.depictedThrough.trim() && record.depictedThrough.length<=220 ? {depictedThrough:record.depictedThrough.trim()} : {}),
     ...(typeof record.templateId === "string" ? { templateId: record.templateId.trim().slice(0, 96) } : {}),
     ...(typeof record.templateReason === "string" ? { templateReason: record.templateReason.trim().slice(0, 300) } : {}),
     ...(typeof record.visualDescription === "string" ? { visualDescription: record.visualDescription.trim().slice(0, 4000) } : {}),
@@ -848,6 +850,7 @@ function normalizePlannerOutput(value: unknown, defaultLoc?: string, trace: Effe
   return {
     scenes,
     cues: normalizedCues,
+    ...(Array.isArray(record.visualChanges)?{visualChanges:record.visualChanges.slice(0,64)}:{}),
     effects: routed.effects,
     choices: Array.isArray(record.choices)
       ? record.choices
@@ -2502,7 +2505,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
     const name = state.protagonist.name;
     if (isUsableIdentity(name, state.protagonist.tags) && !isScenarioTitle(name) && !appearanceMapKeyFor(turnAppearances, name)) turnAppearances[name] = singleCharacterTagBlock(state);
   }
-  const timeline = resolveCueTimeline({ personaName, paragraphs: narrative.paragraphs.length, proposals, cues: planner.cues,
+  const timeline = resolveCueTimeline({ personaName, changes:planner.visualChanges, source:promptParagraphs.map(p=>p.text), paragraphs: narrative.paragraphs.length, proposals, cues: planner.cues,
     roster: planner.characters, appearances: turnAppearances, registry: turnRegistry,
     baseline: { name: isScenarioTitle(protagonistName) ? "" : protagonistName, identity: isScenarioTitle(protagonistName) ? "" : identityBlock },
     previousCharacter: (input.previousScene?.character && !isScenarioTitle(input.previousScene.character)) ? input.previousScene.character : (isScenarioTitle(input.singleCharacter.protagonist.name) ? "" : input.singleCharacter.protagonist.name),
@@ -2577,7 +2580,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
         characterId: timeline.snapshots[proposal.startParagraph]!.characterId,
         subjectCategory: timeline.snapshots[proposal.startParagraph]!.subjectCategory
       } : {}),
-      attire: timeline.snapshots[proposal.startParagraph]!.attire,
+      attire: timeline.snapshots[proposal.startParagraph]!.attire || null,
       ...resolveSceneAmbient({weather:mergedEnv.weather,location:mergedEnv.location,description:mergedEnv.description,lighting:mergedEnv.lighting,timeOfDay:mergedEnv.timeOfDay,respectEnclosure:true,explicit:proposal.ambient!==undefined?normalizeAmbientEffect(proposal.ambient):undefined,...(reusedScene?{previous:{sameScene:true,ambient:reusedScene.ambient,ambientSource:reusedScene.ambientSource}}:{})}),
       continuity,
       basePrompt,
@@ -2757,8 +2760,11 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
         const saved = savedKey ? turnAppearances[savedKey] : "";
         const description = saved || (persona ? distillVisualTags(visualContext.personaIdentity?.description ?? "").join(", ") : person?.tags ?? "");
         const outfit = timeline.attireAt(canonical, cue.paragraphIndex);
-        ensembleSubjects.push({ name: canonical, appearance: description.slice(0,1200), ...(outfit ? {attire:outfit.slice(0,600)} : {}), ...(persona ? {persona:true} : {}) });
+        ensembleSubjects.push({ name: canonical, appearance: description.slice(0,1200), ...(outfit != null ? {attire:outfit.slice(0,600)} : {}), ...(persona ? {persona:true} : {}) });
       }
+      const subjects = selection.template.subjectMode==="ensemble" ? ensembleSubjects.map(m=>m.name)
+        : selection.template.subjectMode==="one" && pictureSnapshot.character ? [pictureSnapshot.character] : [];
+      const held = subjects.flatMap(name=>timeline.heldAt(name,cue.paragraphIndex).slice(0,4).map(item=>name+" holds "+item));
       return VisualCueSchema.parse({
         cueId: id("cue", `${sourceFingerprint}:${cue.paragraphIndex}:${index}`),
         paragraphIndex: cue.paragraphIndex,
@@ -2767,7 +2773,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
         kind: "flattened_scene",
         imageTemplate: selection.template,
         imageTemplateReason: (selection.fallbackReason ?? ((input.config.dynamicImageTemplates || input.config.imageFramingDirector) ? cue.templateReason || "Selected from story context" : "Default template; dynamic selection is off")).slice(0, 300),
-        visualDescription: visualExcerpt(cue.visualDescription ?? ""),
+        visualDescription: [visualExcerpt(cue.visualDescription ?? ""),...held].filter(Boolean).join(". ").slice(0,4000),
         visualFocus: cue.visualFocus ?? "",
         ensembleSubjects: ensembleSubjects.length <= 16 ? ensembleSubjects : [...ensembleSubjects.filter(item => !item.persona).slice(0, ensembleSubjects.some(item => item.persona) ? 15 : 16), ...ensembleSubjects.filter(item => item.persona).slice(0, 1)].slice(0,16),
         ...(ensembleSubjects.length > 16 ? {ensembleOverflow:ensembleSubjects.length-16} : {}),
@@ -2999,7 +3005,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
       character: terminalSnapshot.character,
       ...(terminalSnapshot.character ? { characterId: terminalSnapshot.characterId, subjectCategory: terminalSnapshot.subjectCategory } : {}),
       identity: terminalSnapshot.identity,
-      attire: terminalSnapshot.attire
+      attire: timeline.terminalAttire(terminalSnapshot.character)
     } : undefined,
     planningStatus: usedFallback || cues.some((cue) => !cue.resolvedIdentity) || (cues.length === 0 && narrative.paragraphs.length > 0) ? "partial" : "planned",
     ...(rpgState ? { rpgState } : {}),

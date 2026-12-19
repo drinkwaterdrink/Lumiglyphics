@@ -475,3 +475,23 @@ describe("controller integration", () => {
     expect(visual.protagonist.name).toBe("Kitsune");
   });
 });
+
+test("planner commits the final change while keeping the earlier pictured instant on reopen", async () => {
+  const text="Kitsune removes her kimono. Kitsune puts on a dry coat.";
+  const result=await run({
+    scenes:[{...scene,character:"Kitsune",cast:["Kitsune"]}],
+    cues:[{paragraphIndex:0,character:"Kitsune",depictedThrough:"removes her kimono"}],
+    visualChanges:[
+      {paragraphIndex:0,subject:"Kitsune",operation:"remove",item:"kimono",evidence:"Kitsune removes her kimono"},
+      {paragraphIndex:0,subject:"Kitsune",operation:"add",item:"dry coat",evidence:"Kitsune puts on a dry coat"}
+    ]
+  },{content:text,message:{...message,content:text}});
+  expect(result.usedFallback).toBe(false);
+  expect(result.plan.visualCues[0]?.resolvedAttire).toBe("");
+  expect(result.plan.terminalVisualState?.attire).toBe("dry coat");
+  const reopened=TurnPlanSchema.parse(JSON.parse(JSON.stringify(result.plan)));
+  expect(reopened.terminalContinuity.characters.Kitsune?.wardrobe.attire).toBe("dry coat");
+  const next=await run({scenes:[{...scene,character:"Kitsune"}],cues:[{paragraphIndex:0,character:"Kitsune"}]},{previousContinuity:reopened.terminalContinuity});
+  expect(next.plan.visualCues[0]?.resolvedAttire).toBe("dry coat");
+  expect(reopened.visualCues[0]?.resolvedAttire).toBe("");
+});

@@ -608,7 +608,7 @@ function buildLatestSceneSnapshot(record: StoredTurnRecord) {
     ...(record.plan.terminalVisualState.characterId ? { characterId: record.plan.terminalVisualState.characterId } : {}),
     ...(record.plan.terminalVisualState.subjectCategory ? { subjectCategory: record.plan.terminalVisualState.subjectCategory } : {}),
     identityPrompt: record.plan.terminalVisualState.identity || null,
-    attire: record.plan.terminalVisualState.attire,
+    attire: record.plan.terminalVisualState.attire || null,
     continuity: record.plan.terminalContinuity,
     activeAssetId: null
   };

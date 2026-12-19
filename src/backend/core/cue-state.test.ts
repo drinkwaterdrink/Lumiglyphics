@@ -18,3 +18,24 @@ test('wardrobe is bounded by the depicted paragraph even for a supporting charac
  expect(timeline.attireAt('Valentina',4)).toBe('burgundy wrap dress');
  expect(timeline.snapshots[2]?.character).toBe('Aleister');
 });
+
+test('order changes within the paragraph, persist events beyond the cue, and isolate swipes',()=>{
+ const source=['Aleister stands by the window.', 'Aleister might change. Aleister removes his jacket. Aleister rolls up one sleeve.', 'Aleister hands Valentina the key.', 'Aleister puts on a dry coat.'];
+ const base={paragraphs:4,source,proposals:[],roster:[{name:'Aleister',description:'gray eyes'},{name:'Valentina',description:'brown eyes'}],appearances:{},baseline:{name:'Aleister',identity:'strawberry-blond hair'},previousCharacter:'Aleister',previousAttire:'damp jacket over gray shirt, ring',continuity:{revision:0,characters:{},facts:{}},isPersona:()=>false,isReset:()=>false,cues:[{paragraphIndex:1,character:'Valentina',depictedThrough:'removes his jacket',attire:'burgundy wrap dress'}]};
+ const timeline=resolveCueTimeline({...base,changes:[
+  {subject:'Aleister',paragraphIndex:3,operation:'add',item:'dry coat',evidence:source[3]},
+  {subject:'Aleister',paragraphIndex:1,operation:'remove',item:'jacket',evidence:'Aleister removes his jacket'},
+  {subject:'Aleister',paragraphIndex:1,operation:'modify',item:'sleeve',value:'one rolled sleeve',evidence:'Aleister rolls up one sleeve'},
+  {subject:'Aleister',paragraphIndex:2,operation:'transfer',item:'key',recipient:'Valentina',evidence:source[2]},
+  {subject:'Aleister',paragraphIndex:1,operation:'replace',item:'dress',evidence:'Aleister might change.'}
+ ]});
+ expect(timeline.attireAt('Aleister',3)).toContain('dry coat');
+ expect(timeline.attireAt('Aleister',1)).toBe('gray shirt, ring');
+ expect(timeline.attireAt('Aleister',2)).toContain('one rolled sleeve');
+ expect(timeline.heldAt('Valentina',2)).toEqual(['key']);
+ expect(timeline.heldAt('Aleister',2)).toEqual([]);
+ expect(timeline.heldAt('Valentina',1)).toEqual([]);
+ expect(timeline.attireAt('Valentina',3)).toBe('burgundy wrap dress');
+ expect(timeline.attireAt('Aleister',0)).toBe(base.previousAttire);
+ expect(resolveCueTimeline(base).attireAt('Aleister',3)).toBe(base.previousAttire);
+});
