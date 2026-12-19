@@ -44,14 +44,20 @@ export function correctVisualSubject(
     const slots: Member[] = cue.imageTemplate?.subjectMode === "ensemble"
       ? cue.ensembleSubjects ?? options.briefCast ?? []
       : cue.imageTemplate?.subjectMode === "none" || !cue.character ? []
-      : [{ name:cue.character, appearance:cue.resolvedIdentity ?? "", ...(cue.resolvedAttire ? {attire:cue.resolvedAttire} : {}) }];
+      : [{ name:cue.character, appearance:cue.resolvedIdentity ?? "", ...(cue.resolvedAttire != null ? {attire:cue.resolvedAttire} : {}) }];
     const count = slots.filter(matches).length;
     if (count !== (subject.operation === "remove" ? 1 : 0)) throw new Error("Cast changed or ambiguous. Check the current preview.");
     const next = slots.filter(m=>!matches(m));
+    const removed = (cue.removedSubjects ?? []).filter(m=>!matches(m));
+    if (subject.operation === "remove") {
+      const prior=slots.find(matches)!;
+      removed.push({...prior,name,...(id?{rosterId:id}:{})});
+    }
     if (subject.operation === "add") {
-      const appearance = (person ? formatCharacterDNAForImagePrompt(person,{includeOutfit:false}) : entry?.tags ?? "").slice(0,1200);
+      const saved = cue.removedSubjects?.find(matches);
+      const appearance = saved?.appearance || (person ? formatCharacterDNAForImagePrompt(person,{includeOutfit:false}) : entry?.tags ?? "").slice(0,1200);
       if (!isUsableIdentity(name,distillVisualTags(appearance))) throw new Error("Add appearance details for " + name + " in the folio first.");
-      next.push({name,appearance,...(id?{rosterId:id}:{})});
+      next.push({...saved,name,appearance,...(id?{rosterId:id}:{})});
     }
     if (!next.length || next.length>16) throw new Error("Choose a no-people template for an empty scene or keep 1–16 people.");
     const mode = next.length === 1 ? "one" : "ensemble";
@@ -63,7 +69,7 @@ export function correctVisualSubject(
     const clean = subject.operation === "remove" ? clearSubjectDirection(base) : base;
     return {...clean, character:first.name,characterId:first.rosterId ?? characterIdFor(first.name),
       resolvedIdentity:first.appearance,resolvedAttire:first.attire ?? null,
-      subjectCategory:subjectCategoryFromTags(first.appearance),ensembleSubjects:next,
+      subjectCategory:subjectCategoryFromTags(first.appearance),ensembleSubjects:next,removedSubjects:removed.slice(-16),
       imageTemplate:templateSnapshot(template),visualSources:["manual visible cast"]};
   }
   if (subject.kind === "ensemble_member") {

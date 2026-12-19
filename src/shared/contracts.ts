@@ -253,6 +253,18 @@ export const PlannerShotHintSchema = z.object({
 export type PlannerShotHint = z.infer<typeof PlannerShotHintSchema>;
 
 export const VisualCueKindSchema = z.enum(["flattened_scene", "background", "sprite"]);
+const CueMembersSchema = z.array(z.object({
+    slotId:z.string().trim().min(1).max(160).optional(),
+    rosterId:z.string().trim().min(1).max(160).optional(),
+    name:z.string().trim().min(1).max(256),
+    appearance:z.string().max(1200),
+    attire:z.string().max(600).optional(),
+    persona:z.boolean().optional(),
+    appearanceSource:z.string().trim().max(64).optional(),
+    attireSource:z.string().trim().max(64).optional(),
+    sourceScope:z.string().trim().max(64).optional(),
+  }).strict()).max(16);
+
 export const VisualCueSchema = z.object({
   cueId: IdentifierSchema,
   paragraphIndex: NonNegativeIntegerSchema,
@@ -267,17 +279,9 @@ export const VisualCueSchema = z.object({
   presentationRuleTrace: PresentationRuleTraceSchema.optional(),
   visualDescription: z.string().max(4000).optional(),
   visualFocus: z.string().max(1000).optional(),
-  ensembleSubjects: z.array(z.object({
-    slotId:z.string().trim().min(1).max(160).optional(),
-    rosterId:z.string().trim().min(1).max(160).optional(),
-    name:z.string().trim().min(1).max(256),
-    appearance:z.string().max(1200),
-    attire:z.string().max(600).optional(),
-    persona:z.boolean().optional(),
-    appearanceSource:z.string().trim().max(64).optional(),
-    attireSource:z.string().trim().max(64).optional(),
-    sourceScope:z.string().trim().max(64).optional(),
-  }).strict()).max(16).optional(),
+  ensembleSubjects: CueMembersSchema.optional(),
+  // Private to this picture's correction history, never a visible cast source.
+  removedSubjects: CueMembersSchema.optional(),
   ensembleOverflow: z.number().int().nonnegative().optional(),
   visualSources: z.array(z.string().max(300)).max(24).optional(),
   trackerStatus: z.enum(["detected", "not_found", "unsupported", "malformed", "disabled"]).optional(),

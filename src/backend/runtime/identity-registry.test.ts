@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { SpindleAPI } from "lumiverse-spindle-types";
-import { DEFAULT_CONFIG } from "../../config.js";
+import { correctVisualSubject } from "./subject-resolution.js";
+import { generateAssets,createAssetJobs } from "./images.js";
+import { normalizeConfig, DEFAULT_CONFIG } from "../../config.js";
 import { SceneStateSchema, TurnPlanSchema, VisualCueSchema, type SceneState } from "../../shared/contracts.js";
 import { emptySingleCharacter, seedSingleCharacter } from "../core/visual-state.js";
 import { resolveCueTimeline } from "../core/cue-state.js";
@@ -510,4 +512,65 @@ test("the passage recovers contact missing from the director summary only after 
     expect(result.usedFallback).toBe(false);
     expect(result.plan.visualCues[0]?.ensembleSubjects?.map(s=>s.name)).toEqual(early?["Valentina"]:["Valentina","Aleister Crowley"]);
   }
+});
+
+test("rainy window replay freezes four shots across a transfer and a swipe before Klein dispatch",async()=>{
+ const model="blackforestlabs/flux-3/klein/text-to-image";
+ const cfg=normalizeConfig({...config,dynamicImageTemplates:true,imageModel:model,imagePromptEngineVersion:2,referenceAnchoring:false,selectedSharedStyleId:"",promptPrefix:"Shot on iPhone 11.",promptSuffix:"Muted teal shadows.",reviewImages:false});
+ const v="Valentina Vasconcelos",a="Aleister Crowley";
+ const characterRegistry={
+   v:{id:"v",name:v,aliases:["Valentina"],tags:"curly black hair, brown eyes",subjectCategory:"female" as const},
+   a:{id:"a",name:a,aliases:["Aleister"],tags:"strawberry blond hair, blue eyes",subjectCategory:"male" as const}
+ };
+ const previousContinuity={revision:1,characters:Object.fromEntries([[a,"damp jacket over gray shirt, ring"],[v,"burgundy wrap dress"]].map(([name,attire])=>[name!,{present:true,appearance:{},wardrobe:{attire},pose:null,expression:null,props:[]} ])),facts:{}};
+ const lines=["Valentina cups Aleister’s chin beside a rainy window. He says he might change.","Aleister removes his jacket. Aleister rolls up one sleeve.","Aleister hands Valentina the key.","Valentina holds Aleister’s hand.","Aleister puts on a dry coat."];
+ const changes=[
+   {subject:"Aleister",paragraphIndex:1,operation:"remove",item:"jacket",evidence:"Aleister removes his jacket"},
+   {subject:"Aleister",paragraphIndex:1,operation:"modify",item:"sleeve",value:"one rolled sleeve",evidence:"Aleister rolls up one sleeve"},
+   {subject:"Aleister",paragraphIndex:2,operation:"transfer",item:"key",recipient:"Valentina",evidence:lines[2]},
+   {subject:"Aleister",paragraphIndex:4,operation:"add",item:"dry coat",evidence:lines[4]}
+ ];
+ async function replay(swipe:number){
+   const text=(swipe?[lines[0],"Aleister keeps his jacket on.",...lines.slice(2)]:lines).join("\n\n");
+   const result=await run({scenes:[{...scene,character:v,cast:[v,a]}],visualChanges:changes,
+    cues:[0,1,3,4].map(p=>({paragraphIndex:p,character:v,templateId:"two-shot",visibleCharacters:p===0?["Valentina"]:["Valentina","Aleister",a],visualDescription:"[orchid:bite]Rain on the window.[/orchid:bite]",...(p===1?{depictedThrough:"removes his jacket"}:{})}))},
+    {config:cfg,content:text,message:{...message,content:text,name:v,swipe_id:swipe},previousScene:null,previousContinuity,singleCharacter:seedSingleCharacter(v,characterRegistry.v.tags),characterRegistry,characterAppearance:{[v]:characterRegistry.v.tags,[a]:characterRegistry.a.tags}});
+   expect(result.usedFallback).toBe(false);
+   return TurnPlanSchema.parse(JSON.parse(JSON.stringify(result.plan)));
+ }
+ const plan=await replay(0);
+ expect(plan.visualCues).toHaveLength(4);
+ expect(plan.visualCues.map(c=>c.ensembleSubjects?.find(m=>m.name===a)?.attire)).toEqual(["damp jacket over gray shirt, ring","gray shirt, ring","gray shirt, ring, one rolled sleeve","gray shirt, ring, one rolled sleeve, dry coat"]);
+ expect(plan.visualCues[2]?.visualDescription).toContain(v+" holds key");
+ expect((await replay(1)).visualCues[1]?.ensembleSubjects?.find(m=>m.name===a)?.attire).toContain("damp jacket");
+ const sent:any[]=[];
+ const spindle:any={userStorage:{getJson:async(_:string,o:any)=>o?.fallback,setJson:async()=>{}},imageGen:{listConnections:async()=>[{id:"fake",provider:"nanogpt",model,is_default:true}],generate:async(req:any)=>{sent.push(req);return {imageId:"mock"};}}};
+ for(const i of [3,1,2,0,0]){
+   const cue=plan.visualCues[i]!;
+   expect(cue.ensembleSubjects?.map(s=>s.name)).toEqual([v,a]);
+   const scope={kind:"cast_change" as const,name:a,rosterId:"a",revision:1,baseRequestId:"review"};
+   const solo=VisualCueSchema.parse(correctVisualSubject(cue,{...scope,operation:"remove"},characterRegistry,cfg.imageTemplates));
+   expect(solo.ensembleSubjects?.map(m=>m.name)).toEqual([v]);
+   const restored=correctVisualSubject(solo,{...scope,operation:"add"},characterRegistry,cfg.imageTemplates);
+   expect(restored.ensembleSubjects?.[1]?.attire).toBe(cue.ensembleSubjects?.[1]?.attire);
+   if(i===3){
+     const single={...plan,visualCues:[solo]};
+     await generateAssets(spindle,single,createAssetJobs(single,cfg),cfg,new AbortController().signal,()=>{},"test");
+     expect(sent).toHaveLength(1);
+     expect(sent[0].prompt).not.toMatch(/Aleister|strawberry blond|dry coat/i);
+   }
+   const turn={...plan,visualCues:[i===3?restored:cue]};
+   const n=sent.length;
+   const jobs=await generateAssets(spindle,turn,createAssetJobs(turn,cfg),cfg,new AbortController().signal,()=>{},"test");
+   expect(jobs[0]?.error??null).toBeNull();
+   expect(sent).toHaveLength(n+1);
+   const prompt=sent[n].prompt;
+   for(const trait of [v,a,"curly black hair","strawberry blond hair","burgundy wrap dress","ring","gray shirt","Muted teal shadows"])expect(prompt).toContain(trait);
+   expect(prompt.match(/iPhone 11/g)).toHaveLength(1);
+   expect(prompt.includes("damp jacket")).toBe(i===0);
+   expect(prompt.includes("dry coat")).toBe(i===3);
+   expect(prompt.includes("rolled sleeve")).toBe(i>=2);
+   expect(prompt).not.toContain("orchid:bite");
+   expect(sent[n].negativePrompt).toBeUndefined();
+ }
 });
