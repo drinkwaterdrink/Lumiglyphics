@@ -118,7 +118,7 @@ async function collect(api:SpindleAPI,target:StoredTurnRecord,userId:string|unde
  if(!isCurrent())return undefined;
  // Newest compatible description per exact kind/name/field. No alias/casing inference.
  const seen=new Set<string>();
- for(let index=selected.length-1;index>=0;index--){
+ history: for(let index=selected.length-1;index>=0;index--){
   if(!isCurrent())return undefined;
   const record=loaded.get(index),frame=selected[index]!;if(!record)continue;
   if(record.plan.key.chatId!==key.chatId||needsResolution(frame.message.content)||record.plan.key.sourceFingerprint!==fingerprintForMessage(frame.message)||!await matches(record,frame))continue;
@@ -131,7 +131,7 @@ async function collect(api:SpindleAPI,target:StoredTurnRecord,userId:string|unde
   }).reverse()){
    if(!retainableReferenceField(reference.field)||!plainMessage.includes(normalizeForGroundMatch(reference.evidence)))continue;
    const identity=JSON.stringify([reference.kind,reference.name,reference.field]);if(seen.has(identity))continue;seen.add(identity);
-   if(entries.length>=128){truncated=true;continue;}
+   if(entries.length>=128){truncated=true;break history;}
    entries.push({sourceKey:record.plan.key,replyNumber:frame.replyNumber,reference});
   }
  }

@@ -53,6 +53,12 @@ try {
       f.studio.setConfig({...f.config,generateImages:true});f.studio.setTurn(turn);f.studio.open();
     },state);
     await studio.getByRole('tab',{name:'Picture',exact:true}).click();
+    const field=studio.locator('[data-positive]');
+    const base=await field.inputValue();
+    for(const name of ['Close-up','Golden Hour','Wide','Noir'])await studio.getByRole('button',{name,exact:true}).tap();
+    assert.equal(await field.inputValue(),base+', wide establishing shot, high-contrast noir chiaroscuro');
+    await studio.locator('[data-reset-director]').tap();
+    assert.equal(await field.inputValue(),base);
     const launch=studio.locator('[data-quick-ai-rewrite]');
     if(await launch.getAttribute('aria-expanded')!=='true') await launch.click();
     await studio.locator('[data-enrich-guidance]').fill('cool light, preserve both people');

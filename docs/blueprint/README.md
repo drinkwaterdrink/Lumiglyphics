@@ -65,3 +65,9 @@ Standalone automatic text effects formerly had no scheduled extractor. The main 
 ## Rewrite recovery
 
 Held rewrites have a child cancellation signal and keep the original approval gate. A completed-picture rewrite uses its own job signal and writer. Cancel applies to the active writer only. The host now routes guided errors to the selected request, ignoring obsolete errors. Chromium verified cancellation messages, guidance preservation and retry equality at 360, 390 and 412 CSS pixels. All 18 review gate tests passed. An integrated run passed 2,658 with two timing failures in history and studio camera tests. The camera suite passed on its own. History optimization and integrated rerun follow.
+
+## 0.2.82-beta.192
+
+Quick camera and lighting controls replace conflicting choices by group. Reset restores automatic camera fields and removes only the inserted modifiers while the original draft remains identifiable. Manually edited text takes precedence. World Lens processing exits once the 129th distinct eligible observation confirms truncation. The 750 ms deadline remains unchanged. The two-instance camera integration test now allows 15 seconds on a loaded runner. Its assertions are unchanged.
+
+The full isolated run passed 2,660 tests in 69.94 seconds. The three type checks, build and demo build, bundle, status and validation checks passed. Touch checks at 360, 390 and 412 pixels exercise exclusive choices, reset, cancellation, retry and draft preservation.

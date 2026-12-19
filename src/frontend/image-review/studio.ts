@@ -78,6 +78,8 @@ export class ImageStudio {
   private draftFocalPoint: { x: number; y: number } = { x: 50, y: 36 };
   private pendingCast = new Map<string,{key:string;active:boolean}>();
   private rebuilding = new Set<string>();
+  private directorDrafts=new Map<string,{base:string;choices:Map<string,string>}>();
+  private cameraRequest="";
   private rewriteJobs=new Set<string>();
   private directions=new Map<string,string>();
   private directionJob="";
@@ -1270,21 +1272,43 @@ export class ImageStudio {
     cameraStyleWrap.append(cancel);
     cameraStyleWrap.append(quickRewriteBar);
 
-    const toggleQuickModifier = (phrase: string) => {
-      const field = this.el<HTMLTextAreaElement>('[data-positive]');
-      if (field.readOnly) return;
-      const current = field.value;
-      const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const re = new RegExp(`(?:,\\s*)?${escaped}`, 'i');
-      const next = re.test(current)
-        ? current.replace(re, '').replace(/^[,\s]+|[,\s]+$/g, '').trim()
-        : (current.trim() ? `${current.trim()}, ${phrase}` : phrase);
-      field.value = next;
-      field.dispatchEvent(new Event('input', { bubbles: true }));
+    // Replace only choices this surface inserted. A manually edited clause
+    // or an identical phrase in the selected style belongs to the user.
+    const changeDirection=(group?:string,phrase?:string)=>{
+      const field=this.el<HTMLTextAreaElement>('[data-positive]');
+      const record=this.record();
+      if(field.readOnly||!record)return;
+      const key=this.draftKey(record);
+      const compose=(d:{base:string;choices:Map<string,string>})=>[d.base,...d.choices.values()].filter(Boolean).join(", ");
+      let draft=this.directorDrafts.get(key);
+      if(!draft||compose(draft)!==field.value)draft={base:field.value,choices:new Map()};
+      if(!group||!phrase)draft.choices.clear();
+      else if(draft.choices.get(group)===phrase)draft.choices.delete(group);
+      else draft.choices.set(group,phrase);
+      this.directorDrafts.set(key,draft);
+      const next=compose(draft);
+      if(next===field.value)return;
+      field.value=next;
+      field.dispatchEvent(new Event('input',{bubbles:true}));
     };
-    for (const modBtn of cameraStyleWrap.querySelectorAll<HTMLButtonElement>('[data-quick-mod]')) {
-      modBtn.onclick = () => toggleQuickModifier(modBtn.dataset.modVal ?? '');
+    for(const button of cameraStyleWrap.querySelectorAll<HTMLButtonElement>('[data-quick-mod]')){
+      button.onclick=()=>changeDirection(button.dataset.quickMod,button.dataset.modVal);
     }
+    const reset=document.createElement("button");
+    reset.type="button";
+    reset.className="chip-btn";
+    reset.dataset.resetDirector="";
+    reset.textContent="Reset to Director";
+    reset.onclick=()=>{
+      changeDirection();
+      this.draftFocalPoint={x:50,y:36};
+      const auto=this.el<HTMLInputElement>('[data-auto-director]');
+      auto.checked=true;
+      for(const field of this.root.querySelectorAll<HTMLSelectElement>('[data-manual-camera-controls] select'))field.selectedIndex=0;
+      auto.dispatchEvent(new Event("change",{bubbles:true}));
+      this.setNotice("Camera and quick choices reset for this draft. Apply camera to prepare a new preview.");
+    };
+    cameraStyleWrap.querySelector('[data-quick-mod-row]')!.append(reset);
     const aiRewriteBtn = cameraStyleWrap.querySelector<HTMLButtonElement>('[data-quick-ai-rewrite]')!;
     aiRewriteBtn.onclick = () => {
       quickRewriteBar.hidden = !quickRewriteBar.hidden;
@@ -2431,7 +2455,7 @@ export class ImageStudio {
     if(!turn||(this.planningChat&&turn.chatId!==this.planningChat))this.planningChat='';
     if(this.turn?.chatId!==turn?.chatId||!turn)this.setOpen(false);
     if(this.turn?.chatId!==turn?.chatId)this.preferences.clear();
-    if (this.turn?.chatId !== turn?.chatId || this.turn?.sourceFingerprint !== turn?.sourceFingerprint || this.turn?.messageId !== turn?.messageId || this.turn?.swipeId !== turn?.swipeId || this.turn?.revision !== turn?.revision) { this.quickReview.close();this.batchReview.close();this.selectedBatchJobs.clear();this.filterAttention=false;this.quickPending=undefined;this.quickNotice='';this.workspaceScroll=0;this.lastOpenCursor=null;this.rewriteJobs.clear();this.directions.clear();this.directionJob="";this.editHistories.clear();this.drafts.clear(); this.previousWording.clear(); this.submitted.clear(); this.preparing.clear();this.preparationStarts.clear(); this.rebuilding.clear();this.pendingCast.clear(); this.rerolling.clear(); this.selectedJob = ""; this.selectedRequest = ""; this.recoveryJob = "";this.retryQueueJobs.clear();this.retryActive=null;this.draftFocalPoint={x:50,y:36}; }
+    if (this.turn?.chatId !== turn?.chatId || this.turn?.sourceFingerprint !== turn?.sourceFingerprint || this.turn?.messageId !== turn?.messageId || this.turn?.swipeId !== turn?.swipeId || this.turn?.revision !== turn?.revision) { this.quickReview.close();this.batchReview.close();this.selectedBatchJobs.clear();this.filterAttention=false;this.quickPending=undefined;this.quickNotice='';this.workspaceScroll=0;this.lastOpenCursor=null;this.cameraRequest="";this.directorDrafts.clear();this.rewriteJobs.clear();this.directions.clear();this.directionJob="";this.editHistories.clear();this.drafts.clear(); this.previousWording.clear(); this.submitted.clear(); this.preparing.clear();this.preparationStarts.clear(); this.rebuilding.clear();this.pendingCast.clear(); this.rerolling.clear(); this.selectedJob = ""; this.selectedRequest = ""; this.recoveryJob = "";this.retryQueueJobs.clear();this.retryActive=null;this.draftFocalPoint={x:50,y:36}; }
     this.replanning = false;this.recovering=null;
     this.turn = turn;
     if (this.quickPending) {
@@ -3089,6 +3113,11 @@ export class ImageStudio {
 
     const autoDirector = this.el<HTMLInputElement>('[data-auto-director]');
     const shotSpec = record?.imagePromptMetadata?.shotSpec ?? record?.shotSpec;
+    const cameraKey=JSON.stringify([this.selectedJob,record?.requestId]);
+    if(this.cameraRequest!==cameraKey){
+      this.cameraRequest=cameraKey;
+      this.draftFocalPoint={x:50,y:36};
+      for(const field of this.root.querySelectorAll<HTMLSelectElement>('[data-manual-camera-controls] select'))field.selectedIndex=0;
     if (shotSpec && shotSpec.source === 'manual') {
       autoDirector.checked = false;
       this.el<HTMLSelectElement>('[data-camera-shot-size]').value = shotSpec.camera.shotSize;
@@ -3104,6 +3133,7 @@ export class ImageStudio {
       for (const sel of ['[data-camera-shot-size]','[data-camera-angle]','[data-camera-lens]','[data-camera-composition]','[data-camera-depth]','[data-camera-safe-area]']) {
         this.el<HTMLSelectElement>(sel).disabled = true;
       }
+    }
     }
     this.el<HTMLButtonElement>('[data-prepare]').textContent = asset?.source === 'cache'
       ? 'Generate fresh'
@@ -3747,11 +3777,14 @@ export class ImageStudio {
     }
     for (const modBtn of this.root.querySelectorAll<HTMLButtonElement>('[data-quick-mod]')) {
       const val = modBtn.dataset.modVal ?? '';
-      const escaped = val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const active = Boolean(val && new RegExp(escaped, 'i').test(posField.value));
+      const draft = record ? this.directorDrafts.get(this.draftKey(record)) : undefined;
+      const active = Boolean(draft && draft.choices.get(modBtn.dataset.quickMod??"")===val &&
+        [draft.base,...draft.choices.values()].filter(Boolean).join(", ")===posField.value);
       modBtn.setAttribute('aria-pressed', String(active));
       modBtn.disabled = !editable;
     }
+    const reset=this.root.querySelector<HTMLButtonElement>('[data-reset-director]');
+    if(reset)reset.disabled=!editable;
     const aiRewriteBtn = this.root.querySelector<HTMLButtonElement>('[data-quick-ai-rewrite]');
     if (aiRewriteBtn) aiRewriteBtn.disabled = this.el<HTMLButtonElement>('[data-enrich-submit]').disabled;
   }

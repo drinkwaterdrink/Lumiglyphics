@@ -2,6 +2,10 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.192
+
+In Artwork, Close-up and Wide now replace each other, as do Golden Hour and Noir. Reset to Director clears those quick choices and restores automatic framing for the current draft. The reader also stops scanning older World Lens entries once it confirms the 128-entry history is full. See the [implementation and test notes](docs/blueprint/README.md).
+
 ## Quick start
 
 1. Use a Lumiverse build with Spindle extension support and Bun 1.4.0 or newer. [Install and enable the extension](#test-in-lumiverse).

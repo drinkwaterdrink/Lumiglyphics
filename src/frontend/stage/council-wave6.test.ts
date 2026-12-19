@@ -393,7 +393,7 @@ describe("Council Wave 6: Split-Horizon Lore Patch, One-Thumb Stage, Theme Bridg
     expect(reprepares[0]!.lockContinuity).toBe(true);
     expect(reprepares[1]!.relight).toBe(true);
     expect(reprepares[1]!.lockContinuity).toBe(true);
-  });
+  }, {timeout:15000});
 
   test("#6 FullscreenLightbox renders 44px controls, filmstrip rail, GPU zoom, and rail/keyboard navigation", () => {
     const lb = FullscreenLightbox.open({
