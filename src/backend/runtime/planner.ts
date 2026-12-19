@@ -15,7 +15,7 @@ import {
   MASTER_SIDECAR_MIND_PROMPT,
   MASTER_SIDECAR_PERFORMANCE_PROMPT,
 } from '../../shared/master-system-prompts.js';
-import { TEXT_EFFECT_IDS, normalizeTextEffectAnnotations, type TextEffectAnnotation } from '../../shared/text-effects.js';
+import { TEXT_EFFECT_IDS, applyTextEffectAnnotations, normalizeTextEffectAnnotations, type TextEffectAnnotation } from '../../shared/text-effects.js';
 import {imageDetailGuidance} from './prompt-detail.js';
 import { normalizeStoryReferences } from "../../shared/story-references.js";
 import { loadCardRole } from "./storage.js";
@@ -240,6 +240,9 @@ function plannerInstruction(
     "Use the selected template's framing. Keep the lower quarter clear for dialogue UI.",
     "Templates with subjectMode one depict one visible companion: Never depict a second character, a crowd, or bystanders in those pictures. Templates with subjectMode none depict no people. Ensemble templates depict every listed physically present subject, including the persona, in one scene. When a beat depicts direct physical interaction between two characters (holding wrists, steering by the shoulder, hugging, handing an object), prefer an ensemble/two-shot template with both characters in visibleCharacters instead of a solo template. Preserve story character continuity independently of the selected framing.",
     inputTemplateInstructions(config),
+    ...(effectsInMainPlan(config) ? [
+      `Optional textEffectAnnotations: up to 4 {paragraphIndex,quote,effect} entries. Quote a short exact expressive phrase. Choose an effect from ${TEXT_EFFECT_IDS.join(", ")}. Omit for quiet prose.`
+    ] : []),
     imageDetailGuidance(config,promptProfile),
     "basePrompt must be concise comma-separated Danbooru-style scene tags for persistent location, time, weather, lighting, and background elements. Include no camera or composition prose, character names, or character description. Keep each person's appearance in their separate characters entry; ensemble cues list ONLY physically present characters in visibleCharacters (never include characters who are merely spoken about, remembered, or off-screen).",
     "environment: For an initial scene or true location change, specify full details: location, timeOfDay, time?, date?, temperature?, weather, lighting, description, persistentElements. Name real light sources for lighting (e.g. 'warm tungsten pendant lamps over the bar', 'cool window daylight') and describe reflective materials (brass, wood, metal) as catching light rather than emitting it. Include exact explicit clock time (e.g. '21:48', '9:48 PM'), date, or temperature (e.g. '54°F', '12°C') ONLY when stated in text/headers/SimTracker; otherwise null/omit.",
@@ -851,6 +854,7 @@ function normalizePlannerOutput(value: unknown, defaultLoc?: string, trace: Effe
   return {
     scenes,
     cues: normalizedCues,
+    ...(Array.isArray(record.textEffectAnnotations)?{textEffectAnnotations:record.textEffectAnnotations.slice(0,4)}:{}),
     ...(Array.isArray(record.visualChanges)?{visualChanges:record.visualChanges.slice(0,64)}:{}),
     effects: routed.effects,
     choices: Array.isArray(record.choices)
@@ -2988,13 +2992,19 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
     sourceIndexes: promptParagraphs.map((p) => p.sourceIndex),
   };
 
+  const annotations=effectsInMainPlan(input.config)
+    ? normalizeTextEffectAnnotations(planner.textEffectAnnotations,promptParagraphs)
+    : [];
+  const displayParagraphs=annotations.length ? narrative.paragraphs.map(p=>({
+    ...p,text:applyTextEffectAnnotations(p.text,annotations.filter(a=>a.paragraphIndex===p.index))
+  })) : narrative.paragraphs;
   let plan = validateTurnPlan(TurnPlanSchema.parse({
     schemaVersion: 1,
     key,
     ...(loreEnabled && (!input.splitHorizonLore || (input.config.sidecarCollection.selected.includes("storyReferences") && Array.isArray(planner.storyReferences) && planner.storyReferences.length > 0)) ? { storyReferences: normalizeStoryReferences(planner.storyReferences, promptParagraphs, normRefOptions).filter(r => !(cardRole === "scenario" && r.kind === "npc" && Boolean(scenarioReferenceName) && characterAppearanceKey(r.name) === scenarioReferenceName)) } : {}),
     ...(resolvedStoryDocuments !== undefined ? { storyDocuments: resolvedStoryDocuments } : {}),
     ...(worldAtmosphereTimeline.length > 0 ? { worldAtmosphereTimeline } : {}),
-    paragraphs: narrative.paragraphs,
+    paragraphs: displayParagraphs,
     panels: narrative.panels,
     panelSource: resolvedContent.slice(0, 200_000),
     paragraphSpeakers,
@@ -3083,6 +3093,16 @@ export interface SidecarWardrobeDelta {
 const SIDECAR_CHANNELS = ["storyReferences", "storyDocuments", "suppressedDocumentNouns", "npcBeliefs", "threadUpdates", "wardrobeDeltas", "speechDirections", "textEffectAnnotations"] as const;
 type SidecarChannel = (typeof SIDECAR_CHANNELS)[number];
 type SidecarChannelStatus = "disabled" | "unavailable" | "invalid" | "partial" | "valid";
+
+// A display preference alone must never start another paid request.
+export function sidecarEnabled(config:VisualNovelConfig):boolean {
+  return config.enabled && (sceneSpeechEnabled(config.speech)
+    || ((config.collectEntityReferences || config.tooltips.enabled) && config.sidecarCollection.selected.length>0));
+}
+
+function effectsInMainPlan(config:VisualNovelConfig):boolean {
+  return config.enabled && !sidecarEnabled(config) && autoTextEffectsSidecarEnabled(config);
+}
 
 export function autoTextEffectsSidecarEnabled(
   config: Pick<VisualNovelConfig, "textEffects" | "sidecarCollection">,

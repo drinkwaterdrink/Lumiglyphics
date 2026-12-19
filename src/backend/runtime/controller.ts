@@ -93,7 +93,7 @@ import { handleReferenceImageResponse } from "./reference-source.js";
 import { CACHE_JOB_PROVIDER, createAssetJobs, prepareAssetJobs, generateAssets, resolveCacheCues, retainPlanEpisodes } from "./images.js";
 import { SceneImageCache, sceneImageScope } from "../core/scene-image-cache.js";
 import { extractTurnLoreAsync, fingerprintForMessage, gameHintsForTurn, planTurn, prepareEarlyNarrativeParagraphs } from "./planner.js";
-import { sceneSpeechEnabled } from "../../shared/speech-direction.js";
+import { sidecarEnabled } from "./planner.js";
 import {readImageLibraryPage} from './image-library.js';
 import {approveLocationArt,clearApprovedLocationArt} from './scene-art-index.js';
 import { deriveSidecarReceipt } from "../../shared/sidecar-receipt.js";
@@ -178,11 +178,6 @@ function capEpochMap(map: Map<string, number>, max = 256): void {
   }
 }
 const pendingLoreJobs = new Map<string, { timer?: ReturnType<typeof setTimeout>; controller: AbortController; scheduled: string; userId?: string | undefined }>();
-
-function sidecarEnabled(config: VisualNovelConfig): boolean {
-  return config.enabled && (sceneSpeechEnabled(config.speech)
-    || ((config.collectEntityReferences || config.tooltips.enabled) && config.sidecarCollection.selected.length > 0));
-}
 
 export function cancelSplitHorizonLore(key: string): void {
   const pending = pendingLoreJobs.get(key);

@@ -57,3 +57,7 @@ A synthetic planner replay in identity-registry.test.ts covers contact, an unill
 ## Provider and document cancellation
 
 Host capabilities are read once per image batch when needed. Advertised streams now receive the job signal. A stalled iterator is closed without waiting for another preview. Once progress starts, an unsupported preview error no longer triggers a second billable attempt. Non-streaming generation exposes no remote stop in the installed host API. Cancellation releases the local job while recording a late receipt without applying the result. A provider may still finish and charge. Document calls check message, revision and swipe, and shared work only updates storage for a current consumer. Mock cancellation previously blocked for over 500 ms awaiting the remote. The updated test completes before releasing the remote result. All 268 focused tests and the build gates passed.
+
+## Text effects and background scheduling
+
+Standalone automatic text effects formerly had no scheduled extractor. The main plan can now supply four bounded exact-quote annotations when no speech or lore pass is planned. The source text is preserved. Speech and lore share the background pass with effects when enabled. An eight-combination mocked matrix verified request count and disabled channels. The targeted 122 tests across eight files passed, alongside builds and validation. This adds a short planner instruction and optional output without an extra model call.

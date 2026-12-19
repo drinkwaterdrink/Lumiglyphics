@@ -10,7 +10,7 @@ import {
 import type { StoryDNASet } from "../../shared/story-dna.js";
 import { TurnPlanSchema } from "../../shared/contracts.js";
 import { resolveSidecarConnection } from "./connections.js";
-import { extractTurnLoreAsync } from "./planner.js";
+import { sidecarEnabled,extractTurnLoreAsync } from "./planner.js";
 import { filterStoryDnaForActiveBranch, harvestTurnStoryDNA } from "./story-dna-harvester.js";
 import { swipeTurnTag } from "../../shared/character-dna.js";
 
@@ -353,4 +353,24 @@ describe("P0 storyDocuments.sections <= 16 & Sidecar Curator Engine", () => {
     expect(projected.npcBeliefs?.["Vane"]?.[0]).toMatchObject({ knowsSecret: false, knowledgeStatus: "knows" });
     expect(projected.thoughtCabinet?.some((t) => t.title === "The Sealed Vaults")).toBe(true);
   });
+});
+
+test("speech, effects and lore share one background request and ignore disabled results",async()=>{
+ for(const speech of [true,false])for(const effects of [true,false])for(const lore of [true,false]){
+   const config=normalizeConfig({enabled:true,collectEntityReferences:lore,textEffects:effects?"animated":"off",
+     speech:{...DEFAULT_CONFIG.speech,enabled:speech,deliveryMode:"gemini-audio-tags",sceneAwareDelivery:true,deliveryTag:""}});
+   expect(sidecarEnabled(config)).toBe(speech||lore);
+   let calls=0;
+   const spindle={connections:{list:async()=>[]},generate:{raw:async()=>{
+     calls++;
+     return {content:JSON.stringify({storyReferences:[],speechDirections:[],textEffectAnnotations:[{paragraphIndex:0,quote:"Wait",effect:"shake"}]})};
+   }}} as unknown as SpindleAPI;
+   if(sidecarEnabled(config)){
+     const result=await extractTurnLoreAsync(spindle,{config,paragraphs:[{index:0,text:'"Wait!"'}]});
+     expect(result.channels.speechDirections).toBe(speech?"valid":"disabled");
+     expect(result.channels.storyReferences).toBe(lore?"valid":"disabled");
+     expect(result.textEffectAnnotations.length).toBe(effects?1:0);
+   }
+   expect(calls).toBe(speech||lore?1:0);
+ }
 });

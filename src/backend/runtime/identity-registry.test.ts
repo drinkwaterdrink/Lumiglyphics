@@ -574,3 +574,14 @@ test("rainy window replay freezes four shots across a transfer and a swipe befor
    expect(sent[n].negativePrompt).toBeUndefined();
  }
 });
+
+test("text effects alone share the main plan and never alter the source or double tag",async()=>{
+ const output={scenes:[{...scene,character:"Kitsune"}],cues:[{paragraphIndex:0,character:"Kitsune"}],
+   textEffectAnnotations:[{paragraphIndex:0,effect:"shake",quote:"tilts"},{paragraphIndex:0,effect:"shake",quote:"absent"}]};
+ for(const [mode,collect,expected] of [["animated",false,true],["off",false,false],["animated",true,false]] as const){
+   const result=await run(output,{config:{...config,textEffects:mode,collectEntityReferences:collect},splitHorizonLore:true});
+   expect(result.usedFallback).toBe(false);
+   expect(result.plan.paragraphs[0]?.text.includes("<shake>tilts</shake>")).toBe(expected);
+   expect(result.plan.panelSource).toBe(content);
+ }
+});

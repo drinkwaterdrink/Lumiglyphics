@@ -147,6 +147,7 @@ export const PlannerAudioCueSchema = z.object({
 });
 
 export const PlannerOutputSchema = z.object({
+  textEffectAnnotations:z.array(z.unknown()).max(4).optional(),
   visualChanges:z.array(z.unknown()).max(64).optional(),
   storyReferences: z.unknown().optional(),
   storyDocuments: z.unknown().optional(),
