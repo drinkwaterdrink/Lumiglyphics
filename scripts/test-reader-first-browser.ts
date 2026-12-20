@@ -98,7 +98,7 @@ try{
   assert.ok(await page.getByRole('button',{name:'Back to Lumiverse chat',exact:true}).isVisible());assert.ok(await page.locator('[data-vn-reader-header]').isVisible());assert.equal(await page.locator('[data-vn-dialogue]').evaluate(el=>getComputedStyle(el).borderLeftWidth),'5px','custom CSS still reaches the reader as the final layer');
   // Full registry coverage remains the single source of truth for settings pages.
   if (width === 390) {
-   assert.equal(meta.SETTINGS_PAGES.length,22);assert.deepEqual(Object.keys(meta.SETTINGS_FIELD_PAGES).sort(),Object.keys(meta.DEFAULT_CONFIG).sort(),'every existing configuration key still has a settings route');
+   assert.equal(meta.SETTINGS_PAGES.length,23);assert.deepEqual(Object.keys(meta.SETTINGS_FIELD_PAGES).sort(),Object.keys(meta.DEFAULT_CONFIG).sort(),'every existing configuration key still has a settings route');
   }
   await page.close();
  }
