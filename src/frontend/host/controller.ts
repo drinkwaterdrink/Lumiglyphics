@@ -1185,8 +1185,11 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   stage.workspace.register('history',{element:imageLibrary.getElement(),hideAtHome:true,enter:()=>{imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(),(idx)=>seekLoadedHistory(idx));if(!imageLibrary.isOpen())imageLibrary.openWorkspace();},leave:()=>imageLibrary.close(),back:()=>imageLibrary.backWithinWorkspace()});
   imageLibrary.setDocked();
   imageLibrary.setStudioOpener(target => {
-    imageLibrary.close();
-    imageStudio.openPicture(target.jobId, { ...(target.versionId ? { versionId: target.versionId } : {}), imageId: target.imageId });
+    if (imageStudio.openPicture(target.jobId, { ...(target.versionId ? { versionId: target.versionId } : {}), imageId: target.imageId })) {
+      imageLibrary.close();
+      return;
+    }
+    imageLibrary.showStatus("This picture's live job is no longer active on the current reply. Saved details remain readable here.");
   });
   imageStudio.setLibraryOpener(()=>imageLibrary.open('images'));
   imageLibrary.setCastMaintenanceOpener(()=>{stage.workspace.open('settings');settingsPanel.openPage('characters',{focus:true});});

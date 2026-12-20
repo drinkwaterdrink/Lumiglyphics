@@ -2573,10 +2573,10 @@ export class ImageStudio {
         && (record.state === 'review' || (record.state === 'prepared' && !hasSavedImage) || this.drafts.has(this.draftKey(record)))));
   }
 
-  openPicture(jobId: string, options?: { versionId?: string; imageId?: string }): void {
-    this.open();
+  openPicture(jobId: string, options?: { versionId?: string; imageId?: string }): boolean {
     const asset = this.turn?.assets.find(item => item.jobId === jobId);
-    if (!asset) return;
+    if (!asset) return false;
+    this.open();
     if (this.selectedJob !== jobId) {
       this.selectedJob = jobId;
       this.selectedRequest = "";
@@ -2591,6 +2591,7 @@ export class ImageStudio {
       this.switchTab('picture');
       this.comparison.element.scrollIntoView?.({ block: 'nearest' });
     }
+    return true;
   }
   private pendingBatchRegens: Array<Extract<FrontendRequest, { type: "vn_prepare_image" }>> = [];
   prepareDirectedPicture(request: Extract<FrontendRequest, { type: "vn_prepare_image" }>): void {

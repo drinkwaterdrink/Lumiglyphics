@@ -482,6 +482,7 @@ export class ImageLibrary{
  private setZoom(value:number){this.zoom=value;const image=this.el<HTMLImageElement>('[data-full-image]');image.dataset.zoom=String(value);image.style.width=`${value*100}%`;image.style.maxHeight=value===1?'55dvh':'none';this.el<HTMLElement>('[data-zoom-label]').textContent=`${Math.round(value*100)}%`;if(value===1){const viewport=this.el<HTMLElement>('[data-image-viewport]');viewport.scrollTop=0;viewport.scrollLeft=0;}}
  private back(focus=true){this.selected=null;this.el<HTMLImageElement>('[data-full-image]').removeAttribute('src');this.el<HTMLElement>('[data-browse]').hidden=false;this.el<HTMLElement>('[data-detail]').hidden=true;this.el<HTMLElement>('[data-detail-back]').hidden=true;this.el<HTMLElement>('[data-library-footer]').hidden=false;if(focus)this.el<HTMLButtonElement>(this.host.dataset.vnWorkspaceTool?'[data-history-views] button':'[data-library-close]').focus();if(this.page)this.render();if(focus)this.el<HTMLElement>('.body').scrollTop=this.browseScroll;}
  setLocationArtResult(note:string){const el=this.root.querySelector<HTMLElement>('[data-location-look-status]');if(el)el.textContent=note;}
+ showStatus(note:string):void{this.status(note);}
  destroy(){this.close();this.host.remove();}
 }
 
