@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { normalizeConfig } from "../../config.js";
 import { FullscreenLightbox } from "../stage/fullscreen-lightbox.js";
 import { FakeNode, installFakeDocument } from "../stage/stage-test-dom.js";
-import { ImageStudio } from "./studio.js";
+import { ImageStudio, prioritizeUnfinishedRetryJobs } from "./studio.js";
 
 describe("Release 6: Artwork Studio & Fullscreen Lightbox Redesign", () => {
   let restoreDom: (() => void) | null = null;
@@ -87,5 +87,18 @@ describe("Release 6: Artwork Studio & Fullscreen Lightbox Redesign", () => {
     expect(dock.querySelector('[data-action="delete"]')).toBeTruthy();
 
     lb.close();
+  });
+
+  test("prioritizeUnfinishedRetryJobs puts selectedJob first, then >= cursor ascending, then < cursor descending", () => {
+    const assets = [
+      { jobId: "j0", paragraphIndex: 0, status: "failed" },
+      { jobId: "j2", paragraphIndex: 2, status: "failed" },
+      { jobId: "j4", paragraphIndex: 4, status: "cancelled" },
+      { jobId: "j5", paragraphIndex: 5, status: "failed" },
+      { jobId: "j6-done", paragraphIndex: 6, status: "generated" },
+      { jobId: "j7-cache", paragraphIndex: 7, source: "cache", status: "failed" },
+    ];
+    const order = prioritizeUnfinishedRetryJobs(assets, "j5", 3, null, new Set());
+    expect(order).toEqual(["j5", "j4", "j2", "j0"]);
   });
 });

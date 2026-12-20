@@ -1076,11 +1076,9 @@ button[data-vn-badge]:active {
 
 [data-vn-steering-chips] {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.42rem;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
   padding: 0.05rem 0;
 }
 
@@ -1123,11 +1121,9 @@ button[data-vn-badge]:active {
 
 [data-vn-context-choices] {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.42rem;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
   padding: 0.05rem 0;
 }
 

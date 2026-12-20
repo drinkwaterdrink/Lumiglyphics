@@ -2,6 +2,10 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.213
+
+Implemented **Audit Roadmap Release 1 (Quick Wins)** from the comprehensive playtest and engineering audit: eliminated the simultaneous dual reply composers by hiding the bottom `Message…` bar whenever `YOUR TURN` is active (keeping mid-turn drafting intact), gave `Send →` a full `44px` unclipped touch target and wrapped steering/context chips cleanly, fixed `320px` narrow-mobile nameplate truncation and dialogue height clamping so speaker names and `>= 2.5` lines stay readable without scrub-dot hit interception, added Clean-View (`h`) focus capture and restoration, expanded speaker avatar touch targets to `44×44px` and fixed `1 / 4` badge overflow, prioritized unfinished Artwork Studio retry queues around the reader's current paragraph, and repaired `scripts/character-dna-browser-fixture.ts`.
+
 ## Testing release 0.2.82-beta.212
 
 Audited and upgraded the **Picture Direction / Framing Director** to eliminate repetitive `Two-shot dialogue` overuse and deliver genuine scene-aware shot variety: migrated the four newer built-in templates (`Over-the-shoulder dialogue`, `First-person POV`, `Back-view / Silhouette reveal`, and `Dutch-angle tension`) into existing saved configs, fed full whole-scene context (location, scene transitions, cast, staging postures, and attire state) plus multi-turn 4-shot history (with template ID + shot scale/angle) into the Framing Director, replaced `two-shot`-biased prompt instructions with shot-reverse-shot cinematic grammar, added an anti-loop guard against consecutive `two-shot` runs, and reordered the deterministic fallback so emotional close-ups, POV moments, tension, action, and departures are no longer hijacked by 2-character cast counts.

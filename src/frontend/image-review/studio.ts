@@ -38,6 +38,32 @@ import { STUDIO_REDESIGN_CSS } from "./studio-styles.js";
 type Draft = { prompt: string; negative: string; parameters: string };
 type CastDraft = Draft & {jobId:string;pins:string[];base:Pick<ImageRequestRecord,"provider"|"model"|"parameters">};
 
+export function prioritizeUnfinishedRetryJobs(
+  assets: ReadonlyArray<{ jobId: string; paragraphIndex: number; source?: string; status: string }>,
+  selectedJob: string,
+  cursor: number,
+  retryActive: string | null,
+  retryQueueJobs: ReadonlySet<string>,
+): string[] {
+  const eligible = assets.filter(
+    (a) =>
+      a.source !== "cache" &&
+      !["generated", "browser_ready"].includes(a.status) &&
+      !retryQueueJobs.has(a.jobId) &&
+      a.jobId !== retryActive,
+  );
+  eligible.sort((a, b) => {
+    if (a.jobId === selectedJob && b.jobId !== selectedJob) return -1;
+    if (b.jobId === selectedJob && a.jobId !== selectedJob) return 1;
+    const aAhead = a.paragraphIndex >= cursor;
+    const bAhead = b.paragraphIndex >= cursor;
+    if (aAhead !== bAhead) return aAhead ? -1 : 1;
+    if (aAhead) return a.paragraphIndex - b.paragraphIndex;
+    return b.paragraphIndex - a.paragraphIndex;
+  });
+  return eligible.map((a) => a.jobId);
+}
+
 export class ImageStudio {
   private readonly comparison=new VersionComparison();
   private lastOpenCursor:number|null=null;
@@ -140,7 +166,7 @@ export class ImageStudio {
     retryPlan.onclick = () => this.el<HTMLButtonElement>('[data-replan]').click();
     fallback.append(retryPlan);
     this.el('[data-state-detail]').after(origin, fallback, queue);
-    this.el<HTMLButtonElement>('[data-queue-unfinished]').onclick=()=>this.queuePictures((this.turn?.assets??[]).filter(a=>a.source!=='cache'&&!['generated','browser_ready'].includes(a.status)).map(a=>a.jobId).filter(id=>!this.retryQueueJobs.has(id)&&id!==this.retryActive));
+    this.el<HTMLButtonElement>('[data-queue-unfinished]').onclick=()=>this.queuePictures(prioritizeUnfinishedRetryJobs(this.turn?.assets??[],this.selectedJob,this.cursor,this.retryActive,this.retryQueueJobs));
     this.el<HTMLButtonElement>('[data-clear-retries]').onclick=()=>{if(this.turn)this.send({type:'vn_queue_image_retries',version:1,...this.recoveryScope(),revision:this.turn.revision,action:'clear'});};
     for(const [selector,key] of [['[data-output-size]','size'],['[data-output-ratio]','aspectRatio']] as const)this.el<HTMLSelectElement>(selector).onchange=()=>{
       try{

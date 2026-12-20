@@ -280,6 +280,7 @@ export class VnStage {
   private readonly cleanToggle: HTMLButtonElement | null;
   private readonly cleanRestore: HTMLButtonElement | null;
   private isCleanView = false;
+  private cleanViewReturnFocus: HTMLElement | null = null;
   private readonly interactionHint: HTMLElement;
   private readonly skipDescriptionEl: HTMLElement;
   private readonly continueButton: HTMLButtonElement;
@@ -3050,6 +3051,11 @@ export class VnStage {
     if (next === this.isCleanView) return;
     this.isCleanView = next;
     if (this.isCleanView) {
+      let active: Element | null = document.activeElement;
+      while (active && (active as HTMLElement).shadowRoot?.activeElement) {
+        active = (active as HTMLElement).shadowRoot!.activeElement;
+      }
+      this.cleanViewReturnFocus = active instanceof HTMLElement && active !== this.cleanRestore ? active : null;
       this.toggleAutoPlay(false);
       this.toggleSkip(false);
       this.root.dataset.vnCleanView = "true";
@@ -3060,6 +3066,13 @@ export class VnStage {
     }
     this.cleanToggle?.setAttribute("aria-pressed", String(this.isCleanView));
     if (this.cleanRestore) this.cleanRestore.hidden = !this.isCleanView;
+    if (this.isCleanView) {
+      this.cleanRestore?.focus({ preventScroll: true });
+    } else {
+      const target = this.cleanViewReturnFocus && this.cleanViewReturnFocus.isConnected ? this.cleanViewReturnFocus : (this.cleanToggle ?? this.root);
+      this.cleanViewReturnFocus = null;
+      target?.focus({ preventScroll: true });
+    }
   }
 
   toggleHud(hidden?: boolean): void {

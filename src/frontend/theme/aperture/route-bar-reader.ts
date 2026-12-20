@@ -876,7 +876,12 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
   }
 }
 
-/* Right permanent inline Message pill */
+/* Right permanent inline Message pill (hidden when YOUR TURN composer is active) */
+[data-vn-root][data-vn-phase="awaiting-input"]:has([data-vn-interaction]:not([hidden])) .reader-inline-composer,
+[data-vn-root][data-vn-phase="awaiting-input"]:has([data-vn-interaction]:not([hidden])) [data-vn-inline-composer] {
+  display: none !important;
+}
+
 .reader-inline-composer,
 [data-vn-inline-composer] {
   flex: 1 1 auto !important;
@@ -1009,6 +1014,19 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
   [data-vn-inline-composer] {
     min-width: 96px !important;
     padding: 3px 4px 3px 10px !important;
+  }
+}
+
+@media (max-width: 360px) {
+  .reader-actions,
+  [data-vn-root] .reader-actions {
+    gap: 4px !important;
+    padding: 0 4px 0 6px !important;
+  }
+  .reader-inline-composer,
+  [data-vn-inline-composer] {
+    min-width: 84px !important;
+    padding: 2px 3px 2px 8px !important;
   }
 }
 
