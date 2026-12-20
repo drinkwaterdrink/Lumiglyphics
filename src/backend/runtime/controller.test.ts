@@ -1886,3 +1886,117 @@ test("extension-wide generation revocation cancels the first plan before a turn 
     session.dispose();
   }
 });
+
+test("REL-01: 1025-message history without edit keeps existing art with zero automatic spend; earlier edit invalidates via branch-scoped marker", async () => {
+  const f = generationFixture();
+  const scopedData = new Map<string, unknown>();
+  f.spindle.userStorage = {
+    getJson: async (path: string, opts?: { fallback?: unknown; userId?: string }) => {
+      const key = `${opts?.userId ?? "owner"}::${path}`;
+      if (scopedData.has(key)) return structuredClone(scopedData.get(key));
+      if (path === "config.json" && f.data.has(path)) return structuredClone(f.data.get(path));
+      return opts?.fallback ?? null;
+    },
+    setJson: async (path: string, val: unknown, opts?: { userId?: string }) => {
+      scopedData.set(`${opts?.userId ?? "owner"}::${path}`, structuredClone(val));
+    },
+  } as any;
+  const messages = Array.from({ length: 1025 }, (_, i) => {
+    const isUser = i !== 1024 && i % 2 === 0;
+    return {
+      id: `m-${i}`,
+      role: isUser ? "user" : "assistant",
+      is_user: isUser,
+      name: isUser ? "You" : "Mira",
+      content: i === 1024 ? "First paragraph.\n\nSecond paragraph." : `Turn ${i}`,
+      swipe_id: 0,
+      branch_id: "main",
+    };
+  });
+  let plannerCalls = 0;
+  let imageCalls = 0;
+  f.spindle.chat.getMessages = (async () => messages) as any;
+  f.spindle.generate.raw = async () => {
+    plannerCalls++;
+    return { content: JSON.stringify(generationPayload([0, 1])) };
+  };
+  f.spindle.imageGen.generate = (async () => {
+    imageCalls++;
+    return { imageId: `img-${imageCalls}`, imageUrl: `/api/v1/images/img-${imageCalls}` };
+  }) as any;
+  f.data.set("config.json", {
+    generateImages: true,
+    reviewImages: false,
+    includeCharacterContext: false,
+    includePersonaContext: false,
+    includeLorebookContext: false,
+  });
+
+  const existingPlan = {
+    ...plan,
+    key: {
+      chatId: "chat",
+      assistantMessageId: "m-1024",
+      swipeId: 0,
+      sourceFingerprint: fingerprintForMessage({ id: "m-1024", swipe_id: 0, content: "First paragraph.\n\nSecond paragraph." }),
+      revision: 1,
+    },
+    createdAt: new Date().toISOString(),
+    paragraphs: [
+      { index: 0, sourceIndex: 0, text: "First paragraph." },
+      { index: 1, sourceIndex: 1, text: "Second paragraph." },
+    ],
+  };
+  const activePath = turnPath("chat", "m-1024", 0);
+  const existingRecord: StoredTurnRecord = {
+    schemaVersion: 1,
+    speaker: "Mira",
+    status: "ready",
+    plan: existingPlan,
+    jobs: [{ ...generatedJob(), jobId: "job", imageId: "orig-img", imageUrl: "/orig-img" }],
+    updatedAt: new Date().toISOString(),
+    resolvedSourceText: "First paragraph.\n\nSecond paragraph.",
+    source: { version: 2, rawFingerprint: existingPlan.key.sourceFingerprint },
+  };
+  await saveTurnRecord(f.spindle, activePath, existingRecord, "rel-user");
+  await saveChatState(f.spindle, "chat", {
+    schemaVersion: 1,
+    activeTurnPath: activePath,
+    latestScene: null,
+    terminalContinuity: null,
+    updatedAt: new Date().toISOString(),
+  }, "rel-user");
+
+  const session = registerVisualNovelBackend(f.spindle);
+  try {
+    // Unverifiable 1025-message history without an edit: keep existing art, 0 planner/image calls.
+    await sendState(f.spindle, "chat", "rel-user", { viewOpen: true });
+    expect(plannerCalls).toBe(0);
+    expect(imageCalls).toBe(0);
+    const stateMsg = f.sent.filter((m: any) => m.type === "vn_state").at(-1) as any;
+    expect(stateMsg?.turn?.assets?.[0]?.imageId).toBe("orig-img");
+
+    // Edit message 0 -> records durable branch-scoped marker -> replans m-1024 with forceImageReview!
+    messages[0]!.content = "Edited opening at index 0";
+    f.fire("MESSAGE_EDITED", { chatId: "chat", message: messages[0] }, "rel-user");
+    await waitFor(() => {
+      const rec = scopedData.get(`rel-user::${activePath}`) as StoredTurnRecord | undefined;
+      return plannerCalls === 1 && rec?.forceImageReview === true;
+    });
+    const updated = scopedData.get(`rel-user::${activePath}`) as StoredTurnRecord;
+    expect(updated.ancestryRevision).toBe(1);
+    expect(updated.previousVersions?.["job"]?.length).toBe(1);
+    expect(imageCalls).toBe(0); // Replacement images are held for review!
+
+    // Reopening after durable commit does not replan again.
+    await sendState(f.spindle, "chat", "rel-user", { viewOpen: true });
+    expect(plannerCalls).toBe(1);
+
+    // Different user on same chatId is isolated from rel-user's invalidation marker.
+    const otherState = await f.spindle.userStorage.getJson(chatStatePath("chat"), { fallback: null, userId: "other-user" });
+    expect(otherState).toBeNull();
+  } finally {
+    f.request({ type: "vn_view", chatId: "chat", open: false }, "rel-user");
+    session.dispose();
+  }
+});

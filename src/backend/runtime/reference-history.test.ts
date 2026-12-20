@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {captureReferenceLineage,readReferenceHistory,referenceMessages,preserveReferenceLineage,clearReferenceMemos,referenceMemoStats,captureSourceAncestry,hasChangedReferenceAncestry,hasChangedLegacyPredecessor} from './reference-history.js';
+import {captureReferenceLineage,readReferenceHistory,referenceMessages,preserveReferenceLineage,clearReferenceMemos,referenceMemoStats,captureSourceAncestry,checkReferenceAncestry,hasChangedReferenceAncestry,hasChangedLegacyPredecessor} from './reference-history.js';
 import {TurnPlanSchema} from '../../shared/contracts.js';
 import {fingerprintForMessage} from './planner.js';
 import {turnPath,loadTurnRecord,type StoredTurnRecord} from './storage.js';
@@ -173,4 +173,54 @@ test('legacy saves distinguish a proven earlier edit from absent evidence', asyn
  expect(await hasChangedLegacyPredecessor(f.api, f.messages, f.target, 'user')).toBe(true);
  f.data.clear();
  expect(await hasChangedLegacyPredecessor(f.api, f.messages, f.target, 'user')).toBe(false);
+});
+
+test('three-state ancestry check distinguishes matching, changed, and unavailable reasons at 1024/1025 and 4M char limits', async () => {
+ const makeChain = (count: number, body = 'Turn text') =>
+   Array.from({ length: count }, (_, i) => msg(`m${i}`, `${body} ${i}`));
+
+ const chain1024 = makeChain(1024);
+ const plan1024 = plan(chain1024.at(-1)!);
+ const rec1024: StoredTurnRecord = {
+   schemaVersion: 1, status: 'ready', speaker: 'Narrator', jobs: [], plan: plan1024,
+   updatedAt: plan1024.createdAt,
+   sourceAncestry: await captureSourceAncestry(chain1024, plan1024, chain1024.at(-1)!.content),
+ };
+ expect(await checkReferenceAncestry(chain1024, rec1024)).toEqual({ status: 'matching' });
+ chain1024[0]!.content = 'Edited first message';
+ expect(await checkReferenceAncestry(chain1024, rec1024)).toEqual({ status: 'changed', reason: 'prefix_mismatch' });
+
+ const chain1025 = makeChain(1025);
+ const plan1025 = plan(chain1025.at(-1)!);
+ const rec1025: StoredTurnRecord = {
+   schemaVersion: 1, status: 'ready', speaker: 'Narrator', jobs: [], plan: plan1025,
+   updatedAt: plan1025.createdAt,
+   sourceAncestry: rec1024.sourceAncestry,
+ };
+ expect(await checkReferenceAncestry(chain1025, rec1025)).toEqual({ status: 'unavailable', reason: 'over_limit' });
+ expect(await hasChangedReferenceAncestry(chain1025, rec1025)).toBe(false);
+
+ // Exact 4,000,000-char boundary: 4 x 1,000,000 = 4,000,000 passes; +1 returns over_limit.
+ const exact4M = [
+   msg('c0', 'a'.repeat(1_000_000)),
+   msg('c1', 'b'.repeat(1_000_000)),
+   msg('c2', 'c'.repeat(1_000_000)),
+   msg('c3', 'd'.repeat(1_000_000)),
+ ];
+ const plan4M = plan(exact4M[3]!);
+ const rec4M: StoredTurnRecord = {
+   schemaVersion: 1, status: 'ready', speaker: 'Narrator', jobs: [], plan: plan4M,
+   updatedAt: plan4M.createdAt,
+   sourceAncestry: await captureSourceAncestry(exact4M, plan4M, exact4M[3]!.content),
+ };
+ expect(rec4M.sourceAncestry).toBeDefined();
+ expect(await checkReferenceAncestry(exact4M, rec4M)).toEqual({ status: 'matching' });
+ const over4M = [...exact4M.slice(0, 3), msg('c3b', 'e'), msg('c3', 'd'.repeat(1_000_000))];
+ expect(await checkReferenceAncestry(over4M, rec4M)).toEqual({ status: 'unavailable', reason: 'over_limit' });
+
+ // Explicit unavailable reasons
+ expect(await checkReferenceAncestry(null, rec1024)).toEqual({ status: 'unavailable', reason: 'missing_host' });
+ expect(await checkReferenceAncestry(chain1024, { ...rec1024, sourceAncestry: { version: 99 }, referenceLineage: undefined })).toEqual({ status: 'unavailable', reason: 'unsupported_version' });
+ expect(await checkReferenceAncestry(chain1024, { ...rec1024, sourceAncestry: undefined, referenceLineage: undefined })).toEqual({ status: 'unavailable', reason: 'legacy' });
+ expect(await checkReferenceAncestry([{ ...chain1024.at(-1)!, swipe_id: 2 }], rec1024)).toEqual({ status: 'unavailable', reason: 'swipe_mismatch' });
 });
