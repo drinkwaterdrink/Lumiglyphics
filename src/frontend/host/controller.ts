@@ -812,6 +812,18 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       if(turn){syncMusicChoices(turn,paragraphIndex);syncAudioForParagraph(turn,paragraphIndex,false);}
       void syncImageForParagraph(paragraphIndex);
     },
+    onSeekForward: (paragraphIndex) => {
+      saveCursor(paragraphIndex);
+      imageStudio.setCursor(paragraphIndex);
+      if (imageLibrary.isOpen()) imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(), (idx) => seekLoadedHistory(idx));
+      imageLibrary.setContext(turn,stage.getState().currentParagraphIndex);
+      imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(), (idx) => seekLoadedHistory(idx));
+      panels.setCursor(paragraphIndex);
+      syncSpeechCursor(turn, paragraphIndex);
+      audioEngine.setBgmAttenuation(musicAttenuationForParagraph(turn,paragraphIndex));
+      if(turn){syncMusicChoices(turn,paragraphIndex);syncAudioForParagraph(turn,paragraphIndex,true);}
+      void syncImageForParagraph(paragraphIndex);
+    },
     onAdvance: (paragraphIndex) => {
       stage.workspace.setResume(null);
       imageStudio.setCursor(paragraphIndex);
@@ -1828,16 +1840,17 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     const draft = revised ? stage.getState().draft : "";
     const restored = decision.kind === "revised-turn" || decision.kind === "same-turn" ? Math.min(decision.paragraphIndex, Math.max(0, next.paragraphs.length - 1)) : restoreReadingPosition(savedReadingPosition, next);
     const cursor = previewCursor ?? restored ?? 0;
-    const resume = !loadedReadingCursor.turn && previewCursor===null && restored!==null ? resumeCardModel(savedReadingPosition,next) : null;
+    const resume = !loadedReadingCursor.turn && previewCursor===null && restored!==null ? resumeCardModel(savedReadingPosition,next,{allowOpeningBeatOnHiatus:true}) : null;
     if (restored !== null || previewCursor!==null) { stage.toggleAutoPlay(false); stage.toggleSkip(false); }
     stage.clearPreparationPreview();
     stage.showReaderText();
     stage.setSwipeIndex(next.swipeId);
-    stage.loadTurn({ ...stageTurnInput(next, mode, preserveImage, configRef.current?.effectIntensity ?? "full"), initialParagraphIndex: cursor });
+    stage.loadTurn({ ...stageTurnInput(next, mode, preserveImage, configRef.current?.effectIntensity ?? "full"), initialParagraphIndex: cursor, suppressResumeNotice: Boolean(resume) });
     stage.setChoiceEchoes(next.choiceEchoes);
     // Loading a turn resets store progress. Restore it after the new stage exists.
     stage.setAssetProgress(computeAssetProgress(next,retryQueue,localPictureOperations));
     stage.setParagraphArtStates?.(paragraphArtStatesForTurn(next));
+    stage.setParagraphAudioCues?.(next.audioCues);
     stage.workspace.setAttention(computeReviewAttention(next,localPictureOperations));
     if (revised) stage.restoreReplyDraft(draft);
     loadedReadingCursor.load(next);

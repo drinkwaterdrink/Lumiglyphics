@@ -103,7 +103,7 @@ import { decidePresentation, formatSystemOneCoverage, type SystemOneDecisions } 
 import { addPlannerTokens, addSystemOneUsage, createReplyUsage, recordPlannerAttempt, type ReplyUsage } from "../../shared/reply-usage.js";
 import { prepareSpeechText, stripTextEffectTags } from "../../shared/text-effects.js";
 import { throwIfAborted } from "../core/planning-queue.js";
-import { buildRpgStaticRules, buildRpgTurnSnapshot, ChoiceRequirementsSchema, evaluateChoiceGate, reduceRpgState, RpgDeltasSchema, SkillCheckSchema, type RpgState } from "../../shared/rpg-state.js";
+import { buildRpgStaticRules, buildRpgTurnSnapshot, ChoiceRequirementsSchema, evaluateChoiceGate, projectDocumentCluesForChoiceGate, reduceRpgState, RpgDeltasSchema, SkillCheckSchema, type RpgState } from "../../shared/rpg-state.js";
 
 import { PlannerEnvironmentChangesSchema, PlannerEnvironmentInputSchema, type PlannerEnvironmentChanges, type PlannerEnvironmentInput, type PlannerEnvironmentProposal, PlannerSceneSchema, PlannerCueSchema, PlannerChoiceSchema, PlannerCharacterSchema, PlannerSpeakerSchema, PlannerOutputSchema, type HintMessage, readGameHints, gameHintsForTurn, FIXED_CAMERA, stableHash, id, isAttireReset, BOUNDARY_REASONS, normalizeBoundaryReason, asBoolean } from "./planner/schemas.js";
 import { loadStoryDNASet } from "./story-dna-store.js";
@@ -2964,11 +2964,18 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
     : undefined;
 
   const finalParagraph = narrative.paragraphs.length - 1;
+  const choiceGateState = input.config.rpgMode !== "off"
+    ? projectDocumentCluesForChoiceGate(
+        rpgState ?? input.previousRpgState,
+        Object.values(loadedStoryDnaSet?.documents ?? {}).map((doc) => ({ title: doc.name })),
+        planner.rpgDeltas?.itemsRemoved,
+      )
+    : undefined;
   const choices = narrative.choices.length > 0
     ? narrative.choices
     : (input.config.mode === "cyoa" && input.config.generateChoices ? planner.choices : []).map((choice, index) => {
       const gate = input.config.rpgMode !== "off"
-        ? evaluateChoiceGate(choice.requires, choice.lockedReason, rpgState ?? input.previousRpgState)
+        ? evaluateChoiceGate(choice.requires, choice.lockedReason, choiceGateState)
         : { locked: false, lockedReason: null };
       return ChoiceSchema.parse({
         id: id("choice", `${sourceFingerprint}:${index}:${choice.label}`),

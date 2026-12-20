@@ -18,3 +18,12 @@ test('resume shows the location at the excerpt and excludes the next scene',()=>
  expect(JSON.stringify(catchUp)).not.toContain('Current unseen');
 });
 test('excerpt is bounded plain text and cannot include an injected element',()=>{const card=resumeCardModel(saved,{...turn,paragraphs:['<script>secret()</script><b>Read</b> '+ 'a'.repeat(1000),'Current']})!;expect(card.excerpt.length).toBeLessThanOrEqual(240);expect(card.excerpt).not.toContain('<');expect(card.excerpt).not.toContain('secret');});
+
+test('resumeCardModel returns null at paragraph 0 by default, and returns an opening-beat card on long hiatus when opted in', () => {
+  const atZero = { ...saved, paragraphIndex: 0 };
+  expect(resumeCardModel(atZero, turn)).toBeNull();
+  const hiatusCard = resumeCardModel(atZero, turn, { allowOpeningBeatOnHiatus: true, isLongHiatus: true });
+  expect(hiatusCard).not.toBeNull();
+  expect(hiatusCard!.paragraphIndex).toBe(0);
+  expect(hiatusCard!.speaker).toBeTruthy();
+});

@@ -115,6 +115,7 @@ export interface VnStageCallbacks {
   onAutoPlayChange?: (active: boolean) => void;
   onAdvance?: (paragraphIndex: number, inputUnlocked: boolean) => void;
   onPrevious?: (paragraphIndex: number) => void;
+  onSeekForward?: (paragraphIndex: number) => void;
   onChoice?: (choice: VnChoice) => void | Promise<void>;
   onGameChoice?: (choice: VnGameChoice) => void | Promise<void>;
   onGameCancel?: (provider?: string) => void;
@@ -255,6 +256,7 @@ export class VnStage {
   private scenePostcardEl: HTMLElement | null = null;
   private scenePostcardCleanup: (() => void) | null = null;
   private paragraphArtStates = new Map<number, "ready" | "generating" | "none">();
+  private paragraphAudioCues = new Map<number, { bgm?: string; sfx?: string }>();
   private lastScrubberKey = "";
   private lastScrubberParagraphs: ReadonlyArray<VnParagraph> | null = null;
   private readonly predecodedUrls = new Set<string>();
@@ -719,16 +721,37 @@ export class VnStage {
   getDirectorOutfits(subject: string | undefined): QuickDirectorOutfitOption[] {
     if (!subject) return [];
     const character = findCharacterDNA(this.characterDnaLibrary, subject);
-    if (!character) return [];
-    return Object.entries(character.wardrobeStates ?? {})
-      .filter(([key, outfit]) => key.trim() && outfit.trim())
-      .map(([key, outfit]) => ({
-        charId: character.id,
-        charName: character.name,
-        key,
-        outfit,
-        active: character.activeWardrobeKey === key || character.activeOutfit === outfit,
-      }));
+    const saved: QuickDirectorOutfitOption[] = character
+      ? Object.entries(character.wardrobeStates ?? {})
+          .filter(([key, outfit]) => key.trim() && outfit.trim())
+          .map(([key, outfit]) => ({
+            charId: character.id,
+            charName: character.name,
+            key,
+            outfit,
+            active: character.activeWardrobeKey === key || character.activeOutfit === outfit,
+          }))
+      : [];
+    const candidateNames = [character?.name, subject].filter((v): v is string => Boolean(v?.trim()));
+    let inferred: string | undefined;
+    for (const candidate of candidateNames) {
+      const hit = this.inferredOutfits.get(candidate.trim().toLowerCase());
+      if (hit?.trim()) {
+        inferred = hit.trim();
+        break;
+      }
+    }
+    if (inferred && !saved.some((opt) => opt.outfit.trim().toLowerCase() === inferred!.toLowerCase())) {
+      saved.unshift({
+        charId: character?.id ?? "",
+        charName: character?.name ?? subject,
+        key: "__scene_inferred__",
+        outfit: inferred,
+        active: false,
+        sceneInferred: true,
+      });
+    }
+    return saved;
   }
 
   setCharacterDnaSaver(fn: (dna: CharacterDNA) => void): void {
@@ -1725,7 +1748,7 @@ export class VnStage {
     this.setCleanView(false);
     this.resumeNotice?.remove();
     this.resumeNotice = null;
-    if ((turn.initialParagraphIndex ?? 0) > 0) {
+    if ((turn.initialParagraphIndex ?? 0) > 0 && !turn.suppressResumeNotice) {
       this.toggleAutoPlay(false);
       this.toggleSkip(false);
       this.isRewinding = true;
@@ -1739,7 +1762,7 @@ export class VnStage {
     finally { this.isRewinding = false; }
     // A refreshed source may keep identical prose; its new references still need hydration.
     if(!this.isTyping)this.dossiers.refresh(this.state.currentParagraphIndex);
-    if ((turn.initialParagraphIndex ?? 0) > 0) {
+    if ((turn.initialParagraphIndex ?? 0) > 0 && !turn.suppressResumeNotice) {
       this.completeTypewriter();
       this.resumeNotice = document.createElement("div");
       this.resumeNotice.dataset.vnResumeNotice = "";
@@ -1994,6 +2017,20 @@ export class VnStage {
     for (const [key, val] of Object.entries(states)) {
       const idx = Number(key);
       if (Number.isInteger(idx) && idx >= 0) this.paragraphArtStates.set(idx, val);
+    }
+    this.renderScrubber();
+  }
+
+  setParagraphAudioCues(cues: ReadonlyArray<{ paragraphIndex: number; bgm?: string | null; sfx?: string | null }> | undefined): void {
+    this.paragraphAudioCues.clear();
+    for (const cue of cues ?? []) {
+      if (!Number.isInteger(cue.paragraphIndex) || cue.paragraphIndex < 0) continue;
+      if (cue.bgm || cue.sfx) {
+        this.paragraphAudioCues.set(cue.paragraphIndex, {
+          ...(cue.bgm ? { bgm: cue.bgm } : {}),
+          ...(cue.sfx ? { sfx: cue.sfx } : {}),
+        });
+      }
     }
     this.renderScrubber();
   }
@@ -3138,8 +3175,11 @@ export class VnStage {
     } finally {
       this.isRewinding = false;
     }
-    // Replaying an already revealed passage is a seek, even when moving forward.
-    this.callbacks.onPrevious?.(this.state.currentParagraphIndex);
+    if (targetIndex > current && this.callbacks.onSeekForward) {
+      this.callbacks.onSeekForward(this.state.currentParagraphIndex);
+    } else {
+      this.callbacks.onPrevious?.(this.state.currentParagraphIndex);
+    }
   }
 
   private renderScrubber(): void { if (!this.scrubber) return;
@@ -3177,8 +3217,9 @@ export class VnStage {
     for (let idx = start; idx < end; idx++) {
       const p = this.state.paragraphs[idx];
       const artState = this.paragraphArtStates.get(idx) ?? "none";
-      const hasCue = Boolean(p && idx <= this.state.highestRevealedIndex && (p.cue || p.effect || p.ambient !== undefined));
-      artSig += `${artState[0]}${hasCue ? 1 : 0}`;
+      const audioCue = this.paragraphAudioCues.get(idx);
+      const hasCue = Boolean(p && idx <= this.state.highestRevealedIndex && (p.cue || p.effect || p.ambient !== undefined || audioCue?.bgm || audioCue?.sfx));
+      artSig += `${artState[0]}${hasCue ? 1 : 0}${audioCue?.bgm ? "b" : ""}${audioCue?.sfx ? "s" : ""}`;
     }
     const scrubberKey = `${total}:${current}:${this.state.highestRevealedIndex}:${artSig}`;
     if (this.lastScrubberParagraphs === this.state.paragraphs && this.lastScrubberKey === scrubberKey) return;
@@ -3200,10 +3241,12 @@ export class VnStage {
       btn.dataset.vnScrubIndex = String(idx);
       const artState = this.paragraphArtStates.get(idx) ?? "none";
       btn.dataset.artState = artState;
-      if (isRead && p && (p.cue || p.effect || p.ambient !== undefined)) btn.dataset.hasCue = "true";
+      const audioCue = this.paragraphAudioCues.get(idx);
+      if (isRead && p && (p.cue || p.effect || p.ambient !== undefined || audioCue?.bgm || audioCue?.sfx)) btn.dataset.hasCue = "true";
       btn.disabled = !isRead;
       const artSuffix = artState === "ready" ? " · Art ready" : artState === "generating" ? " · Generating art" : "";
-      const label = `Paragraph ${idx + 1} of ${count}${isRead&&p?.speaker ? ` (${p.speaker})` : ""}${artSuffix}`;
+      const audioSuffix = isRead ? [audioCue?.bgm ? " · BGM" : "", audioCue?.sfx ? " · SFX" : ""].join("") : "";
+      const label = `Paragraph ${idx + 1} of ${count}${isRead&&p?.speaker ? ` (${p.speaker})` : ""}${artSuffix}${audioSuffix}`;
       btn.setAttribute("aria-label", label);
       btn.title = label;
       if (isActive) btn.setAttribute("aria-current", "step");

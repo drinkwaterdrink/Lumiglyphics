@@ -14,6 +14,7 @@ export type QuickDirectorOutfitOption = {
   key: string;
   outfit: string;
   active: boolean;
+  sceneInferred?: boolean;
 };
 
 export type QuickDirectorPicture =
@@ -523,8 +524,12 @@ export class QuickDirectorPopover {
       btn.type = "button";
       btn.className = "dir-pill";
       btn.dataset.dirOutfit = opt.key;
-      btn.title = opt.active ? "Current saved outfit" : "";
-      btn.textContent = `${opt.charName}: ${opt.key}`;
+      btn.title = opt.sceneInferred
+        ? "Inferred from the current scene (read-only for this picture; does not change Character Folio)"
+        : opt.active
+          ? "Current saved outfit"
+          : "";
+      btn.textContent = opt.sceneInferred ? `Scene: ${opt.charName}` : `${opt.charName}: ${opt.key}`;
       const guidance = "Change " + opt.charName + "'s outfit to: " + opt.outfit;
       if (guidance.length > 400) {
         btn.disabled = true;

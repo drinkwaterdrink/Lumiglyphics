@@ -2,6 +2,14 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.214
+
+Implemented **Audit Roadmap Release 2** cross-feature upgrades:
+1. **Clue-Chain Synthesis (Simplified)**: Revealed `StoryDocument` titles and `doc:<slug>` flags in `StoryDNASet` now project cleanly into `evaluateChoiceGate` without mutating canonical `RpgState` or resurrecting items removed by `rpgDeltas.itemsRemoved`.
+2. **Cross-Turn `ResumeCard` on Opening Beat & Deduplicated Notice**: Returning to paragraph 1 (`index === 0`) after a >24-hour hiatus now shows a compact cross-turn `ResumeCard` recap, and `suppressResumeNotice` prevents the duplicate `"Resumed at paragraph X"` toast from stacking underneath `ResumeCard`.
+3. **Forward-Seek SFX & Timeline Audio Markers**: Seeking forward to an already-revealed beat now triggers `onSeekForward` so its SFX cues play (while backward seeks stay quiet), and timeline scrub dots display spoiler-safe `BGM` / `SFX` cue markers for revealed beats.
+4. **Read-Only `[Scene: ...]` Outfit Chip in Quick Director**: Quick Director now surfaces scene-inferred `wardrobeStates` deltas (`Scene: <Name>`) for the current picture without mutating Character Folio.
+
 ## Testing release 0.2.82-beta.213
 
 Implemented **Audit Roadmap Release 1 (Quick Wins)** from the comprehensive playtest and engineering audit: eliminated the simultaneous dual reply composers by hiding the bottom `Message…` bar whenever `YOUR TURN` is active (keeping mid-turn drafting intact), gave `Send →` a full `44px` unclipped touch target and wrapped steering/context chips cleanly, fixed `320px` narrow-mobile nameplate truncation and dialogue height clamping so speaker names and `>= 2.5` lines stay readable without scrub-dot hit interception, added Clean-View (`h`) focus capture and restoration, expanded speaker avatar touch targets to `44×44px` and fixed `1 / 4` badge overflow, prioritized unfinished Artwork Studio retry queues around the reader's current paragraph, and repaired `scripts/character-dna-browser-fixture.ts`.
