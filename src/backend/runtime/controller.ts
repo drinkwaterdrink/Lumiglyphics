@@ -2048,7 +2048,7 @@ async function processAssistantMessage(
         }
       }
     }
-    const previousTurnRecord = !replacesGreeting && (config.rpgMode !== "off" || config.imageFramingDirector) && (isReswipeOrReplan ? true : chatState.activeTurnPath)
+    const previousTurnRecord = !replacesGreeting && (config.rpgMode !== "off" || config.readerPreferences?.directorAi !== false || config.imageFramingDirector === true) && (isReswipeOrReplan ? true : chatState.activeTurnPath)
       ? (isReswipeOrReplan ? priorTurnRecord : await loadTurnRecord(spindle, chatState.activeTurnPath!, userId).catch(() => null))
       : null;
     const setupToken = castArtToken(spindle, chatId, userId);
@@ -2953,7 +2953,7 @@ async function replanCurrentTurn(spindle: SpindleAPI, request: Extract<FrontendR
     const replanAssistantTurns = messages.filter(m => !m.is_user && m.content.trim());
     const replanIndex = replanAssistantTurns.findIndex(m => m.id === latest.id);
     const replanPriorMessage = replanIndex > 0 ? replanAssistantTurns[replanIndex - 1] : null;
-    const replanPriorCandidate = (config.rpgMode !== "off" || config.imageFramingDirector) && replanPriorMessage
+    const replanPriorCandidate = (config.rpgMode !== "off" || config.readerPreferences?.directorAi !== false || config.imageFramingDirector === true) && replanPriorMessage
       ? await loadTurnRecord(spindle, turnPath(action.chatId, replanPriorMessage.id, replanPriorMessage.swipe_id ?? 0), userId).catch(() => null)
       : null;
     const replanPriorRecord = replanPriorCandidate &&

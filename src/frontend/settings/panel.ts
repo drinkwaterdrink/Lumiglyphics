@@ -3,7 +3,8 @@ import {
   MASTER_SCENE_PLANNER_PROMPT,
   MASTER_LORE_REFERENCE_PROMPT,
   MASTER_CHARACTER_DNA_PROMPT,
-  MASTER_PROMPT_ENGINEER_PROMPT
+  MASTER_PROMPT_ENGINEER_PROMPT,
+  MASTER_FRAMING_DIRECTOR_PROMPT,
 } from '../../shared/master-system-prompts.js';
 import {renderAdvancedRoutes} from './advanced-routes.js';
 import { MAX_SETTINGS_IMPORT_BYTES, parseSettingsImport, prepareSettingsExport, type SettingsExportMode } from "./transfer.js";
@@ -152,14 +153,14 @@ const ADVANCED_KEYS = [
   "novelAiQualityTags", "novelAiUseDefaultNegative",
   "imageModel", "imageConcurrency", "parserParameters", "imageParameters", "audioDirectory", "systemOneMode", "systemOneApiUrl", "systemOneModel",
   "includeRecentMessages", "includeCharacterContext", "includePersonaContext", "includeLorebookContext", "debugLogging",
-  "selectedSharedStyleId", "promptPrefix", "promptSuffix", "negativePrompt", "originalReference", "originalCreationName", "customPlannerInstructions", "referencePromptOverride", "characterDnaPromptOverride", "promptEngineerOverride", "activeSystemPromptProfileId",
+  "selectedSharedStyleId", "promptPrefix", "promptSuffix", "negativePrompt", "originalReference", "originalCreationName", "customPlannerInstructions", "referencePromptOverride", "characterDnaPromptOverride", "promptEngineerOverride", "narrativeDirectorPromptOverride", "framingDirectorPromptOverride", "activeSystemPromptProfileId",
   "ignoredTags", "displayRegexRules", "customCss",
 ] as const;
 type AdvancedKey = (typeof ADVANCED_KEYS)[number];
 const DRAFT_IMPACT = {
   "Reader display after saving": ["customCss", "displayRegexRules"],
   "Future picture preparation and requests": ["novelAiQualityTags", "novelAiUseDefaultNegative", "imageModel", "imageConcurrency", "imageParameters", "selectedSharedStyleId", "promptPrefix", "promptSuffix", "negativePrompt", "originalReference", "originalCreationName", "promptEngineerOverride", "characterDnaPromptOverride"],
-  "The next reply the reader prepares": ["parserParameters", "systemOneMode", "systemOneApiUrl", "systemOneModel", "includeRecentMessages", "includeCharacterContext", "includePersonaContext", "includeLorebookContext", "customPlannerInstructions", "referencePromptOverride", "activeSystemPromptProfileId", "ignoredTags"],
+  "The next reply the reader prepares": ["parserParameters", "systemOneMode", "systemOneApiUrl", "systemOneModel", "includeRecentMessages", "includeCharacterContext", "includePersonaContext", "includeLorebookContext", "customPlannerInstructions", "referencePromptOverride", "narrativeDirectorPromptOverride", "framingDirectorPromptOverride", "activeSystemPromptProfileId", "ignoredTags"],
   "Future audio lookups": ["audioDirectory"],
   "Diagnostics after saving": ["debugLogging"],
 } as const satisfies Record<string, readonly AdvancedKey[]>;
@@ -721,12 +722,29 @@ export class VisualNovelSettingsPanel {
                 </div>
               </details>
 
-              <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);">
+              <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);margin-bottom:0.5rem;">
                 <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">🎨 Visual Diffusion Prompt Engineer & Rewriter Brain</summary>
                 <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
                   <small style="color:var(--set-muted);">Diffusion prompt engineering instructions for prompt rewrites, Ideogram Direct JSON formatting, optics, textures, and positive-only constraints:</small>
                   <pre style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${esc(MASTER_PROMPT_ENGINEER_PROMPT)}</pre>
                   <label data-field ${find("Prompt engineer override", "prompt engineer override rewrite prompt system instructions")}><span>Custom prompt engineer override</span><textarea name="promptEngineerOverride" placeholder="Override or customize visual diffusion prompt engineering instructions..."></textarea></label>
+                </div>
+              </details>
+
+              <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);margin-bottom:0.5rem;">
+                <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">🧭 Pre-Turn Narrative Director Brain</summary>
+                <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
+                  <small style="color:var(--set-muted);">Custom continuity &amp; pacing guidance appended only when Narrative Director runs in AI-Assisted mode before a story reply:</small>
+                  <label data-field ${find("Narrative director prompt override", "narrative director story pacing prompt override")}><span>Custom narrative direction guidance</span><textarea name="narrativeDirectorPromptOverride" placeholder="Optional pacing, tone, or continuity emphasis for Pre-Turn Narrative Director..."></textarea></label>
+                </div>
+              </details>
+
+              <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);">
+                <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">🎥 Specialist Picture Framing Director Brain</summary>
+                <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
+                  <small style="color:var(--set-muted);">Specialist cinematography &amp; template selection instructions used when Picture Direction runs in Enhanced AI Framing mode:</small>
+                  <pre style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${esc(MASTER_FRAMING_DIRECTOR_PROMPT)}</pre>
+                  <label data-field ${find("Framing director prompt override", "framing director camera cinematography prompt override")}><span>Custom framing direction guidance</span><textarea name="framingDirectorPromptOverride" placeholder="Optional camera, lens, or template-selection guidance for Picture Framing Director..."></textarea></label>
                 </div>
               </details>
             `, { id: "system-prompts", apply: true });
@@ -817,6 +835,7 @@ export class VisualNovelSettingsPanel {
               <button type="button" data-goto="reading" data-goto-target="rpgMode" style="font-size:0.82rem;padding:6px 12px;border-radius:6px;cursor:pointer;font-weight:600;">Configure &rarr;</button>
             </div>
             <div data-home-shortcuts aria-label="Quick settings shortcuts">
+              <button type="button" data-page-link="director">🎬 Director</button>
               <button type="button" data-page-link="style">✨ Styles</button>
               <button type="button" data-page-link="templates">🎭 Templates</button>
               <button type="button" data-page-link="speech">🔊 Voice &amp; Speech</button>
@@ -830,6 +849,7 @@ export class VisualNovelSettingsPanel {
             <div style="margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><button type="button" data-open-preview>Open reader</button></div><small data-cleanup-lore-status role="status" style="display:block;margin-top:6px;opacity:0.8"></small><small style="display:block;margin-top:4px;opacity:0.75">Opening the reader can prepare the current reply using your existing settings. Rescan prunes deleted-message or swiped-away NPCs and lore.</small>
           </section>
           ${pane("reading", `
+            <div data-page-links>${this.pageLink('director')}</div>
             <label data-check ${find('Relationship & presence history','relationships connections presence history evidence tracker')}><input name="relationshipTrackerEnabled" type="checkbox"><span>Relationship &amp; presence history<small>Off by default. Adds recorded relationship quotes and separate presence/location history to History. No scores, canon changes or extra generation.</small></span></label>
             ${group("Pace", `
               <fieldset ${find("Text speed", "typing typewriter letters milliseconds")}>
@@ -869,9 +889,17 @@ export class VisualNovelSettingsPanel {
               <label data-check ${find("Dramatic Irony & Fog-of-War Lens", "dramatic irony fog of war epistemic lens secrets perspectives who knows unaware experimental")}><input name="dramaticIronyLensEnabled" type="checkbox" /><span>Dramatic Irony &amp; Fog-of-War Lens (Experimental)<small>Groups character knowledge by topic inside World Lens Perspectives so you can spot secrets and knowledge gaps at a glance</small></span></label>
               <label data-check ${find("Hands-Free Audio Drama / Commute Mode", "hands free audio drama commute mode listen auto play podcast pocket controls experimental")}><input name="commuteModeEnabled" type="checkbox" /><span>Hands-Free Audio Drama / Commute Mode (Experimental)<small>Shows a calm, thumb-friendly listen-along bar with large Previous / Play-Pause / Next buttons and headphone media controls</small></span></label>
               <label data-check ${find("Chapter codex auto-archive", "chapter codex auto archive timeline scene memory summary world lens")}><input name="chapterCodexEnabled" type="checkbox" /><span>Chapter codex auto-archive<small>Automatically archive completed scene locations and key visual moments into the World Lens Chapter Codex</small></span></label>
-              <label data-check ${find("Pre-Turn Narrative Director", "pre turn narrative director interceptor continuity world clocks story threads pacing prompt")}><input name="narrativeDirectorEnabled" type="checkbox" /><span>Pre-Turn Narrative Director<small>Whispers a short, spoiler-safe continuity &amp; pacing note (World Clocks, Story Threads, scene &amp; cast) to the story AI before each reply. Visible in Lumiverse Prompt Breakdown.</small></span></label>
-              <label data-field ${find("Narrative Director mode", "narrative director mode deterministic instant ai assisted continuity pacing")}><span>Narrative Director mode</span><select name="narrativeDirectorMode"><option value="deterministic">Instant — State Brief (0 extra AI calls)</option><option value="ai-assisted">AI-Assisted — Tailored Scene Direction (quick LLM call, falls back to Instant)</option></select><small>Instant builds the note directly from tracked state. AI-Assisted asks your planner connection to polish it into 2–4 concise director sentences before the story AI writes.</small></label>
             `, { find: find("Smart AI reader & filtering", "smart filter prose dialogue extraction cognition trace preset metadata") })}
+            <section data-workspace-page="director">
+              ${group("Story Direction (before next reply)", `
+                <label data-check ${find("Pre-Turn Narrative Director", "pre turn narrative director interceptor continuity world clocks story threads pacing prompt")}><input name="narrativeDirectorEnabled" type="checkbox" /><span>Pre-Turn Narrative Director<small>Whispers a short, spoiler-safe continuity &amp; pacing note (World Clocks, Story Threads, scene &amp; cast) to the story AI before each reply. Visible in Lumiverse Prompt Breakdown.</small></span></label>
+                <label data-field ${find("Narrative Director mode", "narrative director mode deterministic instant ai assisted continuity pacing")}><span>Narrative Director mode</span><select name="narrativeDirectorMode"><option value="deterministic">Instant — State Brief (0 extra AI calls)</option><option value="ai-assisted">AI-Assisted — Tailored Scene Direction (1 optional text call, falls back to Instant)</option></select><small>Instant builds the note directly from tracked state. AI-Assisted asks your planner connection to polish it into 2–4 concise director sentences before the story AI writes.</small></label>
+              `, { id: "director-story", find: find("Story Direction", "story direction narrative director continuity pacing before reply") })}
+              ${group("Picture Direction (after reply)", `
+                <label data-field ${find("Picture Direction", "picture direction framing director ai enhanced standard off camera shot")}><span>Picture Direction mode</span><select name="pictureDirectionMode"><option value="enhanced">Enhanced AI Framing — Specialist shot &amp; template pass (default; up to 1 extra text call per illustrated batch)</option><option value="standard">Standard — Ordinary planner shot selection (0 extra AI calls)</option><option value="off">Off — Manual &amp; fixed camera templates only (0 extra AI calls)</option></select><small>Controls automatic camera framing for new picture cues. Manual template overrides and fixed camera decisions stay authoritative. Turning this off or using Native/Data Saver skips the specialist pass.</small></label>
+                <div data-actions><button type="button" data-page-link="context">Customize Director brain prompts</button></div>
+              `, { id: "director-pictures", find: find("Picture Direction", "picture direction framing director ai camera shot selection") })}
+            </section>
             ${group("Your turn", `
               <label data-field ${find("How you reply", "reply mode cyoa choose suggestions write standard")}><span>How you reply</span><select name="mode"><option value="standard">Write your own reply</option><option value="cyoa">Choose from suggestions</option></select></label>
               <label data-check ${find("Suggest choices", "choices options cyoa generate")}><input name="generateChoices" type="checkbox" /><span>Suggest choices when the reply has none</span></label>
@@ -2015,18 +2043,24 @@ export class VisualNovelSettingsPanel {
         this.control<HTMLTextAreaElement>("referencePromptOverride").value = profile.referencePrompt ?? "";
         this.control<HTMLTextAreaElement>("characterDnaPromptOverride").value = profile.characterDnaPrompt ?? "";
         this.control<HTMLTextAreaElement>("promptEngineerOverride").value = profile.promptEngineerPrompt ?? "";
+        this.control<HTMLTextAreaElement>("narrativeDirectorPromptOverride").value = profile.narrativeDirectorPrompt ?? "";
+        this.control<HTMLTextAreaElement>("framingDirectorPromptOverride").value = profile.framingDirectorPrompt ?? "";
         profileName.value = profile.name;
       } else {
         this.control<HTMLTextAreaElement>("customPlannerInstructions").value = "";
         this.control<HTMLTextAreaElement>("referencePromptOverride").value = "";
         this.control<HTMLTextAreaElement>("characterDnaPromptOverride").value = "";
         this.control<HTMLTextAreaElement>("promptEngineerOverride").value = "";
+        this.control<HTMLTextAreaElement>("narrativeDirectorPromptOverride").value = "";
+        this.control<HTMLTextAreaElement>("framingDirectorPromptOverride").value = "";
         profileName.value = "";
       }
       this.markDraft("customPlannerInstructions");
       this.markDraft("referencePromptOverride");
       this.markDraft("characterDnaPromptOverride");
       this.markDraft("promptEngineerOverride");
+      this.markDraft("narrativeDirectorPromptOverride");
+      this.markDraft("framingDirectorPromptOverride");
     });
 
     this.root.querySelector("[data-system-prompt-profile-save]")?.addEventListener("click", () => {
@@ -2039,6 +2073,8 @@ export class VisualNovelSettingsPanel {
       const referencePromptOverride = this.control<HTMLTextAreaElement>("referencePromptOverride").value;
       const characterDnaPromptOverride = this.control<HTMLTextAreaElement>("characterDnaPromptOverride").value;
       const promptEngineerOverride = this.control<HTMLTextAreaElement>("promptEngineerOverride").value;
+      const narrativeDirectorPromptOverride = this.control<HTMLTextAreaElement>("narrativeDirectorPromptOverride").value;
+      const framingDirectorPromptOverride = this.control<HTMLTextAreaElement>("framingDirectorPromptOverride").value;
 
       const existingKey = Object.keys(this.systemPromptProfiles).find(k => this.systemPromptProfiles[k]?.name.toLowerCase() === name.toLowerCase());
       const id = existingKey ?? `profile-${createUiId()}`;
@@ -2048,7 +2084,9 @@ export class VisualNovelSettingsPanel {
         plannerPrompt: customPlannerInstructions,
         referencePrompt: referencePromptOverride,
         characterDnaPrompt: characterDnaPromptOverride,
-        promptEngineerPrompt: promptEngineerOverride
+        promptEngineerPrompt: promptEngineerOverride,
+        narrativeDirectorPrompt: narrativeDirectorPromptOverride,
+        framingDirectorPrompt: framingDirectorPromptOverride,
       };
       profileSelect.value = id;
       this.markDraft("activeSystemPromptProfileId");
@@ -2059,7 +2097,9 @@ export class VisualNovelSettingsPanel {
         customPlannerInstructions,
         referencePromptOverride,
         characterDnaPromptOverride,
-        promptEngineerOverride
+        promptEngineerOverride,
+        narrativeDirectorPromptOverride,
+        framingDirectorPromptOverride,
       }, `Brain profile “${name}” ${existingKey ? "updated" : "saved"}.`);
     });
 
@@ -2278,6 +2318,13 @@ export class VisualNovelSettingsPanel {
       case "chapterCodexEnabled": return { chapterCodexEnabled: checked };
       case "narrativeDirectorEnabled": return { narrativeDirectorEnabled: checked };
       case "narrativeDirectorMode": return { narrativeDirectorMode: target.value === "ai-assisted" ? "ai-assisted" : "deterministic" };
+      case "pictureDirectionMode": {
+        const mode = target.value === "off" ? "off" : target.value === "standard" ? "standard" : "enhanced";
+        return {
+          imageFramingDirector: mode === "enhanced",
+          readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, directorAi: mode !== "off" }),
+        };
+      }
       case "imagePromptBudgetOverride": return {imagePromptBudgetOverride:checked};
       case "imagePromptBudget": {
         const value=Number(target.value);
@@ -2382,7 +2429,10 @@ export class VisualNovelSettingsPanel {
       case "chapterTitleCards": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, chapterTitleCards: checked }) };
       case "atmosphericLighting": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, atmosphericLighting: checked }) };
       case "readabilityScrim": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, readabilityScrim: checked }) };
-      case "directorAi": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, directorAi: checked }) };
+      case "directorAi": return {
+        ...(checked ? {} : { imageFramingDirector: false }),
+        readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, directorAi: checked }),
+      };
       case "sentimentLighting": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, sentimentLighting: checked }) };
       case "livingAtmosphereEnabled": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, livingAtmosphereEnabled: checked }) };
       case "dramaticIronyLensEnabled": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, dramaticIronyLensEnabled: checked }) };
@@ -2820,6 +2870,8 @@ export class VisualNovelSettingsPanel {
       referencePromptOverride: this.control<HTMLTextAreaElement>("referencePromptOverride").value,
       characterDnaPromptOverride: this.control<HTMLTextAreaElement>("characterDnaPromptOverride").value,
       promptEngineerOverride: this.control<HTMLTextAreaElement>("promptEngineerOverride").value,
+      narrativeDirectorPromptOverride: this.control<HTMLTextAreaElement>("narrativeDirectorPromptOverride").value,
+      framingDirectorPromptOverride: this.control<HTMLTextAreaElement>("framingDirectorPromptOverride").value,
       activeSystemPromptProfileId: this.control<HTMLSelectElement>("activeSystemPromptProfileId").value,
       systemPromptProfiles: { ...this.systemPromptProfiles },
       ignoredTags: this.control<HTMLInputElement>("ignoredTags").value,
@@ -2918,6 +2970,8 @@ export class VisualNovelSettingsPanel {
     set("referencePromptOverride", () => { this.control<HTMLTextAreaElement>("referencePromptOverride").value = config.referencePromptOverride ?? ""; });
     set("characterDnaPromptOverride", () => { this.control<HTMLTextAreaElement>("characterDnaPromptOverride").value = config.characterDnaPromptOverride ?? ""; });
     set("promptEngineerOverride", () => { this.control<HTMLTextAreaElement>("promptEngineerOverride").value = config.promptEngineerOverride ?? ""; });
+    set("narrativeDirectorPromptOverride", () => { this.control<HTMLTextAreaElement>("narrativeDirectorPromptOverride").value = config.narrativeDirectorPromptOverride ?? ""; });
+    set("framingDirectorPromptOverride", () => { this.control<HTMLTextAreaElement>("framingDirectorPromptOverride").value = config.framingDirectorPromptOverride ?? ""; });
     this.systemPromptProfiles = { ...(config.systemPromptProfiles ?? {}) };
     set("activeSystemPromptProfileId", () => { this.renderSystemPromptProfileOptions(config.activeSystemPromptProfileId); });
     set("ignoredTags", () => { this.control<HTMLInputElement>("ignoredTags").value = config.ignoredTags; });
@@ -3043,6 +3097,14 @@ export class VisualNovelSettingsPanel {
     const scrimCtrl = this.host.querySelector<HTMLInputElement>('input[name="readabilityScrim"]');
     if (scrimCtrl) scrimCtrl.checked = config.readerPreferences.readabilityScrim !== false;
     this.control<HTMLInputElement>("directorAi").checked = config.readerPreferences.directorAi !== false;
+    const pictureDirectionSelect = this.root.querySelector<HTMLSelectElement>('select[name="pictureDirectionMode"]');
+    if (pictureDirectionSelect) {
+      pictureDirectionSelect.value = config.readerPreferences.directorAi === false
+        ? "off"
+        : config.imageFramingDirector
+          ? "enhanced"
+          : "standard";
+    }
     this.control<HTMLInputElement>("sentimentLighting").checked = config.readerPreferences.sentimentLighting !== false;
     this.control<HTMLInputElement>("livingAtmosphereEnabled").checked = config.readerPreferences.livingAtmosphereEnabled === true;
     this.control<HTMLInputElement>("dramaticIronyLensEnabled").checked = config.readerPreferences.dramaticIronyLensEnabled === true;

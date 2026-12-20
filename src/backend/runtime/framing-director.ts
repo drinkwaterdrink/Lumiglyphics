@@ -58,7 +58,15 @@ export async function directTurnFramingAsync(
   },
 ): Promise<Map<number, FramingDirection>> {
   const out = new Map<number, FramingDirection>();
-  if (params.config.imageFramingDirector !== true || params.cues.length === 0 || params.paragraphs.length === 0) {
+  if (
+    params.config.generateImages === false ||
+    params.config.useNativeCardImages === true ||
+    params.config.dataSaverMode === true ||
+    params.config.readerPreferences?.directorAi === false ||
+    params.config.imageFramingDirector !== true ||
+    params.cues.length === 0 ||
+    params.paragraphs.length === 0
+  ) {
     return out;
   }
   if (params.signal?.aborted || typeof spindle.generate?.raw !== "function") {
@@ -121,7 +129,12 @@ export async function directTurnFramingAsync(
           model: connection.model,
         },
         messages: [
-          { role: "system", content: MASTER_FRAMING_DIRECTOR_PROMPT },
+          {
+            role: "system",
+            content: params.config.framingDirectorPromptOverride?.trim()
+              ? `${MASTER_FRAMING_DIRECTOR_PROMPT}\n\nCUSTOM FRAMING DIRECTION GUIDANCE:\n${params.config.framingDirectorPromptOverride.trim()}`
+              : MASTER_FRAMING_DIRECTOR_PROMPT,
+          },
           { role: "user", content: userContent },
         ],
         parameters: structuredJsonParametersFor(connection, 2400, params.config.parserParameters, "off"),

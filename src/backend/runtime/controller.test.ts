@@ -2000,3 +2000,45 @@ test("REL-01: 1025-message history without edit keeps existing art with zero aut
     session.dispose();
   }
 });
+
+test("SET-02: ordinary planner receives recentShots from prior turn even when rpgMode is off and imageFramingDirector is false", async () => {
+  const f = generationFixture();
+  const template = (await f.spindle.chat.getMessages("chat"))[0]!;
+  const messages: any[] = [
+    { ...template, id: "m1", content: "First paragraph.\n\nSecond paragraph." },
+  ];
+  const outboundPrompts: string[] = [];
+  f.spindle.chat.getMessages = (async () => messages) as any;
+  f.spindle.generate.raw = async (req: any) => {
+    const userPrompt = req.messages?.find((m: any) => m.role === "user")?.content ?? "";
+    outboundPrompts.push(userPrompt);
+    const payload = generationPayload([0, 1]);
+    (payload.cues[0] as any).shotHint = { intent: "two-shot", focalSubject: "Mira" };
+    return { content: JSON.stringify(payload) };
+  };
+  f.data.set("config.json", {
+    rpgMode: "off",
+    generateImages: true,
+    reviewImages: true,
+    imageFramingDirector: false,
+    readerPreferences: { directorAi: true },
+    sidecarCollection: { profile: "custom", selected: [] },
+    includeCharacterContext: false,
+    includePersonaContext: false,
+    includeLorebookContext: false,
+  });
+
+  const session = registerVisualNovelBackend(f.spindle);
+  try {
+    await sendState(f.spindle, "chat", "set02-user", { viewOpen: true });
+    expect(outboundPrompts.length).toBe(1);
+    expect(f.data.has(turnPath("chat", "m1", 0))).toBe(true);
+    messages.push({ ...template, id: "m2", index_in_chat: 2, content: "Third paragraph.\n\nFourth paragraph." });
+    await sendState(f.spindle, "chat", "set02-user", { viewOpen: true });
+    expect(outboundPrompts.length).toBe(2);
+    expect(outboundPrompts[1]).toContain("two-shot");
+  } finally {
+    f.request({ type: "vn_view", chatId: "chat", open: false }, "set02-user");
+    session.dispose();
+  }
+});

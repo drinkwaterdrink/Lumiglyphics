@@ -176,7 +176,18 @@ export type VisualNovelConfig = {
   referencePromptOverride?: string;
   characterDnaPromptOverride?: string;
   promptEngineerOverride?: string;
-  systemPromptProfiles?: Record<string, { id: string; name: string; plannerPrompt?: string; referencePrompt?: string; characterDnaPrompt?: string; promptEngineerPrompt?: string }>;
+  narrativeDirectorPromptOverride?: string;
+  framingDirectorPromptOverride?: string;
+  systemPromptProfiles?: Record<string, {
+    id: string;
+    name: string;
+    plannerPrompt?: string;
+    referencePrompt?: string;
+    characterDnaPrompt?: string;
+    promptEngineerPrompt?: string;
+    narrativeDirectorPrompt?: string;
+    framingDirectorPrompt?: string;
+  }>;
   activeSystemPromptProfileId?: string;
   customCss: string;
   ignoredTags: string;
@@ -231,7 +242,7 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   ideogramPromptMode: "auto",
   flux3KleinPromptMode: "auto",
   dialogueSafeArea: "auto",
-  imageFramingDirector: false,
+  imageFramingDirector: true,
   spatialFrustumEnabled: true,
   chromaticLutEnabled: true,
   mindLedgerEnabled: true,
@@ -292,6 +303,8 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   referencePromptOverride: "",
   characterDnaPromptOverride: "",
   promptEngineerOverride: "",
+  narrativeDirectorPromptOverride: "",
+  framingDirectorPromptOverride: "",
   systemPromptProfiles: {},
   activeSystemPromptProfileId: "default",
   customCss: "",
@@ -506,7 +519,11 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     ideogramPromptMode: input.ideogramPromptMode === "json" || input.ideogramPromptMode === "structured-prose" || input.ideogramPromptMode === "off" ? input.ideogramPromptMode : "auto",
     flux3KleinPromptMode: input.flux3KleinPromptMode === "pup-caption" || input.flux3KleinPromptMode === "off" ? input.flux3KleinPromptMode : "auto",
     dialogueSafeArea: input.dialogueSafeArea === "always" ? "always" : input.dialogueSafeArea === "off" ? "off" : "auto",
-    imageFramingDirector: bool(input.imageFramingDirector, false),
+    imageFramingDirector: input.imageFramingDirector === false
+      ? false
+      : input.imageFramingDirector === true
+        ? true
+        : (record(input.readerPreferences).directorAi === false ? false : (DEFAULT_CONFIG.imageFramingDirector ?? true)),
     spatialFrustumEnabled: bool(input.spatialFrustumEnabled, DEFAULT_CONFIG.spatialFrustumEnabled),
     chromaticLutEnabled: bool(input.chromaticLutEnabled, DEFAULT_CONFIG.chromaticLutEnabled),
     mindLedgerEnabled: bool(input.mindLedgerEnabled, DEFAULT_CONFIG.mindLedgerEnabled),
@@ -567,6 +584,8 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     referencePromptOverride: stringValue(input.referencePromptOverride, DEFAULT_CONFIG.referencePromptOverride ?? ""),
     characterDnaPromptOverride: stringValue(input.characterDnaPromptOverride, DEFAULT_CONFIG.characterDnaPromptOverride ?? ""),
     promptEngineerOverride: stringValue(input.promptEngineerOverride, DEFAULT_CONFIG.promptEngineerOverride ?? ""),
+    narrativeDirectorPromptOverride: stringValue(input.narrativeDirectorPromptOverride, DEFAULT_CONFIG.narrativeDirectorPromptOverride ?? "").slice(0, 24000),
+    framingDirectorPromptOverride: stringValue(input.framingDirectorPromptOverride, DEFAULT_CONFIG.framingDirectorPromptOverride ?? "").slice(0, 24000),
     systemPromptProfiles: input.systemPromptProfiles && typeof input.systemPromptProfiles === "object" && !Array.isArray(input.systemPromptProfiles) ? input.systemPromptProfiles as Record<string, any> : {},
     activeSystemPromptProfileId: stringValue(input.activeSystemPromptProfileId, DEFAULT_CONFIG.activeSystemPromptProfileId ?? "default"),
     customCss: stringValue(input.customCss, DEFAULT_CONFIG.customCss),

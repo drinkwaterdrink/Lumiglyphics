@@ -265,10 +265,14 @@ export async function polishDirectorBriefWithAi(
       messages: [
         {
           role: "system",
-          content:
-            "You are a concise Pre-Turn Narrative Director for an interactive story. " +
-            "Write 2 to 4 plain-text sentences of scene continuity and pacing guidance for the story narrator based ONLY on CONTINUITY STATE and RECENT EXCHANGES. " +
-            "Keep spatial/cast continuity accurate, highlight urgent deadlines or open threads without spoiling hidden secrets, and never rewrite the player's action or include meta labels.",
+          content: (() => {
+            const base =
+              "You are a concise Pre-Turn Narrative Director for an interactive story. " +
+              "Write 2 to 4 plain-text sentences of scene continuity and pacing guidance for the story narrator based ONLY on CONTINUITY STATE and RECENT EXCHANGES. " +
+              "Keep spatial/cast continuity accurate, highlight urgent deadlines or open threads without spoiling hidden secrets, and never rewrite the player's action or include meta labels.";
+            const custom = params.config.narrativeDirectorPromptOverride?.trim();
+            return custom ? `${base}\n\nCUSTOM NARRATIVE DIRECTION GUIDANCE:\n${custom}` : base;
+          })(),
         },
         {
           role: "user",

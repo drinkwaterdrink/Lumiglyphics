@@ -95,7 +95,7 @@ describe("identity propagation", () => {
       output.cues[0].visibleCharacters=["Mira","Jo","Josh"];output.cues[0].visualDescription="Mira and Jo show Josh the telescope.";
       return {content:JSON.stringify(output)};
     };
-    const config=normalizeConfig({...DEFAULT_CONFIG,defaultImageTemplateId:"ensemble"});
+    const config=normalizeConfig({...DEFAULT_CONFIG,imageFramingDirector:false,defaultImageTemplateId:"ensemble"});
     const result=await planTurn(spindle,{chatId:"chat-1",message,content:"Mira and Jo show Josh the telescope.",previousScene:null,previousContinuity:null,recentMessages:[],config,singleCharacter:emptySingleCharacter(),characterAppearance:{Josh:"brown hair, glasses"}});
     expect(result.usedFallback).toBe(false);
     const cue=result.plan.visualCues[0]!;
@@ -114,7 +114,7 @@ describe("identity propagation", () => {
       previousScene: null,
       previousContinuity: null,
       recentMessages: [],
-      config: { ...DEFAULT_CONFIG, parserConnectionId: "conn-parser" },
+      config: { ...DEFAULT_CONFIG, imageFramingDirector: false, parserConnectionId: "conn-parser" },
       singleCharacter: emptySingleCharacter(),
       characterAppearance: {}
     });
@@ -186,7 +186,7 @@ describe("identity propagation", () => {
       previousScene: null,
       previousContinuity: null,
       recentMessages: [],
-      config: DEFAULT_CONFIG,
+      config: { ...DEFAULT_CONFIG, imageFramingDirector: false },
       singleCharacter: seedSingleCharacter("Mira", "brown hair, violet eyes"),
       characterAppearance: {}
     });

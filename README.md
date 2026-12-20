@@ -2,6 +2,10 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.202
+
+Settings now features a unified Director destination separating Story Direction (pre-reply continuity and pacing) and Picture Direction (Off, Standard, or Enhanced AI framing), with dedicated Narrative and Framing prompt slots in Brain Profiles. Enhanced AI framing is now enabled by default for clean installs while preserving saved opt-outs and skipping automatically when image generation is off, Native-only, or Data Saver is active. Standard picture planning also now receives recent shot labels independent of RPG mode.
+
 ## Testing release 0.2.82-beta.201
 
 Story ancestry checks now distinguish matching, changed, and unavailable history (such as conversations beyond 1,024 messages or 4M characters) without automatically spending on unverified history. When an earlier message is edited or deleted on a long branch, a durable branch-scoped invalidation marker ensures affected turns replan and hold replacement artwork for review while earlier unaffected turns and sibling branches stay intact.

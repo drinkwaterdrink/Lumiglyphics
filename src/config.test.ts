@@ -339,3 +339,17 @@ test('data saver defaults off and normalizes only explicit booleans',()=>{assert
 test('plannerReasoning defaults to off and preserves valid effort tiers',()=>{assert.equal(normalizeConfig({}).plannerReasoning,'off');for(const mode of ['off','inherit','auto','low','medium','high'] as const){assert.equal(normalizeConfig({plannerReasoning:mode}).plannerReasoning,mode);}assert.equal(normalizeConfig({plannerReasoning:'invalid'}).plannerReasoning,'off');});
 
 test('imageReusePolicy defaults to exact and normalizes supported policies',()=>{assert.equal(normalizeConfig({}).imageReusePolicy,'exact');for(const policy of ['off','exact','smart-delta','scene-only'] as const){assert.equal(normalizeConfig({imageReusePolicy:policy}).imageReusePolicy,policy);}assert.equal(normalizeConfig({imageReusePolicy:'invalid'}).imageReusePolicy,'exact');});
+
+test('imageFramingDirector defaults on for clean installs while preserving saved opt-outs and director prompt overrides', () => {
+  assert.equal(normalizeConfig({}).imageFramingDirector, true);
+  assert.equal(normalizeConfig({ imageFramingDirector: false }).imageFramingDirector, false);
+  assert.equal(normalizeConfig({ readerPreferences: { directorAi: false } }).imageFramingDirector, false);
+  assert.equal(normalizeConfig({ imageFramingDirector: true, readerPreferences: { directorAi: false } }).imageFramingDirector, true);
+  const longPrompt = 'x'.repeat(25000);
+  const normalized = normalizeConfig({
+    narrativeDirectorPromptOverride: longPrompt,
+    framingDirectorPromptOverride: 'framing-custom',
+  });
+  assert.equal(normalized.narrativeDirectorPromptOverride?.length, 24000);
+  assert.equal(normalized.framingDirectorPromptOverride, 'framing-custom');
+});

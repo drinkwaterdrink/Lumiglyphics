@@ -12,7 +12,7 @@ const request: CueImageRequest = { version: 1, provider: "warp", chatId: "c", re
 function fixture(patch: Record<string, unknown> = {}) {
   const sent: any[] = [], planner: any[] = [], images: any[] = [], writes: string[] = [];
   const store = new Map<string, any>([
-    ["config.json", { ...DEFAULT_CONFIG, parserConnectionId: "cue-helper", imageConnectionId: "cue-images::workflow",
+    ["config.json", { ...DEFAULT_CONFIG, imageFramingDirector: false, parserConnectionId: "cue-helper", imageConnectionId: "cue-images::workflow",
       imageModel: "cue-model", imageParameters: { width: 1024 }, referenceAnchoring: false, systemOneMode: "off",
       promptPrefix: "CUE_STYLE", negativePrompt: "CUE_NEGATIVE", sceneImageFit: "contain", reviewImages: false, ...patch }],
     ["chats/c/characters.json", { Mira: "girl, silver hair, green eyes, red coat" }],

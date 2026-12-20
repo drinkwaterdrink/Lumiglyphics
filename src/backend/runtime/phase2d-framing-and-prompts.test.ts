@@ -7,6 +7,7 @@ import { createEmptyCharacterDNA, formatCharacterDNAForImagePrompt } from "../..
 import { ContinuityStateSchema, SceneStateSchema } from "../../shared/contracts.js";
 import { resolveImagePromptProfileV2 } from "../../shared/image-prompt-profile-v2.js";
 import { directTurnFramingAsync } from "./framing-director.js";
+import { polishDirectorBriefWithAi } from "./narrative-director.js";
 import { planTurn } from "./planner.js";
 import { emptySingleCharacter } from "../core/visual-state.js";
 import { resolveImageOutputPlan } from "./image-output-plan.js";
@@ -169,6 +170,67 @@ test("Phase 2D: planTurn runs AI Framing Director before cue materialization so 
   assert.equal(result.plan.visualCues[0]?.imageTemplateReason, "Both Mira and Kael examine the map together");
   assert.equal(result.plan.visualCues[0]?.shotHint?.preferredAngle, "three-quarter");
   assert.ok((result.plan.visualCues[0]?.ensembleSubjects?.length ?? 0) >= 2);
+});
+
+test("Phase 3: specialist framing skips when disabled/native/dataSaver and isolates operation-specific prompt overrides", async () => {
+  const capturedSystems: string[] = [];
+  const spindle = {
+    connections: {
+      list: async () => [{ id: "text", provider: "openai", model: "gpt-4o-mini" }],
+      get: async () => ({ id: "text", provider: "openai", model: "gpt-4o-mini" }),
+    },
+    generate: {
+      raw: async (req: { messages?: Array<{ role: string; content: string }> }) => {
+        const sys = req.messages?.find((m) => m.role === "system")?.content ?? "";
+        capturedSystems.push(sys);
+        return { content: JSON.stringify({ cues: [{ paragraphIndex: 0, templateId: "portrait" }] }) };
+      },
+    },
+    log: { warn() {}, info() {} },
+  } as unknown as SpindleAPI;
+
+  const baseParams = {
+    paragraphs: [{ index: 0, text: "Mira opens the door." }],
+    cues: [{ paragraphIndex: 0, templateId: "portrait", visualDescription: "Mira at the door" }],
+  };
+
+  for (const override of [
+    { generateImages: false },
+    { useNativeCardImages: true },
+    { dataSaverMode: true },
+    { imageFramingDirector: false },
+    { readerPreferences: { ...DEFAULT_CONFIG.readerPreferences, directorAi: false } },
+  ]) {
+    await directTurnFramingAsync(spindle, {
+      ...baseParams,
+      config: { ...DEFAULT_CONFIG, parserConnectionId: "text", imageFramingDirector: true, ...override },
+    });
+  }
+  assert.equal(capturedSystems.length, 0);
+
+  const cfg = {
+    ...DEFAULT_CONFIG,
+    parserConnectionId: "text",
+    imageFramingDirector: true,
+    customPlannerInstructions: "SENTINEL_PLANNER_ONLY",
+    narrativeDirectorPromptOverride: "SENTINEL_NARRATIVE_ONLY",
+    framingDirectorPromptOverride: "SENTINEL_FRAMING_ONLY",
+  };
+  await directTurnFramingAsync(spindle, { ...baseParams, config: cfg });
+  assert.equal(capturedSystems.length, 1);
+  assert.ok(capturedSystems[0]!.includes("SENTINEL_FRAMING_ONLY"));
+  assert.ok(!capturedSystems[0]!.includes("SENTINEL_PLANNER_ONLY"));
+  assert.ok(!capturedSystems[0]!.includes("SENTINEL_NARRATIVE_ONLY"));
+
+  await polishDirectorBriefWithAi(spindle, {
+    config: cfg,
+    deterministicBrief: "Scene: Study",
+    recentMessages: [],
+  });
+  assert.equal(capturedSystems.length, 2);
+  assert.ok(capturedSystems[1]!.includes("SENTINEL_NARRATIVE_ONLY"));
+  assert.ok(!capturedSystems[1]!.includes("SENTINEL_PLANNER_ONLY"));
+  assert.ok(!capturedSystems[1]!.includes("SENTINEL_FRAMING_ONLY"));
 });
 
 test("Phase 2D IMG-10: cue.shotHint overrides styleDNA.cameraHints and findSubjectClue splits compound clauses", () => {
