@@ -28,7 +28,7 @@ import { sameLoreSource } from './story-dna-projection.js';
 import {handleStoryDnaRequest} from './story-dna-workflow.js';
 import { loadStoryDNASet, mutateStoryDNASet } from './story-dna-store.js';
 import { filterStoryDnaForActiveBranch, harvestTurnStoryDNA } from './story-dna-harvester.js';
-import { activeBranchSwipeTags } from './character-dna-workflow.js';
+import { activeBranchSwipeTags, filterLibraryForActiveBranch } from './character-dna-workflow.js';
 import { fitPromptToBudget } from "../../shared/prompt-length.js";
 import {normalizeImageVersionHistory} from '../../shared/image-version-history.js';
 import {ImageRetryQueue} from './image-retry-queue.js';
@@ -1006,58 +1006,54 @@ export async function turnViewWithAudio(spindle: SpindleAPI, record: StoredTurnR
   try{if(record.plan.storyDocuments?.length){const docAssets=await listTurnDocumentAssets(spindle,record.plan.key.chatId,record.plan,Math.max(0,record.plan.paragraphs.length-1),userId);if(Object.keys(docAssets).length)view.documentAssets=docAssets;}}catch{/* Optional document prop cache lookup never blocks reading. */}
   try{if(config?.tooltips.enabled&&config.tooltips.rememberReferences){const history=await readReferenceHistory(spindle,record,userId);if(history)view.referenceHistory=history;}}catch{/* Optional references never block primary reading. */}
   try{
-    const [dnaLib, registry] = await Promise.all([
+    const [dnaLib, msgs] = await Promise.all([
       loadCharacterDNALibrary(spindle, record.plan.key.chatId, userId).catch(() => null),
-      loadCharacterRegistry(spindle, record.plan.key.chatId, userId).catch(() => null),
+      typeof spindle.chat?.getMessages === "function"
+        ? spindle.chat.getMessages(record.plan.key.chatId).catch(() => [])
+        : Promise.resolve([]),
     ]);
-    const merged = new Map<string, NonNullable<TurnView["subjectCandidates"]>[number]>();
-    for (const c of view.subjectCandidates ?? []) {
-      merged.set(`name:${c.name.toLowerCase()}`, { ...c });
+    const deletedIds = new Set<string>();
+    const deletedNames = new Set<string>();
+    for (const del of Object.values(dnaLib?.deleted ?? {})) {
+      if (!del) continue;
+      if (del.id) deletedIds.add(del.id);
+      if (del.name) deletedNames.add(del.name.trim().toLowerCase());
+      for (const alias of del.aliases ?? []) {
+        if (alias.trim()) deletedNames.add(alias.trim().toLowerCase());
+      }
     }
-    if (dnaLib) {
-      for (const dna of Object.values(dnaLib.characters ?? {})) {
-        if (!dna?.name || isScenarioTitle(dna.name)) continue;
+    const isDeletedEntry = (name: string, id?: string): boolean =>
+      Boolean((id && deletedIds.has(id)) || deletedNames.has(name.trim().toLowerCase()));
+
+    const activeDnaLib = dnaLib
+      ? filterLibraryForActiveBranch(dnaLib, activeBranchSwipeTags(msgs))
+      : null;
+    const activeDnaList = Object.values(activeDnaLib?.characters ?? {}).filter(
+      (dna) => Boolean(dna?.name && !isScenarioTitle(dna.name) && !isDeletedEntry(dna.name, dna.id))
+    );
+
+    if (activeDnaList.length > 0) {
+      view.subjectCandidates = activeDnaList.slice(0, 48).map((dna) => {
         const appearance = formatCharacterDNAForImagePrompt(dna, { includeOutfit: false });
-        const attire = (dna.activeWardrobeKey && dna.wardrobeStates?.[dna.activeWardrobeKey]) || dna.activeOutfit || dna.signatureOutfit || undefined;
-        const nameKey = `name:${dna.name.toLowerCase()}`;
-        const existing = merged.get(nameKey);
-        if (existing && (!existing.rosterId || existing.rosterId === dna.id)) {
-          merged.set(nameKey, {
-            ...existing,
-            rosterId: dna.id,
-            ...(dna.aliases?.length ? { aliases: dna.aliases } : {}),
-            ...(appearance ? { appearance } : {}),
-            ...(attire ? { attire } : {}),
-            source: dna.locked ? "Locked DNA" : "Character Folio",
-          });
-        } else {
-          merged.set(`roster:${dna.id}`, {
-            name: dna.name,
-            appearance: appearance || existing?.appearance || "",
-            rosterId: dna.id,
-            ...(dna.aliases?.length ? { aliases: dna.aliases } : {}),
-            ...(attire ? { attire } : {}),
-            source: dna.locked ? "Locked DNA" : "Character Folio",
-          });
-        }
-      }
+        const attire =
+          (dna.activeWardrobeKey && dna.wardrobeStates?.[dna.activeWardrobeKey]) ||
+          dna.activeOutfit ||
+          dna.signatureOutfit ||
+          undefined;
+        return {
+          name: dna.name,
+          appearance,
+          rosterId: dna.id,
+          ...(dna.aliases?.length ? { aliases: dna.aliases } : {}),
+          ...(attire ? { attire } : {}),
+          source: dna.locked ? "Locked DNA" : "Character Folio",
+        };
+      });
+    } else if (view.subjectCandidates?.length) {
+      view.subjectCandidates = view.subjectCandidates
+        .filter((c) => Boolean(c?.name && !isScenarioTitle(c.name) && !isDeletedEntry(c.name, c.rosterId)))
+        .slice(0, 48);
     }
-    if (registry) {
-      for (const entry of Object.values(registry)) {
-        if (!entry?.name || isScenarioTitle(entry.name)) continue;
-        const hasDna = [...merged.values()].some(c => c.rosterId === entry.id || c.name.toLowerCase() === entry.name.toLowerCase());
-        if (!hasDna) {
-          merged.set(`reg:${entry.id}`, {
-            name: entry.name,
-            appearance: entry.tags || "",
-            rosterId: entry.id,
-            ...(entry.aliases?.length ? { aliases: entry.aliases } : {}),
-            source: "Chat roster",
-          });
-        }
-      }
-    }
-    if (merged.size > 0) view.subjectCandidates = [...merged.values()].slice(0, 48);
   }catch{/* Optional roster enrichment never blocks reading. */}
   return view;
 }

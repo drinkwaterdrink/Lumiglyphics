@@ -1621,7 +1621,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     pendingStoryDnaWrites.clear();
     clearStoryLore();
     if(turn){invalidatedReferenceTurn=referenceTurnToken(turn);turn=withoutReferenceHistory(turn);}stage.setReferenceHistory(undefined);
-    characterFolio.setContext(null);dnaRequests.clear();dnaTurnToken='';dnaChangedThisTurn=false;
+    characterFolio.setContext(null);imageStudio.setCharacterDnaLibrary(null);dnaRequests.clear();dnaTurnToken='';dnaChangedThisTurn=false;
     preparationActive=false;stage.clearPreparationPreview();imageStudio.setPlanning(chatId(),false);
     imageLibrary.close();sceneScrubber.clear();if(loadedReadingCursor.turn)loadedReadingCursor.load(withoutReferenceHistory(loadedReadingCursor.turn));
     if (destroyed) return;
@@ -1769,6 +1769,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     imageStudio.setTurn(next);
     const nextDnaToken=JSON.stringify([next.chatId,next.messageId,next.sourceFingerprint,next.swipeId,next.revision]);dnaChangedThisTurn=nextDnaToken!==dnaTurnToken;if(dnaChangedThisTurn){characterFolio.invalidateContext();for(const[id,r]of dnaRequests)if(dnaTurnScoped(r.action))dnaRequests.delete(id);dnaTurnToken=nextDnaToken;}
     characterFolio.setContext(next.chatId);
+    imageStudio.setCharacterDnaLibrary(null);
 
     if (dnaChangedThisTurn && next?.chatId) {
       if (readingPositionTimer) clearTimeout(readingPositionTimer);
@@ -1921,6 +1922,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
         for (const key of allNames) characterAliasesMap.set(key.toLocaleLowerCase(), allNames);
       }
       stage.setCharacterDnaLibrary(message.library.characters, owner.turnToken === dnaTurnToken);
+      imageStudio.setCharacterDnaLibrary(message.library.characters);
       if(message.proposal)characterFolio.setProposal(message.proposal);
       return;
     }
@@ -2348,6 +2350,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     quickDirector?.close(false);
     quickTuner?.close(false);
     characterFolio.setContext(null);
+    imageStudio.setCharacterDnaLibrary(null);
     dnaRequests.clear();
     dnaTurnToken = "";
     pendingStoryDnaWrites.clear();
@@ -2414,7 +2417,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       clearTimeout(speechDuckReleaseTimer);
       speechDuckReleaseTimer = null;
     }
-    characterFolio.setContext(null);dnaRequests.clear();dnaTurnToken='';dnaChangedThisTurn=false;documentArtRequests.clear();
+    characterFolio.setContext(null);imageStudio.setCharacterDnaLibrary(null);dnaRequests.clear();dnaTurnToken='';dnaChangedThisTurn=false;documentArtRequests.clear();
     deactivate();
     stage.workspace.destroy();
     destroyed = true;

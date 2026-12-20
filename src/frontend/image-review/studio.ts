@@ -1,5 +1,7 @@
 import {comparisonRows} from "./picture-comparison.js";
 import { isContentFilterError } from "../../shared/content-fidelity.js";
+import { formatCharacterDNAForImagePrompt, type CharacterDNA } from "../../shared/character-dna.js";
+import { isScenarioTitle } from "../../shared/card-role.js";
 import { visualExcerpt } from "../../shared/visual-excerpt.js";
 import {ImageActivityPanel} from './image-activity.js';
 import {ReaderPictureReview} from './reader-picture-review.js';
@@ -88,6 +90,7 @@ export class ImageStudio {
   private directions=new Map<string,string>();
   private directionJob="";
   private rerolling = new Set<string>();
+  private characterDnaLibrary: Record<string, CharacterDNA> | null = null;
   private cursor = 0;
   private readonly activity=new ImageActivityPanel(record=>{if(!this.turn)return;this.submitted.add(record.requestId);this.send({type:'vn_image_review',chatId:this.turn.chatId,messageId:this.turn.messageId,sourceFingerprint:this.turn.sourceFingerprint,swipeId:this.turn.swipeId,requestId:record.requestId,...(record.jobId?{jobId:record.jobId}:{}),action:'generate'});});
   private recoveryJob = "";
@@ -605,7 +608,7 @@ export class ImageStudio {
     this.el<HTMLSelectElement>('[data-subject-slot]').onchange=()=>this.syncEnsembleSlotSelection();
     this.el<HTMLSelectElement>('[data-subject-roster]').onchange=()=>{
       const rosterId=this.el<HTMLSelectElement>('[data-subject-roster]').value;
-      const candidate=rosterId?this.turn?.subjectCandidates?.find(c=>(c.rosterId??`name:${c.name}`)===rosterId):undefined;
+      const candidate=rosterId?this.activeSubjectCandidates().find(c=>(c.rosterId??`name:${c.name}`)===rosterId):undefined;
       if(candidate){
         this.el<HTMLInputElement>('[data-subject-name]').value=candidate.name;
         this.el<HTMLTextAreaElement>('[data-subject-appearance]').value=candidate.appearance??'';
@@ -616,7 +619,7 @@ export class ImageStudio {
     this.el<HTMLInputElement>('[data-subject-name]').onchange=()=>{
       const name=this.el<HTMLInputElement>('[data-subject-name]').value;
       if(this.el<HTMLSelectElement>('[data-subject-mode]').value!=='ensemble_member'){
-        this.el<HTMLTextAreaElement>('[data-subject-appearance]').value=this.turn?.subjectCandidates?.find(c=>c.name===name)?.appearance??'';
+        this.el<HTMLTextAreaElement>('[data-subject-appearance]').value=this.activeSubjectCandidates().find(c=>c.name===name)?.appearance??'';
       }
       this.updateRosterDisambiguationHint();
     };
@@ -639,7 +642,7 @@ export class ImageStudio {
         const slotIndex=Math.max(0,Number(this.el<HTMLSelectElement>('[data-subject-slot]').value||'0')||0);
         const slot=this.ensembleSlotsForRecord(record)[slotIndex];
         const rosterVal=this.el<HTMLSelectElement>('[data-subject-roster]').value;
-        const candidate=rosterVal?this.turn?.subjectCandidates?.find(c=>(c.rosterId??`name:${c.name}`)===rosterVal):undefined;
+        const candidate=rosterVal?this.activeSubjectCandidates().find(c=>(c.rosterId??`name:${c.name}`)===rosterVal):undefined;
         const attireInput=this.el<HTMLInputElement>('[data-subject-attire]').value;
         const attire=attireInput.trim()?attireInput:undefined;
         const reviewId=record?.state==='review'?record.requestId:undefined;
@@ -2272,18 +2275,48 @@ export class ImageStudio {
     this.el<HTMLTextAreaElement>('[data-subject-appearance]').value = slot.appearance;
     this.el<HTMLInputElement>('[data-subject-attire]').value = slot.attire ?? '';
     const rosterSelect = this.el<HTMLSelectElement>('[data-subject-roster]');
-    const matched = (this.turn?.subjectCandidates ?? []).find(c =>
+    const matched = this.activeSubjectCandidates().find(c =>
       (slot.rosterId && c.rosterId === slot.rosterId) || c.name.toLowerCase() === slot.name.toLowerCase()
     );
     rosterSelect.value = matched ? (matched.rosterId ?? `name:${matched.name}`) : '';
     this.updateRosterDisambiguationHint();
   }
 
+  setCharacterDnaLibrary(characters: Record<string, CharacterDNA> | null): void {
+    this.characterDnaLibrary = characters ? structuredClone(characters) : null;
+    if (this.turn) this.render();
+  }
+
+  private activeSubjectCandidates(): NonNullable<TurnView["subjectCandidates"]> {
+    if (this.characterDnaLibrary !== null) {
+      return Object.values(this.characterDnaLibrary)
+        .filter((dna) => Boolean(dna?.name && !isScenarioTitle(dna.name)))
+        .slice(0, 48)
+        .map((dna) => {
+          const appearance = formatCharacterDNAForImagePrompt(dna, { includeOutfit: false });
+          const attire =
+            (dna.activeWardrobeKey && dna.wardrobeStates?.[dna.activeWardrobeKey]) ||
+            dna.activeOutfit ||
+            dna.signatureOutfit ||
+            undefined;
+          return {
+            name: dna.name,
+            appearance,
+            rosterId: dna.id,
+            ...(dna.aliases?.length ? { aliases: dna.aliases } : {}),
+            ...(attire ? { attire } : {}),
+            source: dna.locked ? "Locked DNA" : "Character Folio",
+          };
+        });
+    }
+    return this.turn?.subjectCandidates ?? [];
+  }
+
   private updateRosterDisambiguationHint(): void {
     const hint = this.root.querySelector<HTMLElement>('[data-roster-disambiguation]');
     if (!hint) return;
     const name = this.el<HTMLInputElement>('[data-subject-name]').value.trim().toLowerCase();
-    const candidates = this.turn?.subjectCandidates ?? [];
+    const candidates = this.activeSubjectCandidates();
     const matching = name ? candidates.filter(c => {
       const tokens = [c.name, ...(c.aliases ?? [])].map(v => v.trim().toLowerCase()).filter(Boolean);
       return tokens.some(t => t === name || t.includes(name) || name.includes(t));
@@ -3232,7 +3265,8 @@ export class ImageStudio {
       const customOpt = document.createElement('option');
       customOpt.value = '';
       customOpt.textContent = 'Custom name / keep slot name';
-      rosterSelect.replaceChildren(customOpt, ...(this.turn?.subjectCandidates ?? []).map(c => {
+      const activeCandidates = this.activeSubjectCandidates();
+      rosterSelect.replaceChildren(customOpt, ...activeCandidates.map(c => {
         const opt = document.createElement('option');
         opt.value = c.rosterId ?? `name:${c.name}`;
         opt.textContent = `${c.name}${c.aliases?.length ? ` (${c.aliases.join(', ')})` : ''}${c.source ? ` · ${c.source}` : ''}`;
@@ -3241,7 +3275,7 @@ export class ImageStudio {
       this.el<HTMLInputElement>('[data-save-appearance]').checked=false;
       this.el<HTMLSelectElement>('[data-subject-mode]').value=isEnsemble ? 'ensemble_member' : 'character';
       const candidates=this.el<HTMLElement>('[data-candidates]');candidates.replaceChildren();
-      for(const candidate of this.turn?.subjectCandidates??[]){const option=document.createElement('option');option.value=candidate.name;candidates.append(option);}
+      for(const candidate of activeCandidates){const option=document.createElement('option');option.value=candidate.name;candidates.append(option);}
       if (isEnsemble && slots.length > 0) {
         slotSelect.value = '0';
         this.syncEnsembleSlotSelection();
@@ -3763,7 +3797,7 @@ export class ImageStudio {
       castRow.replaceChildren();
       const brief=record?.imagePromptMetadata?.brief;
       const visible=brief?.ensembleCast?.map(m=>m.name) ?? (brief?.subjectPreparation?.name?[brief.subjectPreparation.name]:asset?.stageAsset?.characters??(asset?.stageAsset?.character?[asset.stageAsset.character]:[]));
-      const roster=(this.turn?.subjectCandidates??[]).map(c=>typeof c==='string'?{name:String(c),appearance:''}:c).filter(c=>c?.name);
+      const roster=this.activeSubjectCandidates().map(c=>typeof c==='string'?{name:String(c),appearance:''}:c).filter(c=>c?.name);
       const norm=(n:string)=>n.trim().toLowerCase();
       const choices=new Map<string,{name:string;id?:string;active:boolean;aliases:string[]}>();
       const include=(name:string,active:boolean,id?:string)=>{
