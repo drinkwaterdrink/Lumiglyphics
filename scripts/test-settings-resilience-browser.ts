@@ -80,6 +80,26 @@ try{
    },light);for(const state of contrast)assert.ok(state.ratio>=4.5,`${state.kind} status contrast on ${light?'light':'dark'} host: ${state.ratio}`);}
   const links=settings.locator('[data-pane="pictures"] [data-page-link]:visible');for(const link of await links.all()){const box=await link.boundingBox();assert.ok(box&&box.height>=44,'focused page links are touch-sized');}
  }
+ await openPage('reset');
+ const shareDownloadPromise=page.waitForEvent('download');
+ await settings.locator('[data-export-settings]').click();
+ const shareDownload=await shareDownloadPromise;
+ assert.equal(shareDownload.suggestedFilename(),'lumiglyphics-settings-share.json');
+ const shareStream=await shareDownload.createReadStream();
+ const shareChunks:Buffer[]=[];for await(const chunk of shareStream)shareChunks.push(chunk as Buffer);
+ const sharePayload=JSON.parse(Buffer.concat(shareChunks).toString('utf8'));
+ assert.equal(sharePayload.schemaVersion,2);assert.equal(sharePayload.mode,'share');
+ assert.equal('imageParameters' in sharePayload.config,false);
+ assert.equal('customCss' in sharePayload.config,false);
+ const backupDownloadPromise=page.waitForEvent('download');
+ await settings.locator('[data-export-private-backup]').click();
+ const backupDownload=await backupDownloadPromise;
+ assert.equal(backupDownload.suggestedFilename(),'lumiglyphics-settings-backup.json');
+ await settings.locator('[data-import-settings-file]').setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from('{"schemaVersion":99,"config":{}}')});
+ assert.match(await settings.locator('[data-settings-transfer-status]').innerText(),/Unsupported settings export schema version/);
+ await settings.locator('[data-import-settings-file]').setInputFiles({name:'share.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(sharePayload))});
+ assert.match(await settings.locator('[data-settings-transfer-status]').innerText(),/Shared settings applied and saved/);
+ await openPage('images');
  await page.setViewportSize({width:390,height:844});await settings.locator('[data-pane="pictures"]').scrollIntoViewIfNeeded();await page.screenshot({path:'.cache/beta42-pictures-light.png',animations:'disabled'});
  await page.evaluate(()=>{document.documentElement.style.cssText='--lumiverse-text:#eee;--lumiverse-text-muted:#bbc;--lumiverse-bg:#08090d;--lumiverse-bg-elevated:#181925;';});await page.screenshot({path:'.cache/beta42-pictures-dark.png',animations:'disabled'});
  console.log('Settings resilience: failed Apply, partial patches, pending guard and newer edits passed.');

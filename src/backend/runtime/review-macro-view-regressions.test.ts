@@ -104,6 +104,28 @@ function runtime(messages: Msg[], opts: { resolveText?: Resolver; generateImages
 
 const settle = (ms = 60) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 type Runtime = ReturnType<typeof runtime>;
+async function waitFor<T>(
+  rt: Runtime,
+  check: () => T | null | undefined | false,
+  label: string,
+  timeoutMs = 3000,
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  while (true) {
+    const result = check();
+    if (result) return result;
+    if (Date.now() >= deadline) {
+      const sentTypes = rt.sent.map((m) => String(m.type ?? "unknown")).join(", ");
+      const writePaths = rt.writes.map(([p]) => p).slice(-6).join(", ");
+      throw new Error(
+        `Timed out after ${timeoutMs}ms waiting for ${label} ` +
+        `(plannerCalls=${rt.plannerCalls()}, writes=${rt.writes.length} [${writePaths}], ` +
+        `sent=${rt.sent.length} [${sentTypes}], hasRecord=${Boolean(rt.record())})`,
+      );
+    }
+    await settle(5);
+  }
+}
 const openView = (rt: Runtime) => {
   rt.frontend({ type: "vn_view", chatId: "c1", open: true });
   rt.frontend({ type: "vn_get_state", chatId: "c1", viewOpen: true });
@@ -218,16 +240,20 @@ describe("maskVolatileMacros / resolveMessageIntake (dual resolution contract)",
 describe("volatile macro resolution never looks like a new scene (review F1)", () => {
   test("repeated state requests reuse the stored turn: one plan, no identity reset, turn always sent", async () => {
     const rt = runtime([{ id: "g1", content: VOLATILE, is_user: false, name: "Aurelia" }], { resolveText: alternating });
-    openView(rt); await settle();
+    openView(rt);
+    const stored = await waitFor(rt, () => (rt.sent.some((m) => m.type === "vn_turn") ? rt.record() : null), "initial volatile turn commit");
     expect(rt.plannerCalls()).toBe(1);
-    const stored = rt.record()!;
     expect(stored.source).toEqual({ version: 2, rawFingerprint: fingerprintForMessage({ id: "g1", swipe_id: 0, content: VOLATILE }) });
     expect(stored.resolvedSourceText).toMatch(/^(Dawn|Dusk) light fills/);
     rt.sent.length = 0; rt.writes.length = 0;
-    openView(rt); await settle();
-    openView(rt); await settle();
+    openView(rt);
+    await waitFor(rt, () => rt.sent.filter((message) => message.type === "vn_state").length >= 1, "first repeated vn_state reply");
+    openView(rt);
+    const states = await waitFor(rt, () => {
+      const list = rt.sent.filter((message) => message.type === "vn_state") as Array<{ turn: unknown }>;
+      return list.length >= 2 ? list : null;
+    }, "two repeated vn_state replies");
     expect(rt.plannerCalls()).toBe(1);
-    const states = rt.sent.filter((message) => message.type === "vn_state") as Array<{ turn: unknown }>;
     expect(states.length).toBe(2);
     expect(states.every((state) => state.turn !== null)).toBe(true);
     expect(rt.sent.some((message) => message.type === "vn_planning")).toBe(false);
@@ -236,16 +262,45 @@ describe("volatile macro resolution never looks like a new scene (review F1)", (
 
   test("a real selection change on the same stored text still replans and resets the sole-turn identity", async () => {
     const rt = runtime([{ id: "g1", content: RAW_GREETING, is_user: false, name: "Scenario" }], { resolveText: () => RESOLVED_GREETING_S1 });
-    openView(rt); await settle();
+    openView(rt);
+    await waitFor(rt, () => (rt.sent.some((m) => m.type === "vn_turn") ? rt.record() : null), "initial greeting commit");
     expect(rt.plannerCalls()).toBe(1);
     rt.writes.length = 0; rt.sent.length = 0;
     rt.setResolve(() => "A different opening.\n\nThe northern watchtower bell hangs silent over the frozen ramparts.");
-    openView(rt); await settle();
+    openView(rt);
+    await waitFor(
+      rt,
+      () =>
+        rt.record()?.plan.paragraphs[0]?.text === "A different opening." &&
+        rt.sent.some((m) => m.type === "vn_turn") &&
+        identityResets(rt).length >= 2,
+      "replan and identity reset on genuine greeting reselection",
+    );
     expect(rt.plannerCalls()).toBe(2);
     expect(identityResets(rt).length).toBe(2);
     const state = rt.sent.find((message) => message.type === "vn_state") as { turn: unknown };
     expect(state.turn).toBeNull();
     expect(rt.record()!.plan.paragraphs[0]!.text).toBe("A different opening.");
+  });
+
+  test("observable readiness: delayed storage commit succeeds, missing commit fails, and closed view gets no late turn", async () => {
+    const rt = runtime([{ id: "m1", content: PLAIN, is_user: false, name: "Aurelia" }]);
+    const release = rt.gateNextRead((path) => path.includes("turns/") || path.includes("chat"));
+    openView(rt);
+    setTimeout(release, 150);
+    await waitFor(rt, () => (rt.sent.some((m) => m.type === "vn_turn") ? rt.record() : null), "delayed storage commit");
+    expect(rt.plannerCalls()).toBe(1);
+
+    await expect(
+      waitFor(rt, () => rt.record()?.plan.key.assistantMessageId === "missing-id", "missing commit", 60),
+    ).rejects.toThrow(/Timed out after 60ms waiting for missing commit/);
+
+    const closedRt = runtime([{ id: "m1", content: PLAIN, is_user: false, name: "Aurelia" }]);
+    closedRt.frontend({ type: "vn_view", chatId: "c1", open: false });
+    closedRt.fire("GENERATION_ENDED", { chatId: "c1", messageId: "m2", content: "Late reply.\n\nNo view open." });
+    await settle(40);
+    expect(closedRt.sent.some((m) => m.type === "vn_turn" || m.type === "vn_state")).toBe(false);
+    expect(closedRt.plannerCalls()).toBe(0);
   });
 });
 
@@ -532,10 +587,12 @@ describe("stateful macros and pure-subtree boundaries (cross-review blockers)", 
   test("blocker 2: editing volatile choices changes the accepted source (raw edit classifies as changed)", async () => {
     const messages: Msg[] = [{ id: "m1", content: "{{random::Dawn::Dusk}} light fills the chamber.", is_user: false, name: "Aurelia" }];
     const r = runtime(messages, { resolveText: (t) => t.replace(/\{\{random::([^}:]+)::[^}]+\}\}/g, "$1") });
-    openView(r); await settle();
+    openView(r);
+    await waitFor(r, () => r.record()?.resolvedSourceText?.includes("Dawn"), "initial volatile choice commit");
     expect(r.record()?.resolvedSourceText).toContain("Dawn");
     messages[0]!.content = "{{random::Snow::Rain}} light fills the chamber.";
-    r.frontend({ type: "vn_get_state", chatId: "c1", viewOpen: true }); await settle();
+    r.frontend({ type: "vn_get_state", chatId: "c1", viewOpen: true });
+    await waitFor(r, () => r.record()?.resolvedSourceText?.includes("Snow"), "edited volatile choice commit");
     expect(r.record()?.resolvedSourceText).toContain("Snow");
     expect(r.plannerCalls()).toBe(2);
     expect(identityResets(r).length).toBe(0);
@@ -545,10 +602,12 @@ describe("stateful macros and pure-subtree boundaries (cross-review blockers)", 
     const vars = { scene: "1" };
     const raw = "{{#when::{{equal::{{getvar::scene}}::1}}}}{{random::Dawn::Sunrise}} light fills the chamber.{{/when}}{{#when::{{equal::{{getvar::scene}}::2}}}}{{random::Snow::Rain}} light fills the chamber.{{/when}}";
     const r = runtime([{ id: "m1", content: raw, is_user: false, name: "Aurelia" }], { resolveText: cbs(vars, () => 0) });
-    openView(r); await settle();
+    openView(r);
+    await waitFor(r, () => r.record()?.resolvedSourceText?.includes("Dawn"), "initial selector branch commit");
     expect(r.record()?.resolvedSourceText).toContain("Dawn");
     vars.scene = "2";
-    r.frontend({ type: "vn_get_state", chatId: "c1", viewOpen: true }); await settle();
+    r.frontend({ type: "vn_get_state", chatId: "c1", viewOpen: true });
+    await waitFor(r, () => r.record()?.resolvedSourceText?.includes("Snow"), "switched selector branch commit");
     expect(r.record()?.resolvedSourceText).toContain("Snow");
     expect(r.plannerCalls()).toBe(2);
   });
@@ -558,9 +617,12 @@ describe("stateful macros and pure-subtree boundaries (cross-review blockers)", 
     const r = runtime([{ id: "m1", content: "{{upper::{{random::Dawn::Dusk}}}} light fills the chamber.", is_user: false, name: "Aurelia" }], {
       resolveText: (t) => t.replace(/\{\{upper::\{\{random::[^}]*\}\}\}\}/g, () => (flip++ % 2 ? "DUSK" : "DAWN"))
     });
-    openView(r); await settle();
+    openView(r);
+    await waitFor(r, () => r.record()?.resolvedSourceText && /^(DAWN|DUSK) light/.test(r.record()!.resolvedSourceText!), "nested volatile commit");
     expect(r.record()?.resolvedSourceText).toMatch(/^(DAWN|DUSK) light/);
-    r.frontend({ type: "vn_get_state", chatId: "c1", viewOpen: true }); await settle();
+    r.sent.length = 0;
+    r.frontend({ type: "vn_get_state", chatId: "c1", viewOpen: true });
+    await waitFor(r, () => r.sent.some((m) => m.type === "vn_state"), "reopen vn_state");
     expect(r.plannerCalls()).toBe(1);
   });
 
@@ -571,12 +633,14 @@ describe("stateful macros and pure-subtree boundaries (cross-review blockers)", 
     const r = runtime([{ id: "g1", content: card, is_user: false, name: "Aurelia" }], {
       resolveText: cbs({}, () => sequence[seqIdx++ % sequence.length]!)
     });
-    openView(r); await settle();
+    openView(r);
+    await waitFor(r, () => r.record()?.plan.paragraphs[0]?.text === "Scene one.", "initial condition branch commit");
     expect(r.plannerCalls()).toBe(1);
     expect(r.record()?.plan.paragraphs[0]!.text).toBe("Scene one.");
     r.writes.length = 0;
     // Reopen when the volatile condition rolls a different branch:
-    openView(r); await settle();
+    openView(r);
+    await waitFor(r, () => r.record()?.plan.paragraphs[0]?.text === "Scene two.", "re-evaluated condition branch commit");
     expect(r.plannerCalls()).toBe(2);
     expect(r.record()?.plan.paragraphs[0]!.text).toBe("Scene two.");
     // Stable selection was false, so identity state is NOT reset despite being a single-turn greeting!

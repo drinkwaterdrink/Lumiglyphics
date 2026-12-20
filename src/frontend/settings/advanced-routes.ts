@@ -31,7 +31,8 @@ export function renderAdvancedRoutes({group,find,more,pageLink}:AdvancedRouteMar
             <section data-workspace-page="reset">${group("Reset and setup", `
               <div data-actions>
                 <button type="button" data-cleanup-lore>Rescan &amp; clean up dangling lore</button>
-                <button type="button" data-export-settings>Export settings JSON</button>
+                <button type="button" data-export-settings>Share settings (safe)</button>
+                <button type="button" data-export-private-backup>Private backup (full)</button>
                 <button type="button" data-import-settings>Import settings JSON</button>
                 <input type="file" accept="application/json,.json" data-import-settings-file hidden />
                 <button type="button" data-reset>Reset defaults</button>
@@ -39,7 +40,7 @@ export function renderAdvancedRoutes({group,find,more,pageLink}:AdvancedRouteMar
               </div>
               <small data-cleanup-lore-status role="status"></small>
               <small data-settings-transfer-status role="status"></small>
-              <small>Rescan removes auto-discovered characters, locations, items, and documents that no longer appear on the active chat branch (for example after deleting messages or swiping), while keeping locked/manual entries. Export/import transfers portable reader settings (API keys are never included). Reset returns every setting to its default and saves at once. Your saved prompt presets and music folder are kept.</small>
-            `, { id: "maintenance", find: find("Reset defaults", "reset defaults setup guide onboarding start over export import backup json") })}</section>
+              <small>Rescan removes auto-discovered characters, locations, items, and documents that no longer appear on the active chat branch (for example after deleting messages or swiping), while keeping locked/manual entries. <strong>Share settings (safe)</strong> exports portable reader, display, audio, and artwork behavior preferences and omits provider parameters, connection IDs, custom prompts, CSS, regex, and free-text fields. <strong>Private backup (full)</strong> includes custom prompts, CSS, regex, and raw parameters — treat it as private because free-text or parameter fields may contain personal or sensitive text; host-managed credentials are never exported. Reset returns every setting to its default and saves at once. Your saved prompt presets and music folder are kept.</small>
+            `, { id: "maintenance", find: find("Reset defaults", "reset defaults setup guide onboarding start over export import backup share privacy json") })}</section>
           `;
 }

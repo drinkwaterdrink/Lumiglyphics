@@ -87,7 +87,10 @@ try {
   assert.equal(await submissions(),1,'normal Send gate rejects double taps');
   for(const preset of THEME_PRESET_IDS){
    await page.evaluate(preset=>{const stage=(window as any).hostFixture.stage();stage.setThemePreset(preset);stage.setError({source:'image',message:'Image could not be made',detail:'HTTP 400 '+preset,retryable:true});},preset);
-   const close=page.getByRole('button',{name:'Dismiss image error',exact:true});const box=await close.boundingBox();assert.ok(box&&box.width>=43.99&&box.height>=43.99);
+   const close=page.getByRole('button',{name:'Dismiss image error',exact:true});
+   await close.waitFor({state:'visible',timeout:5000});
+   const box=await close.boundingBox();
+   assert.ok(box&&box.width>=43.99&&box.height>=43.99,`dismiss button below 44px for preset=${preset}: ${JSON.stringify(box)}`);
    await close.click();assert.equal(await page.locator('[data-vn-badge-kind="error"]').count(),0);
   }
   await page.close();

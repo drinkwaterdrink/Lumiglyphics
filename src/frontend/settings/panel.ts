@@ -6,7 +6,7 @@ import {
   MASTER_PROMPT_ENGINEER_PROMPT
 } from '../../shared/master-system-prompts.js';
 import {renderAdvancedRoutes} from './advanced-routes.js';
-import { MAX_SETTINGS_IMPORT_BYTES, parseSettingsImport, serializeSettingsExport } from "./transfer.js";
+import { MAX_SETTINGS_IMPORT_BYTES, parseSettingsImport, prepareSettingsExport, type SettingsExportMode } from "./transfer.js";
 import {resolveImagePromptProfile,promptProfileSummary} from "../../shared/image-prompt-profile.js";
 import { compileDisplayRules } from '../../shared/display-rules.js';
 import { escapeHtml as esc } from '../../shared/html-escape.js';
@@ -1931,20 +1931,34 @@ export class VisualNovelSettingsPanel {
 
     const transferStatus = this.root.querySelector<HTMLElement>("[data-settings-transfer-status]");
     const exportSettingsButton = this.root.querySelector<HTMLButtonElement>("[data-export-settings]");
+    const exportPrivateBackupButton = this.root.querySelector<HTMLButtonElement>("[data-export-private-backup]");
     const importSettingsButton = this.root.querySelector<HTMLButtonElement>("[data-import-settings]");
     const importSettingsInput = this.root.querySelector<HTMLInputElement>("[data-import-settings-file]");
+    const runSettingsExport = (mode: SettingsExportMode) => {
+      const prepared = prepareSettingsExport(this.config, { mode });
+      if (!prepared.ok) {
+        if (transferStatus) transferStatus.textContent = prepared.error;
+        this.setStatus(prepared.error, "error");
+        return;
+      }
+      const blob = new Blob([prepared.json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = prepared.filename;
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (transferStatus) {
+        transferStatus.textContent = mode === "share"
+          ? `Shared settings exported (${prepared.bytes.toLocaleString("en-US")} bytes). Provider parameters, connections, custom prompts, CSS, and free-text fields were omitted.`
+          : `Private backup exported (${prepared.bytes.toLocaleString("en-US")} bytes). Keep this file private: custom prompts, CSS, regex, and raw parameters may contain sensitive text.`;
+      }
+    };
     if (exportSettingsButton) {
-      exportSettingsButton.addEventListener("click", () => {
-        const json = serializeSettingsExport(this.config);
-        const blob = new Blob([json], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const anchor = document.createElement("a");
-        anchor.href = url;
-        anchor.download = "lumiglyphics-settings.json";
-        anchor.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        if (transferStatus) transferStatus.textContent = "Settings exported as JSON (API keys are never included).";
-      });
+      exportSettingsButton.addEventListener("click", () => runSettingsExport("share"));
+    }
+    if (exportPrivateBackupButton) {
+      exportPrivateBackupButton.addEventListener("click", () => runSettingsExport("backup"));
     }
     if (importSettingsButton && importSettingsInput) {
       importSettingsButton.addEventListener("click", () => {
@@ -1955,13 +1969,13 @@ export class VisualNovelSettingsPanel {
         importSettingsInput.value = "";
         if (!file) return;
         if (file.size > MAX_SETTINGS_IMPORT_BYTES) {
-          const msg = "Settings file exceeds the 256 KB import limit.";
+          const msg = `Settings file is ${file.size.toLocaleString("en-US")} bytes, exceeding the ${MAX_SETTINGS_IMPORT_BYTES.toLocaleString("en-US")}-byte (256 KiB) import limit.`;
           if (transferStatus) transferStatus.textContent = msg;
           this.setStatus(msg, "error");
           return;
         }
         void file.text().then((raw) => {
-          const parsed = parseSettingsImport(raw);
+          const parsed = parseSettingsImport(raw, this.config);
           if (!parsed.ok) {
             if (transferStatus) transferStatus.textContent = parsed.error;
             this.setStatus(parsed.error, "error");
@@ -1975,7 +1989,12 @@ export class VisualNovelSettingsPanel {
           this.refreshStatus();
           this.save(parsed.config, "Imported settings saved.");
           this.syncFromConfig(parsed.config);
-          if (transferStatus) transferStatus.textContent = "Imported settings applied and saved.";
+          if (transferStatus) {
+            const scopeLabel = parsed.mode === "share" ? "Shared settings" : "Private backup";
+            const summary = parsed.changedCategories.length > 0 ? ` Updated: ${parsed.changedCategories.join(", ")}.` : "";
+            const omitted = parsed.omittedFields.length > 0 ? ` Omitted ${parsed.omittedFields.length} non-shareable field(s).` : "";
+            transferStatus.textContent = `${scopeLabel} applied and saved.${summary}${omitted}`;
+          }
         }).catch(() => {
           const msg = "Unable to read the selected settings file.";
           if (transferStatus) transferStatus.textContent = msg;
