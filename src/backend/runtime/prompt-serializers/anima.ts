@@ -17,7 +17,7 @@ export function serializeAnima(input: SerializerInput): SerializerResult {
 
   // 1. Medium & style tags (P2)
   const styleTags: string[] = [];
-  if (styleDNA.medium) {
+  if (styleDNA.medium && !styleDNA.mediumDerivedFromPrefix) {
     styleTags.push(styleDNA.medium.toLowerCase());
   } else if (styleDNA.realism && styleDNA.realism.length > 0) {
     styleTags.push('photographic');

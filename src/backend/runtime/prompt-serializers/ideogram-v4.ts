@@ -189,7 +189,7 @@ export function serializeIdeogramV4(input: SerializerInput): SerializerResult {
   const configuredPrefix = styleDNA?.prefix?.trim() || '';
   const prefix = configuredPrefix ? configuredPrefix + (/[.!?]$/.test(configuredPrefix) ? ' ' : '. ') : '';
   const suffix = styleDNA?.suffix?.trim() || '';
-  const medium = styleDNA?.medium?.trim() || '';
+  const explicitMedium = styleDNA?.mediumDerivedFromPrefix ? '' : (styleDNA?.medium?.trim() || '');
 
   const cleanScene = formatSceneProse(brief.scene);
 
@@ -218,7 +218,7 @@ export function serializeIdeogramV4(input: SerializerInput): SerializerResult {
 
     const actionText = brief.action ? ` ${sanitizeQuoteAndUnitNotation(brief.action.trim().replace(/\.+$/, ''))}.` : '';
     const stagingDirective = shotSpec?.composition?.stagingNote ? ` ${shotSpec.composition.stagingNote.trim().replace(/\.+$/, '')}.` : '';
-    const highLevel = `${prefix}${isPhoto ? 'A candid' : 'A detailed'} ${cameraText} ${medium || (isPhoto ? 'photograph' : 'illustration')} of ${subjectSummary} in ${cleanScene}.${actionText}${stagingDirective}`.replace(/\s+/g, ' ').replace(/,\s*\./g, '.').trim();
+    const highLevel = `${prefix}${isPhoto ? 'A candid' : 'A detailed'} ${cameraText} ${explicitMedium || (isPhoto ? 'photograph' : 'illustration')} of ${subjectSummary} in ${cleanScene}.${actionText}${stagingDirective}`.replace(/\s+/g, ' ').replace(/,\s*\./g, '.').trim();
 
     // 2. Style description (photo vs art branches)
     const styleDescription: Record<string, unknown> = {};
@@ -232,7 +232,7 @@ export function serializeIdeogramV4(input: SerializerInput): SerializerResult {
       styleDescription.aesthetics = 'Intricate visual novel illustration with expressive character artistry, clean silhouette definition, and rich environmental depth.';
       styleDescription.lighting = brief.lighting ? `${brief.lighting.trim()}, creating gentle rim lighting and volumetric atmospheric mood.` : 'Cinematic atmospheric lighting with gentle rim accents and balanced contrast.';
       styleDescription.medium = 'digital_illustration';
-      styleDescription.art_style = [medium ? `${medium} style.` : '', 'Crisp refined line art combined with layered volumetric shading, clean material textures, and painterly environmental depth.', suffix].filter(Boolean).join(' ').trim();
+      styleDescription.art_style = [explicitMedium ? `${explicitMedium} style.` : '', 'Crisp refined line art combined with layered volumetric shading, clean material textures, and painterly environmental depth.', suffix].filter(Boolean).join(' ').trim();
       styleDescription.color_palette = palette;
     }
 
@@ -366,7 +366,7 @@ export function serializeIdeogramV4(input: SerializerInput): SerializerResult {
 
   // Mode B: Structured Plain-Text Mode (6-part formula)
   // [1. Shot Type + Exact Medium]
-  const shotMediumText = `${prefix ? `${prefix} ` : ''}A ${cameraText} ${medium || (isPhoto ? 'photograph' : 'digital illustration')} of`;
+  const shotMediumText = `${prefix ? `${prefix} ` : ''}A ${cameraText} ${explicitMedium || (isPhoto ? 'photograph' : 'digital illustration')} of`;
 
   // [2. Main Subject + Spatial Placement]
   let subjectsText = '';

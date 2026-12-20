@@ -177,7 +177,7 @@ export function parseSubjectsFromBrief(brief: VisualBrief, cue?: VisualCue): Sub
   }];
 }
 
-export function formatCameraFraming(shotSpec: ImageShotSpec, styleDNA?: StyleDNA): string {
+export function formatCameraFraming(shotSpec: ImageShotSpec, styleDNA?: StyleDNA, options?: { omitDepthOfField?: boolean }): string {
   const parts: string[] = [];
   const customStyleText = [styleDNA?.prefix, styleDNA?.suffix].filter(Boolean).join(' ').toLowerCase();
   const hasCustomLens = Boolean(customStyleText && /\b(?:\d+mm|wide-angle|wide angle|smartphone lens|telephoto|fisheye)\b/i.test(customStyleText));
@@ -230,7 +230,7 @@ export function formatCameraFraming(shotSpec: ImageShotSpec, styleDNA?: StyleDNA
     parts.push(lensMap[shotSpec.camera.lens] || `${shotSpec.camera.lens} lens`);
   }
 
-  if (!hasCustomDof && shotSpec.camera.depthOfField) {
+  if (!options?.omitDepthOfField && !hasCustomDof && shotSpec.camera.depthOfField) {
     const dofMap: Record<string, string> = {
       'shallow': 'shallow depth of field with gentle background blur',
       'moderate': 'moderate depth of field',
@@ -309,7 +309,7 @@ export function formatStyleDNAProse(styleDNA: StyleDNA): string {
   const cleanMedium = styleDNA.medium?.replace(/[,;:\s]+$/, '').trim();
   const cleanPrefix = styleDNA.prefix?.replace(/[,;:\s]+$/, '').trim();
   // If prefix is present and identical to medium, compileModelPrompt emits prefix at P0 so we don't duplicate it here
-  if (cleanMedium && cleanMedium !== cleanPrefix) {
+  if (cleanMedium && cleanMedium !== cleanPrefix && !styleDNA.mediumDerivedFromPrefix) {
     parts.push(cleanMedium);
   }
   if (styleDNA.rendering && styleDNA.rendering.length > 0) parts.push(...styleDNA.rendering);

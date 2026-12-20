@@ -169,12 +169,24 @@ export function serializeFlux3Klein(input: SerializerInput): SerializerResult {
     ? sanitizeQuoteAndUnitNotation(brief.lighting).replace(/\.+$/, '')
     : 'natural ambient lighting';
 
-  // 2. Camera Optics & Lighting (Rules 2, 3, & 6)
-  const isShallow = shotSpec?.camera?.depthOfField === 'shallow' ||
-    /\b(?:shallow|bokeh|f\/1\.4|portrait lens)\b/i.test(`${styleDNA?.prefix || ''} ${brief.composition || ''}`);
+  // 2. Camera Optics & Lighting (Rules 2, 3, & 6) — resolve depth-of-field once
+  const styleAndComp = `${styleDNA?.prefix || ''} ${brief.composition || ''}`;
+  const isExplicitDeep = shotSpec?.camera?.depthOfField === 'deep' ||
+    /\b(?:deep focus|edge-to-edge focus|f\/11|f\/16)\b/i.test(styleAndComp);
+  const isShallow = !isExplicitDeep && (
+    shotSpec?.camera?.depthOfField === 'shallow' ||
+    /\b(?:shallow|bokeh|f\/1\.4|portrait lens)\b/i.test(styleAndComp)
+  );
+  const isSelective = !isExplicitDeep && !isShallow && (
+    shotSpec?.camera?.depthOfField === 'moderate' ||
+    shotSpec?.camera?.depthOfField === 'selective' ||
+    shotSpec?.camera?.angle === 'over-the-shoulder'
+  );
   const opticsText = isShallow
     ? 'Shallow depth of field, shot at f/1.4, background rendered as soft circular bokeh shapes and color silhouettes'
-    : 'Deep edge-to-edge focus across all depth planes from foreground to background';
+    : isSelective
+      ? 'Selective focus on the focal subject with natural depth falloff across foreground and background planes'
+      : 'Deep edge-to-edge focus across all depth planes from foreground to background';
 
   const hasSubjects = brief.subjectMode !== 'none' && subjects.length > 0;
   const realismGrounding = isPhoto
@@ -257,7 +269,9 @@ export function serializeFlux3Klein(input: SerializerInput): SerializerResult {
       const label = `character_${slug}`;
       const attireStr = s.attire ? `, wearing ${s.attire}` : '';
       const otsRole = isOts && i === 1 - focalIndex
-        ? '; in out-of-focus foreground frame edge, dorsal over-the-shoulder silhouette'
+        ? (isExplicitDeep
+            ? '; in foreground frame edge, dorsal over-the-shoulder silhouette'
+            : '; in out-of-focus foreground frame edge, dorsal over-the-shoulder silhouette')
         : isOts && i === focalIndex
           ? '; tack-sharp midground focal subject facing camera'
           : '';
@@ -331,7 +345,7 @@ export function serializeFlux3Klein(input: SerializerInput): SerializerResult {
   }
 
   // 4b. Camera & Framing (P1)
-  const cameraText = formatCameraFraming(shotSpec, styleDNA);
+  const cameraText = formatCameraFraming(shotSpec, styleDNA, { omitDepthOfField: true });
   if (cameraText) {
     sections.push({
       id: 'camera-framing',
