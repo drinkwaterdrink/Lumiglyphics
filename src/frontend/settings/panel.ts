@@ -850,7 +850,7 @@ export class VisualNovelSettingsPanel {
           </section>
           ${pane("reading", `
             <div data-page-links>${this.pageLink('director')}</div>
-            <label data-check ${find('Relationship & presence history','relationships connections presence history evidence tracker')}><input name="relationshipTrackerEnabled" type="checkbox"><span>Relationship &amp; presence history<small>Off by default. Adds recorded relationship quotes and separate presence/location history to History. No scores, canon changes or extra generation.</small></span></label>
+            <label data-check hidden><input name="relationshipTrackerEnabled" type="checkbox"><span>Relationship &amp; presence history<small>Off by default. Adds recorded relationship quotes and separate presence/location history to History. No scores, canon changes or extra generation.</small></span></label>
             ${group("Pace", `
               <fieldset ${find("Text speed", "typing typewriter letters milliseconds")}>
                 <legend>Text speed</legend>

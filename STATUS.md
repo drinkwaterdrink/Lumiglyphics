@@ -1,3 +1,5 @@
+> **Historical snapshot:** This hand-written matrix documents the `beta.74` / `beta.93` era and is preserved for context only. For current status and counts, see [README.md](README.md), [docs/STATUS-TABLE.md](docs/STATUS-TABLE.md), and [docs/README.md](docs/README.md).
+
 # Lumiglyphics status - beta.93
 
 This matrix describes beta.74 on Testing. Dated plans and evidence describe their own releases; they are historical context rather than competing current status pages.

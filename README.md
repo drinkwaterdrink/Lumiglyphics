@@ -2,6 +2,10 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.205
+
+Hidden the unimplemented Relationship & presence history toggle from the Reading settings page and search index while preserving its configuration key, saved preferences, and compatibility modules for future development. Also clarified documentation authority in `docs/README.md`, added historical banners to `STATUS.md` and `ARCHITECTURE.md`, and added an automated documentation-authority and version-sync test.
+
 ## Testing release 0.2.82-beta.204
 
 Slimmed the visual novel dialogue reader chrome in Aperture by removing bulky capsule borders and dividers around the Play/Hide and Previous/Next controls, enlarging their optical glyphs to 18px while preserving 44×44px touch targets and visible keyboard focus rings, tightening header spacing to recover story space, and expanding the inline composer Send button hit box to 44×44px.

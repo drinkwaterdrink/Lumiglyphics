@@ -1,3 +1,5 @@
+> **Historical note:** This document describes the early *Cue — Living Novel* staging architecture and is preserved for historical context and credit. For current architecture and status, see [README.md](README.md), [docs/README.md](docs/README.md), and [docs/STATUS-TABLE.md](docs/STATUS-TABLE.md).
+
 # Cue — Living Novel architecture
 
 ## Viability decision
