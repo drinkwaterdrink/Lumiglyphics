@@ -2,6 +2,10 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.212
+
+Audited and upgraded the **Picture Direction / Framing Director** to eliminate repetitive `Two-shot dialogue` overuse and deliver genuine scene-aware shot variety: migrated the four newer built-in templates (`Over-the-shoulder dialogue`, `First-person POV`, `Back-view / Silhouette reveal`, and `Dutch-angle tension`) into existing saved configs, fed full whole-scene context (location, scene transitions, cast, staging postures, and attire state) plus multi-turn 4-shot history (with template ID + shot scale/angle) into the Framing Director, replaced `two-shot`-biased prompt instructions with shot-reverse-shot cinematic grammar, added an anti-loop guard against consecutive `two-shot` runs, and reordered the deterministic fallback so emotional close-ups, POV moments, tension, action, and departures are no longer hijacked by 2-character cast counts.
+
 ## Testing release 0.2.82-beta.211
 
 Scoped the Artwork Studio cast selector (`[data-cast-chips]`, roster dropdown, and subject suggestions) strictly to active, non-deleted, active-branch **Character DNA** profiles so deleted characters, swiped-away NPCs, and stale chat-roster ghosts no longer appear when picking cast members for prompts. Deleting, merging, or adding a character in Character Folio now updates Artwork Studio immediately.

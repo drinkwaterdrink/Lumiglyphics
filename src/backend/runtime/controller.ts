@@ -77,6 +77,50 @@ const assetBatchOperations=new Map<string,{
 }>();
 const recoveringImageBatches = new Map<string,string>();
 const generatingChats = new Set<string>();
+
+function formatRecentShotLabel(cue: StoredTurnRecord["plan"]["visualCues"][number]): string {
+  const templateId = cue.imageTemplate?.id?.trim();
+  const intent = cue.shotHint?.intent?.trim();
+  const scale = cue.shotHint?.preferredShotSize?.trim();
+  const angle = cue.shotHint?.preferredAngle?.trim();
+  const primary = templateId && intent && templateId !== intent
+    ? `${templateId} [${intent}]`
+    : (templateId || intent || cue.imageTemplate?.name || "unspecified");
+  const details = [scale, angle].filter(Boolean).join(", ");
+  return details ? `${primary} (${details})` : primary;
+}
+
+async function collectRecentShotLabels(
+  spindle: SpindleAPI,
+  chatId: string,
+  assistantTurns: readonly ChatMessageDTO[],
+  currentIndex: number,
+  latestPriorRecord: StoredTurnRecord | null,
+  userId?: string,
+): Promise<string[] | undefined> {
+  const shots: string[] = [];
+  const startIdx = currentIndex > 0 ? currentIndex - 1 : (currentIndex === 0 ? -1 : assistantTurns.length - 1);
+  if (startIdx < 0) {
+    if (latestPriorRecord?.plan.visualCues?.length) {
+      return latestPriorRecord.plan.visualCues.slice(-4).map(formatRecentShotLabel);
+    }
+    return undefined;
+  }
+  for (let i = startIdx; i >= 0 && shots.length < 4 && startIdx - i < 4; i -= 1) {
+    const turnMsg = assistantTurns[i];
+    if (!turnMsg) continue;
+    const record = (i === startIdx && latestPriorRecord)
+      ? latestPriorRecord
+      : await loadTurnRecord(spindle, turnPath(chatId, turnMsg.id, turnMsg.swipe_id ?? 0), userId).catch(() => null);
+    if (!record?.plan.visualCues?.length) continue;
+    shots.unshift(...record.plan.visualCues.map(formatRecentShotLabel));
+  }
+  if (shots.length === 0 && latestPriorRecord?.plan.visualCues?.length) {
+    shots.push(...latestPriorRecord.plan.visualCues.map(formatRecentShotLabel));
+  }
+  const trimmed = shots.slice(-4);
+  return trimmed.length > 0 ? trimmed : undefined;
+}
 import { createExternalImages } from "./external-images.js";
 import {
   AssetJobSchema,
@@ -2095,6 +2139,9 @@ async function processAssistantMessage(
     preparationStages[1]!.status = "done";
     preparationStages[2]!.status = "active";
     sendPreparationPreview("Plan scenes, cast & camera");
+    const recentShots = replacesGreeting
+      ? undefined
+      : await collectRecentShotLabels(spindle, chatId, assistantTurns, currentAssistantIndex, previousTurnRecord, userId);
     const result = await planTurn(spindle, {
       onNarrativePrepared: paragraphs => {
         preparedParagraphs = paragraphs;
@@ -2126,7 +2173,7 @@ async function processAssistantMessage(
       sourceFingerprint: fingerprint,
       previousScene: replacesGreeting ? null : isReswipeOrReplan ? (priorTurnRecord ? (priorTurnRecord.plan.scenes.at(-1) ?? null) : (!refreshSeed && options?.retry && existing ? existing.plan.scenes[0] ?? null : null)) : chatState.latestScene,
       previousContinuity: replacesGreeting ? null : isReswipeOrReplan ? (priorTurnRecord ? priorTurnRecord.plan.terminalContinuity : (!refreshSeed && options?.retry && existing ? existing.plan.initialContinuity : null)) : chatState.terminalContinuity,
-      recentShots: previousTurnRecord?.plan.visualCues.slice(-4).map(c => c.shotHint?.intent || c.imageTemplate?.name || "unspecified"),
+      recentShots,
       previousRpgState: config.rpgMode !== "off" ? previousTurnRecord?.plan.rpgState ?? null : null,
       splitHorizonLore: true,
       loreBranch: activeBranchSwipeTags(messages.slice(0, Math.max(0, messages.findIndex(entry => entry.id === message.id)))),
@@ -2975,9 +3022,10 @@ async function replanCurrentTurn(spindle: SpindleAPI, request: Extract<FrontendR
       const current = () => !operation.controller.signal.aborted && isCurrent();
       if (!current()) return;
       spindle.sendToFrontend({type:'vn_planning',chatId:action.chatId},userId);
+      const replanRecentShots = await collectRecentShotLabels(spindle, action.chatId, replanAssistantTurns, replanIndex, replanPriorRecord, userId);
       const result = await planTurn(spindle, {signal:operation.controller.signal,chatId:action.chatId,message:latest,content:intake.text,sourceFingerprint:action.sourceFingerprint,
         previousScene:old.plan.scenes[0] ?? null,previousContinuity:old.plan.initialContinuity,
-        recentShots: replanPriorRecord?.plan.visualCues.slice(-4).map(c => c.shotHint?.intent || c.imageTemplate?.name || "unspecified"),
+        recentShots: replanRecentShots,
         previousRpgState:config.rpgMode !== "off" ? (replanPriorRecord?.plan.rpgState ?? null) : null,
         splitHorizonLore: true,
         loreBranch: activeBranchSwipeTags(messages.slice(0, Math.max(0, messages.findIndex(entry => entry.id === latest.id)))),

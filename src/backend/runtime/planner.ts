@@ -7,7 +7,7 @@ import {
   type SceneStagingState,
 } from "../../shared/content-fidelity.js";
 export { isGenericLocation } from "./location-name.js";
-import { directTurnFramingAsync } from './framing-director.js';
+import { directTurnFramingAsync, extractRecentTemplateIds } from './framing-director.js';
 import {jsonObject,type JsonParseTrace} from './planner/json-repair.js';
 export {repairJsonString,type JsonParseTrace} from './planner/json-repair.js';
 import {isEnclosedInterior,resolveSceneAmbient} from '../../shared/scene-atmosphere.js';
@@ -560,7 +560,7 @@ function inputTemplateInstructions(config: VisualNovelConfig): string {
   const templates = config.dynamicImageTemplates ? config.imageTemplates.filter(template => template.enabled) : [selected];
   const enabledIds = new Set(templates.map(t => t.id));
   return [
-    config.dynamicImageTemplates ? "Act as a visual director choosing the single best templateId from the enabled catalog for each cue:\n- Full-room / multi-person moments (3+ present OR whenever showing everyone staged in their real places inside the setting matters): favor ensemble.\n- Two characters interacting, talking, negotiating, or confronting each other: favor two-shot.\n- Intense emotional spike, shock, tear, or whispered reveal: favor dramatic-closeup (or portrait if dramatic-closeup is disabled).\n- Unposed everyday mid-gesture / casual conversation beat: favor candid-moment (or portrait).\n- Physical motion, strike, sprint, spell, or kinetic effort: favor action (or key-visual for major climax beats).\n- Sweeping location scale or atmosphere shift: favor cinematic-wide or environment (no people).\n- Pivotal object, clue, weapon, note, or hand gesture: favor detail.\nA template switch alone does not justify an unnecessary extra image." : `Use templateId ${selected.id} on every cue. Dynamic selection is off.`,
+    config.dynamicImageTemplates ? "Act as a visual director choosing the single best templateId from the enabled catalog for each cue. Consider BOTH the whole scene context and the specific paragraph, and NEVER repeat two-shot on every beat of a two-person conversation:\n- Full-room / multi-person moments (3+ present OR wide room staging): favor ensemble.\n- Two characters in simultaneous physical interaction where seeing BOTH bodies together is the specific point of THIS beat: use two-shot (do NOT repeat two-shot on consecutive beats — alternate with over-the-shoulder, first-person-pov, dramatic-closeup, and candid-moment).\n- Two-person conversation / back-and-forth exchange: favor over-the-shoulder (or first-person-pov when the speaker leans in or addresses the user directly).\n- Intense emotional spike, shock, tear, blush, or whispered reveal: favor dramatic-closeup (or portrait if dramatic-closeup is disabled).\n- Unposed everyday mid-gesture / casual conversation beat: favor candid-moment (or portrait).\n- Sudden dread, betrayal, suspicion, or off-kilter threat: favor dutch-tension.\n- Physical motion, strike, sprint, spell, or kinetic effort: favor action (or key-visual for major climax beats).\n- Solitary departure, window gaze, doorway threshold, or atmospheric silhouette: favor back-view-silhouette.\n- New location, sweeping scale, or atmosphere shift: favor cinematic-wide or environment (no people).\n- Pivotal object, clue, weapon, note, or hand gesture: favor detail.\nA template switch alone does not justify an unnecessary extra image." : `Use templateId ${selected.id} on every cue. Dynamic selection is off.`,
     config.readerPreferences?.directorAi !== false ? "Director AI cinematography is active: vary shot scale, camera angle, and depth blocking across consecutive cues like a filmed scene—never repeat the same flat framing beat after beat. Supply shotHint on every cue whenever camera framing or spatial staging matters:\n- intent: portrait | reaction | dialogue | two-shot | confrontation | action | ensemble | environment | detail | establishing\n- focalSubject: exact person or object in sharpest focus\n- preferredShotSize: extreme-close-up | close-up | medium-close-up | medium | medium-wide | full-body | wide | establishing | macro\n- preferredAngle: eye-level | three-quarter | low-angle | high-angle | over-the-shoulder | profile | ground-level | overhead\n- preferredCompositionMode: layered-depth | rule-of-thirds | frame-within-frame | foreground-obstruction | leading-lines | centered | symmetrical | negative-space\n- spatialRelationships (crucial whenever >=2 people are visible, including 16:9 widescreen): array of short physical blocking statements saying WHERE in foreground/midground/background each character is, their posture/activity, and who/what they face (e.g. [\"Mira crouched foreground-left inspecting the grate\", \"Kael leaning in the midground doorway\", \"Orin seated at the rear table\"]). NEVER arrange people in a flat side-by-side row unless the text literally lines them up.\n- sceneStagingNote: concise 1-sentence camera/eyeline blocking direction (e.g. \"Angled three-quarter view past the foreground table toward Kael in the archway\")." : "",
     `Enabled catalog (${enabledIds.size} active): ` + JSON.stringify(templates.map(t => ({ id: t.id, name: t.name, category: t.category, useWhen: t.useWhen, subjectMode: t.subjectMode, framing: t.framing }))),
     "templateReason is a short decision label, not hidden reasoning. visualDescription is a grounded visible event, with only the selected subject for single-character templates. For ensemble/two-shot templates, provide visibleCharacters: EVERY physically present character at that exact paragraph, including the user/persona when present; omit offscreen, departed, remembered or merely mentioned people. Describe their real posture, activity, and spatial interaction. visualFocus names the actual object for detail. Do not put character actions in environment descriptions. Resolve appearance from reference evidence; retain saved identity and separate temporary wardrobe/action from lasting traits. Report no invented identity facts."
@@ -2712,6 +2712,8 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
   if (input.config.readerPreferences?.directorAi !== false && input.config.imageFramingDirector === true && !useContinuation && selectedCues.length > 0 && !input.signal?.aborted) {
     const directed = await directTurnFramingAsync(spindle, {
       recentShots: input.recentShots,
+      scenes,
+      previousScene: input.previousScene,
       config: input.config,
       paragraphs: promptParagraphs,
       cues: selectedCues,
@@ -2732,6 +2734,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
       }
     }
   }
+  const rollingTemplates = extractRecentTemplateIds(input.recentShots);
   const castRoster = [...Object.values(registry), ...(personaName ? [{ name: personaName, aliases: ["User", "Player", "Persona"] }] : [])];
   const materializeCue = (cue: typeof distinctCues[number], index: number) => {
       const scene = sceneForParagraph(scenes, cue.paragraphIndex);
@@ -2763,35 +2766,72 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
         const visibleCount = stagedCast.length;
         const hasClimax = /\b(explodes?|shatters?|unleashes?|betrayal|devastating|catastrophic|awakens?|climaxes?|standoff)\b/i.test(pLower);
         const hasAction = /\b(strikes?|slashes?|dodges?|sprints?|grabs?|leaps?|clashes?|punches?|tackles?|shoots?|firing|defends?|parr(y|ies)|lunges?)\b/i.test(pLower);
-        const hasPeakEmotion = /\b(sobbing|weeps?|terrified|horrified|gasps?|wide-eyed|tears?|stunned|trembl(es?|ing)|whispered? threat|stares? in shock)\b/i.test(pLower);
-        const hasEmotion = /\b(whispers?|smil(es?|ing)|gaze[sd]?|blush(es|ed|ing)?|sigh(s|ed|ing)?|frown(s|ed|ing)?|murmurs?)\b/i.test(pLower);
+        const hasPeakEmotion = /\b(sobbing|weeps?|terrified|horrified|gasps?|wide-eyed|tears?|stunned|trembl(es?|ing)|whispered? threat|stares? in shock|breathless)\b/i.test(pLower);
+        const hasTension = /\b(dread|threat(?:ens?|ening)?|ambush|corners?|glare[sd]?|unease|suspicion|vertigo|confront(?:s|ed|ing)?)\b/i.test(pLower);
+        const hasDirectPov = /\b(leans?\s+(?:in|closer)|looks?\s+(?:straight|directly)\s+at\s+you|meets?\s+your\s+(?:eyes|gaze)|hands?\s+you|reaches?\s+(?:out|for)\s+your)\b/i.test(pLower);
+        const hasDepartureOrVista = /\b(turns?\s+away|walks?\s+away|looks?\s+out\s+the\s+window|overlooking|threshold|silhouette)\b/i.test(pLower);
+        const hasEmotion = /\b(whispers?|smil(es?|ing)|gaze[sd]?|blush(es|ed|ing)?|sigh(s|ed|ing)?|frown(s|ed|ing)?|murmurs?|chuckles?|laughs?)\b/i.test(pLower);
         const hasDetailFocus = Boolean(cue.visualFocus?.trim()) && visibleCount === 0 && !cue.character && /\b(key|letter|note|ring|blade|clue|glass|coin|lock|diary|relic|screen)\b/i.test(pLower);
         const hasScenery = /\b(arrives?|enters?|walked into|outside|corridor|chamber|courtyard|streets?|sky|forest|horizon|scenery|landscape|skyline)\b/i.test(pLower) || /<scene_header>|<scene\b/i.test(paragraph?.text ?? "");
+        const isNewSceneStart = Boolean(
+          cue.paragraphIndex === scene.startParagraph
+          && (!input.previousScene || scene.sceneId !== input.previousScene.sceneId),
+        );
 
         const enabledById = (tid: string) => input.config.imageTemplates.find(t => t.enabled && t.id === tid);
+        const pickNonRepeating = (ids: readonly string[]) => {
+          const last = rollingTemplates.at(-1);
+          const recentTwo = new Set(rollingTemplates.slice(-2));
+          for (const tid of ids) {
+            const tpl = enabledById(tid);
+            if (tpl && !recentTwo.has(tid)) return tpl;
+          }
+          for (const tid of ids) {
+            const tpl = enabledById(tid);
+            if (tpl && tid !== last) return tpl;
+          }
+          for (const tid of ids) {
+            const tpl = enabledById(tid);
+            if (tpl) return tpl;
+          }
+          return undefined;
+        };
+
         let candidate: typeof input.config.imageTemplates[number] | undefined;
         if (visibleCount >= 3 || cue.shotHint?.intent === "ensemble") {
           candidate = enabledById("ensemble");
-        } else if (visibleCount === 2 || cue.shotHint?.intent === "two-shot") {
-          candidate = enabledById("two-shot") ?? enabledById("ensemble");
         } else if (hasClimax) {
-          candidate = enabledById("key-visual") ?? enabledById("action");
+          candidate = pickNonRepeating(["key-visual", "action", "dramatic-closeup"]);
         } else if (hasAction) {
-          candidate = enabledById("action");
+          candidate = pickNonRepeating(["action", "key-visual", "dutch-tension"]);
         } else if (hasPeakEmotion) {
-          candidate = enabledById("dramatic-closeup") ?? enabledById("portrait");
+          candidate = pickNonRepeating(["dramatic-closeup", "first-person-pov", "portrait"]);
+        } else if (hasTension) {
+          candidate = pickNonRepeating(["dutch-tension", "over-the-shoulder", "dramatic-closeup"]);
         } else if (hasDetailFocus) {
           candidate = enabledById("detail");
+        } else if (hasDirectPov) {
+          candidate = pickNonRepeating(["first-person-pov", "dramatic-closeup", "over-the-shoulder"]);
+        } else if (hasDepartureOrVista) {
+          candidate = pickNonRepeating(["back-view-silhouette", "cinematic-wide", "candid-moment"]);
+        } else if (isNewSceneStart && hasScenery && visibleCount === 0) {
+          candidate = pickNonRepeating(["cinematic-wide", "environment"]);
+        } else if (visibleCount === 2 || cue.shotHint?.intent === "two-shot") {
+          const lastWasTwoShot = rollingTemplates.at(-1) === "two-shot";
+          candidate = lastWasTwoShot
+            ? pickNonRepeating(["over-the-shoulder", "candid-moment", "first-person-pov", "dramatic-closeup", "portrait", "two-shot"])
+            : pickNonRepeating(["two-shot", "over-the-shoulder", "candid-moment", "first-person-pov", "dramatic-closeup", "ensemble"]);
         } else if (hasEmotion) {
-          candidate = enabledById("candid-moment") ?? enabledById("portrait");
+          candidate = pickNonRepeating(["candid-moment", "dramatic-closeup", "portrait"]);
         } else if (hasScenery) {
-          candidate = enabledById("cinematic-wide") ?? enabledById("environment");
+          candidate = pickNonRepeating(["cinematic-wide", "environment"]);
         }
 
         if (candidate && selection.template.id !== candidate.id) {
           selection = { template: templateSnapshot(candidate), fallbackReason: `Director AI framing: selected ${candidate.id} from context.` };
         }
       }
+      rollingTemplates.push(selection.template.id);
       const originalSnapshot=timeline.snapshots[cue.paragraphIndex]!;
       const activeProposal=[...proposals].reverse().find(proposal=>proposal.startParagraph<=cue.paragraphIndex);
       const personaSubject=selection.template.subjectMode==='one'?scenarioPersonaSubject({

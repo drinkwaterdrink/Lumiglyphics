@@ -389,3 +389,145 @@ test("Phase 2D IMG-13: saveBackdropArt protects approvedMode entries from evicti
   const index = await loadSceneArtIndex(api, "c1");
   assert.ok(index.entries.some((e) => e.imageId === "img-approved" && e.approvedMode === "reference"));
 });
+
+test("Framing Director audit: sends whole-scene context, flags repeat two-shot avoidance, and breaks consecutive two-shot loops", async () => {
+  let capturedPayload: Record<string, any> | null = null;
+  const spindle = {
+    connections: { list: async () => [{ id: "text", provider: "openai", model: "gpt-5", is_default: true }] },
+    generate: {
+      raw: async (req: { messages: Array<{ content: string }> }) => {
+        capturedPayload = JSON.parse(req.messages[1]!.content.split("\n\n<untrusted_story_paragraphs>")[0]!);
+        return {
+          content: JSON.stringify({
+            cues: [
+              { paragraphIndex: 0, templateId: "two-shot", templateReason: "Two people talking" },
+              { paragraphIndex: 1, templateId: "two-shot", templateReason: "Still talking" },
+              { paragraphIndex: 2, templateId: "two-shot", templateReason: "Still talking" },
+            ],
+          }),
+        };
+      },
+    },
+  } as unknown as SpindleAPI;
+
+  const scene = SceneStateSchema.parse({
+    sceneId: "scene-study",
+    revision: 1,
+    startParagraph: 0,
+    environment: { location: "Study", timeOfDay: "evening", weather: "rain", lighting: "warm fireplace glow", description: "Wood-paneled study with a leather sofa.", persistentElements: ["leather sofa"] },
+    cast: ["Mira", "Kael"],
+    continuity: ContinuityStateSchema.parse({ revision: 1 }),
+    cameraLock: { framing: "medium", angle: "eye-level", perspective: "35mm", subjectAnchor: "center", horizon: "mid", safeDialogueRegion: "bottom", aspectRatio: "16:9" },
+    character: "Mira",
+    stagingState: { anchorFurniture: "leather sofa", proximity: "close", postures: { Mira: "seated on the leather sofa", Kael: "seated beside Mira" } },
+    basePrompt: "study, fireplace",
+    compositionLock: "warm interior",
+  });
+  const previousScene = SceneStateSchema.parse({
+    ...scene,
+    sceneId: "scene-hall",
+    environment: { ...scene.environment, location: "Hallway" },
+  });
+
+  const result = await directTurnFramingAsync(spindle, {
+    config: { ...DEFAULT_CONFIG, imageFramingDirector: true, parserConnectionId: "text" },
+    scenes: [scene],
+    previousScene,
+    recentShots: ["two-shot (medium, eye-level)"],
+    paragraphs: [
+      { index: 0, text: "Mira and Kael sit side by side on the sofa discussing the letter." },
+      { index: 1, text: "Mira gasps, tears welling in her wide-eyed gaze as she whispers the truth." },
+      { index: 2, text: "Kael leans in closer and looks straight at you with a quiet smile." },
+    ],
+    cues: [
+      { paragraphIndex: 0, character: "Mira", visibleCharacters: ["Mira", "Kael"], visualDescription: "Both seated on the sofa." },
+      { paragraphIndex: 1, character: "Mira", visibleCharacters: ["Mira", "Kael"], visualDescription: "Mira tears up." },
+      { paragraphIndex: 2, character: "Kael", visibleCharacters: ["Mira", "Kael"], visualDescription: "Kael leans in." },
+    ],
+  });
+
+  const payload = capturedPayload as Record<string, any> | null;
+  assert.ok(payload?.sceneContext, "Expected sceneContext to be passed to Framing Director");
+  assert.equal(payload!.sceneContext.previousLocation, "Hallway");
+  assert.equal(payload!.sceneContext.scenes[0].location, "Study");
+  assert.equal(payload!.sceneContext.scenes[0].isNewScene, true);
+  assert.equal(payload!.sceneContext.scenes[0].staging.postures.Mira, "seated on the leather sofa");
+  assert.equal(payload!.avoidImmediateRepeatTemplateId, "two-shot");
+
+  // Prior turn already used two-shot and the LLM spammed two-shot on all 3 cues:
+  // Cue 0 diversifies to over-the-shoulder, cue 1 to dramatic-closeup, cue 2 to first-person-pov.
+  assert.equal(result.get(0)?.templateId, "over-the-shoulder");
+  assert.equal(result.get(1)?.templateId, "dramatic-closeup");
+  assert.equal(result.get(2)?.templateId, "first-person-pov");
+});
+
+test("Framing Director audit: planner deterministic fallback does not force two-shot on emotional or back-to-back 2-character beats", async () => {
+  const plannerJson = {
+    scenes: [{
+      startParagraph: 0,
+      boundary: { claimedNewScene: true, reason: "initial", location: "Parlor", timeOfDay: "night", majorTimeJump: false, environmentReplacement: false, forced: false },
+      environment: { location: "Parlor", timeOfDay: "night", weather: null, lighting: "candlelight", description: "A quiet parlor.", persistentElements: ["sofa"] },
+      cast: ["Mira", "Kael"],
+      character: "Mira",
+      basePrompt: "quiet candlelit parlor",
+      compositionLock: "parlor",
+    }],
+    cues: [
+      { paragraphIndex: 0, character: "Mira", visibleCharacters: ["Mira", "Kael"], visualDescription: "Mira and Kael sit opposite each other at the tea table." },
+      { paragraphIndex: 1, character: "Mira", visibleCharacters: ["Mira", "Kael"], visualDescription: "Mira gasps in shock, tears spilling down her cheeks." },
+      { paragraphIndex: 2, character: "Mira", visibleCharacters: ["Mira", "Kael"], visualDescription: "Mira and Kael continue talking softly over tea." },
+    ],
+    choices: [],
+    characters: [
+      { name: "Mira", description: "silver hair, violet eyes" },
+      { name: "Kael", description: "dark hair, amber eyes" },
+    ],
+  };
+  let callIndex = 0;
+  const spindle = {
+    connections: { list: async () => [{ id: "text", provider: "openai", model: "gpt-5", is_default: true }] },
+    chats: { get: async () => ({ id: "c1", character_id: "char1" }) },
+    characters: { get: async () => ({ id: "char1", name: "Mira", description: "silver hair, violet eyes", tags: [] }) },
+    personas: { getActive: async () => null },
+    world_books: { getActivated: async () => [] },
+    chat: { getMessages: async () => [] },
+    generate: {
+      raw: async () => {
+        callIndex += 1;
+        if (callIndex === 1) return { content: JSON.stringify(plannerJson) };
+        throw new Error("Simulated framing director timeout");
+      },
+    },
+    log: { warn() {}, info() {} },
+  } as unknown as SpindleAPI;
+
+  const content = [
+    "Mira and Kael sit opposite each other at the tea table.",
+    "Mira gasps in shock, tears spilling down her cheeks as she hears the news.",
+    "Mira and Kael continue talking softly across the parlor.",
+  ].join("\n\n");
+
+  const result = await planTurn(spindle, {
+    chatId: "c1",
+    message: {
+      id: "m1", chat_id: "c1", index_in_chat: 1, is_user: false, name: "Mira",
+      content, send_date: 1, swipe_id: 0, swipes: [], swipe_dates: [],
+      extra: {}, parent_message_id: null, branch_id: null, created_at: 1, role: "assistant",
+    },
+    content,
+    previousScene: null,
+    previousContinuity: null,
+    recentShots: ["two-shot (medium, eye-level)"],
+    recentMessages: [],
+    config: { ...DEFAULT_CONFIG, dynamicImageTemplates: true, imageFramingDirector: true, maxImagesPerTurn: 3, parserConnectionId: "text" },
+    singleCharacter: emptySingleCharacter(),
+    characterAppearance: {},
+    characterRegistry: {},
+  });
+
+  const ids = result.plan.visualCues.map(c => c.imageTemplate?.id);
+  assert.equal(ids.length, 3);
+  assert.equal(ids[0], "over-the-shoulder", "Should rotate away from recent two-shot to over-the-shoulder");
+  assert.equal(ids[1], "dramatic-closeup", "Peak emotion must not be hijacked by visibleCount === 2");
+  assert.notEqual(ids[2], ids[1], "Should keep dynamic variety across beats");
+});

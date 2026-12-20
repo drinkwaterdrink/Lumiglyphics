@@ -113,3 +113,13 @@ test("untouched legacy Manga wording migrates compactly while custom fields stay
  const edited=normalizeConfig({imageTemplates:[{...manga,positive:oldPositive+'\nMy custom direction',negative:'custom exclusions'}]}).imageTemplates.find(t=>t.id==='manga-page')!;
  assert.equal(edited.positive,oldPositive+'\nMy custom direction');assert.equal(edited.negative,'custom exclusions');
 });
+
+test("upgradeImageTemplates migrates over-the-shoulder, first-person-pov, back-view-silhouette, and dutch-tension into older configs", () => {
+  const legacyList = BUILTIN_IMAGE_TEMPLATES.filter(t => !["over-the-shoulder", "first-person-pov", "back-view-silhouette", "dutch-tension"].includes(t.id));
+  const upgraded = normalizeConfig({ imageTemplates: legacyList }).imageTemplates;
+  for (const id of ["over-the-shoulder", "first-person-pov", "back-view-silhouette", "dutch-tension"]) {
+    const found = upgraded.find(t => t.id === id);
+    assert.ok(found, `Expected ${id} to be migrated into existing configs`);
+    assert.equal(found!.enabled, true);
+  }
+});
