@@ -24,7 +24,7 @@ import type {LocationArtLibrary,LocationArtAction} from '../../shared/stage-asse
 import { TooltipSettingsPanel } from "./tooltips.js";
 import { TrackerMappingsPanel } from "./tracker-mappings.js";
 import { IMAGE_OUTPUT_RATIOS, normalizeImageOutputRatio } from "../../shared/image-output.js";
-import { isFluxKleinModel } from "../../shared/image-model-output.js";
+import { isFlux3KleinSquareModel, isFluxKleinModel } from "../../shared/image-model-output.js";
 import { ContextSourcesPanel } from './context-sources.js';
 import type { ContextSourceReport } from '../../shared/context-sources.js';
 import { BUILTIN_SHARED_STYLES, STYLE_CATEGORY_TABS, applySharedStyle, restoredSharedStyleId } from "../../shared/image-styles.js";
@@ -2334,7 +2334,7 @@ export class VisualNovelSettingsPanel {
       case "imageOutputAspectRatio": return { imageOutputAspectRatio: normalizeImageOutputRatio(target.value) };
       case "imageResolutionPreference": {
         const activeModel = this.effectiveImageModel(this.config.imageConnectionId, this.config.imageModel);
-        if (isFluxKleinModel(activeModel)) return { imageResolutionPreference: "standard" };
+        if (isFluxKleinModel(activeModel) && !isFlux3KleinSquareModel(activeModel)) return { imageResolutionPreference: "standard" };
         return { imageResolutionPreference: target.value === "standard" || target.value === "ultra" ? target.value : "high" };
       }
       case "dialogueSafeArea": return { dialogueSafeArea: target.value === "always" ? "always" : target.value === "off" ? "off" : "auto" };
@@ -2479,7 +2479,7 @@ export class VisualNovelSettingsPanel {
       case "setupImageConnectionId": {
         const imageConnectionId = target.value.trim() || null;
         const activeModel = this.effectiveImageModel(imageConnectionId, this.config.imageModel);
-        if (isFluxKleinModel(activeModel) && this.config.imageResolutionPreference !== "standard") {
+        if (isFluxKleinModel(activeModel) && !isFlux3KleinSquareModel(activeModel) && this.config.imageResolutionPreference !== "standard") {
           return { imageConnectionId, imageResolutionPreference: "standard" };
         }
         return { imageConnectionId };
@@ -2802,7 +2802,7 @@ export class VisualNovelSettingsPanel {
       patch=Object.fromEntries(keys.map(name=>[name,values[name]])) as Partial<VisualNovelConfig>;
       if (Object.prototype.hasOwnProperty.call(patch, "imageModel")) {
         const activeModel = this.effectiveImageModel(this.config.imageConnectionId, String(patch.imageModel ?? ""));
-        if (isFluxKleinModel(activeModel) && this.config.imageResolutionPreference !== "standard") {
+        if (isFluxKleinModel(activeModel) && !isFlux3KleinSquareModel(activeModel) && this.config.imageResolutionPreference !== "standard") {
           patch = { ...patch, imageResolutionPreference: "standard" };
         }
       }
@@ -3532,15 +3532,18 @@ export class VisualNovelSettingsPanel {
     const select = this.control<HTMLSelectElement>("imageResolutionPreference");
     const hint = this.root.querySelector<HTMLElement>("[data-resolution-hint]");
     const activeModel = this.effectiveImageModel(config.imageConnectionId, config.imageModel);
-    const isKlein = isFluxKleinModel(activeModel);
+    const isFlux3Klein = isFlux3KleinSquareModel(activeModel);
+    const isLegacyKlein = isFluxKleinModel(activeModel) && !isFlux3Klein;
     for (const option of Array.from(select.options)) {
-      option.disabled = isKlein && option.value !== "standard";
+      option.disabled = isLegacyKlein && option.value !== "standard";
     }
-    select.value = isKlein ? "standard" : (config.imageResolutionPreference ?? "high");
+    select.value = isLegacyKlein ? "standard" : (config.imageResolutionPreference ?? (isFlux3Klein ? "standard" : "high"));
     if (hint) {
-      hint.textContent = isKlein
-        ? `FLUX Klein (${activeModel}) detected — automatically locked to Standard (1K) so images generate cleanly.`
-        : "Preferred quality tier. When a model offers both 1K and 2K sizes, High selects 2K. If a model only supports 1K, it gracefully uses the model's highest size.";
+      hint.textContent = isFlux3Klein
+        ? `FLUX.3 Klein (${activeModel}) supports square sizes up to 4K (1024×1024, 2048×2048, 4096×4096). Standard (1K) is recommended for speed and reliability; 2K/4K cost more and may take longer.`
+        : isLegacyKlein
+          ? `FLUX Klein (${activeModel}) detected — automatically locked to Standard (1K) so images generate cleanly.`
+          : "Preferred quality tier. When a model offers both 1K and 2K sizes, High selects 2K. If a model only supports 1K, it gracefully uses the model's highest size.";
     }
   }
 

@@ -1,5 +1,5 @@
 import { isGenericLocation } from "./location-name.js";
-import {isFluxKleinModel} from '../../shared/image-model-output.js';
+import { isFlux3KleinSquareModel, isFluxKleinModel } from '../../shared/image-model-output.js';
 import { generateBackendUuid } from '../core/uuid.js';
 import {buildV2ImageRequest} from './v2-request-builder.js';
 import type {ImageActivityInput} from '../../shared/image-usage.js';
@@ -1980,12 +1980,12 @@ export async function generateAssets(
             ? (frozenFraming.smartApplied ? (frozenFraming.requestedRatio ?? 'default') : 'default')
             : config.imageOutputAspectRatio;
           frozen.parameters = modelOutputParameters(selected?.provider ?? provider, frozen.model, globalOutputParameters(frozenTargetRatio as import("../../shared/image-output.js").ImageOutputRatio, selected?.provider ?? provider, frozen.model, frozen.parameters ?? {}));
-          frozen=prepareCapabilityOutput(frozen,frozenFraming.requestedRatio,config.automaticImagePromptSettings&&isFluxKleinModel(frozen.model)?'standard':config.imageResolutionPreference);
+          frozen=prepareCapabilityOutput(frozen,frozenFraming.requestedRatio,config.automaticImagePromptSettings&&isFluxKleinModel(frozen.model)&&!isFlux3KleinSquareModel(frozen.model)?'standard':config.imageResolutionPreference);
           const resolvedFrozenPlan = resolveImageOutputPlan({
             capabilities: frozen.promptProfile?.output,
             parameters: frozen.parameters,
             requestedRatio: frozenFraming.requestedRatio,
-            resolutionPreference: config.automaticImagePromptSettings&&isFluxKleinModel(frozen.model)?'standard':config.imageResolutionPreference,
+            resolutionPreference: config.automaticImagePromptSettings&&isFluxKleinModel(frozen.model)&&!isFlux3KleinSquareModel(frozen.model)?'standard':config.imageResolutionPreference,
             source: frozen.promptProfile?.outputSource === 'live' ? 'live' : frozen.promptProfile?.outputSource === 'catalogue' ? 'catalogue' : 'fallback',
             modelId: frozen.model,
           });
@@ -2176,12 +2176,12 @@ export async function generateAssets(
                   ? (rebuildFraming.smartApplied ? (rebuildFraming.requestedRatio ?? 'default') : 'default')
                   : latestConfig.imageOutputAspectRatio;
               request.parameters = modelOutputParameters(effectiveProvider, request.model, globalOutputParameters(rebuildTargetRatio as import("../../shared/image-output.js").ImageOutputRatio, effectiveProvider, request.model, request.parameters ?? {}));
-              const preparedRequest=prepareCapabilityOutput(request,rebuildFraming.requestedRatio,latestConfig.automaticImagePromptSettings&&isFluxKleinModel(request.model)?'standard':latestConfig.imageResolutionPreference);
+              const preparedRequest=prepareCapabilityOutput(request,rebuildFraming.requestedRatio,latestConfig.automaticImagePromptSettings&&isFluxKleinModel(request.model)&&!isFlux3KleinSquareModel(request.model)?'standard':latestConfig.imageResolutionPreference);
               const resolvedRebuildPlan = resolveImageOutputPlan({
                 capabilities: request.promptProfile?.output,
                 parameters: preparedRequest.parameters,
                 requestedRatio: rebuildFraming.requestedRatio,
-                resolutionPreference: latestConfig.automaticImagePromptSettings&&isFluxKleinModel(request.model)?'standard':latestConfig.imageResolutionPreference,
+                resolutionPreference: latestConfig.automaticImagePromptSettings&&isFluxKleinModel(request.model)&&!isFlux3KleinSquareModel(request.model)?'standard':latestConfig.imageResolutionPreference,
                 source: request.promptProfile?.outputSource === 'live' ? 'live' : request.promptProfile?.outputSource === 'catalogue' ? 'catalogue' : 'fallback',
                 modelId: request.model,
               });

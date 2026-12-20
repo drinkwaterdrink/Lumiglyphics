@@ -2,6 +2,10 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.208
+
+Unlocked **High (2K)** (`2048x2048`) and **Ultra (4K)** (`4096x4096`) resolution options for **FLUX.3 Image Klein** (`blackforestlabs/flux-3/klein/...`) in Settings and the output planner while keeping **Standard (1K)** (`1024x1024`) as the recommended default, preserving square-only enforcement, and keeping older FLUX.2 Klein models locked to Standard.
+
 ## Testing release 0.2.82-beta.207
 
 Fixed the Character DNA appearance prompt compiler so rich multi-word hair, eye, and build descriptions anchor their noun first (for example, `deep espresso brown hair, long, falling past the shoulder blades...` instead of trailing behind `elegant oval face`), and added an optional **Polish with AI** + **Lock appearance prompt** workflow in Character Folio so users can synthesize a clean, locked base appearance prompt while keeping scene outfits dynamic.

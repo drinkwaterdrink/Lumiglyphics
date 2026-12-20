@@ -135,8 +135,8 @@ export function resolveImageOutputPlan(options: ResolveImageOutputPlanOptions): 
     rawRequestedRatio && rawRequestedRatio !== 'default' ? rawRequestedRatio : undefined;
 
   // 2. If capabilities are available, run chooseModelOutput
-  const isKleinModel = isFluxKleinModel(modelId);
-  const effectiveResolutionPref = isKleinModel ? 'standard' : resolutionPreference;
+  const isLegacyKlein = isFluxKleinModel(modelId) && !isFlux3KleinSquareModel(modelId);
+  const effectiveResolutionPref = isLegacyKlein ? 'standard' : resolutionPreference;
   if (capabilities) {
     const prepared = chooseModelOutput(capabilities, parameters, requestedRatio, effectiveResolutionPref);
     const preparedParams = prepared.parameters;
@@ -182,7 +182,9 @@ export function resolveImageOutputPlan(options: ResolveImageOutputPlanOptions): 
 
   // 3. Fallback when no capabilities are published
   const rawFallbackSize = typeof parameters.size === 'string' ? parameters.size : '1024x1024';
-  const fallbackSize = isFlux3KleinSquareModel(modelId) || (isKleinModel && /(?:1536|2048|4096)/.test(rawFallbackSize)) ? '1024x1024' : rawFallbackSize;
+  const fallbackSize = isFlux3KleinSquareModel(modelId)
+    ? (resolutionPreference === 'ultra' ? '4096x4096' : resolutionPreference === 'high' ? '2048x2048' : '1024x1024')
+    : (isLegacyKlein && /(?:1536|2048|4096)/.test(rawFallbackSize)) ? '1024x1024' : rawFallbackSize;
   const fallbackRatio = requestedRatio ?? formatRatioFromDimensions(fallbackSize) ?? '1:1';
   const orientation = computeOrientation(fallbackRatio);
 
