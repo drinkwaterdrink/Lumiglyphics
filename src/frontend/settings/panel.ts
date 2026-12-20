@@ -1047,6 +1047,15 @@ export class VisualNovelSettingsPanel {
                 </select>
                 <small>Uses Black Forest Labs' official 9B Prompt Upsampler format with frame-relative spatial anchors, 1/6th background rule, typography locks, and NanoGPT layout boxes. Force on to test with other models.</small>
               </label>
+              <label data-field ${find('Muse 2 prompt mode','muse image 2 prompting style meta 5 part brief @Image1')}>
+                <span>Muse Image 2 prompting style</span>
+                <select name="musePromptMode">
+                  <option value="auto">Auto (Muse 2 native 5-part brief for Muse models)</option>
+                  <option value="muse-2-brief">Muse 2 Native Brief (Force 5-part scaffold &amp; @Image tags)</option>
+                  <option value="off">Off (Standard generic prose)</option>
+                </select>
+                <small>Writes connected 5-part paragraphs (shot/medium, subject &amp; action, physical anchoring, lighting consequences, typography lock) with case-sensitive @Image1–@Image10 references and positive-only framing.</small>
+              </label>
               <label data-field ${find('Dialogue safe area','safe area text overlay dialogue speech framing clearance')}>
                 <span>Dialogue safe area</span>
                 <select name="dialogueSafeArea">
@@ -2311,6 +2320,7 @@ export class VisualNovelSettingsPanel {
       case "imagePromptEngineVersion": return { imagePromptEngineVersion: target.value === "1" ? 1 : 2 };
       case "ideogramPromptMode": return { ideogramPromptMode: target.value as any };
       case "flux3KleinPromptMode": return { flux3KleinPromptMode: target.value as any };
+      case "musePromptMode": return { musePromptMode: target.value as any };
       case "automaticImagePromptSettings": return {automaticImagePromptSettings:checked};
       case "spatialFrustumEnabled": return { spatialFrustumEnabled: checked };
       case "chromaticLutEnabled": return { chromaticLutEnabled: checked };
@@ -2997,6 +3007,7 @@ export class VisualNovelSettingsPanel {
     this.control<HTMLSelectElement>("imagePromptEngineVersion").value = String(config.imagePromptEngineVersion ?? 2);
     this.control<HTMLSelectElement>("ideogramPromptMode").value = config.ideogramPromptMode ?? "auto";
     this.control<HTMLSelectElement>("flux3KleinPromptMode").value = config.flux3KleinPromptMode ?? "auto";
+    this.control<HTMLSelectElement>("musePromptMode").value = config.musePromptMode ?? "auto";
     this.syncResolutionPreferenceForModel(config);
     this.control<HTMLSelectElement>("dialogueSafeArea").value = config.dialogueSafeArea ?? "auto";
     this.control<HTMLSelectElement>("imagePromptDetail").value = config.imagePromptDetail ?? "auto";

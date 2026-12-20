@@ -2,6 +2,10 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.209
+
+Added first-class **Meta Muse Image 2** prompting support: a new **Muse Image 2 prompting style** setting (`Auto`, `Muse 2 Native Brief`, `Off`), published `meta/muse-image-2/...` catalogue sizes (including `auto`, `1:1`, `16:9`, `9:16`, `21:9`, etc.), and an upgraded 5-part connected-paragraph Muse prompt engine with `@Image1`–`@Image10` reference tags, positive-only framing, typography locks (`"..."` or `No lettering.`), diffusion buzzword stripping, and fashion false-positive sanitization (`nude` → `warm beige`, `sheer` → `translucent gauzy`).
+
 ## Testing release 0.2.82-beta.208
 
 Unlocked **High (2K)** (`2048x2048`) and **Ultra (4K)** (`4096x4096`) resolution options for **FLUX.3 Image Klein** (`blackforestlabs/flux-3/klein/...`) in Settings and the output planner while keeping **Standard (1K)** (`1024x1024`) as the recommended default, preserving square-only enforcement, and keeping older FLUX.2 Klein models locked to Standard.

@@ -569,6 +569,7 @@ export function computeDeterministicV2Plan(input: {
     spatialFrustumEnabled: config.spatialFrustumEnabled ?? null,
     ideogramPromptMode: config.ideogramPromptMode ?? null,
     flux3KleinPromptMode: config.flux3KleinPromptMode ?? null,
+    musePromptMode: config.musePromptMode ?? null,
     originalReference: config.originalReference ?? null,
     originalCreationName: config.originalCreationName ?? null,
     preferredFraming: cue.preferredFraming ?? null,

@@ -221,25 +221,25 @@
     ]
   },
   "muse/solo": {
-    "prompt": "Medium: watercolor illustration, palette of muted green and brass. Framing: medium shot, eye-level angle, natural 50mm lens perspective, moderate depth of field. Feature Mira, silver hair, violet eyes, wearing green coat, reading an open book beside the window, reading. Environment: Rainy library with brass lamps and red curtains. Lighting & mood: warm lamplight against cool rain. Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter. Use reference image 1 specifically for Mira's facial identity and hair; follow the scene prompt for current pose, outfit, and setting.",
+    "prompt": "watercolor illustration, palette of muted green and brass, medium shot, eye-level angle, natural 50mm lens perspective, moderate depth of field. Feature Mira, silver hair, violet eyes, wearing green coat, reading an open book beside the window, reading. Rainy library with brass lamps and red curtains. warm lamplight against cool rain. Use the person (Mira) from @Image1, matching shared scene lighting and color temperature across skin, fabric, and surroundings. Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter. No lettering.",
     "negativePrompt": "",
     "warnings": []
   },
   "muse/ensemble": {
-    "prompt": "Medium: watercolor illustration, palette of muted green and brass. Framing: medium-wide shot, three-quarter view, wide-angle lens, moderate depth of field. Feature Mira (silver hair, violet eyes, green coat); Jo (black curls, amber eyes, blue jacket) together: reading an open book beside the window. Environment: Rainy library with brass lamps and red curtains. Lighting & mood: warm lamplight against cool rain. Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter.",
+    "prompt": "watercolor illustration, palette of muted green and brass, medium-wide shot, three-quarter view, wide-angle lens, moderate depth of field. Feature Mira, silver hair, violet eyes, green coat; Jo, black curls, amber eyes, blue jacket together, reading an open book beside the window. Rainy library with brass lamps and red curtains. warm lamplight against cool rain. Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter. No lettering.",
     "negativePrompt": "",
     "warnings": []
   },
   "muse/environment": {
-    "prompt": "Medium: watercolor illustration, palette of muted green and brass. Framing: macro detail close-up, eye-level angle, telephoto lens compression, selective crisp focus on the main subject. Show an open book resting on an empty desk clearly, with no people in the frame. Environment: Rainy library with brass lamps and red curtains. Lighting & mood: warm lamplight against cool rain.",
+    "prompt": "watercolor illustration, palette of muted green and brass, macro detail close-up, eye-level angle, telephoto lens compression, selective crisp focus on the main subject. Show an open book resting on an empty desk clearly, with the space completely empty of people. Rainy library with brass lamps and red curtains. warm lamplight against cool rain. No lettering.",
     "negativePrompt": "",
     "warnings": []
   },
   "muse/long": {
-    "prompt": "Medium: watercolor illustration, palette of muted green and brass. Framing: medium close-up framing, three-quarter view, portrait focal length, moderate depth of field. Feature Mira, silver hair, violet eyes, wearing green coat, reading an open book beside the window, reading. Environment: Rainy library, brass lamps, red curtains. Lighting & mood: warm lamplight against cool rain. Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter.",
+    "prompt": "watercolor illustration, palette of muted green and brass, medium close-up framing, three-quarter view, portrait focal length, moderate depth of field. Feature Mira, silver hair, violet eyes, wearing green coat, reading an open book beside the window, reading. Rainy library, brass lamps, red curtains. warm lamplight against cool rain. Frame faces, hands, and primary action in the upper three-quarters of the composition, leaving calm, uncluttered foreground surfaces across the lower quarter. No lettering.",
     "negativePrompt": "",
     "warnings": [
-      "Prompt fitted by condensing oversized environment or secondary details while preserving style and lighting (542/1710 chars)."
+      "Prompt fitted by condensing oversized environment or secondary details while preserving style and lighting (509/1710 chars)."
     ]
   },
   "z-image-turbo/solo": {

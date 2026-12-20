@@ -206,6 +206,17 @@ export function resolveRouteDialect(
   const normProvider = provider.trim().toLowerCase();
   const ideogramMode = settings?.ideogramPromptMode ?? 'auto';
   const flux3KleinMode = settings?.flux3KleinPromptMode ?? 'auto';
+  const museMode = settings?.musePromptMode ?? 'auto';
+
+  // Manual Muse 2 override takes precedence:
+  if (museMode === 'muse-2-brief') {
+    return {
+      dialect: 'muse',
+      family: 'muse',
+      negativePolicy: 'positive-only',
+      features: { references: true, exactText: true, thinking: true }
+    };
+  }
 
   // Manual FLUX.3 Klein override takes precedence:
   if (flux3KleinMode === 'pup-caption') {
@@ -233,6 +244,15 @@ export function resolveRouteDialect(
       family: 'ideogram',
       negativePolicy: 'positive-only',
       features: { references: true }
+    };
+  }
+
+  if (museMode === 'off' && /(?:^|[\/._-])muse(?:[\/._-]|$)/.test(normModel)) {
+    return {
+      dialect: 'generic-prose',
+      family: 'muse',
+      negativePolicy: 'positive-only',
+      features: { references: true, exactText: true }
     };
   }
 

@@ -35,6 +35,8 @@ export const IDEOGRAM_PROMPT_MODES = ["auto", "json", "structured-prose", "off"]
 export type IdeogramPromptMode = (typeof IDEOGRAM_PROMPT_MODES)[number];
 export const FLUX3_KLEIN_PROMPT_MODES = ["auto", "pup-caption", "off"] as const;
 export type Flux3KleinPromptMode = (typeof FLUX3_KLEIN_PROMPT_MODES)[number];
+export const MUSE_PROMPT_MODES = ["auto", "muse-2-brief", "off"] as const;
+export type MusePromptMode = (typeof MUSE_PROMPT_MODES)[number];
 
 /**
  * Where a character's reference anchor image comes from.
@@ -110,6 +112,7 @@ export type VisualNovelConfig = {
   imagePromptEngineVersion?: 1 | 2;
   ideogramPromptMode?: IdeogramPromptMode;
   flux3KleinPromptMode?: Flux3KleinPromptMode;
+  musePromptMode?: MusePromptMode;
   dialogueSafeArea: "auto" | "always" | "off";
   imageFramingDirector?: boolean;
   spatialFrustumEnabled: boolean;
@@ -241,6 +244,7 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   imagePromptEngineVersion: 2,
   ideogramPromptMode: "auto",
   flux3KleinPromptMode: "auto",
+  musePromptMode: "auto",
   dialogueSafeArea: "auto",
   imageFramingDirector: true,
   spatialFrustumEnabled: true,
@@ -518,6 +522,7 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     imagePromptEngineVersion: input.imagePromptEngineVersion === 1 ? 1 : 2,
     ideogramPromptMode: input.ideogramPromptMode === "json" || input.ideogramPromptMode === "structured-prose" || input.ideogramPromptMode === "off" ? input.ideogramPromptMode : "auto",
     flux3KleinPromptMode: input.flux3KleinPromptMode === "pup-caption" || input.flux3KleinPromptMode === "off" ? input.flux3KleinPromptMode : "auto",
+    musePromptMode: input.musePromptMode === "muse-2-brief" || input.musePromptMode === "off" ? input.musePromptMode : "auto",
     dialogueSafeArea: input.dialogueSafeArea === "always" ? "always" : input.dialogueSafeArea === "off" ? "off" : "auto",
     imageFramingDirector: input.imageFramingDirector === false
       ? false
