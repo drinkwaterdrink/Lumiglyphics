@@ -1,4 +1,11 @@
 import { isGenericLocation } from "./location-name.js";
+import {
+  CharacterAttireStateSchema,
+  SceneStagingStateSchema,
+  inferAttireStateFromNarrative,
+  type CharacterAttireState,
+  type SceneStagingState,
+} from "../../shared/content-fidelity.js";
 export { isGenericLocation } from "./location-name.js";
 import { directTurnFramingAsync } from './framing-director.js';
 import {jsonObject,type JsonParseTrace} from './planner/json-repair.js';
@@ -267,13 +274,14 @@ function plannerInstruction(
     "cast & active character: Set 'character' on every scene and cue to the name of the character on screen. If a new or different character enters or speaks, set 'character' to that character. Apply changes only at the paragraph where they happen, never to earlier paragraphs.",
     "When the on-screen character is a KNOWN CHARACTER, also set 'characterId' on that scene or cue to the known id, even if the text calls them by a nickname or descriptive label. Keep 'character' as the label used in the text.",
     "Optional visualChanges array (max 64) covers all completed visible changes, including unillustrated paragraphs. Each entry has paragraphIndex, subject (literal actor or unambiguous pronoun from evidence), optional characterId, slot (wardrobe, hair for temporary hair condition, mark for a visible mark), operation (add, remove, replace whole outfit using replace, modify, hold, drop, transfer), item (literal noun or garment phrase), value (short visible result for modify only), recipient (transfer only), evidence (unique exact quote under 220 characters including subject and verb). Omit hypotheticals, speech, memories and guesses. For a shot before paragraph end set cue depictedThrough to a unique exact phrase ending at the depicted instant. Never duplicate a visualChanges event in attire.",
-    "attire: If the active character changes clothes (e.g. swimsuit, pajamas, armor, sundress, uniform), specify the new outfit tags in 'attire'; otherwise null.",
+    "attire: If the active character changes clothes (e.g. swimsuit, pajamas, armor, sundress, uniform) or removes garments (e.g. shirtless, unbuttoned shirt, wrapped in towel/sheets), specify the new visible state in 'attire' AND track per-character clothing continuity in scene.attireStates ({ [name]: { mode: 'dressed'|'partially_undressed'|'undressed'|'sleepwear_towel', summary, removedItems? } }). Keep removed garments removed across subsequent beats until the story explicitly says they put clothes back on.",
+    "stagingState: Track scene posture & spatial continuity in scene.stagingState ({ anchorFurniture?, proximity?: 'distant'|'conversational'|'close'|'intimate_contact', postures?: { [name]: 'seated on left side of leather sofa, angled toward companion' } }). Carry postures forward from PREVIOUS SCENE unless a character explicitly stands up or moves, so dynamic close-up or over-the-shoulder cuts never snap a seated character into a generic standing portrait.",
     "action: When the visible character interacts with a prominent visible prop or performs a bounded physical gesture, specify 'action' (e.g. 'holding brass key in right raised hand', or {action:'holding',object:'brass key',relationship:'in right raised hand'}); otherwise null. Free-form prose and injection tokens are forbidden.",
     "speakers: Attribute EVERY paragraph index to its literal on-screen nameplate name. Use the character's actual name for their dialogue and actions. When the text is written from the player's first-person point of view, use the player/persona name. Use \"Narrator\" for omniscient scene narration that belongs to no character. Never use the story or scenario card title as a speaker name.",
     hasAudio ? audioInstructions.join("\n") : "",
     config.customPlannerInstructions?.trim() ? `<custom_director_notes>\n${config.customPlannerInstructions.trim()}\n</custom_director_notes>` : "",
     buildRpgStaticRules(config.rpgMode),
-    `<immutable_output_contract>\nShape: {effects:[{paragraphIndex,effect}],scenes:[{startParagraph,boundary:{claimedNewScene,reason,location,timeOfDay,majorTimeJump,environmentReplacement,forced},environment:{location,timeOfDay,weather,lighting,description,persistentElements,removedElements?},environmentChanges?:{description?,lighting?,timeOfDay?,weather?,addElements?,removeElements?,replaceElements?:[{from,to}],clearElements?,clearLighting?,clearWeather?},cast,character?,characterId?,attire?,ambient?,basePrompt,compositionLock}],cues:[{paragraphIndex,templateId,templateReason,visualDescription,visualFocus?,visibleCharacters?,expression,action?,character?,characterId?,attire?,shotHint?:{intent?,focalSubject?,preferredShotSize?,preferredAngle?,preferredCompositionMode?,spatialRelationships?,sceneStagingNote?},effect?${hasAudio ? ",bgm?,sfx?" : ""}}],choices:[{label,submission}],characters:[{name,description,species?,anatomy?,characterId?,aliases?,subjectCategory?}],speakers:[{paragraphIndex,name}]}\n</immutable_output_contract>`
+    `<immutable_output_contract>\nShape: {effects:[{paragraphIndex,effect}],scenes:[{startParagraph,boundary:{claimedNewScene,reason,location,timeOfDay,majorTimeJump,environmentReplacement,forced},environment:{location,timeOfDay,weather,lighting,description,persistentElements,removedElements?},environmentChanges?:{description?,lighting?,timeOfDay?,weather?,addElements?,removeElements?,replaceElements?:[{from,to}],clearElements?,clearLighting?,clearWeather?},cast,character?,characterId?,attire?,attireStates?,stagingState?,ambient?,basePrompt,compositionLock}],cues:[{paragraphIndex,templateId,templateReason,visualDescription,visualFocus?,visibleCharacters?,expression,action?,character?,characterId?,attire?,shotHint?:{intent?,focalSubject?,preferredShotSize?,preferredAngle?,preferredCompositionMode?,spatialRelationships?,sceneStagingNote?},effect?${hasAudio ? ",bgm?,sfx?" : ""}}],choices:[{label,submission}],characters:[{name,description,species?,anatomy?,characterId?,aliases?,subjectCategory?}],speakers:[{paragraphIndex,name}]}\n</immutable_output_contract>`
   ].filter(Boolean).join("\n");
 }
 
@@ -314,6 +322,8 @@ function previousSceneContext(scene: SceneState | null): string {
     sceneId: scene.sceneId,
     character: scene.character,
     attire: scene.attire,
+    ...(scene.attireStates ? { attireStates: scene.attireStates } : {}),
+    ...(scene.stagingState ? { stagingState: scene.stagingState } : {}),
     environment: scene.environment,
     ambient: scene.ambient,
     cast: scene.cast,
@@ -527,6 +537,18 @@ function normalizeScene(value: unknown, defaultLoc?: string): unknown {
     character: typeof record.character === "string" ? record.character.trim() : null,
     characterId: normalizeCharacterId(record.characterId ?? record.character_id ?? record.id) || null,
     attire: typeof record.attire === "string" ? record.attire.trim() : null,
+    ...(record.attireStates && typeof record.attireStates === "object" && !Array.isArray(record.attireStates) ? (() => {
+      const parsed: Record<string, CharacterAttireState> = {};
+      for (const [k, v] of Object.entries(record.attireStates as Record<string, unknown>)) {
+        const res = CharacterAttireStateSchema.safeParse(v);
+        if (res.success && k.trim()) parsed[k.trim().slice(0, 120)] = res.data;
+      }
+      return Object.keys(parsed).length > 0 ? { attireStates: parsed } : {};
+    })() : {}),
+    ...(record.stagingState && typeof record.stagingState === "object" && !Array.isArray(record.stagingState) ? (() => {
+      const res = SceneStagingStateSchema.safeParse(record.stagingState);
+      return res.success ? { stagingState: res.data } : {};
+    })() : {}),
     ...(record.ambient !== undefined ? { ambient: normalizeAmbientEffect(record.ambient) } : {}),
     basePrompt: typeof record.basePrompt === "string" && record.basePrompt.trim() ? record.basePrompt.trim() : "a visual novel scene",
     compositionLock: typeof record.compositionLock === "string" ? record.compositionLock.trim() : "Character centered with clear negative space behind the dialogue window."
@@ -2590,6 +2612,33 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
         subjectCategory: timeline.snapshots[proposal.startParagraph]!.subjectCategory
       } : {}),
       attire: timeline.snapshots[proposal.startParagraph]!.attire || null,
+      ...(() => {
+        const mergedAttireStates: Record<string, CharacterAttireState> = {
+          ...(reusedScene?.attireStates ?? {}),
+          ...(proposal.attireStates ?? {}),
+        };
+        if (activeChar && !mergedAttireStates[activeChar]) {
+          const inferred = inferAttireStateFromNarrative(
+            narrative.paragraphs.slice(proposal.startParagraph).map((p) => p.text).join(' '),
+            timeline.snapshots[proposal.startParagraph]!.attire
+          );
+          if (inferred) mergedAttireStates[activeChar] = inferred;
+        }
+        const mergedStagingState: SceneStagingState | undefined = proposal.stagingState
+          ? {
+              ...(reusedScene?.stagingState ?? {}),
+              ...proposal.stagingState,
+              postures: {
+                ...(reusedScene?.stagingState?.postures ?? {}),
+                ...(proposal.stagingState.postures ?? {}),
+              },
+            }
+          : reusedScene?.stagingState;
+        return {
+          ...(Object.keys(mergedAttireStates).length > 0 ? { attireStates: mergedAttireStates } : {}),
+          ...(mergedStagingState ? { stagingState: mergedStagingState } : {}),
+        };
+      })(),
       ...resolveSceneAmbient({weather:mergedEnv.weather,location:mergedEnv.location,description:mergedEnv.description,lighting:mergedEnv.lighting,timeOfDay:mergedEnv.timeOfDay,respectEnclosure:true,explicit:proposal.ambient!==undefined?normalizeAmbientEffect(proposal.ambient):undefined,...(reusedScene?{previous:{sameScene:true,ambient:reusedScene.ambient,ambientSource:reusedScene.ambientSource}}:{})}),
       continuity,
       basePrompt,

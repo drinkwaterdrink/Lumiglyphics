@@ -1056,6 +1056,15 @@ export class VisualNovelSettingsPanel {
                 </select>
                 <small>Writes connected 5-part paragraphs (shot/medium, subject &amp; action, physical anchoring, lighting consequences, typography lock) with case-sensitive @Image1–@Image10 references and positive-only framing.</small>
               </label>
+              <label data-field ${find('Content & intimate fidelity','content fidelity nsfw edge safe unfiltered clothing undress boudoir editorial')}>
+                <span>Content &amp; attire fidelity</span>
+                <select name="contentFidelityMode">
+                  <option value="standard">Standard (SFW default)</option>
+                  <option value="edge-safe">Edge-Safe (Cinematic editorial — tracks undress with drapery &amp; chiaroscuro to avoid false refusals)</option>
+                  <option value="unfiltered">Unfiltered (Literal — exact story attire &amp; undress for permissive models)</option>
+                </select>
+                <small>Controls how clothing removal and intimate beats are written into image prompts. Edge-Safe uses fine-art framing, shadow occlusion, and textile phrasing for strict models (Muse 2, Ideogram, FLUX); Unfiltered sends literal wording for permissive/local models.</small>
+              </label>
               <label data-field ${find('Dialogue safe area','safe area text overlay dialogue speech framing clearance')}>
                 <span>Dialogue safe area</span>
                 <select name="dialogueSafeArea">
@@ -2321,6 +2330,7 @@ export class VisualNovelSettingsPanel {
       case "ideogramPromptMode": return { ideogramPromptMode: target.value as any };
       case "flux3KleinPromptMode": return { flux3KleinPromptMode: target.value as any };
       case "musePromptMode": return { musePromptMode: target.value as any };
+      case "contentFidelityMode": return { contentFidelityMode: target.value === "edge-safe" || target.value === "unfiltered" ? target.value : "standard" };
       case "automaticImagePromptSettings": return {automaticImagePromptSettings:checked};
       case "spatialFrustumEnabled": return { spatialFrustumEnabled: checked };
       case "chromaticLutEnabled": return { chromaticLutEnabled: checked };
@@ -3008,6 +3018,7 @@ export class VisualNovelSettingsPanel {
     this.control<HTMLSelectElement>("ideogramPromptMode").value = config.ideogramPromptMode ?? "auto";
     this.control<HTMLSelectElement>("flux3KleinPromptMode").value = config.flux3KleinPromptMode ?? "auto";
     this.control<HTMLSelectElement>("musePromptMode").value = config.musePromptMode ?? "auto";
+    this.control<HTMLSelectElement>("contentFidelityMode").value = config.contentFidelityMode ?? "standard";
     this.syncResolutionPreferenceForModel(config);
     this.control<HTMLSelectElement>("dialogueSafeArea").value = config.dialogueSafeArea ?? "auto";
     this.control<HTMLSelectElement>("imagePromptDetail").value = config.imagePromptDetail ?? "auto";

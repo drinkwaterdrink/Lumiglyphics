@@ -570,6 +570,7 @@ export function computeDeterministicV2Plan(input: {
     ideogramPromptMode: config.ideogramPromptMode ?? null,
     flux3KleinPromptMode: config.flux3KleinPromptMode ?? null,
     musePromptMode: config.musePromptMode ?? null,
+    contentFidelityMode: config.contentFidelityMode ?? null,
     originalReference: config.originalReference ?? null,
     originalCreationName: config.originalCreationName ?? null,
     preferredFraming: cue.preferredFraming ?? null,

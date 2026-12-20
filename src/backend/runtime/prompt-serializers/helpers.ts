@@ -2,6 +2,7 @@ import type { VisualBrief } from '../../../shared/image-templates.js';
 import type { ImageShotSpec } from '../../../shared/image-shot-spec.js';
 import type { StyleDNA } from '../../../shared/style-dna.js';
 import type { ReferencePlan, ReferenceItem } from '../../../shared/reference-plan.js';
+import { isAttireUnclothedOrPartial } from '../../../shared/content-fidelity.js';
 import type { VisualCue } from '../../../shared/contracts.js';
 import { sanitizePoseExpression } from '../../../shared/character.js';
 
@@ -110,7 +111,10 @@ const HAS_CLOTHING_REGEX = /\b(?:wearing|dressed in|outfit|coat|jacket|shirt|pan
 export function parseSubjectsFromBrief(brief: VisualBrief, cue?: VisualCue): SubjectFact[] {
   if (brief.subjectMode === 'none') return [];
 
-  const isNarrativeUndressed = /\b(?:naked|nude|undressed|bare skin|unclothed|topless|stripping|in the bath|in the shower)\b/i.test(`${brief.action} ${brief.scene}`);
+  const isNarrativeUndressed = isAttireUnclothedOrPartial(
+    brief.subjectPreparation?.attire ?? cue?.attire,
+    `${brief.action} ${brief.scene}`
+  );
 
   if (brief.subjectMode === 'ensemble') {
     const lines = brief.subjects.split('\n').filter((line: string) => line.includes(':'));

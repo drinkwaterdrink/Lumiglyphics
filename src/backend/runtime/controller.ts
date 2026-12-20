@@ -1,5 +1,6 @@
 export { BackendSession } from "./backend-session.js";
 import { BackendSession } from "./backend-session.js";
+import { applyContentFidelityToPrompt, EDGE_SAFE_REWRITE_SYSTEM_PROMPT } from "../../shared/content-fidelity.js";
 import { z } from 'zod';
 import {isScenarioTitle,sanitizeDisplayCharacterName} from '../../shared/card-role.js';
 import { createNarrativeDirectorInterceptor, getLatestDirectorNote } from './narrative-director.js';
@@ -1501,7 +1502,7 @@ async function startAssets(
   record: StoredTurnRecord,
   path: string,
   userId?: string,
-  options: { bypassJobIds?: Iterable<string>; onlyJobId?: string; forceReview?: boolean; initialEdits?: ImageRequestEdits; regeneratePrompt?:boolean; promptOperation?:'rewrite'|'enrich'; guidance?:string; pinnedClauses?:string[]; quickGenerate?:boolean; rebuild?:import('./image-review.js').RebuildOptions } = {}
+  options: { bypassJobIds?: Iterable<string>; onlyJobId?: string; forceReview?: boolean; initialEdits?: ImageRequestEdits; regeneratePrompt?:boolean; softenForFilter?:boolean; promptOperation?:'rewrite'|'enrich'; guidance?:string; pinnedClauses?:string[]; quickGenerate?:boolean; rebuild?:import('./image-review.js').RebuildOptions } = {}
 ): Promise<void> {
   const key=runtimeKey(userId,record.plan.key.chatId),start=Symbol();pendingAssetStarts.set(key,start);
   abortAssetBatch(key,'A newer image batch is starting.');
@@ -1644,7 +1645,17 @@ async function startAssets(
           if(options.onlyJobId===job.jobId && options.regeneratePrompt){
             const writer=options.promptOperation==='enrich'?metadata.enrichPrompt:metadata.regeneratePrompt;
             if(!writer)throw new Error('The selected prompt operation is unavailable for this picture.');
-            draft=await gate.runWriter(job.jobId,undefined,jobSignal,signal=>writer(draft,options.guidance,options.pinnedClauses,signal));
+            const effectiveGuidance = options.softenForFilter
+              ? [EDGE_SAFE_REWRITE_SYSTEM_PROMPT, options.guidance].filter(Boolean).join('\n')
+              : options.guidance;
+            draft=await gate.runWriter(job.jobId,undefined,jobSignal,signal=>writer(draft,effectiveGuidance,options.pinnedClauses,signal));
+            if (options.softenForFilter && draft.prompt) {
+              const softened = applyContentFidelityToPrompt(draft.prompt, {
+                mode: 'edge-safe',
+                dialect: draft.promptProfileV2?.dialect,
+              });
+              draft = { ...draft, prompt: softened.prompt };
+            }
           }
           draft.parameters = modelOutputParameters(metadata.provider, draft.model, draft.parameters ?? {});
           const approvals=imageRetryQueues.get(key);
@@ -1835,7 +1846,7 @@ async function prepareSingleImageUnlocked(spindle: SpindleAPI, request: Extract<
   if(!isCurrent())return;
   spindle.sendToFrontend({ type: "vn_turn", turn:view }, userId);
   const rebuildOpts = request.type === 'vn_prepare_image' && (request.reframe || request.relight || request.lockContinuity || request.manualLighting || request.styleId || request.fitToModel || request.model || request.connectionId || request.aspectRatio || request.manualCamera) ? { ...(request.reframe !== undefined ? { reframe: request.reframe } : {}), ...(request.relight !== undefined ? { relight: request.relight } : {}), ...(request.lockContinuity !== undefined ? { lockContinuity: request.lockContinuity } : {}), ...(request.manualLighting !== undefined ? { manualLighting: request.manualLighting } : {}), ...(request.styleId !== undefined ? { styleId: request.styleId } : {}), ...(request.fitToModel !== undefined ? { fitToModel: request.fitToModel } : {}), ...(request.model !== undefined ? { model: request.model } : {}), ...(request.connectionId !== undefined ? { connectionId: request.connectionId } : {}), ...(request.aspectRatio !== undefined ? { aspectRatio: request.aspectRatio } : {}), ...(request.manualCamera !== undefined ? { manualCamera: request.manualCamera } : {}) } : undefined;
-  await startAssets(spindle, next, path, userId, { onlyJobId: job.jobId, bypassJobIds: [job.jobId],...((quick || (request.type === "vn_prepare_image" && !directorScope && request.quickGenerate)) ? { quickGenerate: true } : {}),...(request.type === 'vn_prepare_image' && request.edits ? {initialEdits:request.edits} : {}),...(request.type==='vn_prepare_image' && (request.regeneratePrompt===true||request.promptOperation) ? {regeneratePrompt:true,...(request.promptOperation?{promptOperation:request.promptOperation}:{}),...(request.guidance?{guidance:request.guidance}:{}),...(request.pinnedClauses?.length?{pinnedClauses:request.pinnedClauses}:{})} : {}),...(rebuildOpts?{rebuild:rebuildOpts}:{}) });
+  await startAssets(spindle, next, path, userId, { onlyJobId: job.jobId, bypassJobIds: [job.jobId],...((quick || (request.type === "vn_prepare_image" && !directorScope && request.quickGenerate)) ? { quickGenerate: true } : {}),...(request.type === 'vn_prepare_image' && request.edits ? {initialEdits:request.edits} : {}),...(request.type==='vn_prepare_image' && (request.regeneratePrompt===true||request.promptOperation||request.softenForFilter===true) ? {regeneratePrompt:true,...(request.softenForFilter?{softenForFilter:true}:{}),...(request.promptOperation?{promptOperation:request.promptOperation}:{}),...(request.guidance?{guidance:request.guidance}:{}),...(request.pinnedClauses?.length?{pinnedClauses:request.pinnedClauses}:{})} : {}),...(rebuildOpts?{rebuild:rebuildOpts}:{}) });
 }
 
 async function processAssistantMessage(

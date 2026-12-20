@@ -169,6 +169,8 @@ export const AmbientEffectSchema = z.enum([
 ]);
 export type AmbientEffect = z.infer<typeof AmbientEffectSchema>;
 
+import { CharacterAttireStateSchema, SceneStagingStateSchema } from "./content-fidelity.js";
+export { CharacterAttireStateSchema, SceneStagingStateSchema };
 export const SceneStateSchema = z.object({
   sceneId: IdentifierSchema,
   revision: NonNegativeIntegerSchema,
@@ -186,6 +188,8 @@ export const SceneStateSchema = z.object({
   characterId: z.string().trim().min(1).optional(),
   subjectCategory: SubjectCategorySchema.optional(),
   attire: TextSchema.nullable().optional(),
+  attireStates: z.record(z.string().trim().max(120), CharacterAttireStateSchema).optional(),
+  stagingState: SceneStagingStateSchema.optional(),
   ambientSource: z.enum(["explicit","weather"]).optional(),
   ambient: AmbientEffectSchema.nullable().optional()
 }).strict();

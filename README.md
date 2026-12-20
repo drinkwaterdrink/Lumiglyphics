@@ -2,6 +2,10 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.210
+
+Added stateful scene continuity (`attireStates` and `stagingState` persisted across turns, swipes, and rewinds), a 3-tier **Content & attire fidelity** setting (`Standard`, `Edge-Safe` cinematic editorial, and `Unfiltered` literal), reference outfit decoupling so `@Image1` face references stop overriding scene wardrobe changes, posture-locked dynamic cuts so seated characters stay seated on solo close-ups, and an on-demand **Soften wording & retry** button in Artwork Studio when a conservative provider refuses an image for safety/content filtering.
+
 ## Testing release 0.2.82-beta.209
 
 Added first-class **Meta Muse Image 2** prompting support: a new **Muse Image 2 prompting style** setting (`Auto`, `Muse 2 Native Brief`, `Off`), published `meta/muse-image-2/...` catalogue sizes (including `auto`, `1:1`, `16:9`, `9:16`, `21:9`, etc.), and an upgraded 5-part connected-paragraph Muse prompt engine with `@Image1`–`@Image10` reference tags, positive-only framing, typography locks (`"..."` or `No lettering.`), diffusion buzzword stripping, and fashion false-positive sanitization (`nude` → `warm beige`, `sheer` → `translucent gauzy`).

@@ -1,4 +1,5 @@
 import { sharedStyleWarnings } from "../../shared/image-styles.js";
+import { inferAttireStateFromNarrative, type CharacterAttireState } from "../../shared/content-fidelity.js";
 import { applyAttireOverride } from "./attire.js";
 import type { VisualNovelConfig } from "../../config.js";
 import type { SceneState, VisualCue } from "../../shared/contracts.js";
@@ -300,9 +301,26 @@ export function buildVisualBrief(
   const ensemble = template.subjectMode === "ensemble";
   const { name, sameCharacter, saved, resolved, identity, lockedDNA } = resolveTemplateIdentity(scene, cue, appearances, characterDNALibrary);
   const dnaAttire = lockedDNA ? ((lockedDNA.activeWardrobeKey && lockedDNA.wardrobeStates?.[lockedDNA.activeWardrobeKey]) || lockedDNA.activeOutfit || lockedDNA.signatureOutfit || null) : null;
+  const matchedSceneAttireState: CharacterAttireState | undefined = (() => {
+    if (!scene.attireStates) return undefined;
+    const key = characterAppearanceKey(name);
+    for (const [entryName, state] of Object.entries(scene.attireStates)) {
+      if (characterAppearanceKey(entryName) === key || areNamesEquivalent(entryName, name)) return state;
+    }
+    return undefined;
+  })();
+  const inferredAttireState = inferAttireStateFromNarrative(
+    `${cue.visualDescription ?? ""} ${compileActionProp(cue.action)}`,
+    cue.resolvedAttire ?? cue.attire ?? (sameCharacter ? scene.attire : null)
+  );
+  const activeAttireState = matchedSceneAttireState && matchedSceneAttireState.mode !== "dressed"
+    ? matchedSceneAttireState
+    : inferredAttireState;
   const attire = (lockedDNA?.lockActiveWardrobe && dnaAttire)
     ? dnaAttire
-    : (cue.resolvedAttire !== undefined ? cue.resolvedAttire : cue.attire ?? (sameCharacter ? scene.attire : null) ?? dnaAttire);
+    : (activeAttireState && activeAttireState.mode !== "dressed")
+      ? (cue.resolvedAttire?.trim() || cue.attire?.trim() || activeAttireState.summary)
+      : (cue.resolvedAttire !== undefined ? cue.resolvedAttire : cue.attire ?? (sameCharacter ? scene.attire : null) ?? dnaAttire);
   const manual = cue.visualSources?.includes("manual subject correction");
   const conflicts = !noPeople && !ensemble && saved && resolved && saved !== resolved
     ? [manual ? "Manual appearance replaces saved appearance for this picture." : lockedDNA?.locked ? "Locked Character DNA takes precedence over story text drift." : "Saved appearance differs from scene evidence; the saved appearance is used."]
@@ -372,11 +390,19 @@ export function buildVisualBrief(
   }
 
   const rawPose = noPeople || ensemble ? "" : poseById(POSE_EXPRESSION_CATALOGUE, cue.poseExpressionId).suffix;
-  const pose = sanitizePoseExpression(rawPose, {
+  const hasStagingPosture = Boolean(
+    scene.stagingState &&
+    (scene.stagingState.anchorFurniture || (scene.stagingState.postures && Object.keys(scene.stagingState.postures).length > 0))
+  );
+  const basePose = sanitizePoseExpression(rawPose, {
     keepWeightBrackets: false,
     stripAnimeTropes: true,
-    hasActiveSceneAction: cleanedVisualDescription.length > 40
+    hasActiveSceneAction: cleanedVisualDescription.length > 40 || hasStagingPosture
   });
+  const stagingSummaryText = `${scene.stagingState?.anchorFurniture ?? ""} ${Object.values(scene.stagingState?.postures ?? {}).join(" ")}`;
+  const pose = hasStagingPosture && /\b(?:seat|seated|sit|sitting|reclin|lying|kneel|couch|sofa|chair|bed|bench|booth|stool)\b/i.test(stagingSummaryText)
+    ? basePose.replace(/\bstanding,?\s*/gi, "").trim()
+    : basePose;
   const environment = scene.environment;
   const relevantPersistentElements = selectRelevantPersistentElements(
     environment.description,
@@ -597,7 +623,34 @@ export function buildVisualBrief(
       return text([environment.location, locClause, environment.description, ...relevantPersistentElements, environment.timeOfDay, indoorClosed ? null : environment.weather]);
     })(),
     subjects: noPeople ? "" : ensemble ? group : text([subjectLabel, appearance, template.category === "portrait" ? pose : ""]),
-    action: noPeople ? (template.category === "detail" || template.category === "custom" ? text([(cue.visualFocus ?? "").slice(0, 1200), ...activeItemClauses], 2400) : text([...activeItemClauses], 2400)) : text([cleanedVisualDescription, ...activeItemClauses, compileActionProp(cue.action), template.category === "portrait" ? "" : pose]),
+    action: (() => {
+      if (noPeople) {
+        return template.category === "detail" || template.category === "custom"
+          ? text([(cue.visualFocus ?? "").slice(0, 1200), ...activeItemClauses], 2400)
+          : text([...activeItemClauses], 2400);
+      }
+      const stagingPosture = (() => {
+        if (ensemble || !scene.stagingState) return "";
+        const postures = scene.stagingState.postures ?? {};
+        const key = characterAppearanceKey(name);
+        let matched = "";
+        for (const [pName, pText] of Object.entries(postures)) {
+          if (characterAppearanceKey(pName) === key || areNamesEquivalent(pName, name)) {
+            matched = pText.trim();
+            break;
+          }
+        }
+        const furniture = scene.stagingState.anchorFurniture?.trim() ?? "";
+        const baseActionText = `${cleanedVisualDescription} ${pose}`.toLowerCase();
+        const parts: string[] = [];
+        if (matched && !baseActionText.includes(matched.toLowerCase())) parts.push(matched);
+        if (furniture && !baseActionText.includes(furniture.toLowerCase()) && !matched.toLowerCase().includes(furniture.toLowerCase())) {
+          parts.push(`at ${furniture}`);
+        }
+        return parts.join(", ");
+      })();
+      return text([cleanedVisualDescription, stagingPosture, ...activeItemClauses, compileActionProp(cue.action), template.category === "portrait" ? "" : pose]);
+    })(),
     composition: `${cue.shotHint?.preferredShotSize ?? template.framing}; ${cue.shotHint?.preferredAngle ? `${cue.shotHint.preferredAngle} perspective` : template.cameraPolicy === "fixed" ? "eye-level view" : "dynamic narrative perspective"}; ${noPeople ? "no people" : ensemble ? (cue.shotHint?.spatialRelationships?.length ? `${members.length} visible characters staged naturally in the scene (${cue.shotHint.spatialRelationships.slice(0, 4).join("; ")})${cue.shotHint.sceneStagingNote ? `; ${cue.shotHint.sceneStagingNote}` : ""}` : `${members.length} visible characters staged naturally across room depths in active posture, including every listed subject; distinct faces and silhouettes`) : "one visible character"}; keep the lower quarter clear for dialogue`,
     lighting: deriveColorScriptKeyframe({
       baseLighting: text([environment.lighting, locDNA?.lighting], 1000),

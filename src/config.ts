@@ -35,6 +35,8 @@ export const IDEOGRAM_PROMPT_MODES = ["auto", "json", "structured-prose", "off"]
 export type IdeogramPromptMode = (typeof IDEOGRAM_PROMPT_MODES)[number];
 export const FLUX3_KLEIN_PROMPT_MODES = ["auto", "pup-caption", "off"] as const;
 export type Flux3KleinPromptMode = (typeof FLUX3_KLEIN_PROMPT_MODES)[number];
+import { CONTENT_FIDELITY_MODES, type ContentFidelityMode } from "./shared/content-fidelity.js";
+export { CONTENT_FIDELITY_MODES, type ContentFidelityMode };
 export const MUSE_PROMPT_MODES = ["auto", "muse-2-brief", "off"] as const;
 export type MusePromptMode = (typeof MUSE_PROMPT_MODES)[number];
 
@@ -113,6 +115,7 @@ export type VisualNovelConfig = {
   ideogramPromptMode?: IdeogramPromptMode;
   flux3KleinPromptMode?: Flux3KleinPromptMode;
   musePromptMode?: MusePromptMode;
+  contentFidelityMode?: ContentFidelityMode;
   dialogueSafeArea: "auto" | "always" | "off";
   imageFramingDirector?: boolean;
   spatialFrustumEnabled: boolean;
@@ -245,6 +248,7 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   ideogramPromptMode: "auto",
   flux3KleinPromptMode: "auto",
   musePromptMode: "auto",
+  contentFidelityMode: "standard",
   dialogueSafeArea: "auto",
   imageFramingDirector: true,
   spatialFrustumEnabled: true,
@@ -523,6 +527,7 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     ideogramPromptMode: input.ideogramPromptMode === "json" || input.ideogramPromptMode === "structured-prose" || input.ideogramPromptMode === "off" ? input.ideogramPromptMode : "auto",
     flux3KleinPromptMode: input.flux3KleinPromptMode === "pup-caption" || input.flux3KleinPromptMode === "off" ? input.flux3KleinPromptMode : "auto",
     musePromptMode: input.musePromptMode === "muse-2-brief" || input.musePromptMode === "off" ? input.musePromptMode : "auto",
+    contentFidelityMode: input.contentFidelityMode === "edge-safe" || input.contentFidelityMode === "unfiltered" ? input.contentFidelityMode : "standard",
     dialogueSafeArea: input.dialogueSafeArea === "always" ? "always" : input.dialogueSafeArea === "off" ? "off" : "auto",
     imageFramingDirector: input.imageFramingDirector === false
       ? false

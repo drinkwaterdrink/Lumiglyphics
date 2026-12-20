@@ -28,6 +28,7 @@ export const SHARE_SAFE_SETTINGS_KEYS = [
   "ideogramPromptMode",
   "flux3KleinPromptMode",
   "musePromptMode",
+  "contentFidelityMode",
   "dialogueSafeArea",
   "imageFramingDirector",
   "spatialFrustumEnabled",
