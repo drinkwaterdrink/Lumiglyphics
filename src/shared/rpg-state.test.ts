@@ -4,6 +4,7 @@ import {
   buildRpgPromptGuidance,
   computePacingFrustrationMultiplier,
   computeQuestUrgency,
+  computeRpgTensionLevel,
   evaluateChoiceGate,
   evaluateContextualSkillCheck,
   evaluateContextualSkillCheckDetailed,
@@ -244,5 +245,16 @@ describe("RPG & Adventure Mode (AdventureTime-inspired systems)", () => {
       evaluateChoiceGate({ items: ["Burned Note"] }, "Missing", projected),
       { locked: true, lockedReason: "Missing" },
     );
+  });
+
+  it("computeRpgTensionLevel returns calm, elevated, and critical accurately", () => {
+    const calm = reduceRpgState(null, { vitals: { hp: 20, maxHp: 20, stress: 10 } });
+    assert.equal(computeRpgTensionLevel(calm), "calm");
+
+    const elevated = reduceRpgState(null, { vitals: { hp: 20, maxHp: 20, stress: 65 } });
+    assert.equal(computeRpgTensionLevel(elevated), "elevated");
+
+    const critical = reduceRpgState(null, { vitals: { hp: 4, maxHp: 20, stress: 20 } });
+    assert.equal(computeRpgTensionLevel(critical), "critical");
   });
 });

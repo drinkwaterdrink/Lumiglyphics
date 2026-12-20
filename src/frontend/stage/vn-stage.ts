@@ -62,7 +62,8 @@ import {
 import { generateAmbientMarkup, generateCueEffectMarkup } from "./procedural-particles.js";
 let cueFxUid = 0;
 import { RpgStageController, RPG_HUD_CSS } from "./rpg-hud.js";
-import type { RpgMode, RpgState } from "../../shared/rpg-state.js";
+import { computeRpgTensionLevel, type RpgMode, type RpgState } from "../../shared/rpg-state.js";
+import { buildPlayerEpistemicLeverageOptions } from "../../shared/dramatic-irony.js";
 
 export type { StageEffect };
 export type { AmbientEffect };
@@ -652,9 +653,12 @@ export class VnStage {
   }
 
   private inferredOutfits: ReadonlyMap<string, string> = new Map();
+  private storyDnaSnapshot: StoryDNASet | null = null;
   setStoryDna(storyDna: StoryDNASet): void {
+    this.storyDnaSnapshot = storyDna;
     this.inferredOutfits = inferredSceneOutfits(storyDna);
     this.dossiers.setStoryDna(storyDna);
+    if (this.state.phase === "awaiting-input") this.renderContextChoices();
   }
   setStoryDnaRequester(fn: StoryDnaRequester): void { this.dossiers.setStoryDnaRequester(fn); }
   setRescanLoreRequester(fn: () => void): void { this.dossiers.setRescanLoreRequester(fn); }
@@ -3502,7 +3506,7 @@ export class VnStage {
 
   private renderContextChoices(): void {
     const view = selectVnStageView(this.state);
-    if (!view.showStandardInput || this.state.isUserTurn || !this.turnPresentation) {
+    if (!view.showStandardInput || this.state.isUserTurn || (!this.turnPresentation && !this.storyDnaSnapshot)) {
       this.contextChoicesBar.hidden = true;
       if (this.contextChoicesSignature !== "") {
         this.contextChoicesBar.replaceChildren();
@@ -3510,10 +3514,23 @@ export class VnStage {
       }
       return;
     }
-    const turnKey = this.turnPresentation.version === 2
-      ? this.turnPresentation.key
-      : this.turnPresentation.snapshots[0]?.at.key;
-    const choices = buildContextStoryChoices(this.turnPresentation, this.state.currentParagraphIndex, { ...(turnKey ? { turnKey } : {}), maxChoices: 3 });
+    const turnKey = this.turnPresentation
+      ? (this.turnPresentation.version === 2
+          ? this.turnPresentation.key
+          : this.turnPresentation.snapshots[0]?.at.key)
+      : undefined;
+    const baseChoices = this.turnPresentation
+      ? buildContextStoryChoices(this.turnPresentation, this.state.currentParagraphIndex, { ...(turnKey ? { turnKey } : {}), maxChoices: 3 })
+      : [];
+    const leverageChoices = buildPlayerEpistemicLeverageOptions(this.storyDnaSnapshot, { activeSpeaker: view.paragraph?.speaker ?? null, maxOptions: 2 }).map((opt) => ({
+      id: opt.id,
+      kind: "leverage" as const,
+      entityId: opt.id,
+      label: opt.label,
+      icon: opt.icon,
+      draft: opt.draft,
+    }));
+    const choices = [...baseChoices, ...leverageChoices];
     const draft = this.state.draft;
     const signature = JSON.stringify(choices.map((c) => [c.id, c.label, c.draft, c.kind !== "document" && draft.includes(c.draft.trim())]));
     if (signature === this.contextChoicesSignature) {
@@ -4109,6 +4126,8 @@ export class VnStage {
         atmosphere = "sepia_flashback";
       } else if (/\b(kiss|heart|love|blush|embrace|caress|whisper|tender|intimate|warmth|passion|breath against)\b/.test(unquotedLower)) {
         atmosphere = "romance_rose";
+      } else if (computeRpgTensionLevel(this.rpgState) === "critical") {
+        atmosphere = "danger_crimson";
       }
     }
     if (!atmosphere) {

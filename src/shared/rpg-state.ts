@@ -541,6 +541,24 @@ export function projectDocumentCluesForChoiceGate(
   };
 }
 
+export type RpgTensionLevel = "calm" | "elevated" | "critical";
+
+/** Computes tension tier from quest deadlines, stress, low HP, and pacing stalls. */
+export function computeRpgTensionLevel(state: RpgState | null | undefined): RpgTensionLevel {
+  if (!state) return "calm";
+  const activeQuests = (state.quests ?? []).filter((q) => q.status === "active");
+  let elevated = false;
+  for (const quest of activeQuests) {
+    const urgency = computeQuestUrgency(quest);
+    if (urgency === "due_now" || urgency === "overdue") return "critical";
+    if (urgency === "imminent") elevated = true;
+  }
+  if (state.vitals.stress >= 80) return "critical";
+  if (state.vitals.maxHp > 0 && state.vitals.hp / state.vitals.maxHp <= 0.25) return "critical";
+  if (elevated || state.vitals.stress >= 60 || (state.turnsSinceProgress ?? 0) >= 4) return "elevated";
+  return "calm";
+}
+
 /** Static RPG schema & choice instructions (KV-cache safe for system prompt). */
 export function buildRpgStaticRules(mode: RpgMode): string {
   if (mode === "off") return "";

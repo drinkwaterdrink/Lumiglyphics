@@ -2,6 +2,12 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.215
+
+Implemented **Audit Roadmap Release 3** experimental mechanics:
+1. **Epistemic Leverage (`playerKnows`-Gated Dramatic Irony)**: `buildPlayerEpistemicLeverageOptions` surfaces optional `Reveal <topic> to <NPC>` / `Probe <NPC> on <topic>` chips directly in the stage reply bar—strictly gated on secrets the player/persona actually knows in-story or unlocked in a revealed `StoryDocument` (zero fourth-wall leaks, works 100% in pure text with media/RPG disabled).
+2. **Tension-Synced Rim Lighting**: `computeRpgTensionLevel` feeds critical RPG urgency (`due_now`/`overdue` quest deadlines, `stress >= 80`, or `<= 25%` HP) into stage atmospheric rim lighting (`danger_crimson`) when no stronger explicit living-atmosphere or text-mood override is active.
+
 ## Testing release 0.2.82-beta.214
 
 Implemented **Audit Roadmap Release 2** cross-feature upgrades:
