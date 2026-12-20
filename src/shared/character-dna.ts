@@ -82,6 +82,8 @@ export const CharacterDNASchema = z.object({
   }).strict().optional(),
   distinguishingFeatures: z.array(z.string().trim().max(200)).max(24).default([]),
   colorPalette: z.array(z.string().trim().max(60)).max(12).default([]),
+  compiledPrompt: z.string().trim().max(1500).optional(),
+  lockCompiledPrompt: z.boolean().optional(),
   locked: z.boolean().default(false),
   sourceSummary: z.string().trim().max(500).optional(),
   notes: z.string().trim().max(1000).optional(),
@@ -323,6 +325,12 @@ function formatSkinClause(rawSkin?: string, asWithClause = false): string {
   return asWithClause ? `with ${suffixed}` : suffixed;
 }
 
+function isRichPhrase(value?: string): boolean {
+  const trimmed = value?.trim() ?? '';
+  if (!trimmed) return false;
+  return trimmed.includes(',') || trimmed.includes(';') || trimmed.split(/\s+/).length > 2;
+}
+
 function formatHairClause(hair: CharacterHairDNA): string {
   const lengthRaw = hair.length?.trim() ?? '';
   const styleRaw = hair.style?.trim() ?? '';
@@ -336,8 +344,31 @@ function formatHairClause(hair: CharacterHairDNA): string {
     : '';
 
   const hasHairWord = /\bhair\b/i.test(styleRaw) || /\bhair\b/i.test(colorRaw) || /\bhair\b/i.test(effectiveLength);
+  if (isRichPhrase(effectiveLength) || isRichPhrase(styleRaw)) {
+    const baseNoun = colorRaw
+      ? (/\bhair\b/i.test(colorRaw) ? colorRaw : `${colorRaw} hair`)
+      : 'hair';
+    return [baseNoun, effectiveLength, styleRaw].filter(Boolean).join(', ').replace(/\s+/g, ' ').trim();
+  }
   const baseParts = [effectiveLength, styleRaw, colorRaw ? (hasHairWord ? colorRaw : `${colorRaw} hair`) : (hasHairWord ? '' : 'hair')].filter(Boolean);
   return baseParts.join(' ').replace(/\s+/g, ' ').trim();
+}
+
+function formatEyesClause(eyes: CharacterEyesDNA): string {
+  const colorRaw = eyes.color?.trim() ?? '';
+  const shapeRaw = eyes.shape?.trim() ?? '';
+  if (!colorRaw && !shapeRaw) return '';
+  if (isRichPhrase(shapeRaw)) {
+    const baseNoun = colorRaw
+      ? (/\beyes?\b/i.test(colorRaw) ? colorRaw : `${colorRaw} eyes`)
+      : 'eyes';
+    return [baseNoun, shapeRaw].filter(Boolean).join(', ').replace(/\s+/g, ' ').trim();
+  }
+  return [shapeRaw, colorRaw ? (/\beyes?\b/i.test(colorRaw) ? colorRaw : `${colorRaw} eyes`) : 'eyes']
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function filterVisualDemeanor(rawDemeanor?: string): string {
@@ -492,8 +523,27 @@ export function formatCharacterDNAToPromptClause(
   dna: CharacterDNA,
   options?: { includeOutfit?: boolean | undefined; optimizeForImagePrompt?: boolean | undefined }
 ): string {
+  if (dna.lockCompiledPrompt && dna.compiledPrompt?.trim()) {
+    const lockedParts = [dna.compiledPrompt.trim()];
+    const currentOutfit = options?.includeOutfit !== false ? (dna.activeOutfit || dna.signatureOutfit) : undefined;
+    if (currentOutfit && !isGenericAttire(currentOutfit)) {
+      const outfitLower = currentOutfit.trim().toLowerCase();
+      if (!lockedParts[0]!.toLowerCase().includes(outfitLower)) {
+        lockedParts.push(currentOutfit.startsWith('wearing ') ? currentOutfit : `wearing ${currentOutfit}`);
+      }
+    }
+    if (Array.isArray(dna.transientConditions) && dna.transientConditions.length > 0) {
+      for (const cond of dna.transientConditions.slice(0, 3)) {
+        const cleaned = cond.trim();
+        if (cleaned) lockedParts.push(cleaned);
+      }
+    }
+    return lockedParts.filter(Boolean).join(', ');
+  }
+
   const optimize = options?.optimizeForImagePrompt === true;
   const rawClauses: string[] = [];
+  const deferredBuildClauses: string[] = [];
   const isMale = dna.build.gender?.toLowerCase() === 'man' || dna.build.gender?.toLowerCase() === 'male';
 
   const identityBits: string[] = [];
@@ -514,8 +564,14 @@ export function formatCharacterDNAToPromptClause(
     inferredHeight = translateNumericHeightToVisualDescriptor(inferredHeight, false);
   }
 
-  if (inferredHeight || dna.build.bodyType) {
-    identityBits.push([inferredHeight, dna.build.bodyType].filter(Boolean).join(' '));
+  const bodyTypeRaw = dna.build.bodyType?.trim() ?? '';
+  if (inferredHeight) {
+    if (isRichPhrase(inferredHeight)) deferredBuildClauses.push(inferredHeight);
+    else identityBits.push(inferredHeight);
+  }
+  if (bodyTypeRaw) {
+    if (isRichPhrase(bodyTypeRaw)) deferredBuildClauses.push(bodyTypeRaw);
+    else identityBits.push(bodyTypeRaw);
   }
   const genderSpecies = formatGenderSpecies(dna.build.gender, dna.build.species);
   if (genderSpecies) identityBits.push(genderSpecies);
@@ -534,14 +590,16 @@ export function formatCharacterDNAToPromptClause(
   if (hasIdentityLead) {
     rawClauses.push(identityBits.join(' ').replace(/\s+/g, ' ').trim());
   }
+  if (deferredBuildClauses.length > 0) {
+    rawClauses.push(...deferredBuildClauses);
+  }
 
   if (dna.faceFeatures) rawClauses.push(dna.faceFeatures);
   const hairText = formatHairClause(dna.hair);
   if (hairText) rawClauses.push(hairText);
 
-  if (dna.eyes.color || dna.eyes.shape) {
-    rawClauses.push([dna.eyes.shape, dna.eyes.color ? `${dna.eyes.color} eyes` : 'eyes'].filter(Boolean).join(' '));
-  }
+  const eyesText = formatEyesClause(dna.eyes);
+  if (eyesText) rawClauses.push(eyesText);
 
   if (dna.distinguishingFeatures && dna.distinguishingFeatures.length > 0) {
     rawClauses.push(...dna.distinguishingFeatures);
@@ -692,6 +750,8 @@ export function mergeCharacterDNA(base: CharacterDNA, patch: Partial<CharacterDN
     colorPalette: Array.from(new Set([...base.colorPalette, ...(patch.colorPalette ?? [])])).slice(0, 12),
     signatureOutfit: patch.signatureOutfit !== undefined ? patch.signatureOutfit : base.signatureOutfit,
     activeOutfit: patch.activeOutfit !== undefined ? patch.activeOutfit : base.activeOutfit,
+    compiledPrompt: patch.compiledPrompt !== undefined ? patch.compiledPrompt : base.compiledPrompt,
+    lockCompiledPrompt: patch.lockCompiledPrompt !== undefined ? patch.lockCompiledPrompt : base.lockCompiledPrompt,
     locked: patch.locked !== undefined ? patch.locked : base.locked,
     autoDiscovered: patch.autoDiscovered !== undefined ? patch.autoDiscovered : base.autoDiscovered,
     seenInSwipes: patch.seenInSwipes ? Array.from(new Set([...(base.seenInSwipes ?? []), ...patch.seenInSwipes])).slice(-60) : base.seenInSwipes,

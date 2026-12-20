@@ -1263,6 +1263,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   }
   const characterFolio = new CharacterFolio({
     onSaveDNA:(dna,revision)=>sendDna({action:'save',dna,revision}),
+    onCompilePromptDNA:(dna)=>sendDna({action:'compile_prompt',dna}),
     onAutoFillDNA:(characterName,characterId,fields)=>sendDna({action:'propose',characterName,characterId,...(fields?{fields}:{})}),
     onApplyDNA:(proposalId,fields)=>sendDna({action:'apply',proposalId,fields}),
     onCancelDNA:()=>{const owner=characterFolio.getContext();for(const[id,r]of dnaRequests)if(r.chatId===owner&&['propose','autofill','harvest'].includes(r.action))dnaRequests.delete(id);if(owner)ctx.sendToBackend({type:'vn_character_dna',action:'cancel',chatId:owner,requestId:createUiId()});},
@@ -1910,6 +1911,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       const owner=dnaRequests.get(message.requestId);dnaRequests.delete(message.requestId);
       if(!owner||(dnaTurnScoped(owner.action)&&owner.turnToken!==dnaTurnToken)||owner.chatId!==message.chatId||message.chatId!==chatId()||message.chatId!==characterFolio.getContext())return;
       dnaRevision=message.library.revision??0;
+      if(message.compiledPrompt&&message.compiledForId){characterFolio.applyCompiledPrompt(message.compiledForId,message.compiledPrompt);return;}
       characterFolio.setLibrary(message.library,owner.action!=='list',owner.saved);
       characterFolio.setGalleries(message.characterGalleries);
       directorDnaChat = message.chatId;

@@ -17,6 +17,7 @@ const target={characterName:z.string().trim().min(1).max(160),characterId:z.stri
 export const DnaRequestSchema=z.discriminatedUnion('action',[
  z.object({...envelope,action:z.literal('list')}).strict(),
  z.object({...envelope,action:z.literal('save'),dna:CharacterDNASchema,revision:z.number().int().nonnegative()}).strict(),
+ z.object({...envelope,action:z.literal('compile_prompt'),dna:CharacterDNASchema}).strict(),
  z.object({...envelope,action:z.enum(['harvest','autofill','propose']),...target,fields:z.array(DnaFieldSchema).min(1).max(19).optional()}).strict(),
  z.object({...envelope,action:z.literal('apply'),proposalId:z.string().min(1).max(128),fields:z.array(DnaFieldSchema).min(1).max(19)}).strict(),
  z.object({...envelope,action:z.literal('cancel')}).strict(),

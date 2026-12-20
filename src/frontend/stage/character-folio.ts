@@ -21,6 +21,7 @@ import type { TurnView, AssetView } from '../../protocol.js';
 
 export interface CharacterFolioHandlers {
   onSaveDNA?: (dna: CharacterDNA,revision:number) => void;
+  onCompilePromptDNA?: (dna: CharacterDNA) => void;
   onHarvestDNA?: (characterName: string) => void;
   onAutoFillDNA?: (characterName:string,characterId:string,fields?:DnaField[])=>void;
   onApplyDNA?:(proposalId:string,fields:DnaField[])=>void;
@@ -75,6 +76,7 @@ export class CharacterFolio implements WorkspaceSurface {
   private revision=0;
   private dirty=new Set<string>();
   private saving=new Set<string>();
+  private compilingPrompt=new Set<string>();
   private savedLibrary:Record<string,CharacterDNA>=Object.create(null);
   private deleted:Record<string,CharacterDNA>={};
   private proposal:DnaProposal|null=null;
@@ -95,7 +97,7 @@ export class CharacterFolio implements WorkspaceSurface {
   }
   setContext(chatId:string|null):void{
     if(this.chatId===chatId)return;
-    this.handlers.onCancelDNA?.();this.chatId=chatId;this.sceneActionTools=null;this.sceneActionForName=null;this.discoveredIds.clear();this.swipeCharacterCache.clear();this.lastRenderedSwipeKey=null;this.turnRpgCompanions.clear();this.activeSubTab='dna';this.library=Object.create(null);this.dirty.clear();this.saving.clear();this.savedLibrary=Object.create(null);this.loreMap=Object.create(null);this.deleted={};this.revision=0;this.activeCharacterId=null;this.proposal=null;this.pending=false;this.notice='';this.latestTurnText='';this.deleteConfirm=false;this.mergeOther='';this.accumulatedCgs.clear();this.persistentGalleries=Object.create(null);this.renderRoster();this.renderDetail();
+    this.handlers.onCancelDNA?.();this.chatId=chatId;this.sceneActionTools=null;this.sceneActionForName=null;this.discoveredIds.clear();this.swipeCharacterCache.clear();this.lastRenderedSwipeKey=null;this.turnRpgCompanions.clear();this.activeSubTab='dna';this.library=Object.create(null);this.dirty.clear();this.saving.clear();this.compilingPrompt.clear();this.savedLibrary=Object.create(null);this.loreMap=Object.create(null);this.deleted={};this.revision=0;this.activeCharacterId=null;this.proposal=null;this.pending=false;this.notice='';this.latestTurnText='';this.deleteConfirm=false;this.mergeOther='';this.accumulatedCgs.clear();this.persistentGalleries=Object.create(null);this.renderRoster();this.renderDetail();
   }
   getContext():string|null{return this.chatId;}
   setGalleries(galleries?: Record<string, Array<{ imageUrl: string; imageId?: string; caption?: string; messageId?: string }>>): void {
@@ -172,7 +174,18 @@ export class CharacterFolio implements WorkspaceSurface {
   }
   invalidateContext():void{this.cancelProposal();this.renderDetail();}
   setProposal(proposal:DnaProposal):void{if(proposal.characterId!==this.activeCharacterId)return;this.pending=false;this.proposal=proposal;this.notice='';this.renderDetail();}
-  showError(error:string):void{this.saving.clear();this.pending=false;this.notice=error;this.renderDetail();}
+  applyCompiledPrompt(characterId:string,compiledPrompt:string):void{
+    this.compilingPrompt.delete(characterId);
+    const char=this.library[characterId];
+    if(!char){if(this.activeCharacterId===characterId)this.renderDetail();return;}
+    char.compiledPrompt=compiledPrompt;
+    char.lockCompiledPrompt=true;
+    char.lastUpdated=Math.max(Date.now(),char.lastUpdated+1);
+    this.dirty.add(characterId);
+    this.notice='Polished appearance prompt ready. Save changes to use it in pictures.';
+    if(this.activeCharacterId===characterId)this.renderDetail();
+  }
+  showError(error:string):void{this.saving.clear();this.compilingPrompt.clear();this.pending=false;this.notice=error;this.renderDetail();}
   private cancelProposal():void{if(this.pending||this.proposal)this.handlers.onCancelDNA?.();this.proposal=null;this.pending=false;this.notice='';}
 
 
@@ -1612,6 +1625,7 @@ export class CharacterFolio implements WorkspaceSurface {
     // Live Prompt Injection Preview Box
     const previewBox = document.createElement('details');
     previewBox.className = 'folio-prompt-preview';
+    if (char.lockCompiledPrompt) previewBox.open = true;
 
     const previewHeader = document.createElement('summary');
     previewHeader.className = 'folio-prompt-header';
@@ -1622,11 +1636,60 @@ export class CharacterFolio implements WorkspaceSurface {
     previewCode.className = 'folio-prompt-text';
     const updatePreview = () => {
       const clause = formatCharacterDNAForImagePrompt(char);
-      const state=previewHeader.querySelector('[data-dna-save-state]');if(state)state.textContent=this.dirty.has(char.id)?'Unsaved changes — Save changes to use in pictures':'Saved DNA is used for matching pictured characters';
+      const state=previewHeader.querySelector('[data-dna-save-state]');if(state)state.textContent=`${char.lockCompiledPrompt?'🔒 Locked · ':''}${this.dirty.has(char.id)?'Unsaved changes — Save changes to use in pictures':'Saved DNA is used for matching pictured characters'}`;
       previewCode.textContent = clause ? `${char.name}: ${clause}.` : `${char.name} has no traits defined yet.`;
     };
     updatePreview();
-    previewBox.append(previewHeader, previewCode);
+
+    const promptControls = document.createElement('div');
+    promptControls.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;';
+
+    const polishBtn = document.createElement('button');
+    polishBtn.type = 'button';
+    polishBtn.className = 'folio-action-btn';
+    polishBtn.setAttribute('data-dna-compile-prompt', '');
+    const isCompiling = this.compilingPrompt.has(char.id);
+    polishBtn.textContent = isCompiling ? 'Polishing…' : '✨ Polish with AI';
+    polishBtn.disabled = isCompiling || !this.handlers.onCompilePromptDNA;
+    polishBtn.onclick = () => {
+      this.compilingPrompt.add(char.id);
+      polishBtn.disabled = true;
+      polishBtn.textContent = 'Polishing…';
+      this.handlers.onCompilePromptDNA?.(structuredClone(char));
+    };
+
+    const lockLabel = document.createElement('label');
+    lockLabel.style.cssText = 'display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;min-height:44px;';
+    const lockInput = document.createElement('input');
+    lockInput.type = 'checkbox';
+    lockInput.setAttribute('data-dna-lock-prompt', '');
+    lockInput.checked = char.lockCompiledPrompt === true;
+    const lockText = document.createElement('span');
+    lockText.textContent = 'Lock appearance prompt';
+    lockLabel.append(lockInput, lockText);
+
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'folio-action-btn';
+    resetBtn.setAttribute('data-dna-reset-prompt', '');
+    resetBtn.textContent = 'Reset to auto';
+    resetBtn.hidden = !char.lockCompiledPrompt && !char.compiledPrompt;
+
+    const compiledTextarea = document.createElement('textarea');
+    compiledTextarea.setAttribute('data-dna-compiled-prompt', '');
+    compiledTextarea.maxLength = 1500;
+    compiledTextarea.rows = 3;
+    compiledTextarea.placeholder = 'Locked physical appearance prompt (hair, face, build, eyes — outfits stay dynamic)…';
+    compiledTextarea.style.cssText = 'width:100%;margin-top:8px;box-sizing:border-box;';
+    compiledTextarea.value = char.compiledPrompt ?? '';
+    compiledTextarea.hidden = char.lockCompiledPrompt !== true;
+
+    const promptHint = document.createElement('small');
+    promptHint.style.cssText = 'display:block;margin-top:6px;opacity:0.78;font-size:11px;';
+    promptHint.textContent = 'Polishing uses your story-reader model once. Lock the prompt to reuse it in every picture without extra AI calls (current outfit still updates dynamically).';
+
+    promptControls.append(polishBtn, lockLabel, resetBtn);
+    previewBox.append(previewHeader, previewCode, promptControls, compiledTextarea, promptHint);
     this.detailContainer.append(previewBox);
 
     // Helper to persist edits
@@ -1637,6 +1700,36 @@ export class CharacterFolio implements WorkspaceSurface {
       const sw=this.element.querySelector<HTMLElement>('[data-folio-sticky-save]');if(sw)sw.hidden=false;
       const sb=this.element.querySelector<HTMLButtonElement>('[data-dna-sticky-save]');if(sb)sb.disabled=this.saving.has(char.id);
       updatePreview();
+    };
+
+    lockInput.onchange = () => {
+      char.lockCompiledPrompt = lockInput.checked;
+      if (lockInput.checked && !char.compiledPrompt?.trim()) {
+        const autoBase = formatCharacterDNAForImagePrompt(char, { includeOutfit: false });
+        if (autoBase) {
+          char.compiledPrompt = autoBase;
+          compiledTextarea.value = autoBase;
+        }
+      }
+      compiledTextarea.hidden = !lockInput.checked;
+      resetBtn.hidden = !char.lockCompiledPrompt && !char.compiledPrompt;
+      onFieldChange();
+    };
+
+    compiledTextarea.oninput = () => {
+      char.compiledPrompt = compiledTextarea.value.trim() || undefined;
+      resetBtn.hidden = !char.lockCompiledPrompt && !char.compiledPrompt;
+      onFieldChange();
+    };
+
+    resetBtn.onclick = () => {
+      char.lockCompiledPrompt = false;
+      char.compiledPrompt = undefined;
+      lockInput.checked = false;
+      compiledTextarea.value = '';
+      compiledTextarea.hidden = true;
+      resetBtn.hidden = true;
+      onFieldChange();
     };
 
     // Helper to auto-fill single field with story text or LLM fallback

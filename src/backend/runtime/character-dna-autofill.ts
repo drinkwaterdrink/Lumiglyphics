@@ -140,3 +140,68 @@ export async function proposeCharacterDna(spindle:SpindleAPI,input:Input&{revisi
  }
  throw new Error(`Auto-fill returned an invalid proposal (${error.slice(0,200)}). Saved DNA and edits are unchanged.`);
 }
+
+export async function compileCharacterDnaPromptWithAi(
+  spindle: SpindleAPI,
+  input: { userId: string; dna: CharacterDNA; config: VisualNovelConfig; signal: AbortSignal }
+): Promise<string> {
+  aborted(input.signal);
+  const connection = await bounded(
+    input.config.sidecarUseForAutofill !== false
+      ? resolveSidecarConnection(spindle, input.config, input.userId)
+      : resolvePlannerConnection(spindle, input.config, input.userId),
+    input.signal
+  );
+  if (!connection) {
+    throw new Error('Choose a story-reader text connection in Settings to polish the appearance prompt.');
+  }
+  const fieldsPayload = {
+    age: input.dna.build.age,
+    gender: input.dna.build.gender,
+    species: input.dna.build.species,
+    height: input.dna.build.height,
+    bodyType: input.dna.build.bodyType,
+    bust: input.dna.build.bust,
+    hipsGlutes: input.dna.build.hipsGlutes,
+    skinTone: input.dna.build.skinTone,
+    faceFeatures: input.dna.faceFeatures,
+    hair: input.dna.hair,
+    eyes: input.dna.eyes,
+    distinguishingFeatures: input.dna.distinguishingFeatures,
+    demeanor: input.dna.demeanor,
+    colorPalette: input.dna.colorPalette,
+  };
+  const systemPrompt = [
+    'You compile structured character DNA traits into one concise, natural-language physical appearance prompt for AI image generators.',
+    'Rules:',
+    '- Include ONLY concrete visual physical traits present in the supplied DNA fields (age/life-stage, gender/species, build/stature, skin tone, facial features, hair color/length/style, eye color/shape, distinguishing marks, and visible posture/gaze).',
+    '- Do NOT include clothing/outfits, character name prefixes, camera/lighting instructions, style tags, markdown, quotes, or JSON.',
+    '- Keep modifiers clearly attached to the right noun (for example: "deep espresso brown hair, long and falling past the shoulder blades in glossy loose waves..."), so hair traits are never confused with facial structure.',
+    '- Output a single plain-text descriptive clause under 550 characters.'
+  ].join('\n');
+
+  const result = await bounded(
+    spindle.generate.raw({
+      type: 'raw',
+      ...{ connection_id: connection.id, provider: connection.provider, model: connection.model },
+      userId: input.userId,
+      reasoning: { source: 'off' },
+      parameters: { max_tokens: 320, temperature: 0.2 },
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: JSON.stringify(fieldsPayload) },
+      ],
+    }),
+    input.signal,
+    30000
+  );
+  aborted(input.signal);
+  const raw = stripThinkingBlocks(responseText(result))
+    .replace(/^["'`]+|["'`]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!raw) {
+    throw new Error('AI polish returned an empty prompt. Saved DNA and edits are unchanged.');
+  }
+  return raw.slice(0, 1500);
+}

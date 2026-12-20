@@ -2,6 +2,10 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.207
+
+Fixed the Character DNA appearance prompt compiler so rich multi-word hair, eye, and build descriptions anchor their noun first (for example, `deep espresso brown hair, long, falling past the shoulder blades...` instead of trailing behind `elegant oval face`), and added an optional **Polish with AI** + **Lock appearance prompt** workflow in Character Folio so users can synthesize a clean, locked base appearance prompt while keeping scene outfits dynamic.
+
 ## Testing release 0.2.82-beta.206
 
 Hardened Library-to-Studio routing so missing or expired live jobs keep History open with an explicit status message instead of silently opening Studio on an unrelated picture, and added Phase 6 consolidation parity tests covering Quick Director draft preservation, non-local prompt fit cost disclosure, Quick Tuner preference normalization, and unified Director routing.

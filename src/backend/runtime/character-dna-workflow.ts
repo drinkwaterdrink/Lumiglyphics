@@ -4,7 +4,7 @@ import type {SpindleAPI} from 'lumiverse-spindle-types';
 import {createEmptyCharacterDNA,findCharacterDNA,extractDNAPartsFromText,isCharacterActiveOnBranch,scrubCharacterDNASwipes,swipeTurnTag,type CharacterDNA,type CharacterDNALibrary} from '../../shared/character-dna.js';
 import {applyDnaChanges,dnaFieldValue,DNA_FIELDS,type DnaRequest,type DnaProposal} from '../../shared/character-dna-workflow.js';
 import {loadCharacterDNALibrary,saveCharacterDNA,mutateCharacterDnaLibrary} from './character-dna-store.js';
-import {collectCharacterDnaEvidence,proposeCharacterDna} from './character-dna-autofill.js';
+import {collectCharacterDnaEvidence,compileCharacterDnaPromptWithAi,proposeCharacterDna} from './character-dna-autofill.js';
 import {collectActiveCharacterGalleries} from './image-library.js';
 import {loadConfig,loadReadingPosition,purgeDeletedCharacterFromStorage} from './storage.js';
 type Session={abort?:AbortController;proposal?:DnaProposal;target?:CharacterDNA;created?:number;contextKey?:string};
@@ -102,12 +102,12 @@ export function upsertTrackerRelationship(
 
 export async function handleCharacterDnaRequest(spindle:SpindleAPI,request:DnaRequest,userId:string):Promise<void>{
  let map=sessions.get(spindle);if(!map){map=new Map();sessions.set(spindle,map);}const scope=JSON.stringify([userId,request.chatId]);for(const[key,state]of map)if(Date.now()-(state.created??0)>300000){state.abort?.abort();map.delete(key);}if(map.size>=64&&!map.has(scope)){const oldest=map.keys().next().value!;map.get(oldest)?.abort?.abort();map.delete(oldest);}const previous=map.get(scope);
- const reply=async(proposal?:DnaProposal)=>{
+ const reply=async(extra?: { proposal?: DnaProposal; compiledPrompt?: string; compiledForId?: string })=>{
   const msgs = typeof spindle.chat?.getMessages === 'function' ? await spindle.chat.getMessages(request.chatId).catch(() => []) : [];
   const tags = activeBranchSwipeTags(msgs);
   const rawLib = await loadCharacterDNALibrary(spindle,request.chatId,userId);
   const characterGalleries = await collectActiveCharacterGalleries(spindle, request.chatId, userId, msgs).catch(() => ({}));
-  spindle.sendToFrontend({type:'vn_character_dna',chatId:request.chatId,requestId:request.requestId,library:filterLibraryForActiveBranch(rawLib, tags),...(Object.keys(characterGalleries).length>0?{characterGalleries}:{}),...(proposal?{proposal}:{})},userId);
+  spindle.sendToFrontend({type:'vn_character_dna',chatId:request.chatId,requestId:request.requestId,library:filterLibraryForActiveBranch(rawLib, tags),...(Object.keys(characterGalleries).length>0?{characterGalleries}:{}),...(extra?.proposal?{proposal:extra.proposal}:{}),...(extra?.compiledPrompt?{compiledPrompt:extra.compiledPrompt,compiledForId:extra.compiledForId}:{})},userId);
  };
  try{
   if(request.action==='list'){
@@ -209,7 +209,15 @@ export async function handleCharacterDnaRequest(spindle:SpindleAPI,request:DnaRe
    const evidence=await collectCharacterDnaEvidence(spindle,input);state.contextKey=evidence.contextKey??'null';
    const proposal=await proposeCharacterDna(spindle,{...input,evidence,revision:library.revision??0,...(request.fields?{fields:request.fields}:{})});
    if(map.get(scope)!==state||state.abort!.signal.aborted)return;
-   state.proposal=proposal;state.target=target;await reply(proposal);return;
+   state.proposal=proposal;state.target=target;await reply({proposal});return;
+  }
+  if(request.action==='compile_prompt'){
+   previous?.abort?.abort();const state:Session={abort:new AbortController(),created:Date.now()};map.set(scope,state);
+   const config=await loadConfig(spindle,userId);
+   const compiledPrompt=await compileCharacterDnaPromptWithAi(spindle,{userId,dna:request.dna,config,signal:state.abort!.signal});
+   if(map.get(scope)!==state||state.abort!.signal.aborted)return;
+   map.delete(scope);
+   await reply({compiledPrompt,compiledForId:request.dna.id});return;
   }
   if(request.action==='apply'){
    const state=previous,p=state?.proposal;if(!p||p.id!==request.proposalId||!state?.target||Date.now()-(state.created??0)>300000)throw new Error('This proposal expired. Auto-fill again to review fresh suggestions.');
