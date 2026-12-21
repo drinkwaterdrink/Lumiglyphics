@@ -206,6 +206,12 @@ Your job is to inspect the WHOLE scene context (sceneContext: locations, scene c
      * candid-moment: Unposed, lived-in mid-gesture beats (pouring a drink, adjusting clothing/hair, glancing away, relaxing on a couch, casual banter).
      * portrait: Classic focal character beat when a single character's poise, gaze, or reaction carries the paragraph.
      * dutch-tension: Dread, suspicion, betrayal, ambush, psychological unease, or heated threat.
+     * intimate-closeup: Tight two-person proximity (foreheads near, hand on cheek/shoulder, whispered bedside/couch closeness).
+     * low-angle-power: Towering, intimidating, commanding, or heroic entrance looking upward.
+     * high-angle-vulnerable: Elevated downward angle showing isolation, exhaustion, or being cornered.
+     * hands-gesture: Tactile close-up on hands interacting with each other or a pivotal object (key, coat, cup) without full faces.
+     * framed-threshold: Looking through a half-open doorway, rain-streaked window, curtains, or archway.
+     * mirror-reflection: Character seen in a mirror, window glass, or water reflection (self-examination, outfit reveal, or someone behind them).
      * action / key-visual: Kinetic physical movement, sudden grab, combat, climax, or commanding reveal.
      * ensemble: 3+ characters present OR wide full-room staging where seeing everyone in their real places inside the setting matters.
      * cinematic-wide / environment / back-view-silhouette: New locations, sweeping vistas, lonely departures, staring out a window, or mood-setting atmosphere.

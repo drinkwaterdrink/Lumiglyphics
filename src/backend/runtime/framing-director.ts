@@ -50,6 +50,12 @@ const TEMPLATE_NAME_ALIASES: Record<string, string> = {
   "first-person pov": "first-person-pov",
   "back-view / silhouette reveal": "back-view-silhouette",
   "dutch-angle tension": "dutch-tension",
+  "intimate closeness": "intimate-closeup",
+  "low-angle power": "low-angle-power",
+  "high-angle vulnerability": "high-angle-vulnerable",
+  "hands & gesture insert": "hands-gesture",
+  "doorway / window frame": "framed-threshold",
+  "mirror / reflection beat": "mirror-reflection",
 };
 
 /** Extracts normalized template IDs (oldest -> newest) from recentShots strings. */
@@ -87,6 +93,26 @@ function pickTwoShotAlternative(
     }
     return null;
   };
+  if (/\b(mirror|reflection|reflected|glass pane|vanity)\b/i.test(lower)) {
+    return choose([
+      ["mirror-reflection", "Cut to reflective composition instead of repeating two-shot"],
+      ["dramatic-closeup", "Cut to close reaction framing instead of repeating two-shot"],
+    ]);
+  }
+  if (/\b(hands?|fingers?|wrist|palm|clasps?|interlac(?:es?|ing)|passes?\s+(?:the|a)|slips?\s+(?:the|a)\s+\w+\s+into)\b/i.test(lower)) {
+    return choose([
+      ["hands-gesture", "Cut to hands and gesture insert instead of repeating two-shot"],
+      ["intimate-closeup", "Cut to intimate close-up instead of repeating two-shot"],
+      ["over-the-shoulder", "Cut to over-the-shoulder framing instead of repeating two-shot"],
+    ]);
+  }
+  if (/\b(forehead|cheek|bedside|whisper(?:s|ed|ing)?\s+close|breath against|embrace[sd]?|holds?\s+close)\b/i.test(lower)) {
+    return choose([
+      ["intimate-closeup", "Cut to tight intimate closeness instead of repeating two-shot"],
+      ["first-person-pov", "Cut to intimate POV reaction instead of repeating two-shot"],
+      ["dramatic-closeup", "Cut to emotional close-up instead of repeating two-shot"],
+    ]);
+  }
   if (/\b(sobbing|weeps?|terrified|horrified|gasps?|wide-eyed|tears?|stunned|trembl(?:es?|ing)|blush(?:es|ed|ing)?|breathless|whisper(?:s|ed|ing)?)\b/i.test(lower)) {
     return choose([
       ["dramatic-closeup", "Cut to emotional close-up instead of repeating two-shot"],
@@ -111,6 +137,7 @@ function pickTwoShotAlternative(
   }
   if (/\b(turns?\s+away|walks?\s+away|looks?\s+out\s+the\s+window|overlooking|threshold|doorway|silhouette)\b/i.test(lower)) {
     return choose([
+      ["framed-threshold", "Cut to doorway/window frame-within-frame instead of repeating two-shot"],
       ["back-view-silhouette", "Cut to atmospheric rear view instead of repeating two-shot"],
       ["cinematic-wide", "Cut to wider environmental view instead of repeating two-shot"],
       ["candid-moment", "Cut to candid unposed moment instead of repeating two-shot"],

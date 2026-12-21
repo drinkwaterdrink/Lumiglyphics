@@ -2,6 +2,10 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.216
+
+Added 6 new built-in cinematic framing templates (`Intimate closeness`, `Low-angle power`, `High-angle vulnerability`, `Hands & gesture insert`, `Doorway / Window frame`, and `Mirror / Reflection beat`), migrated them automatically into existing saved configs via `upgradeImageTemplates`, and wired all 6 into the Framing Director, anti-`two-shot` shot-reverse-shot rotation, and Planner dynamic selection heuristics.
+
 ## Testing release 0.2.82-beta.215
 
 Implemented **Audit Roadmap Release 3** experimental mechanics:

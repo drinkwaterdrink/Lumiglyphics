@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { normalizeConfig } from "../config";
-import { BUILTIN_IMAGE_TEMPLATES, validateImageTemplates, resolveImageTemplate, renderImageTemplate } from "./image-templates";
+import { BUILTIN_IMAGE_TEMPLATES, validateImageTemplates, resolveImageTemplate, renderImageTemplate, templateSnapshot } from "./image-templates";
 
 test("template_validation_is_atomic", () => {
   const portrait = BUILTIN_IMAGE_TEMPLATES[0]!;
@@ -114,12 +114,27 @@ test("untouched legacy Manga wording migrates compactly while custom fields stay
  assert.equal(edited.positive,oldPositive+'\nMy custom direction');assert.equal(edited.negative,'custom exclusions');
 });
 
-test("upgradeImageTemplates migrates over-the-shoulder, first-person-pov, back-view-silhouette, and dutch-tension into older configs", () => {
-  const legacyList = BUILTIN_IMAGE_TEMPLATES.filter(t => !["over-the-shoulder", "first-person-pov", "back-view-silhouette", "dutch-tension"].includes(t.id));
+test("upgradeImageTemplates migrates over-the-shoulder, first-person-pov, back-view-silhouette, dutch-tension, and the 6 new cinematic templates into older configs", () => {
+  const migratedIds = [
+    "over-the-shoulder", "first-person-pov", "back-view-silhouette", "dutch-tension",
+    "intimate-closeup", "low-angle-power", "high-angle-vulnerable", "hands-gesture", "framed-threshold", "mirror-reflection",
+  ];
+  const legacyList = BUILTIN_IMAGE_TEMPLATES.filter(t => !migratedIds.includes(t.id));
   const upgraded = normalizeConfig({ imageTemplates: legacyList }).imageTemplates;
-  for (const id of ["over-the-shoulder", "first-person-pov", "back-view-silhouette", "dutch-tension"]) {
+  for (const id of migratedIds) {
     const found = upgraded.find(t => t.id === id);
     assert.ok(found, `Expected ${id} to be migrated into existing configs`);
     assert.equal(found!.enabled, true);
+    const rendered = renderImageTemplate(templateSnapshot(found!), {
+      style: "cinematic",
+      scene: "rainy hall",
+      subjects: "Mira",
+      action: "pauses",
+      composition: "balanced",
+      lighting: "lantern light",
+      suffix: "",
+      negative: "blurry",
+    });
+    assert.ok(!rendered.prompt.includes("{{"), `Template ${id} rendered unexpanded placeholder`);
   }
 });

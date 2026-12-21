@@ -206,7 +206,37 @@ Strong ink contours, manga shading, halftones, expressive contrast, coherent col
     useWhen: "Sudden dread, psychological vertigo, ambush, betrayal, or off-kilter confrontation where unease tilts the frame.",
     subjectMode: "one", framing: "upper body", referencePolicy: "character", cameraPolicy: "directed", intent: "confrontation", safeAreaPolicy: "auto",
     positive: "{{style}}\nA taut tilted Dutch-angle frame amplifying psychological unease and sudden tension.\nSUBJECT: {{subjects}}\nTENSION & ACTION: {{action}}\nENVIRONMENT: {{scene}}\n{{composition}}\n{{lighting}}\nDeliberately canted horizon line, dramatic angular shadow geometry, tight expressive tension in posture and eyes.\n{{suffix}}",
-    negative: "{{negative}}, serene level horizon, casual relaxed pose, flat even lighting" }
+    negative: "{{negative}}, serene level horizon, casual relaxed pose, flat even lighting" },
+  { id: "intimate-closeup", name: "Intimate closeness", category: "portrait", enabled: true,
+    useWhen: "Tight two-person proximity—foreheads near, hand on cheek or shoulder, whispered bedside or couch closeness—where over-the-shoulder is too distant.",
+    subjectMode: "ensemble", framing: "close-up", referencePolicy: "character", cameraPolicy: "directed", intent: "two-shot", safeAreaPolicy: "auto",
+    positive: "{{style}}\nAn intimate tight close-up framing two characters in close physical proximity and quiet emotional warmth.\nCAST:\n{{subjects}}\nCLOSENESS & TOUCH: {{action}}\nSETTING CONTEXT: {{scene}}\n{{composition}}\n{{lighting}}\nShallow cinematic depth of field, soft tactile lighting across faces and hands, believable eye contact or lowered gaze, clear lower-quarter dialogue safe space.\n{{suffix}}",
+    negative: "{{negative}}, wide shot, distant full body, stiff side-by-side lineup, harsh flat flash, merged faces" },
+  { id: "low-angle-power", name: "Low-angle power", category: "action", enabled: true,
+    useWhen: "A towering, intimidating, commanding, or heroic entrance where looking upward against architecture or sky amplifies presence.",
+    subjectMode: "one", framing: "full body", referencePolicy: "character", cameraPolicy: "directed", intent: "confrontation", safeAreaPolicy: "auto",
+    positive: "{{style}}\nA commanding low-angle composition looking upward at the subject against towering architecture or sky.\nSUBJECT: {{subjects}}\nSTANCE & PRESENCE: {{action}}\nENVIRONMENT: {{scene}}\n{{composition}}\n{{lighting}}\nStrong upward perspective, authoritative silhouette, dramatic rim and underside shadow contrast, grounded stance.\n{{suffix}}",
+    negative: "{{negative}}, high-angle looking down, flat eye-level mugshot, slumped posture, cropped head" },
+  { id: "high-angle-vulnerable", name: "High-angle vulnerability", category: "portrait", enabled: true,
+    useWhen: "An elevated downward angle emphasizing isolation, exhaustion, being cornered, or emotional weight within a larger room.",
+    subjectMode: "one", framing: "wide", referencePolicy: "character", cameraPolicy: "directed", intent: "reaction", safeAreaPolicy: "auto",
+    positive: "{{style}}\nAn evocative high-angle frame looking downward on the character within the surrounding space.\nSUBJECT: {{subjects}}\nEMOTION & POSTURE: {{action}}\nENVIRONMENT: {{scene}}\n{{composition}}\n{{lighting}}\nElevated perspective emphasizing scale, vulnerability, or emotional isolation, with natural floor/furniture geometry and moody directional lighting.\n{{suffix}}",
+    negative: "{{negative}}, heroic low-angle, flat frontal close-up, cramped crop, cheerful studio flash" },
+  { id: "hands-gesture", name: "Hands & gesture insert", category: "detail", enabled: true,
+    useWhen: "Expressive close-up on hands interacting with each other or a pivotal object (passing a key, clenching fabric, pouring tea, interlacing fingers) without needing full faces.",
+    subjectMode: "ensemble", framing: "close-up", referencePolicy: "none", cameraPolicy: "directed", intent: "detail", safeAreaPolicy: "auto",
+    positive: "{{style}}\nAn expressive tactile close-up focusing on hands and physical gesture as the emotional center of the beat.\nSUBJECTS & GESTURE: {{subjects}}\nACTION & OBJECT: {{action}}\nSETTING CONTEXT: {{scene}}\n{{composition}}\n{{lighting}}\nMacro-like shallow depth of field, crisp texture on skin, fabric, and props, natural anatomy and believable contact.\n{{suffix}}",
+    negative: "{{negative}}, extra fingers, fused hands, malformed anatomy, distant wide shot, stiff full-body portrait" },
+  { id: "framed-threshold", name: "Doorway / Window frame", category: "environment", enabled: true,
+    useWhen: "Peering through a half-open doorway, rain-streaked window, curtains, or archway using natural foreground framing around the character.",
+    subjectMode: "one", framing: "wide", referencePolicy: "character", cameraPolicy: "directed", intent: "establishing", safeAreaPolicy: "auto",
+    positive: "{{style}}\nA layered frame-within-frame composition looking through an architectural threshold, doorway, or window toward the subject.\nSUBJECT: {{subjects}}\nMOMENT: {{action}}\nSETTING & FOREGROUND FRAME: {{scene}}\n{{composition}}\n{{lighting}}\nRich foreground frame obstruction in soft shadow, clear midground focus on the character, atmospheric depth.\n{{suffix}}",
+    negative: "{{negative}}, flat unobstructed mugshot, blank wall backdrop, cropped doorway, stiff pose" },
+  { id: "mirror-reflection", name: "Mirror / Reflection beat", category: "portrait", enabled: true,
+    useWhen: "A character seen via mirror, window glass, or water reflection—ideal for self-examination, outfit reveals, quiet introspection, or spotting someone behind them.",
+    subjectMode: "one", framing: "upper body", referencePolicy: "character", cameraPolicy: "directed", intent: "portrait", safeAreaPolicy: "auto",
+    positive: "{{style}}\nA cinematic reflective composition capturing the subject through a mirror, window pane, or still reflective surface.\nSUBJECT: {{subjects}}\nREFLECTION & MOMENT: {{action}}\nSETTING: {{scene}}\n{{composition}}\n{{lighting}}\nAuthentic optical depth between foreground frame, glass/mirror edge, and reflected figure, coherent anatomy and eyeline.\n{{suffix}}",
+    negative: "{{negative}}, duplicated mismatched faces, broken mirror geometry, flat frontal portrait, split-screen collage" }
 ];
 
 export function validateImageTemplates(value: unknown): ImageTemplate[] {
@@ -245,7 +275,7 @@ const LEGACY_TEMPLATE_DEFAULTS: Record<string, { positives: readonly string[]; n
 export function upgradeImageTemplates(value: unknown): ImageTemplate[] {
   const templates = validateImageTemplates(value);
   const initialCount = templates.length;
-  for (const templateId of ["manga-page", "ensemble", "two-shot", "cinematic-wide", "dramatic-closeup", "key-visual", "candid-moment", "over-the-shoulder", "first-person-pov", "back-view-silhouette", "dutch-tension"]) {
+  for (const templateId of ["manga-page", "ensemble", "two-shot", "cinematic-wide", "dramatic-closeup", "key-visual", "candid-moment", "over-the-shoulder", "first-person-pov", "back-view-silhouette", "dutch-tension", "intimate-closeup", "low-angle-power", "high-angle-vulnerable", "hands-gesture", "framed-threshold", "mirror-reflection"]) {
     if (!templates.some(t => t.id === templateId) && templates.length < 32) {
       const builtin = BUILTIN_IMAGE_TEMPLATES.find(t => t.id === templateId);
       if (builtin) templates.push({ ...builtin, ...(initialCount < 6 && templateId === "ensemble" ? { enabled: false } : {}) });
