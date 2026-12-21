@@ -147,7 +147,12 @@ const PLAYER_ALIASES = new Set(["player", "you", "user", "protagonist"]);
  */
 export function buildPlayerEpistemicLeverageOptions(
   storyDna: StoryDNASet | null | undefined,
-  options?: { activeSpeaker?: string | null; personaName?: string | null; maxOptions?: number },
+  options?: {
+    activeSpeaker?: string | null;
+    personaName?: string | null;
+    maxOptions?: number;
+    revealedDocumentTopics?: readonly string[];
+  },
 ): EpistemicLeverageOption[] {
   if (!storyDna?.npcBeliefs) return [];
   const groups = buildDramaticIronyGroups(storyDna.npcBeliefs);
@@ -156,6 +161,9 @@ export function buildPlayerEpistemicLeverageOptions(
   const personaLower = options?.personaName?.trim().toLowerCase();
   const speakerLower = options?.activeSpeaker?.trim().toLowerCase();
   const docs = Object.values(storyDna.documents ?? {});
+  const propTopics = (options?.revealedDocumentTopics ?? [])
+    .map((t) => t.trim().toLowerCase())
+    .filter((t) => t.length >= 3);
   const maxOptions = Math.max(1, Math.min(4, options?.maxOptions ?? 2));
   const out: EpistemicLeverageOption[] = [];
 
@@ -169,7 +177,10 @@ export function buildPlayerEpistemicLeverageOptions(
       const hay = `${doc.name ?? ""} ${doc.visualDetails ?? ""}`.toLowerCase();
       return topicLower.length >= 3 && hay.includes(topicLower);
     });
-    if (!playerIsKnower && !docMatches) continue;
+    const propMatches = propTopics.some(
+      (t) => topicLower.length >= 3 && (t.includes(topicLower) || topicLower.includes(t)),
+    );
+    if (!playerIsKnower && !docMatches && !propMatches) continue;
 
     const candidates = group.entries.filter((e) => {
       const npcLower = e.npc.trim().toLowerCase();

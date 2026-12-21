@@ -353,3 +353,11 @@ test('imageFramingDirector defaults on for clean installs while preserving saved
   assert.equal(normalized.narrativeDirectorPromptOverride?.length, 24000);
   assert.equal(normalized.framingDirectorPromptOverride, 'framing-custom');
 });
+
+test('stageVisualPropsMode defaults to auto_open and normalizes supported modes', () => {
+  assert.equal(normalizeConfig({}).stageVisualPropsMode, 'auto_open');
+  for (const mode of ['auto_open', 'pill', 'off'] as const) {
+    assert.equal(normalizeConfig({ stageVisualPropsMode: mode }).stageVisualPropsMode, mode);
+  }
+  assert.equal(normalizeConfig({ stageVisualPropsMode: 'invalid' }).stageVisualPropsMode, 'auto_open');
+});

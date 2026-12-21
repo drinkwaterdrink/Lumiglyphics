@@ -1150,7 +1150,14 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
       const rawSlice = controls.publicSource.slice(range.start, range.end);
       if (!range.isBoundaryClose && !isNestedInsideBalanced && /^(?:status|stats|inventory|hero|world_voice|tracker)$/i.test(tag)
         && rawSlice.length < MAX_PANEL_HTML / 6 && spans.length < MAX_PANELS) {
-        spans.push({ start: range.start, end: range.end, html: nestedCards.length ? nestedCards.map((card) => card.html).join("\n") : `<pre>${escapePanelText(rawSlice)}</pre>`, title: tag, followKey: `tag:${tag.toLowerCase()}` });
+        spans.push({
+          start: range.start,
+          end: range.end,
+          html: nestedCards.length ? nestedCards.map((card) => card.html).join("\n") : `<pre>${escapePanelText(rawSlice)}</pre>`,
+          title: tag,
+          followKey: `tag:${tag.toLowerCase()}`,
+          kind: "status_card",
+        });
       }
     }
   }
@@ -1221,6 +1228,9 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
     html: span.html,
     paragraphIndex: Math.min(Math.max(0, paragraphs.length - 1), paragraphEnds.filter((end) => end <= span.start).length),
     ...(span.followKey ? { followKey: span.followKey } : {}),
+    ...(span.kind ? { kind: span.kind } : {}),
+    ...(span.preset ? { preset: span.preset } : {}),
+    ...(span.plainTextExcerpt ? { plainTextExcerpt: span.plainTextExcerpt } : {}),
   }));
   const unlocksAfterParagraph = Math.max(0, paragraphs.length - 1);
   const usedIds = new Set<string>();

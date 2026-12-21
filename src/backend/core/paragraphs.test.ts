@@ -697,6 +697,12 @@ Stage: Aleister and Valentina sit facing each other.
     const visualCard = prepared.panels.find((p) => p.html.includes("Returner Estate Notice"));
     expect(visualCard).toBeDefined();
     expect(visualCard?.paragraphIndex).toBe(2);
+    expect(visualCard?.kind).toBe("visual_prop");
+    expect(visualCard?.title).toBe("Returner Estate Notice");
+    expect(visualCard?.plainTextExcerpt).toContain("Aleister Crowley");
+
+    const trackerCard = prepared.panels.find((p) => p.title === "tracker");
+    expect(trackerCard?.kind).toBe("status_card");
 
     expect(prepared.detectedSceneMetadata).toEqual(expect.objectContaining({
       time: "11:29 AM",

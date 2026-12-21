@@ -2982,10 +2982,13 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
     : undefined;
 
   const finalParagraph = narrative.paragraphs.length - 1;
+  const visualPropClues = narrative.panels
+    .filter((p) => p.kind === "visual_prop" && p.title && p.title !== "Inline card" && p.title !== "SVG illustration")
+    .map((p) => ({ title: p.title }));
   const choiceGateState = input.config.rpgMode !== "off"
     ? projectDocumentCluesForChoiceGate(
         rpgState ?? input.previousRpgState,
-        Object.values(loadedStoryDnaSet?.documents ?? {}).map((doc) => ({ title: doc.name })),
+        [...Object.values(loadedStoryDnaSet?.documents ?? {}).map((doc) => ({ title: doc.name })), ...visualPropClues],
         planner.rpgDeltas?.itemsRemoved,
       )
     : undefined;

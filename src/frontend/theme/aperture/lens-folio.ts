@@ -830,7 +830,7 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
 .reader-progress [data-vn-scrub-dot][data-read="true"] {
   --reader-tick-color: color-mix(in srgb, var(--aperture-accent, #c4b5fd) 72%, var(--aperture-text, #fff));
 }
-.reader-progress [data-vn-scrub-dot]:is([data-has-cue="true"], [data-art-state="ready"])::before {
+.reader-progress [data-vn-scrub-dot]:is([data-has-cue="true"], [data-has-prop="true"], [data-art-state="ready"])::before {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--aperture-accent, #c4b5fd) 65%, transparent);
 }
 .reader-progress [data-vn-scrub-dot]:is(:focus-visible, :hover:not(:disabled))::before {

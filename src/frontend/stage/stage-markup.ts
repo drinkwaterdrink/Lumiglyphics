@@ -114,6 +114,7 @@ export const THEME_MARKUP = `
           </div>
         </div>
         <div class="scroll-copy">
+          <div class="vn-beat-pills" data-vn-beat-pills hidden></div>
           <p data-vn-dialogue-text></p>
         </div>
         <div data-vn-dialogue-live class="sr-only" aria-live="polite" aria-atomic="true"></div>

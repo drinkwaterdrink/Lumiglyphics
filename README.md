@@ -2,6 +2,12 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.218
+
+Implemented **Preset Synergy Phase 1 (On-Stage Diegetic HTML Visual Props & Built-In Prop Skin Kit)**:
+- **On-Stage Diegetic Prop Overlay (`StagePropOverlay`) & Beat Pills**: In-story HTML `<visuals>` props now surface automatically on the exact story beat where they appear (configurable in Reading settings as `auto_open`, `pill`, or `off`), with a compact `📜 <Title>` inspect pill, timeline scrub pip, one-tap `"Quote in Reply →"` draft insertion, and automatic `StoryDocument` clue projection into CYOA/RPG choice gates—no manual Panels drawer hunting needed.
+- **6 Built-In Responsive Prop Skins**: Added `parchment`, `terminal`, `phone`, `dossier`, `relic`, and `clipping` skins via `<visuals preset="..." title="...">` inside the strict `script-src 'none'` sandbox, with smart heading title extraction and plain-text excerpting.
+
 ## Testing release 0.2.82-beta.217
 
 Fixed **Deux Ex Machina 5** (and similar multi-section XML roleplay presets) narrative parsing so `<prose>` is never dropped when it embeds `<visuals><style>...</style><div>...</div></visuals>` HTML/CSS cards, standalone `<sage>` lore blocks and preset sidecar sections (`<scene_plan>`, `<relationships>`, `<threads>`, `<plotlines>`, `<meanwhile>`, `<truths>`, `<foreshadow>`, `<psych>`, `<undercurrents>`, `<continuity>`) never leak into reader dialogue, and pipe-delimited `<tracker>` HUD headers populate scene time, date, location, weather, and temperature.

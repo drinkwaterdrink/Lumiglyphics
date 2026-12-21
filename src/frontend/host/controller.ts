@@ -455,6 +455,7 @@ export type VisualStageThemeTarget = Pick<
   setFilmGrain?: (enabled: boolean) => void;
   setDisabledSceneEffects?: (disabled: string[]) => void;
   setShowPanelsMenu?: (enabled: boolean) => void;
+  setStageVisualPropsMode?: (mode: import("../../shared/panels.js").StageVisualPropsMode) => void;
 };
 
 /**
@@ -498,6 +499,7 @@ export function applyVisualConfigToStage(
   stage.setFilmGrain?.(config.filmGrain !== false);
   stage.setDisabledSceneEffects?.(config.disabledSceneEffects ?? []);
   stage.setShowPanelsMenu?.(config.showPanelsMenu === true);
+  stage.setStageVisualPropsMode?.(config.stageVisualPropsMode);
 }
 
 /**
@@ -1828,11 +1830,13 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       // a same-turn rebroadcast (e.g. an image/asset update) never replays speech.
       syncSpeechCursor(next, decision.paragraphIndex);
       panels.setTurn(next, decision.paragraphIndex);
+      stage.setTurnPanels?.(next.panels, `${next.chatId}:${next.messageId}:${next.swipeId}:${next.sourceFingerprint}`);
       void syncImageForParagraph(decision.paragraphIndex);
       return;
     }
     const requestedMode = configRef.current?.mode ?? "standard";
     panels.setTurn(next, 0);
+    stage.setTurnPanels?.(next.panels, `${next.chatId}:${next.messageId}:${next.swipeId}:${next.sourceFingerprint}`);
     const mode = requestedMode;
     const preserveImage = shouldPreserveImage(previous, next);
     if(syncMusicChoices(next,0)){turnOpeningBgm=preserveImage?currentBgm:null;turnOpeningLocation=preserveImage&&loadedReadingCursor.turn?locationForPosition(loadedReadingCursor.turn,stage.getState().currentParagraphIndex):null;}
@@ -1845,7 +1849,9 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     stage.clearPreparationPreview();
     stage.showReaderText();
     stage.setSwipeIndex(next.swipeId);
+    stage.setTurnPanels?.(undefined, "");
     stage.loadTurn({ ...stageTurnInput(next, mode, preserveImage, configRef.current?.effectIntensity ?? "full"), initialParagraphIndex: cursor, suppressResumeNotice: Boolean(resume) });
+    stage.setTurnPanels?.(next.panels, `${next.chatId}:${next.messageId}:${next.swipeId}:${next.sourceFingerprint}`);
     stage.setChoiceEchoes(next.choiceEchoes);
     // Loading a turn resets store progress. Restore it after the new stage exists.
     stage.setAssetProgress(computeAssetProgress(next,retryQueue,localPictureOperations));
@@ -2042,6 +2048,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       settingsPanel?.setImagePreviewMetadata();
         speech.setCursor(null);
         panels.setTurn(null);
+    stage.setTurnPanels?.(undefined, "");
         loadedReadingCursor.load(null);
         stage.reset();
         if (active) stage.setPhase("idle");
@@ -2234,6 +2241,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       settingsPanel?.setImagePreviewMetadata();
       pendingNextTurn = null;
       panels.setTurn(null);
+    stage.setTurnPanels?.(undefined, "");
       loadedReadingCursor.load(null);
       stage.reset();
       reportStageError({
@@ -2383,6 +2391,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     settingsPanel?.setImagePreviewMetadata();
     panelCapture = null;
     panels.setTurn(null);
+    stage.setTurnPanels?.(undefined, "");
     turn = null;
     pendingNextTurn = null;
     speech.onChatChanged();

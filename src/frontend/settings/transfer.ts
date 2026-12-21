@@ -17,6 +17,7 @@ export const SHARE_SAFE_SETTINGS_KEYS = [
   "dataSaverMode",
   "showReplyCost",
   "showPanelsMenu",
+  "stageVisualPropsMode",
   "generateImages",
   "imageGenerationTrigger",
   "fillImageTarget",

@@ -64,6 +64,8 @@ let cueFxUid = 0;
 import { RpgStageController, RPG_HUD_CSS } from "./rpg-hud.js";
 import { computeRpgTensionLevel, type RpgMode, type RpgState } from "../../shared/rpg-state.js";
 import { buildPlayerEpistemicLeverageOptions } from "../../shared/dramatic-irony.js";
+import type { PanelArtifact, StageVisualPropsMode } from "../../shared/panels.js";
+import { StagePropOverlay } from "./stage-prop-overlay.js";
 
 export type { StageEffect };
 export type { AmbientEffect };
@@ -274,6 +276,11 @@ export class VnStage {
   private quickReplyDrawer: HTMLElement | null = null;
   private quickReplyInput: HTMLTextAreaElement | null = null;
   private dossiers!: StageDossiers;
+  private propOverlay!: StagePropOverlay;
+  private stageVisualPropsMode: StageVisualPropsMode = "auto_open";
+  private turnVisualProps: PanelArtifact[] = [];
+  private turnVisualPropIdentity = "";
+  private readonly beatPillsEl: HTMLElement | null;
   readonly workspace: ReaderWorkspace;
   private readonly commuteBar: CommuteAudioBar;
   private readonly progress: HTMLElement;
@@ -492,6 +499,7 @@ export class VnStage {
     this.statusStack = queryRequired(this.themeRoot, "[data-vn-status-stack]");
     this.emptyState = queryRequired(this.themeRoot, "[data-vn-empty-state]");
     this.narrative = queryRequired(this.themeRoot, "[data-vn-narrative]");
+    this.beatPillsEl = this.themeRoot.querySelector<HTMLElement>("[data-vn-beat-pills]");
     this.speaker = queryRequired(this.themeRoot, "[data-vn-speaker]");
     this.dialogueText = queryRequired(this.themeRoot, "[data-vn-dialogue-text]");
     this.dialogueLive = this.themeRoot.querySelector<HTMLElement>("[data-vn-dialogue-live]");
@@ -582,6 +590,23 @@ export class VnStage {
     this.dossiers.connectWorkspace(this.workspace, shell);
     this.dossiers.setParagraphJumper((idx) => { this.jumpToParagraph(idx); this.focus(); });
     this.dossiers.setLightboxOpener((src, title) => FullscreenLightbox.open({ src, title, subtitle: "Document Close-up Inspection", themeSource: this.root }));
+    this.propOverlay = new StagePropOverlay(this.panelMount, {
+      onOpenChange: (open) => {
+        if (open) { this.toggleSkip(false); this.holdAutoPlay(); }
+        else if (!this.destroyed) { this.checkAutoPlay(); }
+      },
+      onQuoteInReply: (card) => this.quoteVisualPropInReply(card),
+      getThemeVars: () => {
+        const cs = typeof getComputedStyle === "function" ? getComputedStyle(this.root) : null;
+        const vars: import("./panel-document.js").PanelThemeVars = {};
+        const paper = cs?.getPropertyValue("--vn-shell-panel").trim(); if (paper) vars["--vn-paper"] = paper;
+        const ink = cs?.getPropertyValue("--vn-shell-text").trim(); if (ink) vars["--vn-ink"] = ink;
+        const muted = cs?.getPropertyValue("--vn-shell-muted").trim(); if (muted) vars["--vn-muted"] = muted;
+        const accent = cs?.getPropertyValue("--vn-shell-accent").trim(); if (accent) vars["--vn-accent"] = accent;
+        const border = cs?.getPropertyValue("--vn-shell-border").trim(); if (border) vars["--vn-border"] = border;
+        return vars;
+      },
+    });
     this.composeToggle = this.themeRoot.querySelector<HTMLButtonElement>("[data-vn-compose-toggle]");
     this.composeBadge = this.themeRoot.querySelector<HTMLElement>("[data-vn-compose-badge]");
     this.quickReplyDrawer = this.themeRoot.querySelector<HTMLElement>("[data-vn-quick-reply]");
@@ -866,6 +891,7 @@ export class VnStage {
     this.closeSpeakerPeek();
     this.dismissBondBanner();
     this.dismissScenePostcard();
+    this.propOverlay?.close();
   }
 
   private showBondResonanceBanner(info: BondCelebration): void {
@@ -1638,6 +1664,84 @@ export class VnStage {
   setCastAbsenceDisplay(value:'hide'|'dim'):void{this.castStage.setAbsenceDisplay(value);}
   setCastMode(enabled:boolean):void {this.castStage.setEnabled(enabled);}
   setShowPanelsMenu(enabled: boolean): void { this.workspace.setShowPanelsMenu(enabled); }
+  setStageVisualPropsMode(mode: StageVisualPropsMode): void {
+    this.stageVisualPropsMode = mode === "pill" || mode === "off" ? mode : "auto_open";
+    if (this.stageVisualPropsMode === "off") this.propOverlay.close();
+    this.renderBeatVisualProps(false);
+  }
+  setTurnPanels(panels: ReadonlyArray<PanelArtifact> | undefined, turnIdentity = ""): void {
+    this.turnVisualProps = (panels ?? []).filter((p) => p.kind === "visual_prop");
+    this.turnVisualPropIdentity = turnIdentity;
+    this.propOverlay.setTurnIdentity(turnIdentity);
+    this.lastScrubberKey = "";
+    this.renderScrubber();
+    this.renderBeatVisualProps(true);
+    this.renderContextChoices();
+  }
+  private quoteVisualPropInReply(card: PanelArtifact): void {
+    const label = card.title && card.title !== "Inline card" ? card.title : "Story visual";
+    const excerpt = (card.plainTextExcerpt ?? "").replace(/\s+/g, " ").trim().slice(0, 140);
+    const snippet = excerpt ? `Regarding "${label}": "${excerpt}"` : `Regarding "${label}":`;
+    const merged = mergeInteractionDraft(this.state.draft, snippet, "insert");
+    if (merged === null || !this.storeReplyDraft(merged)) return;
+    this.propOverlay.close();
+    this.syncComposeUi();
+    if (selectVnStageView(this.state).showStandardInput) {
+      this.input.focus();
+    } else {
+      const preview = this.state.draft.trim().slice(0, 36);
+      this.setActivity(preview ? `Drafted: "${preview}…" (tap the message bar to edit/send)` : "Prop quote saved to Reply Draft (tap the message bar to edit).", "success");
+      this.focus();
+    }
+  }
+  private renderBeatVisualProps(allowAutoOpen: boolean): void {
+    const beatIndex = this.state.currentParagraphIndex;
+    const props = this.stageVisualPropsMode === "off"
+      ? []
+      : this.turnVisualProps.filter((p) => p.paragraphIndex === beatIndex);
+    if (this.beatPillsEl) {
+      if (props.length === 0 || this.narrative.hidden) {
+        this.beatPillsEl.hidden = true;
+        this.beatPillsEl.replaceChildren();
+      } else {
+        this.beatPillsEl.hidden = false;
+        const buttons = props.map((card, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "vn-beat-prop-pill";
+          btn.setAttribute("data-vn-prop-pill", card.id);
+          const label = card.title && card.title !== "Inline card" ? card.title : "Story visual";
+          btn.textContent = `📜 ${label}`;
+          btn.title = `Inspect ${label}`;
+          btn.onclick = (event) => {
+            event.stopPropagation();
+            this.propOverlay.open(props, idx, btn);
+          };
+          return btn;
+        });
+        this.beatPillsEl.replaceChildren(...buttons);
+      }
+    }
+    if (
+      allowAutoOpen
+      && this.stageVisualPropsMode === "auto_open"
+      && props.length > 0
+      && !this.narrative.hidden
+      && !this.isSkipping
+      && !this.isRewinding
+      && !this.isCleanView
+      && !this.isBacklogOpen
+      && !this.workspace.isOpen()
+      && !this.dossiers.isOpen()
+    ) {
+      const unseenIdx = props.findIndex((card) => this.propOverlay.shouldAutoOpen(this.turnVisualPropIdentity, card));
+      if (unseenIdx >= 0) {
+        for (const card of props) this.propOverlay.markAutoOpened(this.turnVisualPropIdentity, card);
+        const pillTrigger = this.beatPillsEl?.querySelectorAll<HTMLButtonElement>("[data-vn-prop-pill]")?.[unseenIdx] ?? this.beatPillsEl?.querySelector<HTMLButtonElement>("[data-vn-prop-pill]") ?? null;
+        this.propOverlay.open(props, unseenIdx, pillTrigger);
+      }
+    }
+  }
   setChoiceMode(mode: VnStageState["mode"], generateChoices: boolean): void {
     if (this.state.mode !== mode || this.state.generateChoices !== generateChoices) {
       this.dispatch({ type: "set-mode", mode, generateChoices });
@@ -2061,6 +2165,7 @@ export class VnStage {
     this.castStage.destroy();
     this.rpgHud.destroy();
     this.dossiers.destroy();
+    this.propOverlay.destroy();
     this.dialogueSheet?.destroy();
     this.clearAllTimers();
     this.dismissTransientOverlays();
@@ -3223,7 +3328,8 @@ export class VnStage {
       const artState = this.paragraphArtStates.get(idx) ?? "none";
       const audioCue = this.paragraphAudioCues.get(idx);
       const hasCue = Boolean(p && idx <= this.state.highestRevealedIndex && (p.cue || p.effect || p.ambient !== undefined || audioCue?.bgm || audioCue?.sfx));
-      artSig += `${artState[0]}${hasCue ? 1 : 0}${audioCue?.bgm ? "b" : ""}${audioCue?.sfx ? "s" : ""}`;
+      const hasProp = Boolean(p && idx <= this.state.highestRevealedIndex && this.stageVisualPropsMode !== "off" && this.turnVisualProps.some((prop) => prop.paragraphIndex === idx));
+      artSig += `${artState[0]}${hasCue ? 1 : 0}${hasProp ? "p" : ""}${audioCue?.bgm ? "b" : ""}${audioCue?.sfx ? "s" : ""}`;
     }
     const scrubberKey = `${total}:${current}:${this.state.highestRevealedIndex}:${artSig}`;
     if (this.lastScrubberParagraphs === this.state.paragraphs && this.lastScrubberKey === scrubberKey) return;
@@ -3247,10 +3353,13 @@ export class VnStage {
       btn.dataset.artState = artState;
       const audioCue = this.paragraphAudioCues.get(idx);
       if (isRead && p && (p.cue || p.effect || p.ambient !== undefined || audioCue?.bgm || audioCue?.sfx)) btn.dataset.hasCue = "true";
+      const hasProp = isRead && Boolean(p) && this.stageVisualPropsMode !== "off" && this.turnVisualProps.some((prop) => prop.paragraphIndex === idx);
+      if (hasProp) btn.dataset.hasProp = "true";
       btn.disabled = !isRead;
       const artSuffix = artState === "ready" ? " · Art ready" : artState === "generating" ? " · Generating art" : "";
       const audioSuffix = isRead ? [audioCue?.bgm ? " · BGM" : "", audioCue?.sfx ? " · SFX" : ""].join("") : "";
-      const label = `Paragraph ${idx + 1} of ${count}${isRead&&p?.speaker ? ` (${p.speaker})` : ""}${artSuffix}${audioSuffix}`;
+      const propSuffix = hasProp ? " · Story visual" : "";
+      const label = `Paragraph ${idx + 1} of ${count}${isRead&&p?.speaker ? ` (${p.speaker})` : ""}${artSuffix}${audioSuffix}${propSuffix}`;
       btn.setAttribute("aria-label", label);
       btn.title = label;
       if (isActive) btn.setAttribute("aria-current", "step");
@@ -3522,7 +3631,14 @@ export class VnStage {
     const baseChoices = this.turnPresentation
       ? buildContextStoryChoices(this.turnPresentation, this.state.currentParagraphIndex, { ...(turnKey ? { turnKey } : {}), maxChoices: 3 })
       : [];
-    const leverageChoices = buildPlayerEpistemicLeverageOptions(this.storyDnaSnapshot, { activeSpeaker: view.paragraph?.speaker ?? null, maxOptions: 2 }).map((opt) => ({
+    const revealedPropTopics = this.turnVisualProps
+      .filter((prop) => prop.paragraphIndex <= this.getRevealedThrough() && prop.title && prop.title !== "Inline card" && prop.title !== "SVG illustration")
+      .map((prop) => prop.title);
+    const leverageChoices = buildPlayerEpistemicLeverageOptions(this.storyDnaSnapshot, {
+      activeSpeaker: view.paragraph?.speaker ?? null,
+      maxOptions: 2,
+      ...(revealedPropTopics.length > 0 ? { revealedDocumentTopics: revealedPropTopics } : {}),
+    }).map((opt) => ({
       id: opt.id,
       kind: "leverage" as const,
       entityId: opt.id,
@@ -3609,6 +3725,7 @@ export class VnStage {
     this.narrative.hidden = view.paragraph === null;
     this.emptyState.hidden = view.paragraph !== null || this.state.phase !== "idle";
     this.dossiers.cursor(this.state.currentParagraphIndex);
+    this.renderBeatVisualProps(true);
     this.renderDialogueContent();
     this.renderChoiceEcho();
     this.dialogueText.dataset.vnParagraphId = view.paragraph?.id ?? "";

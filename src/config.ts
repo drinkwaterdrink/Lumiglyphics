@@ -7,6 +7,7 @@ import { DEFAULT_SPEECH_SETTINGS, normalizeSpeechSettings, type SpeechSettings }
 import { DEFAULT_READER_PREFERENCES, normalizeReaderPreferences, type ReaderPreferences } from "./shared/reader-preferences.js";
 import { BUILTIN_IMAGE_TEMPLATES, migrateImageTemplates, upgradeImageTemplates, type ImageTemplate } from "./shared/image-templates.js";
 import { normalizeRpgMode, type RpgMode } from "./shared/rpg-state.js";
+import { STAGE_VISUAL_PROPS_MODES, type StageVisualPropsMode } from "./shared/panels.js";
 
 export type VisualNovelMode = "standard" | "cyoa";
 
@@ -103,6 +104,8 @@ export type VisualNovelConfig = {
   showReplyCost: boolean;
   /** Show the "Pin a card from this reply" panels menu button in the reader topbar. Off by default. */
   showPanelsMenu: boolean;
+  /** How in-story HTML visuals & props surface on the VN stage ("auto_open" | "pill" | "off"). */
+  stageVisualPropsMode: StageVisualPropsMode;
   generateImages: boolean;
   imageGenerationTrigger: ImageGenerationTrigger;
   fillImageTarget: boolean;
@@ -236,6 +239,7 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   debugLogging: false,
   showReplyCost: false,
   showPanelsMenu: false,
+  stageVisualPropsMode: "auto_open",
   generateImages: true,
   imageGenerationTrigger: "per-beat",
   fillImageTarget: false,
@@ -515,6 +519,9 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     debugLogging: bool(input.debugLogging, DEFAULT_CONFIG.debugLogging),
     showReplyCost: bool(input.showReplyCost, DEFAULT_CONFIG.showReplyCost),
     showPanelsMenu: bool(input.showPanelsMenu, DEFAULT_CONFIG.showPanelsMenu),
+    stageVisualPropsMode: (STAGE_VISUAL_PROPS_MODES as readonly string[]).includes(input.stageVisualPropsMode as string)
+      ? (input.stageVisualPropsMode as StageVisualPropsMode)
+      : DEFAULT_CONFIG.stageVisualPropsMode,
     generateImages: bool(input.generateImages, DEFAULT_CONFIG.generateImages),
     imageGenerationTrigger: input.imageGenerationTrigger === "scene-change" ? "scene-change" : "per-beat",
     fillImageTarget: input.fillImageTarget === true,
