@@ -551,4 +551,166 @@ You\u2800stop\u2800outside\u2800the\u2800dark\u2800wooden\u2800door\u2800marked\
     expect(prepared.structuredHints?.inventoryItems).toContain("brass key");
     expect(prepared.structuredHints?.knownDocuments).toEqual(expect.arrayContaining(["sign-in ledger", "folded slip"]));
   });
+
+  test("preserves <prose> with embedded <visuals> HTML/CSS card, strips <sage> and Deux Ex Machina 5 sidecars, and parses <tracker> metadata", () => {
+    const sample = `<scene_plan>
+<summary>Scene Plan</summary>
+<details>
+Context: Aleister cracks open the black-waxed legacy vault envelope.
+@Dialogue: Valentina shifts from quiet warmth to crisp focus.
+</details>
+</scene_plan>
+
+<tracker> 🕰️ 11:29 AM | September 6, Monday, 1999 | St. Greed Academy → Freecss Tower → Suite 4 | 🌧️ Overcast Rain, 58°F </tracker>
+
+<prose>
+Your thumb presses under the brittle lip of the black wax. The serpent-and-key crest splits cleanly into two dark halves.
+
+Valentina leans her shoulder firmer against yours as the parchment unfolds.
+
+<visuals>
+<style>
+.cv99-wrap {
+max-width: 520px;
+margin: 14px auto;
+font-family: Georgia, serif;
+color: #211c17;
+border: 1px solid #6b593c;
+padding: 20px 22px 18px;
+}
+.cv99-head {
+display: flex;
+justify-content: space-between;
+font-size: 11px;
+}
+</style>
+<div class="cv99-wrap">
+<div class="cv99-head">
+<span>Returner Estate Notice</span>
+</div>
+<p>To <strong>Aleister Crowley</strong>, sole confirmed surviving heir.</p>
+</div>
+</visuals>
+
+The warmth along your shoulder turns rigid.
+
+<true_thoughts character="Valentina Vasconcelos" color="#CC79A7">Beyond Lake Mobius. Nineteen sixty-nine.</true_thoughts>
+
+<span style="color:#CC79A7">"Tch. Well, hell."</span> Her rolling cadence clips short, stripped down to dry steel. <span style="color:#CC79A7">"Unindexed bio-hazard."</span>
+</prose>
+
+<sage>
+[World] Lake Mobius | The Known Edge | Humanity inhabits a cluster of continents set within Lake Mobius.
+[World] 1969 Netero Expedition | Sealed History | Isaac Netero covert crossing into the Dark Continent.
+</sage>
+
+<status>
+<summary>Status
+Aleister Crowley | Physical: cold hands | Location: Freecss Tower, Suite 4
+</summary>
+<details>
+Jax the Broker (Off-scene) | Physical: healthy
+</details>
+</status>
+
+<relationships>
+<summary>Relationships</summary>
+<details>
+Valentina Vasconcelos | Closeness: +20 | Stage: Tension
+</details>
+</relationships>
+
+<threads>
+<summary>Story Threads</summary>
+<details>
+[Unresolved] Learn Ten containment before Friday.
+</details>
+</threads>
+
+<plotlines>
+<summary>Plotlines</summary>
+<details>
+Main Plot: Day 1 Placement
+</details>
+</plotlines>
+
+<meanwhile>
+<summary>Meanwhile</summary>
+<details>
+[Character] Zoya Kovacs: Steps onto the mat.
+</details>
+</meanwhile>
+
+<truths>
+<summary>Hidden Truths</summary>
+<details>
+[Secret] Valentina Archive Knowledge
+</details>
+</truths>
+
+<foreshadow>
+<summary>Foreshadowing</summary>
+<details>
+[Major] An inside hand routed the last Crowley
+</details>
+</foreshadow>
+
+<psych>
+<summary>Psychological States</summary>
+<details>
+Valentina Vasconcelos | Trait: razor-precise
+</details>
+</psych>
+
+<undercurrents>
+<summary>Undercurrents</summary>
+<details>
+[Hold] Valentina Vasconcelos: Watches closely.
+</details>
+</undercurrents>
+
+<continuity>
+<summary>Continuity</summary>
+<details>
+Stage: Aleister and Valentina sit facing each other.
+</details>
+</continuity>`;
+
+    const prepared = prepareNarrative(sample);
+    const texts = prepared.paragraphs.map((p) => p.text);
+
+    expect(texts[0]).toBe("Your thumb presses under the brittle lip of the black wax. The serpent-and-key crest splits cleanly into two dark halves.");
+    expect(texts[1]).toBe("Valentina leans her shoulder firmer against yours as the parchment unfolds.");
+    expect(texts).toContain("The warmth along your shoulder turns rigid.");
+    expect(texts.some((t) => t.includes("\"Tch. Well, hell.\""))).toBe(true);
+    expect(texts.some((t) => t.includes("\"Unindexed bio-hazard.\""))).toBe(true);
+
+    const joined = texts.join("\n");
+    expect(joined).not.toContain("Lake Mobius | The Known Edge");
+    expect(joined).not.toContain("1969 Netero Expedition");
+    expect(joined).not.toContain("Nineteen sixty-nine");
+    expect(joined).not.toContain("Scene Plan");
+    expect(joined).not.toContain("Closeness: +20");
+    expect(joined).not.toContain("Zoya Kovacs");
+    expect(joined).not.toContain("cv99-wrap");
+
+    const visualCard = prepared.panels.find((p) => p.html.includes("Returner Estate Notice"));
+    expect(visualCard).toBeDefined();
+    expect(visualCard?.paragraphIndex).toBe(2);
+
+    expect(prepared.detectedSceneMetadata).toEqual(expect.objectContaining({
+      time: "11:29 AM",
+      date: "September 6, Monday, 1999",
+      location: "St. Greed Academy → Freecss Tower → Suite 4",
+      weather: "Overcast Rain",
+      temperature: "58°F",
+    }));
+
+    // Inline <sage:whisper> text-effect tags must remain intact.
+    const inlineSage = prepareNarrative('The recruit swallows. <sage:whisper>"Yessir."</sage:whisper>');
+    expect(inlineSage.paragraphs.map((p) => p.text)).toEqual([
+      'The recruit swallows. <sage:whisper>"Yessir."</sage:whisper>',
+    ]);
+    expect(prepareNarrative('The recruit swallows. <sage:whisper>"Yessir."</sage>').paragraphs.map((p) => p.text).join("\n")).toContain('"Yessir."');
+  });
 });

@@ -109,6 +109,24 @@ export const BUILTIN_HEURISTIC_TAGS: readonly string[] = [
   "internal-states",
   "internal_state",
   "internal-state",
+  "scene_plan",
+  "scene-plan",
+  "relationships",
+  "threads",
+  "story_threads",
+  "story-threads",
+  "plotlines",
+  "meanwhile",
+  "truths",
+  "hidden_truths",
+  "hidden-truths",
+  "foreshadow",
+  "foreshadowing",
+  "psych",
+  "psychological_states",
+  "psychological-states",
+  "undercurrents",
+  "continuity",
 ];
 
 function cleanAttributeOrText(val: string | undefined): string | undefined {
@@ -222,22 +240,11 @@ export function extractDetectedSceneMetadata(content: string): DetectedSceneMeta
     if (parts[1] && !timeOfDay) timeOfDay = cleanAttributeOrText(parts[1]);
   }
 
-  // 4. Spatial / Location indicators in status or continuity blocks (e.g. <b>Spatial</b>: Registry Hall counter — ...)
-  if (!location) {
-    const spatialMatch = content.match(/(?:<b>\s*)?(?:spatial|location|setting)\s*(?:<\/b>)?\s*[:=]\s*([^|\n<;]+)/i);
-    if (spatialMatch && spatialMatch[1]) {
-      const rawLoc = spatialMatch[1].trim();
-      const cleanLoc = rawLoc.split(/[—–\-,;]/)[0]?.trim();
-      if (cleanLoc && cleanLoc.length > 2 && cleanLoc.length < 80) {
-        location = cleanAttributeOrText(cleanLoc);
-      }
-    }
-  }
-
-  // 5. Pipe-delimited bracket HUD headers (e.g. `[🕰️ 5:15 PM | 🗓️ Monday, Sept 18 | 📍 Lobby | 🌧️ Rain, 52°F]`)
-  for (const match of content.matchAll(/\[([^\]\n]*\|[^\]\n]*)\]/g)) {
-    const segments = match[1]!.split("|").map((s) => s.trim()).filter(Boolean);
-    if (segments.length < 2) continue;
+  // 4. Pipe-delimited HUD headers (`[🕰️ 5:15 PM | ...]` or `<tracker> 🕰️ 11:29 AM | ... </tracker>`)
+  const CALENDAR_DATE_SEGMENT_RE = /^(?:(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\s+)?(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:st|nd|rd|th)?(?:,\s*(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday))?(?:,\s*\d{4})?$/i;
+  const parsePipeHudSegments = (rawHud: string, allowArrowOrUnmarkedLocation: boolean) => {
+    const segments = rawHud.split("|").map((s) => s.trim()).filter(Boolean);
+    if (segments.length < 2) return;
     for (const seg of segments) {
       const hasClockEmoji = /^[🕰🕒⏰🕐-🕧]/u.test(seg);
       const hasCalEmoji = /^[🗓📅📆]/u.test(seg);
@@ -249,15 +256,33 @@ export function extractDetectedSceneMetadata(content: string): DetectedSceneMeta
         const cMatch = val.match(CLOCK_VAL_RE);
         if (cMatch && !time) time = cMatch[0];
         if (!timeOfDay) timeOfDay = cleanAttributeOrText(val);
-      } else if (hasCalEmoji && !date) {
-        date = cleanAttributeOrText(val);
-      } else if (hasPinEmoji && !location) {
-        location = cleanAttributeOrText(val);
+      } else if (hasCalEmoji || (!date && CALENDAR_DATE_SEGMENT_RE.test(val))) {
+        if (!date) date = cleanAttributeOrText(val);
+      } else if (hasPinEmoji || (allowArrowOrUnmarkedLocation && !hasWeatherEmoji && !/[-+]?\d+(?:\.\d+)?\s*°\s*[CF]\b/i.test(val))) {
+        if (!location) location = cleanAttributeOrText(val);
       } else if (hasWeatherEmoji || /[-+]?\d+(?:\.\d+)?\s*°\s*[CF]\b/i.test(val)) {
         const tMatch = val.match(/([-+]?\d+(?:\.\d+)?\s*°\s*[CF])\b/i);
         if (tMatch && !temperature) temperature = tMatch[1]!.replace(/\s+/g, "");
         const wClean = val.replace(/,?\s*[-+]?\d+(?:\.\d+)?\s*°\s*[CF]\b/gi, "").replace(/[,\s]+$/, "").trim();
         if (wClean && !weather) weather = cleanAttributeOrText(wClean);
+      }
+    }
+  };
+  for (const match of content.matchAll(/<tracker\b[^>]*>([^<\n]*\|[^<\n]*)<\/tracker\s*>/gi)) {
+    parsePipeHudSegments(match[1]!, true);
+  }
+  for (const match of content.matchAll(/\[([^\]\n]*\|[^\]\n]*)\]/g)) {
+    parsePipeHudSegments(match[1]!, false);
+  }
+
+  // 5. Spatial / Location indicators in status or continuity blocks (e.g. <b>Spatial</b>: Registry Hall counter — ...)
+  if (!location) {
+    const spatialMatch = content.match(/(?:<b>\s*)?(?:spatial|location|setting)\s*(?:<\/b>)?\s*[:=]\s*([^|\n<;]+)/i);
+    if (spatialMatch && spatialMatch[1]) {
+      const rawLoc = spatialMatch[1].trim();
+      const cleanLoc = rawLoc.split(/[—–\-,;]/)[0]?.trim();
+      if (cleanLoc && cleanLoc.length > 2 && cleanLoc.length < 80) {
+        location = cleanAttributeOrText(cleanLoc);
       }
     }
   }
@@ -723,8 +748,12 @@ const SIDECAR_EXEMPT_TAGS = new Set([
   ...DIEGETIC_DOCUMENT_TAGS,
 ]);
 
+/** Outer story/visual wrapper tags whose inner prose must never be dropped as a sidecar block. */
+const NARRATIVE_WRAPPER_TAGS = new Set(["prose", "narrative", "story", "visuals"]);
+
 const STRUCTURED_LINE_PATTERNS: readonly RegExp[] = [
   /^\s*[-*+]?\s*\[[ xX~-]\]\s/,                       // checklist item: - [x] Check: PASS
+  /^\s*[-*+]?\s*\[(?:World|Lore|Canon|Fact|Secret|Major|Small|Unresolved|Resolved|Seed|Character|Event|Hold|Subtle|Overt|Decisive|Turn)\]\s+\S/i, // preset ledger/codex entry
   /^\s*\[[^\]\n]{1,120}\](\s*\([^)\n]*\))?\s*$/,        // bracketed heading: [I. Staging & Continuity]
   /^\s*[A-Za-z][A-Za-z0-9 &/'().-]{0,40}:\s*\S/,         // short "Key: value" line
   /^\s*"[^"\n]{1,60}"\s*:/,                             // JSON-style key
@@ -741,7 +770,8 @@ function isStructuredLine(line: string): boolean {
  *  least 60% of them structured. Lines that are only tags are ignored, so a
  *  sidecar that nests other tags is judged on its content. */
 export function isStructuredSidecarBody(body: string): boolean {
-  const lines = body.split("\n").map((line) => line.trim()).filter((line) => line && !/^<\/?[A-Za-z][\w:-]*(?:\s[^<>]*)?\/?>$/.test(line));
+  const withoutStyle = body.replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, "\n");
+  const lines = withoutStyle.split("\n").map((line) => line.trim()).filter((line) => line && !/^<\/?[A-Za-z][\w:-]*(?:\s[^<>]*)?\/?>$/.test(line));
   if (lines.length < 2) return false;
   const structured = lines.filter(isStructuredLine).length;
   return structured / lines.length >= 0.6;
@@ -754,7 +784,7 @@ export function findStructuredSidecarRanges(content: string): Array<{ start: num
   const ranges: Array<{ start: number; end: number }> = [];
   for (const match of content.matchAll(/<([A-Za-z][\w:-]*)(\s[^<>]*)?>([\s\S]*?)<\/\1\s*>/g)) {
     const name = match[1]!.toLowerCase();
-    if (SIDECAR_EXEMPT_TAGS.has(name) || BUILTIN_HEURISTIC_TAGS.includes(name)) continue;
+    if (SIDECAR_EXEMPT_TAGS.has(name) || NARRATIVE_WRAPPER_TAGS.has(name) || BUILTIN_HEURISTIC_TAGS.includes(name)) continue;
     if (!isStructuredSidecarBody(match[3] ?? "")) continue;
     ranges.push({ start: match.index, end: match.index + match[0].length });
   }
@@ -1076,10 +1106,14 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
       if (range.tagName && DIEGETIC_DOCUMENT_TAGS.has(range.tagName)) continue;
       hidden.push({ start: range.start, end: range.end });
     }
+    // Hide standalone <sage>...</sage> lore blocks without touching inline <sage:whisper> text-effect tags.
+    for (const match of content.matchAll(/^[ \t]*<sage(?:\s[^<>]*)?>([\s\S]*?)<\/sage[ \t]*>[ \t]*(?=\n|$)/gim)) {
+      hidden.push({ start: match.index!, end: match.index! + match[0].length });
+    }
   }
 
   if (smartProseFilter) {
-    for (const range of findStructuredSidecarRanges(controls.publicSource)) hidden.push(range);
+    for (const range of findStructuredSidecarRanges(maskPanelSpans(controls.publicSource, spans))) hidden.push(range);
   }
 
   const effectiveIgnoredTags = Array.from(new Set([

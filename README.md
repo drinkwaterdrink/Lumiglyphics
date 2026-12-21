@@ -2,6 +2,10 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.217
+
+Fixed **Deux Ex Machina 5** (and similar multi-section XML roleplay presets) narrative parsing so `<prose>` is never dropped when it embeds `<visuals><style>...</style><div>...</div></visuals>` HTML/CSS cards, standalone `<sage>` lore blocks and preset sidecar sections (`<scene_plan>`, `<relationships>`, `<threads>`, `<plotlines>`, `<meanwhile>`, `<truths>`, `<foreshadow>`, `<psych>`, `<undercurrents>`, `<continuity>`) never leak into reader dialogue, and pipe-delimited `<tracker>` HUD headers populate scene time, date, location, weather, and temperature.
+
 ## Testing release 0.2.82-beta.216
 
 Added 6 new built-in cinematic framing templates (`Intimate closeness`, `Low-angle power`, `High-angle vulnerability`, `Hands & gesture insert`, `Doorway / Window frame`, and `Mirror / Reflection beat`), migrated them automatically into existing saved configs via `upgradeImageTemplates`, and wired all 6 into the Framing Director, anti-`two-shot` shot-reverse-shot rotation, and Planner dynamic selection heuristics.
