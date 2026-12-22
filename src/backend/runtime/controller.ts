@@ -1223,6 +1223,9 @@ export function turnView(record: StoredTurnRecord, companionProposals?: readonly
       ...(choice.setsFlags ? { setsFlags: choice.setsFlags } : {})
     })),
     ...(record.plan.rpgState ? { rpgState: record.plan.rpgState } : {}),
+    ...(record.plan.thoughtPeeks?.length ? { thoughtPeeks: record.plan.thoughtPeeks } : {}),
+    ...(record.plan.sageInsights?.length ? { sageInsights: record.plan.sageInsights } : {}),
+    ...(record.plan.fateOutcomes?.length ? { fateOutcomes: record.plan.fateOutcomes } : {}),
     assets: record.jobs.map((job) => assetView(record, job)),
     ...(record.imageRequests ? { imageRequests: record.imageRequests } : {}),
     ...(audioCues.length > 0 ? { audioCues } : {}),

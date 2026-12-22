@@ -2521,6 +2521,55 @@ ${VN_TEXT_EFFECTS_CSS}
   .vn-beat-prop-pill { transition: none; }
   .vn-beat-prop-pill:active { transform: none; }
 }
+.vn-beat-fate-pill {
+  cursor: default;
+  font-weight: 600;
+}
+.vn-beat-fate-pill[data-vn-fate-pill="passed"] {
+  border-color: color-mix(in srgb, #4ade80 50%, transparent);
+  background: color-mix(in srgb, #4ade80 14%, var(--vn-shell-panel, rgba(16, 22, 32, 0.85)));
+}
+.vn-beat-fate-pill[data-vn-fate-pill="failed"] {
+  border-color: color-mix(in srgb, #f87171 50%, transparent);
+  background: color-mix(in srgb, #f87171 14%, var(--vn-shell-panel, rgba(16, 22, 32, 0.85)));
+}
+[data-vn-thought-popover] {
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.14));
+  border-left: 3px solid var(--vn-shell-accent, #86dbb2);
+  background: color-mix(in srgb, var(--vn-shell-panel, rgba(16, 22, 32, 0.92)) 94%, transparent);
+  color: var(--vn-shell-text, #f4f7ee);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.vn-thought-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 11.5px;
+}
+.vn-thought-popover-head button {
+  border: none;
+  background: transparent;
+  color: var(--vn-shell-muted, #94a3b8);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  min-width: 28px;
+  min-height: 28px;
+}
+.vn-thought-popover-body {
+  margin: 0;
+  opacity: 0.94;
+}
+.vn-sage-term {
+  text-decoration: underline dotted color-mix(in srgb, var(--vn-shell-accent, #86dbb2) 75%, transparent);
+  text-underline-offset: 3px;
+}
 `;
 
 export const VN_BASE_CSS = LEGACY_BASE_CSS + READER_STAGE_CSS + APERTURE_STAGE_CSS;

@@ -427,7 +427,7 @@ describe("narrative preparation", () => {
       "You push past the wet iron gate and climb Marten House's broad stone steps.",
       "Iron slams three times deep inside the stone wall beside the staircase.",
       "Orin sets his pen down and brushes dry grit from his sleeve.",
-      "\"Pfft, fourth-floor kickback again.\""
+      '<span style="color:#E2C275">"Pfft, fourth-floor kickback again."</span>'
     ]);
 
     const unclosedSameTag = [
@@ -718,5 +718,64 @@ Stage: Aleister and Valentina sit facing each other.
       'The recruit swallows. <sage:whisper>"Yessir."</sage:whisper>',
     ]);
     expect(prepareNarrative('The recruit swallows. <sage:whisper>"Yessir."</sage>').paragraphs.map((p) => p.text).join("\n")).toContain('"Yessir."');
+  });
+
+  test("Phase 3: extracts @True Thoughts peek, @Sage insights, @Expressive Dialogue + @Dialogue Color, @CYOA choices, and deterministic @Fate resolution", () => {
+    const raw = `<prose>
+<fate odds="75" roll="20">
+<pass>Your fingers catch the brass latch before it clicks.</pass>
+<fail>The brass latch snaps loud enough to echo down the hall.</fail>
+</fate>
+
+<true_thoughts character="Valentina Vasconcelos" color="#CC79A7">Beyond Lake Mobius. Nineteen sixty-nine.</true_thoughts>
+
+<span style="color:#CC79A7" onclick="alert(1)">"Well, <whispering>keep your voice down</whispering>."</span> <deadpan>She does not blink.</deadpan>
+</prose>
+
+<sage>
+- [World] Lake Mobius | The Known Edge | Humanity inhabits continents inside Lake Mobius.
+</sage>
+
+<cyoa>
+1. [Hold] Watch her face: Wait to see what Valentina reveals next.
+2. [Overt] Press about 1969: Ask directly about the Netero expedition log.
+</cyoa>`;
+
+    const prepared = prepareNarrative(raw);
+    const prose = prepared.paragraphs.map((p) => p.text).join("\n");
+
+    // Fate resolves deterministically to <pass> branch and emits outcome
+    expect(prose).toContain("Your fingers catch the brass latch");
+    expect(prose).not.toContain("snaps loud enough");
+    expect(prepared.fateOutcomes).toEqual([{ paragraphIndex: 0, odds: 75, roll: 20, passed: true }]);
+
+    // True thoughts stay out of prose & hints, but populate thoughtPeeks
+    expect(prose).not.toContain("Nineteen sixty-nine");
+    expect(prepared.thoughtPeeks).toHaveLength(1);
+    expect(prepared.thoughtPeeks![0]).toMatchObject({
+      character: "Valentina Vasconcelos",
+      color: "#CC79A7",
+      text: "Beyond Lake Mobius. Nineteen sixty-nine.",
+    });
+
+    // Expressive tags normalize & color-only <span style="color:..."> survives without unsafe onclick
+    expect(prose).toContain('<span style="color:#CC79A7">');
+    expect(prose).not.toContain("onclick");
+    expect(prose).toContain("<whisper>keep your voice down</whisper>");
+    expect(prose).not.toContain("<deadpan>");
+    expect(prose).toContain("She does not blink.");
+
+    // Sage insights & CYOA choices extracted cleanly
+    expect(prepared.sageInsights).toEqual([
+      {
+        tag: "World",
+        phrase: "Lake Mobius",
+        title: "The Known Edge",
+        insight: "Humanity inhabits continents inside Lake Mobius.",
+      },
+    ]);
+    expect(prepared.choices).toHaveLength(2);
+    expect(prepared.choices[0]!.label).toContain("[Hold] Watch her face");
+    expect(prepared.choices[1]!.label).toContain("[Overt] Press about 1969");
   });
 });

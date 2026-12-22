@@ -59,6 +59,9 @@ export type VisualNovelReferenceSource = (typeof REFERENCE_SOURCES)[number];
 export const NARRATIVE_DIRECTOR_MODES = ["deterministic", "ai-assisted"] as const;
 export type VisualNovelNarrativeDirectorMode = (typeof NARRATIVE_DIRECTOR_MODES)[number];
 
+export const CHARACTER_THOUGHTS_MODES = ["peek", "hidden"] as const;
+export type CharacterThoughtsMode = (typeof CHARACTER_THOUGHTS_MODES)[number];
+
 /** Dialogue text scale bounds (multiplier over the theme's dialogue font size). */
 export const TEXT_SCALE_MIN = 0.8;
 export const TEXT_SCALE_MAX = 1.6;
@@ -106,6 +109,8 @@ export type VisualNovelConfig = {
   showPanelsMenu: boolean;
   /** How in-story HTML visuals & props surface on the VN stage ("auto_open" | "pill" | "off"). */
   stageVisualPropsMode: StageVisualPropsMode;
+  /** How private <true_thoughts> blocks surface on the VN stage ("peek" | "hidden"). */
+  characterThoughtsMode: CharacterThoughtsMode;
   generateImages: boolean;
   imageGenerationTrigger: ImageGenerationTrigger;
   fillImageTarget: boolean;
@@ -240,6 +245,7 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   showReplyCost: false,
   showPanelsMenu: false,
   stageVisualPropsMode: "auto_open",
+  characterThoughtsMode: "peek",
   generateImages: true,
   imageGenerationTrigger: "per-beat",
   fillImageTarget: false,
@@ -522,6 +528,7 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     stageVisualPropsMode: (STAGE_VISUAL_PROPS_MODES as readonly string[]).includes(input.stageVisualPropsMode as string)
       ? (input.stageVisualPropsMode as StageVisualPropsMode)
       : DEFAULT_CONFIG.stageVisualPropsMode,
+    characterThoughtsMode: input.characterThoughtsMode === "hidden" ? "hidden" : "peek",
     generateImages: bool(input.generateImages, DEFAULT_CONFIG.generateImages),
     imageGenerationTrigger: input.imageGenerationTrigger === "scene-change" ? "scene-change" : "per-beat",
     fillImageTarget: input.fillImageTarget === true,

@@ -65,6 +65,8 @@ import { RpgStageController, RPG_HUD_CSS } from "./rpg-hud.js";
 import { computeRpgTensionLevel, type RpgMode, type RpgState } from "../../shared/rpg-state.js";
 import { buildPlayerEpistemicLeverageOptions } from "../../shared/dramatic-irony.js";
 import type { PanelArtifact, StageVisualPropsMode } from "../../shared/panels.js";
+import type { FateOutcome, SageInsight, ThoughtPeek } from "../../shared/contracts.js";
+import type { CharacterThoughtsMode } from "../../config.js";
 import { StagePropOverlay } from "./stage-prop-overlay.js";
 
 export type { StageEffect };
@@ -278,7 +280,12 @@ export class VnStage {
   private dossiers!: StageDossiers;
   private propOverlay!: StagePropOverlay;
   private stageVisualPropsMode: StageVisualPropsMode = "auto_open";
+  private characterThoughtsMode: CharacterThoughtsMode = "peek";
   private turnVisualProps: PanelArtifact[] = [];
+  private turnThoughtPeeks: ThoughtPeek[] = [];
+  private turnFateOutcomes: FateOutcome[] = [];
+  private thoughtPopoverEl: HTMLElement | null = null;
+  private openThoughtKey: string | null = null;
   private turnVisualPropIdentity = "";
   private readonly beatPillsEl: HTMLElement | null;
   readonly workspace: ReaderWorkspace;
@@ -889,6 +896,7 @@ export class VnStage {
   private dismissTransientOverlays(): void {
     this.dismissChapterCard();
     this.closeSpeakerPeek();
+    this.closeThoughtPopover();
     this.dismissBondBanner();
     this.dismissScenePostcard();
     this.propOverlay?.close();
@@ -1669,14 +1677,81 @@ export class VnStage {
     if (this.stageVisualPropsMode === "off") this.propOverlay.close();
     this.renderBeatVisualProps(false);
   }
+  setCharacterThoughtsMode(mode: CharacterThoughtsMode): void {
+    this.characterThoughtsMode = mode === "hidden" ? "hidden" : "peek";
+    if (this.characterThoughtsMode === "hidden") this.closeThoughtPopover();
+    this.renderBeatVisualProps(false);
+  }
+  setPresetMechanics(mechanics?: {
+    thoughtPeeks?: ReadonlyArray<ThoughtPeek> | undefined;
+    sageInsights?: ReadonlyArray<SageInsight> | undefined;
+    fateOutcomes?: ReadonlyArray<FateOutcome> | undefined;
+  }): void {
+    this.turnThoughtPeeks = mechanics?.thoughtPeeks ? [...mechanics.thoughtPeeks] : [];
+    this.turnFateOutcomes = mechanics?.fateOutcomes ? [...mechanics.fateOutcomes] : [];
+    this.closeThoughtPopover();
+    this.dossiers.setSageInsights(mechanics?.sageInsights);
+    this.renderBeatVisualProps(false);
+  }
   setTurnPanels(panels: ReadonlyArray<PanelArtifact> | undefined, turnIdentity = ""): void {
     this.turnVisualProps = (panels ?? []).filter((p) => p.kind === "visual_prop");
+    if (!turnIdentity) {
+      this.turnThoughtPeeks = [];
+      this.turnFateOutcomes = [];
+      this.closeThoughtPopover();
+      this.dossiers.setSageInsights(undefined);
+    }
     this.turnVisualPropIdentity = turnIdentity;
     this.propOverlay.setTurnIdentity(turnIdentity);
     this.lastScrubberKey = "";
     this.renderScrubber();
     this.renderBeatVisualProps(true);
     this.renderContextChoices();
+  }
+  private closeThoughtPopover(): void {
+    this.thoughtPopoverEl?.remove();
+    this.thoughtPopoverEl = null;
+    this.openThoughtKey = null;
+  }
+  private toggleThoughtPopover(peek: ThoughtPeek, key: string, trigger: HTMLButtonElement): void {
+    if (this.openThoughtKey === key && this.thoughtPopoverEl) {
+      this.closeThoughtPopover();
+      trigger.setAttribute("aria-expanded", "false");
+      return;
+    }
+    this.closeThoughtPopover();
+    for (const btn of this.beatPillsEl?.querySelectorAll<HTMLButtonElement>("[data-vn-thought-pill]") ?? []) {
+      btn.setAttribute("aria-expanded", "false");
+    }
+    const card = document.createElement("div");
+    card.setAttribute("data-vn-thought-popover", "");
+    card.setAttribute("role", "note");
+    card.setAttribute("aria-label", `${peek.character} private thoughts`);
+    if (peek.color) card.style.borderLeftColor = peek.color;
+    card.addEventListener("click", (e) => e.stopPropagation());
+    const head = document.createElement("div");
+    head.className = "vn-thought-popover-head";
+    const title = document.createElement("strong");
+    title.textContent = `💭 ${peek.character} (Private Thought)`;
+    if (peek.color) title.style.color = peek.color;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.setAttribute("aria-label", "Close private thought");
+    close.textContent = "×";
+    close.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.closeThoughtPopover();
+      trigger.setAttribute("aria-expanded", "false");
+    });
+    head.append(title, close);
+    const body = document.createElement("p");
+    body.className = "vn-thought-popover-body";
+    body.textContent = peek.text;
+    card.append(head, body);
+    this.beatPillsEl?.after(card);
+    this.thoughtPopoverEl = card;
+    this.openThoughtKey = key;
+    trigger.setAttribute("aria-expanded", "true");
   }
   private quoteVisualPropInReply(card: PanelArtifact): void {
     const label = card.title && card.title !== "Inline card" ? card.title : "Story visual";
@@ -1699,13 +1774,19 @@ export class VnStage {
     const props = this.stageVisualPropsMode === "off"
       ? []
       : this.turnVisualProps.filter((p) => p.paragraphIndex === beatIndex);
+    const peeks = this.characterThoughtsMode === "hidden"
+      ? []
+      : this.turnThoughtPeeks.filter((p) => p.paragraphIndex === beatIndex);
+    const fates = this.turnFateOutcomes.filter((f) => f.paragraphIndex === beatIndex);
+    this.closeThoughtPopover();
     if (this.beatPillsEl) {
-      if (props.length === 0 || this.narrative.hidden) {
+      if ((props.length === 0 && peeks.length === 0 && fates.length === 0) || this.narrative.hidden) {
         this.beatPillsEl.hidden = true;
         this.beatPillsEl.replaceChildren();
       } else {
         this.beatPillsEl.hidden = false;
-        const buttons = props.map((card, idx) => {
+        const nodes: HTMLElement[] = [];
+        props.forEach((card, idx) => {
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "vn-beat-prop-pill";
@@ -1717,9 +1798,33 @@ export class VnStage {
             event.stopPropagation();
             this.propOverlay.open(props, idx, btn);
           };
-          return btn;
+          nodes.push(btn);
         });
-        this.beatPillsEl.replaceChildren(...buttons);
+        peeks.forEach((peek, idx) => {
+          const key = `${beatIndex}:${idx}:${peek.character}`;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "vn-beat-prop-pill vn-beat-thought-pill";
+          btn.setAttribute("data-vn-thought-pill", key);
+          btn.setAttribute("aria-expanded", "false");
+          if (peek.color) btn.style.borderColor = peek.color;
+          btn.textContent = `💭 ${peek.character}`;
+          btn.title = `Peek at ${peek.character}'s private thought`;
+          btn.onclick = (event) => {
+            event.stopPropagation();
+            this.toggleThoughtPopover(peek, key, btn);
+          };
+          nodes.push(btn);
+        });
+        fates.forEach((fate) => {
+          const badge = document.createElement("span");
+          badge.className = "vn-beat-prop-pill vn-beat-fate-pill";
+          badge.setAttribute("data-vn-fate-pill", fate.passed ? "passed" : "failed");
+          badge.textContent = `🎲 Fate · ${fate.odds}% — ${fate.passed ? "Passed" : "Failed"}`;
+          badge.title = `Rolled ${fate.roll} against ${fate.odds}% odds`;
+          nodes.push(badge);
+        });
+        this.beatPillsEl.replaceChildren(...nodes);
       }
     }
     if (

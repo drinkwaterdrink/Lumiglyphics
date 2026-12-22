@@ -282,6 +282,9 @@ export type TurnView = {
   choices: Array<{ id: string; label: string; value: string; source?: "authored" | "generated"; disabled?: boolean; lockedReason?: string; check?: import("./shared/rpg-state.js").SkillCheck; setsFlags?: Record<string, boolean> }>;
   choiceEchoes?: import("./shared/choice-echoes.js").ChoiceEcho[];
   rpgState?: import("./shared/rpg-state.js").RpgState;
+  thoughtPeeks?: import("./shared/contracts.js").ThoughtPeek[];
+  sageInsights?: import("./shared/contracts.js").SageInsight[];
+  fateOutcomes?: import("./shared/contracts.js").FateOutcome[];
   assets: AssetView[];
   imageRequests?: ImageRequestRecord[];
   audioCues?: AudioCueView[];

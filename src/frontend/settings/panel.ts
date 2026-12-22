@@ -911,6 +911,7 @@ export class VisualNovelSettingsPanel {
               <label data-check ${find("Open automatically", "auto enter open novel view chat start")}><input name="autoEnter" type="checkbox" /><span>Open the novel view automatically when a chat opens</span></label>
               <label data-check ${find("Show reply cost", "cost tokens price billing reply usage estimated")}><input name="showReplyCost" type="checkbox" /><span>Show reply cost<small>Display estimated token usage and model cost for each generated reply</small></span></label>
               <label data-field ${find("In-story HTML visuals and props", "visuals html props artifacts cards auto open inspect pill panels")}><span>In-story HTML visuals &amp; props</span><select name="stageVisualPropsMode"><option value="auto_open">Open automatically on the story beat (with inspect pill)</option><option value="pill">Show compact inspect pill on the beat only</option><option value="off">Off (manual Panels menu only)</option></select><small>Automatically surfaces letters, notices, screens, and HTML props right on the paragraph where they appear</small></label>
+              <label data-field ${find("Character private thoughts", "true thoughts mind peek spoiler pill")}><span>Character private thoughts</span><select name="characterThoughtsMode"><option value="peek">Mind-peek pill on the story beat (default)</option><option value="hidden">Hidden (never shown on stage)</option></select><small>Lets you optionally peek at hidden &lt;true_thoughts&gt; blocks on the beat they belong to without leaking into prose or planning</small></label>
               <label data-check ${find("Show pin card panels menu", "panels pin card reply menu topbar reader")}><input name="showPanelsMenu" type="checkbox" /><span>Show "Pin a card" menu<small>Display the Panels button next to Voice in the reader top bar to pin cards from a reply</small></span></label>
             `)}
           `)}
@@ -2317,6 +2318,7 @@ export class VisualNovelSettingsPanel {
       case "showReplyCost": return { showReplyCost: checked };
       case "showPanelsMenu": return { showPanelsMenu: checked };
       case "stageVisualPropsMode": return { stageVisualPropsMode: target.value === "pill" || target.value === "off" ? target.value : "auto_open" };
+      case "characterThoughtsMode": return { characterThoughtsMode: target.value === "hidden" ? "hidden" : "peek" };
       case "autoEnter": return { autoEnter: checked };
       case "referenceAnchoring": return { referenceAnchoring: checked };
       case "setupReviewImages":
@@ -3052,6 +3054,7 @@ export class VisualNovelSettingsPanel {
     this.control<HTMLInputElement>("showReplyCost").checked = config.showReplyCost;
     this.control<HTMLInputElement>("showPanelsMenu").checked = config.showPanelsMenu;
     this.control<HTMLSelectElement>("stageVisualPropsMode").value = config.stageVisualPropsMode;
+    this.control<HTMLSelectElement>("characterThoughtsMode").value = config.characterThoughtsMode;
     this.control<HTMLInputElement>("referenceAnchoring").checked = config.referenceAnchoring;
     this.control<HTMLInputElement>("reviewImages").checked = config.reviewImages;
     this.control<HTMLInputElement>("setupReviewImages").checked = config.reviewImages;

@@ -1,5 +1,5 @@
-import type { Choice, Paragraph } from "../../shared/contracts.js";
-import { isTextEffectId } from "../../shared/text-effects.js";
+import type { Choice, FateOutcome, Paragraph, SageInsight, ThoughtPeek } from "../../shared/contracts.js";
+import { isTextEffectId, normalizePresetExpressiveTags } from "../../shared/text-effects.js";
 import { escapePanelText, extractPanelSpans, maskPanelSpans, panelHash, MAX_PANELS, MAX_PANEL_HTML, MAX_PANEL_TOTAL, type PanelArtifact, type PanelSpan } from "../../shared/panels.js";
 import { extractPresetTelemetry, type PresetTelemetry } from "./preset-telemetry.js";
 
@@ -484,6 +484,9 @@ export type PreparedNarrative = {
   detectedSpeakers?: DetectedSpeakerInfo[];
   structuredHints?: StructuredTurnHints;
   presetTelemetry?: PresetTelemetry;
+  thoughtPeeks?: ThoughtPeek[];
+  sageInsights?: SageInsight[];
+  fateOutcomes?: FateOutcome[];
 };
 
 type RawChoice = { id?: string | undefined; label: string; submission: string };
@@ -697,11 +700,23 @@ export function extractInlineCardImagesWithParagraphs(
  *  the closed text-effect catalogue (<shake>, <wave>, ...). Anything else that
  *  looks like a preset tag is removed from prose, keeping the text inside. */
 const PROSE_FORMATTING_TAGS = new Set(["b", "i", "em", "strong", "u", "s", "br", "small", "sub", "sup", "mark", "img", "pimg"]);
+const SAFE_COLOR_VALUE_RE = /^(?:#[\da-f]{3,8}|[a-z]{3,20}|(?:rgb|rgba|hsl|hsla)\(\s*[\d.,%\s/]+\s*\))$/i;
 
 export function stripUnknownInlineTags(text: string): string {
-  return text.replace(/<\/?([A-Za-z][\w-]*)(?:\s+[\w:-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))*\s*\/?>/g, (match, name: string) => {
+  return text.replace(/<\/?([A-Za-z][\w-]*)((?:\s+[\w:-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))*)\s*\/?>/g, (match, name: string, rawAttrs: string | undefined) => {
     const lower = name.toLowerCase();
-    return PROSE_FORMATTING_TAGS.has(lower) || isTextEffectId(lower) ? match : "";
+    if (PROSE_FORMATTING_TAGS.has(lower) || isTextEffectId(lower)) return match;
+    if (lower === "span") {
+      if (match.startsWith("</")) return "</span>";
+      const styleMatch = rawAttrs ? /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(rawAttrs) : null;
+      const styleVal = (styleMatch?.[1] ?? styleMatch?.[2] ?? "").trim();
+      const colorDecl = /^color\s*:\s*([^;]+?)\s*;?$/i.exec(styleVal);
+      if (colorDecl && SAFE_COLOR_VALUE_RE.test(colorDecl[1]!.trim())) {
+        return `<span style="color:${colorDecl[1]!.trim()}">`;
+      }
+      return "";
+    }
+    return "";
   });
 }
 
@@ -711,9 +726,11 @@ function cleanNarrativeBlock(block: string, smartProseFilter = true): string {
 
   // Strip inline card expression tags so they don't count as narrative lines
   const { text: withoutInlineImages } = extractInlineCardImages(text);
+  // Normalize preset expressive dialogue tags (<whispering>, <trembling>, etc.) before filtering.
+  const normalizedExpressive = normalizePresetExpressiveTags(withoutInlineImages);
   // Preset tags wrapped around a sentence (for example a note-bearing action tag) carry no
   // story text of their own, so the smart filter drops the tag and keeps the words.
-  const withoutInlineTags = smartProseFilter ? stripUnknownInlineTags(withoutInlineImages) : withoutInlineImages;
+  const withoutInlineTags = smartProseFilter ? stripUnknownInlineTags(normalizedExpressive) : normalizedExpressive;
   return withoutInlineTags
     .replace(/CARDDATA:.*$/gim, "")
     .replace(/<Update Log\b[\s\S]*?<\/Update Log>/gi, "")
@@ -888,8 +905,8 @@ function splitBalancedSentences(paragraph: string): string[] {
 }
 
 function chunkSingleParagraph(paragraph: string): string[] {
-  const quotePairs = paragraph.match(/(?:^|[\s(])["“][^"”\n]{2,}["”]/g)?.length ?? 0;
-  const hasActionToQuoteShift = quotePairs >= 1 && /[.!?]\s+["“][^"”\n]{2,}["”]/.test(paragraph);
+  const quotePairs = paragraph.match(/(?:^|[\s(>])["“][^"”\n]{2,}["”]/g)?.length ?? 0;
+  const hasActionToQuoteShift = quotePairs >= 1 && /[.!?]\s+(?:<[a-z]+(?:\s+[^>]*)?>)*["“][^"”\n]{2,}["”]/i.test(paragraph);
   if (paragraph.length <= BEAT_TRIGGER_CHARS && quotePairs < 2 && !hasActionToQuoteShift) return [paragraph];
   const sentences = splitBalancedSentences(paragraph);
   if (sentences.length <= 1) return [paragraph];
@@ -904,7 +921,7 @@ function chunkSingleParagraph(paragraph: string): string[] {
     const nextHasQuote = /["“”]/.test(next);
     const combinedLength = current.length + 1 + next.length;
     const shouldSplitForSpeakerShift =
-      (!currentHasQuote && /^["“]/.test(next) && current.length >= 24 && next.length >= 8) ||
+      (!currentHasQuote && /^(?:<[a-z]+(?:\s+[^>]*)?>)*["“]/i.test(next) && current.length >= 24 && next.length >= 8) ||
       (currentHasQuote !== nextHasQuote && (current.length >= 65 || next.length >= 65)) ||
       (currentHasQuote && nextHasQuote && current.length >= 50);
 
@@ -1042,11 +1059,77 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
   const smartDialogueExtraction = options.smartDialogueExtraction !== false;
   const smartBeatSegmentation = options.smartBeatSegmentation !== false;
 
+  // Resolve <fate odds="50" roll="34"><pass>...</pass><fail>...</fail></fate> deterministically before paragraphing.
+  const rawFateOutcomes: Array<{ start: number; odds: number; roll: number; passed: boolean }> = [];
+  if (/<fate\b/i.test(content)) {
+    let shift = 0;
+    content = content.replace(/<fate\b([^>]*)>([\s\S]*?)<\/fate\s*>/gi, (full, attrSrc: string, body: string, offset: number) => {
+      const attrs = parseAttributes(attrSrc);
+      const parsedOdds = Number.parseInt(attrs.odds ?? "50", 10);
+      const odds = Number.isFinite(parsedOdds) ? Math.max(0, Math.min(100, parsedOdds)) : 50;
+      let roll: number;
+      if (attrs.roll !== undefined && Number.isFinite(Number.parseInt(attrs.roll, 10))) {
+        roll = Math.max(0, Math.min(100, Number.parseInt(attrs.roll, 10)));
+      } else {
+        let hash = 0x811c9dc5;
+        for (let i = 0; i < full.length; i += 1) {
+          hash ^= full.charCodeAt(i);
+          hash = Math.imul(hash, 0x01000193) >>> 0;
+        }
+        roll = hash % 100;
+      }
+      const passed = roll < odds;
+      const passMatch = /<pass\b[^>]*>([\s\S]*?)<\/pass\s*>/i.exec(body);
+      const failMatch = /<fail\b[^>]*>([\s\S]*?)<\/fail\s*>/i.exec(body);
+      const chosen = (passed ? passMatch?.[1] : failMatch?.[1]) ?? body;
+      const out = chosen.trim();
+      if (rawFateOutcomes.length < 16) {
+        rawFateOutcomes.push({ start: Math.max(0, offset + shift), odds, roll, passed });
+      }
+      shift += out.length - full.length;
+      return out;
+    });
+  }
+
   let controls = presetControlBlocks(content);
   const dateline = smartProseFilter ? presetDateline(controls.publicSource) : undefined;
   const detected = extractDetectedSceneMetadata(controls.publicSource);
   const detectedSceneMetadata = dateline ? { date: dateline.date, time: dateline.time, ...detected } : detected;
   const structuredHints = extractStructuredTurnHints(controls.publicSource, detectedSceneMetadata);
+
+  // Extract @True Thoughts (<true_thoughts character="..." color="#...">...</true_thoughts>) for optional Mind-Peek pill,
+  // while keeping them strictly hidden from prose, structuredHints, and planner prompts.
+  const rawThoughtPeeks: Array<{ start: number; character: string; color?: string; text: string }> = [];
+  for (const match of controls.publicSource.matchAll(/<true[-_]?thoughts?\b([^>]*)>([\s\S]*?)<\/true[-_]?thoughts?\s*>/gi)) {
+    const attrs = parseAttributes(match[1] ?? "");
+    const character = (attrs.character || attrs.speaker || attrs.name || "Character").trim().slice(0, 120);
+    const rawColor = (attrs.color ?? "").trim();
+    const color = rawColor && SAFE_COLOR_VALUE_RE.test(rawColor) ? rawColor.slice(0, 32) : undefined;
+    const text = (match[2] ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 2000);
+    if (text && rawThoughtPeeks.length < 32) {
+      rawThoughtPeeks.push({ start: match.index ?? 0, character, ...(color ? { color } : {}), text });
+    }
+  }
+
+  // Extract @Sage inline lore insights (- [World|Character] Phrase | Title | Insight) before <sage> blocks are hidden.
+  const sageInsights: SageInsight[] = [];
+  const seenSagePhrases = new Set<string>();
+  for (const match of controls.publicSource.matchAll(/^[ \t]*<sage(?:\s[^<>]*)?>([\s\S]*?)<\/sage[ \t]*>[ \t]*(?=\n|$)/gim)) {
+    const body = (match[1] ?? "").replace(/<\/?(?:summary|details)\b[^>]*>/gi, "\n");
+    for (const rawLine of body.split(/\r?\n/)) {
+      const m = /^(?:[-*+]\s*)?\[(World|Character)\]\s*([^|\n]+?)\s*\|\s*([^|\n]+?)\s*\|\s*(.+)$/i.exec(rawLine.trim());
+      if (!m) continue;
+      const tag = m[1]!.toLowerCase() === "character" ? "Character" : "World";
+      const phrase = m[2]!.replace(/<[^>]+>/g, "").trim().slice(0, 160);
+      const title = m[3]!.replace(/<[^>]+>/g, "").trim().slice(0, 160);
+      const insight = m[4]!.replace(/<[^>]+>/g, "").trim().slice(0, 1000);
+      if (!phrase || !title || !insight || seenSagePhrases.has(phrase.toLowerCase())) continue;
+      seenSagePhrases.add(phrase.toLowerCase());
+      sageInsights.push({ tag, phrase, title, insight });
+      if (sageInsights.length >= 24) break;
+    }
+    if (sageInsights.length >= 24) break;
+  }
 
   // 1. Extract custom preset dialogue/thought tags before masking/tag-stripping
   const extractedSpeakers = new Map<string, string>();
@@ -1129,6 +1212,9 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
     }
     // Hide standalone <sage>...</sage> lore blocks without touching inline <sage:whisper> text-effect tags.
     for (const match of content.matchAll(/^[ \t]*<sage(?:\s[^<>]*)?>([\s\S]*?)<\/sage[ \t]*>[ \t]*(?=\n|$)/gim)) {
+      hidden.push({ start: match.index!, end: match.index! + match[0].length });
+    }
+    for (const match of content.matchAll(/<cyoa\b[^>]*>[\s\S]*?<\/cyoa\s*>/gi)) {
       hidden.push({ start: match.index!, end: match.index! + match[0].length });
     }
   }
@@ -1255,7 +1341,30 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
   }));
   const unlocksAfterParagraph = Math.max(0, paragraphs.length - 1);
   const usedIds = new Set<string>();
-  const selectedChoices = rawChoices.length ? rawChoices : controls.oracle.flatMap(match => oracleChoices(match[1] ?? "")).slice(0, 8);
+  const cyoaChoices: RawChoice[] = [];
+  if (rawChoices.length === 0) {
+    for (const match of controls.publicSource.matchAll(/<cyoa\b[^>]*>([\s\S]*?)<\/cyoa\s*>/gi)) {
+      const body = (match[1] ?? "").replace(/<\/?(?:summary|details)\b[^>]*>/gi, "\n");
+      for (const rawLine of body.split(/\r?\n/)) {
+        const numbered = /^\s*\d+[.)]\s*(.+)$/.exec(rawLine.trim());
+        if (!numbered) continue;
+        const text = numbered[1]!.replace(/<[^>]+>/g, "").trim();
+        if (!text) continue;
+        const colonIdx = text.indexOf(":");
+        const label = (colonIdx > 0 && colonIdx <= 80
+          ? `${text.slice(0, colonIdx).trim()} — ${text.slice(colonIdx + 1).trim()}`
+          : text).slice(0, 160);
+        cyoaChoices.push({ label, submission: text.slice(0, 1500) });
+        if (cyoaChoices.length >= 8) break;
+      }
+      if (cyoaChoices.length >= 8) break;
+    }
+  }
+  const selectedChoices = rawChoices.length
+    ? rawChoices
+    : cyoaChoices.length
+      ? cyoaChoices
+      : controls.oracle.flatMap(match => oracleChoices(match[1] ?? "")).slice(0, 8);
   const choices = selectedChoices.map((choice, index): Choice => {
     const baseId = choice.id || stableChoiceId(choice.label, index);
     let id = baseId;
@@ -1291,6 +1400,22 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
     };
   })();
 
+  const mapOffsetToParagraph = (pos: number): number =>
+    Math.min(Math.max(0, paragraphs.length - 1), paragraphEnds.filter((end) => end <= pos).length);
+
+  const thoughtPeeks: ThoughtPeek[] = rawThoughtPeeks.map((item) => ({
+    paragraphIndex: mapOffsetToParagraph(item.start),
+    character: item.character,
+    ...(item.color ? { color: item.color } : {}),
+    text: item.text,
+  }));
+  const fateOutcomes: FateOutcome[] = rawFateOutcomes.map((item) => ({
+    paragraphIndex: mapOffsetToParagraph(item.start),
+    odds: item.odds,
+    roll: item.roll,
+    passed: item.passed,
+  }));
+
   return {
     paragraphs,
     choices,
@@ -1299,5 +1424,8 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
     ...(detectedSpeakers.length > 0 ? { detectedSpeakers } : {}),
     ...(mergedStructuredHints ? { structuredHints: mergedStructuredHints } : {}),
     ...(presetTelemetry ? { presetTelemetry } : {}),
+    ...(thoughtPeeks.length > 0 ? { thoughtPeeks } : {}),
+    ...(sageInsights.length > 0 ? { sageInsights } : {}),
+    ...(fateOutcomes.length > 0 ? { fateOutcomes } : {}),
   };
 }

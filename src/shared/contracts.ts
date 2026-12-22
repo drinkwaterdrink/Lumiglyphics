@@ -392,6 +392,30 @@ export type EffectCue = z.infer<typeof EffectCueSchema>;
 /** Upper bound on reuse-only candidates kept per turn (beyond the image cap). */
 export const MAX_CACHE_CUES_PER_TURN = 16;
 
+export const ThoughtPeekSchema = z.object({
+  paragraphIndex: z.number().int().min(0),
+  character: z.string().trim().min(1).max(120),
+  color: z.string().trim().max(32).optional(),
+  text: z.string().trim().min(1).max(2000),
+}).strict();
+export type ThoughtPeek = z.infer<typeof ThoughtPeekSchema>;
+
+export const SageInsightSchema = z.object({
+  tag: z.enum(["World", "Character"]),
+  phrase: z.string().trim().min(1).max(160),
+  title: z.string().trim().min(1).max(160),
+  insight: z.string().trim().min(1).max(1000),
+}).strict();
+export type SageInsight = z.infer<typeof SageInsightSchema>;
+
+export const FateOutcomeSchema = z.object({
+  paragraphIndex: z.number().int().min(0),
+  odds: z.number().int().min(0).max(100),
+  roll: z.number().int().min(0).max(100),
+  passed: z.boolean(),
+}).strict();
+export type FateOutcome = z.infer<typeof FateOutcomeSchema>;
+
 export const TurnPlanSchema = z.object({
   schemaVersion: z.literal(1),
   storyReferences: z.array(StoryReferenceSchema).max(32).optional(),
@@ -438,6 +462,9 @@ export const TurnPlanSchema = z.object({
   rpgState: RpgStateSchema.optional(),
   worldAtmosphereTimeline: z.array(SceneAtmosphereEntrySchema).max(64).optional(),
   resolvedThreads: z.array(z.string().trim().min(1).max(160)).max(8).optional(),
+  thoughtPeeks: z.array(ThoughtPeekSchema).max(32).optional(),
+  sageInsights: z.array(SageInsightSchema).max(24).optional(),
+  fateOutcomes: z.array(FateOutcomeSchema).max(16).optional(),
   replyUsage: ReplyUsageSchema.optional(),
   createdAt: TimestampSchema
 }).strict().superRefine((plan, context) => {

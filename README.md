@@ -2,6 +2,14 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.220
+
+Implemented **Preset Synergy Phase 3 (Native VN Stage Interactive Preset Mechanics)**:
+- **`@True Thoughts` Mind-Peek Pill**: Private `<true_thoughts>` blocks stay 100% excluded from visible prose, hints, and planner prompts while surfacing an optional character-tinted `💭 <Character>` beat pill and inline popover (controlled by Reading → *Character private thoughts*: `peek` or `hidden`).
+- **`@Sage` Inline Lore Tooltips**: Extracts `- [World|Character] Phrase | Title | Insight` entries from hidden `<sage>` blocks and highlights matching phrases directly in stage dialogue with tappable lore popovers.
+- **`@Expressive Dialogue` & `@Dialogue Color`**: Maps preset expressive tags (`<whispering>`, `<trembling>`, `<angry>`, `<excited>`, `<dizzy>`, `<crying>`, `<anxious>`, `<hurt>`, `<intoxicated>`, `<deadpan>`, `<shout>`) onto Lumiglyphics's per-letter/style text-effect engine and preserves safe color-only `<span style="color:...">` / `<font color="...">` dialogue styling.
+- **`@CYOA` & `@Fate` Resolution**: Parses numbered `<cyoa>` choices into native stage choice buttons and deterministically resolves `<fate odds="..." roll="..."><pass>...</pass><fail>...</fail></fate>` branches onto the winning outcome with a compact `[🎲 Fate · <odds>% — Passed/Failed]` beat badge.
+
 ## Testing release 0.2.82-beta.219
 
 Implemented **Preset Synergy Phase 2 (Zero-Call Preset Telemetry Sync & 3-Layer Hybrid Continuity)**:

@@ -23,6 +23,7 @@ import {
 } from '../../shared/story-dna.js';
 import { findCharacterDNA, type CharacterDNA } from '../../shared/character-dna.js';
 import type {AssetView,DocumentAssetView,TurnView} from '../../protocol.js';
+import type { SageInsight } from '../../shared/contracts.js';
 import type { StoryDocument } from '../../shared/story-documents.js';
 import type { LocationArtAction, LocationArtLibrary } from '../../shared/stage-assets.js';
 import {applyEntityAnchors,clearEntityAnchors,protectedEntityRanges} from './entity-anchors.js';
@@ -41,6 +42,7 @@ export class StageDossiers {
  private tooltipTrigger:HTMLElement|null=null;
  private tooltipDismissCleanup:(()=>void)|null=null;
  private tooltipHolding=false;
+ private sageInsights: readonly SageInsight[] = [];
  private readonly occurrenceCorrections=new Map<string,ReferenceOccurrenceCorrection>();
  private readonly worldLensCheckpoints=new Map<string,WorldLensCheckpoint>();
  private readonly loadedPersistedChats=new Set<string>();
@@ -881,36 +883,141 @@ export class StageDossiers {
   doc?.addEventListener?.('keydown',onKeyDown);
   this.tooltipDismissCleanup=()=>{doc?.removeEventListener?.('click',onDocClick);doc?.removeEventListener?.('keydown',onKeyDown);};
  }
+ setSageInsights(insights: readonly SageInsight[] | undefined): void {
+  this.sageInsights = insights ? [...insights] : [];
+  if (this.ready) this.refresh(this.index);
+ }
+ private showSagePopover(insight: SageInsight, trigger: HTMLElement): void {
+  this.dismissTooltipPopover();
+  const pop = document.createElement('div');
+  pop.className = 'vn-inline-tooltip';
+  pop.setAttribute('data-vn-sage-popover', '');
+  pop.setAttribute('role', 'dialog');
+  pop.setAttribute('aria-label', `${insight.tag}: ${insight.title}`);
+  pop.onclick = (e) => e.stopPropagation();
+  const head = document.createElement('div');
+  head.className = 'vn-inline-tooltip-head';
+  const badge = document.createElement('span');
+  badge.className = 'vn-inline-tooltip-badge';
+  badge.textContent = `Sage · ${insight.tag}`;
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'vn-inline-tooltip-close';
+  close.setAttribute('aria-label', 'Close insight');
+  close.textContent = '×';
+  close.onclick = () => this.dismissTooltipPopover(true);
+  head.append(badge, close);
+  const title = document.createElement('strong');
+  title.className = 'vn-inline-tooltip-title';
+  title.textContent = insight.title;
+  const body = document.createElement('p');
+  body.className = 'vn-inline-tooltip-summary';
+  body.textContent = insight.insight;
+  pop.append(head, title, body);
+  this.root.append(pop);
+  this.tooltipPopover = pop;
+  this.tooltipTrigger = trigger;
+  this.tooltipHolding = true;
+  this.hold();
+  const rect = typeof trigger.getBoundingClientRect === 'function' ? trigger.getBoundingClientRect() : null;
+  const stageRect = typeof this.root.getBoundingClientRect === 'function' ? this.root.getBoundingClientRect() : null;
+  const viewW = (stageRect && stageRect.width > 0) ? stageRect.right : (typeof window !== 'undefined' ? window.innerWidth : 1024);
+  const viewLeft = (stageRect && stageRect.width > 0) ? stageRect.left : 0;
+  const viewTop = (stageRect && stageRect.height > 0) ? stageRect.top : 0;
+  const viewBottom = (stageRect && stageRect.height > 0) ? stageRect.bottom : (typeof window !== 'undefined' ? window.innerHeight : 720);
+  const popW = pop.offsetWidth || 300;
+  const popH = pop.offsetHeight || 140;
+  if (rect && (rect.width > 0 || rect.height > 0)) {
+   const fitsAbove = (rect.top - viewTop) >= (popH + 18);
+   const top = fitsAbove ? Math.max(viewTop + 10, rect.top - popH - 10) : Math.min(viewBottom - popH - 10, Math.max(viewTop + 10, rect.bottom + 8));
+   const left = Math.max(viewLeft + 10, Math.min(viewW - popW - 10, rect.left));
+   pop.style.top = `${top}px`; pop.style.left = `${left}px`;
+  } else {
+   pop.style.top = `${viewTop + 56}px`; pop.style.left = `${viewLeft + 16}px`;
+  }
+  const doc = this.root.ownerDocument;
+  const onDocClick = () => { this.dismissTooltipPopover(); };
+  const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.dismissTooltipPopover(true); } };
+  doc?.addEventListener?.('click', onDocClick);
+  doc?.addEventListener?.('keydown', onKeyDown);
+  this.tooltipDismissCleanup = () => { doc?.removeEventListener?.('click', onDocClick); doc?.removeEventListener?.('keydown', onKeyDown); };
+ }
+ private applySageAnchors(): void {
+  if (!this.sageInsights.length) return;
+  const doc = this.text.ownerDocument;
+  if (!doc) return;
+  const collectTextNodes = (node: Node, out: Text[]) => {
+   if (node.nodeType === 3) {
+    out.push(node as Text);
+    return;
+   }
+   if (node instanceof Element && (node.tagName === 'BUTTON' || node.hasAttribute('data-vn-entity') || node.hasAttribute('data-vn-sage-term'))) return;
+   for (const child of Array.from(node.childNodes)) collectTextNodes(child, out);
+  };
+  for (const insight of this.sageInsights) {
+   const needle = insight.phrase.trim().toLowerCase();
+   if (needle.length < 2) continue;
+   const nodes: Text[] = [];
+   collectTextNodes(this.text, nodes);
+   for (const tNode of nodes) {
+    const val = tNode.nodeValue ?? '';
+    const idx = val.toLowerCase().indexOf(needle);
+    if (idx === -1) continue;
+    const before = val.slice(0, idx);
+    const exact = val.slice(idx, idx + needle.length);
+    const after = val.slice(idx + needle.length);
+    const btn = doc.createElement('button');
+    btn.type = 'button';
+    btn.className = 'vn-entity-ref vn-sage-term';
+    btn.setAttribute('data-vn-sage-term', insight.tag);
+    btn.title = `${insight.tag}: ${insight.title}`;
+    btn.textContent = exact;
+    btn.addEventListener('click', (e) => {
+     e.stopPropagation();
+     this.showSagePopover(insight, btn);
+    });
+    const frag = doc.createDocumentFragment();
+    if (before) frag.append(doc.createTextNode(before));
+    frag.append(btn);
+    if (after) frag.append(doc.createTextNode(after));
+    tNode.parentNode?.replaceChild(frag, tNode);
+    break;
+   }
+  }
+ }
  refresh(index:number):void {
   this.cursor(index);this.ready=true;clearEntityAnchors(this.text);
   const snapshot=this.snapshot();const eligible=snapshot?eligibleEntities(snapshot.entities,this.prefs,snapshot.at.key.chatId):[];
   if(snapshot) this.loadPersistedForChat(snapshot.at.key.chatId);
-  this.tray.hidden=!snapshot||!this.mergedTrayEntries(snapshot).length;if(!snapshot||!eligible.length||this.prefs.linking==='menu-only')return;
-  // Global deterministic 24-link reply cap, evaluated only through this cursor.
-  const {used,priorIds}=this.priorLinks(index);
-  const visibleDocs=visibleStoryDocuments(this.presentation?.documents??[],Math.max(0,index));
-  const docEntityIds=new Set(eligible.filter(e=>e.kind==='object'&&Boolean(this.matchStoryDocument(e,visibleDocs))).map(e=>e.id));
-  const salient=this.salientByParagraph.get(index)??new Set<string>();
-  const rawText=this.text.textContent??'';
-  const rawAnchors=linkEntityMentions(rawText,snapshot.entities,this.prefs,snapshot.at.key.chatId,Math.min(this.prefs.maxLinksPerParagraph,24-used),protectedEntityRanges(this.text),this.prefs.linking==='important'?priorIds:new Set(),salient);
-  const surfaceCounts=new Map<string,number>();
-  const keptOccurrences:number[]=[];
-  const anchors=rawAnchors.filter(a=>{
-   const surface=rawText.slice(a.start,a.end).trim();
-   const key=surface.toLowerCase();
-   const occ=surfaceCounts.get(key)??0;
-   surfaceCounts.set(key,occ+1);
-   const suppressed=isOccurrenceSuppressed({sourceFingerprint:snapshot.at.key.sourceFingerprint,paragraphIndex:Math.max(0,index),occurrenceIndex:occ,surfaceText:surface},this.occurrenceCorrections);
-   if(!suppressed)keptOccurrences.push(occ);
-   return !suppressed;
-  });
-  applyEntityAnchors(this.text,anchors,(id,trigger)=>this.showTooltipPopover(id,trigger),id=>{
-   const raw=selectReaderDossier(id,snapshot,'brief',this.prefs.fieldGroups);
-   const edited=raw?applyOverrideFactEdits(raw,entityOverride(this.prefs,snapshot.at.key.chatId,raw.entity)):undefined;
-   return edited?.facts[0]?.value??'View established story information';
-  },id=>docEntityIds.has(id));
-  const renderedButtons=this.text.querySelectorAll<HTMLElement>('[data-vn-entity]');
-  renderedButtons.forEach((btn,i)=>{if(keptOccurrences[i]!==undefined)btn.dataset.refOccurrence=String(keptOccurrences[i]);});
+  this.tray.hidden=!snapshot||!this.mergedTrayEntries(snapshot).length;
+  if(snapshot&&eligible.length&&this.prefs.linking!=='menu-only'){
+   // Global deterministic 24-link reply cap, evaluated only through this cursor.
+   const {used,priorIds}=this.priorLinks(index);
+   const visibleDocs=visibleStoryDocuments(this.presentation?.documents??[],Math.max(0,index));
+   const docEntityIds=new Set(eligible.filter(e=>e.kind==='object'&&Boolean(this.matchStoryDocument(e,visibleDocs))).map(e=>e.id));
+   const salient=this.salientByParagraph.get(index)??new Set<string>();
+   const rawText=this.text.textContent??'';
+   const rawAnchors=linkEntityMentions(rawText,snapshot.entities,this.prefs,snapshot.at.key.chatId,Math.min(this.prefs.maxLinksPerParagraph,24-used),protectedEntityRanges(this.text),this.prefs.linking==='important'?priorIds:new Set(),salient);
+   const surfaceCounts=new Map<string,number>();
+   const keptOccurrences:number[]=[];
+   const anchors=rawAnchors.filter(a=>{
+    const surface=rawText.slice(a.start,a.end).trim();
+    const key=surface.toLowerCase();
+    const occ=surfaceCounts.get(key)??0;
+    surfaceCounts.set(key,occ+1);
+    const suppressed=isOccurrenceSuppressed({sourceFingerprint:snapshot.at.key.sourceFingerprint,paragraphIndex:Math.max(0,index),occurrenceIndex:occ,surfaceText:surface},this.occurrenceCorrections);
+    if(!suppressed)keptOccurrences.push(occ);
+    return !suppressed;
+   });
+   applyEntityAnchors(this.text,anchors,(id,trigger)=>this.showTooltipPopover(id,trigger),id=>{
+    const raw=selectReaderDossier(id,snapshot,'brief',this.prefs.fieldGroups);
+    const edited=raw?applyOverrideFactEdits(raw,entityOverride(this.prefs,snapshot.at.key.chatId,raw.entity)):undefined;
+    return edited?.facts[0]?.value??'View established story information';
+   },id=>docEntityIds.has(id));
+   const renderedButtons=this.text.querySelectorAll<HTMLElement>('[data-vn-entity]');
+   renderedButtons.forEach((btn,i)=>{if(keptOccurrences[i]!==undefined)btn.dataset.refOccurrence=String(keptOccurrences[i]);});
+  }
+  this.applySageAnchors();
  }
  private resolveVisualContext(entity:PresentationEntity):DossierVisualContext {
   const snapshot=this.snapshot();

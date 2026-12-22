@@ -241,3 +241,38 @@ export function applyTextEffectAnnotations(
   }
   return result;
 }
+
+const PRESET_EXPRESSIVE_TAG_MAP: Record<string, TextEffectId | null> = {
+  whispering: "whisper",
+  quiet: "whisper",
+  trembling: "tremble",
+  angry: "burn",
+  excited: "bounce",
+  dizzy: "sway",
+  crying: "fade",
+  anxious: "pulse",
+  hurt: "shake",
+  intoxicated: "wave",
+  deadpan: null,
+  shout: "shout",
+};
+
+const PRESET_EXPRESSIVE_TAG_RE = new RegExp(
+  `<\\s*(\\/?)\\s*(${Object.keys(PRESET_EXPRESSIVE_TAG_MAP).join("|")})(?:\\s+[^>]*)?\\s*>`,
+  "gi",
+);
+
+/**
+ * Normalizes preset-authored expressive dialogue tags (e.g. Deux Ex Machina 5's
+ * <whispering>, <trembling>, <angry>, <deadpan>) onto Lumiglyphics's native
+ * text-effect catalogue tags (<whisper>, <tremble>, <burn>, etc.) while
+ * unwrapping <deadpan> to plain text.
+ */
+export function normalizePresetExpressiveTags(text: string): string {
+  if (!text || text.indexOf("<") === -1) return text;
+  return text.replace(PRESET_EXPRESSIVE_TAG_RE, (_match, slash: string, rawTag: string) => {
+    const mapped = PRESET_EXPRESSIVE_TAG_MAP[rawTag.toLowerCase()];
+    if (mapped === undefined || mapped === null) return "";
+    return slash ? `</${mapped}>` : `<${mapped}>`;
+  });
+}

@@ -1,0 +1,100 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { FakeDocument, FakeEvent, FakeNode, installFakeDocument } from "./stage-test-dom.js";
+import { VnStage } from "./vn-stage.js";
+
+describe("Phase 3: Native VN Stage Preset Mechanics (Thought Peek, Fate Badge, Sage Popover)", () => {
+  let restore: () => void;
+  let originalCustomEvent: typeof globalThis.CustomEvent | undefined;
+  let originalDomParser: unknown;
+
+  beforeEach(() => {
+    restore = installFakeDocument();
+    if (!(document as unknown as { body?: unknown }).body) {
+      (document as unknown as { body: FakeNode }).body = new FakeNode("body");
+    }
+    originalCustomEvent = globalThis.CustomEvent;
+    (globalThis as unknown as { CustomEvent: unknown }).CustomEvent = class FakeCustomEvent extends FakeEvent {
+      detail: unknown;
+      constructor(type: string, init?: { bubbles?: boolean; cancelable?: boolean; detail?: unknown }) {
+        super(type);
+        this.detail = init?.detail;
+      }
+    };
+    originalDomParser = (globalThis as Record<string, unknown>).DOMParser;
+    (globalThis as Record<string, unknown>).DOMParser = class {
+      parseFromString(html: string) {
+        return { head: { innerHTML: "" }, body: { innerHTML: html }, querySelectorAll: () => [] };
+      }
+    };
+    (FakeDocument as unknown as { createTreeWalker: () => { nextNode: () => null } }).createTreeWalker = () => ({
+      nextNode: () => null,
+    });
+  });
+
+  afterEach(() => {
+    if (originalCustomEvent) (globalThis as unknown as { CustomEvent: unknown }).CustomEvent = originalCustomEvent;
+    (globalThis as Record<string, unknown>).DOMParser = originalDomParser;
+    delete (FakeDocument as unknown as { createTreeWalker?: unknown }).createTreeWalker;
+    restore();
+  });
+
+  function createStage() {
+    const mount = new FakeNode("div");
+    document.body.append(mount as unknown as Node);
+    const stage = new VnStage({
+      mount: mount as unknown as HTMLElement,
+      textSpeed: 0,
+      onSubmit: () => {},
+      onChoice: () => {},
+    });
+    return { mount, stage };
+  }
+
+  test("renders Mind-Peek pill & Fate badge on matching beat, toggles private thought popover, and hides peeks in hidden mode", () => {
+    const { stage } = createStage();
+    try {
+      stage.setCharacterThoughtsMode("peek");
+      stage.loadTurn({
+        mode: "standard",
+        paragraphs: [
+          { id: "p0", text: "You cross the Lake Mobius archive threshold.", speaker: "Valentina Vasconcelos" },
+          { id: "p1", text: "She taps the glass quietly.", speaker: "Valentina Vasconcelos" },
+        ],
+        choices: [],
+        initialParagraphIndex: 0,
+      });
+      stage.setTurnPanels([], "chat1:m1:0:fp1");
+      stage.setPresetMechanics({
+        thoughtPeeks: [
+          { paragraphIndex: 0, character: "Valentina Vasconcelos", color: "#CC79A7", text: "Nineteen sixty-nine again." },
+        ],
+        fateOutcomes: [
+          { paragraphIndex: 0, odds: 75, roll: 20, passed: true },
+        ],
+      });
+
+      const root = (stage as unknown as { themeRoot: FakeNode }).themeRoot;
+      const thoughtPill = root.querySelector("[data-vn-thought-pill]") as FakeNode | null;
+      const fatePill = root.querySelector("[data-vn-fate-pill]") as FakeNode | null;
+      expect(thoughtPill).not.toBeNull();
+      expect(thoughtPill!.textContent).toContain("Valentina Vasconcelos");
+      expect(fatePill).not.toBeNull();
+      expect(fatePill!.textContent).toContain("75% — Passed");
+
+      // Click pill to open private thought popover
+      thoughtPill!.dispatchEvent(new FakeEvent("click"));
+      const pop = root.querySelector("[data-vn-thought-popover]") as FakeNode | null;
+      expect(pop).not.toBeNull();
+      expect(pop!.textContent).toContain("Nineteen sixty-nine again.");
+
+      // Switching characterThoughtsMode to "hidden" removes pill and popover
+      stage.setCharacterThoughtsMode("hidden");
+      expect(root.querySelector("[data-vn-thought-pill]")).toBeNull();
+      expect(root.querySelector("[data-vn-thought-popover]")).toBeNull();
+      // Fate badge remains visible
+      expect(root.querySelector("[data-vn-fate-pill]")).not.toBeNull();
+    } finally {
+      stage.destroy();
+    }
+  });
+});

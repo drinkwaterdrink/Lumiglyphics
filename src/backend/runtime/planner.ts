@@ -3170,6 +3170,9 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
     planningStatus: usedFallback || cues.some((cue) => !cue.resolvedIdentity) || (cues.length === 0 && narrative.paragraphs.length > 0) ? "partial" : "planned",
     ...(rpgState ? { rpgState } : {}),
     ...(planner.resolvedThreads?.length ? { resolvedThreads: planner.resolvedThreads } : {}),
+    ...(narrative.thoughtPeeks?.length ? { thoughtPeeks: narrative.thoughtPeeks } : {}),
+    ...(narrative.sageInsights?.length ? { sageInsights: narrative.sageInsights } : {}),
+    ...(narrative.fateOutcomes?.length ? { fateOutcomes: narrative.fateOutcomes } : {}),
     createdAt: new Date().toISOString()
   }));
   plan = await freshPlanPreferences(spindle,plan,input.config,input.previousScene,input.characterAppearance,input.userId);

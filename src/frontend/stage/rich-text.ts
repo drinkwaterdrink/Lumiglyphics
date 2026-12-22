@@ -1,4 +1,4 @@
-import { TEXT_EFFECT_IDS, isTextEffectId } from "../../shared/text-effects.js";
+import { TEXT_EFFECT_IDS, isTextEffectId, normalizePresetExpressiveTags } from "../../shared/text-effects.js";
 
 import {compileDisplayRules,type CustomRegexRule} from '../../shared/display-rules.js';
 export type {CustomRegexRule} from '../../shared/display-rules.js';
@@ -366,7 +366,7 @@ export function prepareDialogueSource(rawText:string,stripUnknownTags=false):str
   let normalized = rawText;
   if (!/[\u2801-\u28FF]/.test(normalized)) normalized = normalized.replace(/\u2800/g, " ");
   normalized = normalized.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ").replace(/([^\n]) {2,}/g, "$1 ");
-  let text = normalized
+  let text = normalizePresetExpressiveTags(normalized)
     .replace(/`[^`]+`|<([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)\s*>([\s\S]*?)<\/\s*\1(?::\2)?\s*>/gi, (m, sp: string | undefined, eff: string | undefined, inner: string | undefined, offset: number, src: string) => {
       if (!sp || !eff || inner === undefined) return m;
       const id = eff.toLowerCase();

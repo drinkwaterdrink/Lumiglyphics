@@ -456,6 +456,12 @@ export type VisualStageThemeTarget = Pick<
   setDisabledSceneEffects?: (disabled: string[]) => void;
   setShowPanelsMenu?: (enabled: boolean) => void;
   setStageVisualPropsMode?: (mode: import("../../shared/panels.js").StageVisualPropsMode) => void;
+  setCharacterThoughtsMode?: (mode: import("../../config.js").CharacterThoughtsMode) => void;
+  setPresetMechanics?: (mechanics?: {
+    thoughtPeeks?: ReadonlyArray<import("../../shared/contracts.js").ThoughtPeek> | undefined;
+    sageInsights?: ReadonlyArray<import("../../shared/contracts.js").SageInsight> | undefined;
+    fateOutcomes?: ReadonlyArray<import("../../shared/contracts.js").FateOutcome> | undefined;
+  }) => void;
 };
 
 /**
@@ -500,6 +506,7 @@ export function applyVisualConfigToStage(
   stage.setDisabledSceneEffects?.(config.disabledSceneEffects ?? []);
   stage.setShowPanelsMenu?.(config.showPanelsMenu === true);
   stage.setStageVisualPropsMode?.(config.stageVisualPropsMode);
+  stage.setCharacterThoughtsMode?.(config.characterThoughtsMode);
 }
 
 /**
@@ -1831,6 +1838,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       syncSpeechCursor(next, decision.paragraphIndex);
       panels.setTurn(next, decision.paragraphIndex);
       stage.setTurnPanels?.(next.panels, `${next.chatId}:${next.messageId}:${next.swipeId}:${next.sourceFingerprint}`);
+      stage.setPresetMechanics?.({ thoughtPeeks: next.thoughtPeeks, sageInsights: next.sageInsights, fateOutcomes: next.fateOutcomes });
       void syncImageForParagraph(decision.paragraphIndex);
       return;
     }
@@ -1852,6 +1860,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     stage.setTurnPanels?.(undefined, "");
     stage.loadTurn({ ...stageTurnInput(next, mode, preserveImage, configRef.current?.effectIntensity ?? "full"), initialParagraphIndex: cursor, suppressResumeNotice: Boolean(resume) });
     stage.setTurnPanels?.(next.panels, `${next.chatId}:${next.messageId}:${next.swipeId}:${next.sourceFingerprint}`);
+    stage.setPresetMechanics?.({ thoughtPeeks: next.thoughtPeeks, sageInsights: next.sageInsights, fateOutcomes: next.fateOutcomes });
     stage.setChoiceEchoes(next.choiceEchoes);
     // Loading a turn resets store progress. Restore it after the new stage exists.
     stage.setAssetProgress(computeAssetProgress(next,retryQueue,localPictureOperations));

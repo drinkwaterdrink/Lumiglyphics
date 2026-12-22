@@ -18,6 +18,7 @@ export const SHARE_SAFE_SETTINGS_KEYS = [
   "showReplyCost",
   "showPanelsMenu",
   "stageVisualPropsMode",
+  "characterThoughtsMode",
   "generateImages",
   "imageGenerationTrigger",
   "fillImageTarget",
