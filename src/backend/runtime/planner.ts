@@ -3131,13 +3131,28 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
   const llmDocs = mainModelDocs && !malformedDocs ? normalizeStoryDocuments(planner.storyDocuments, promptParagraphs) : [];
   const rawSensedDocs = malformedDocs ? [] : senseDocumentsDeterministically(promptParagraphs);
   const sensedDocs = input.config.strictDocumentSensing !== false
-    ? filterStrictStoryDocuments(rawSensedDocs)
+    ? filterStrictStoryDocuments(rawSensedDocs).filter((d) => d.sections.length > 0 || d.kind === "map")
     : rawSensedDocs;
+  const visualPropDocs: ReturnType<typeof normalizeStoryDocuments> = [];
+  for (const panel of narrative.panels ?? []) {
+    if (panel.kind !== "visual_prop" || !panel.plainTextExcerpt?.trim()) continue;
+    const title = panel.title && panel.title !== "Inline card" ? panel.title.trim() : "Story Visual";
+    const snippet = panel.plainTextExcerpt.trim().slice(0, 2000);
+    const paraText = promptParagraphs[panel.paragraphIndex]?.text ?? "";
+    visualPropDocs.push({
+      id: `doc-prop-${panel.id}`.slice(0, 120),
+      name: title.slice(0, 160),
+      kind: panel.preset === "terminal" ? "terminal" : panel.preset === "phone" ? "phone" : panel.preset === "clipping" ? "newspaper" : panel.preset === "dossier" ? "journal" : "letter",
+      paragraphIndex: panel.paragraphIndex,
+      aliases: [title.slice(0, 160)],
+      ...(paraText ? { observations: [{ paragraphIndex: panel.paragraphIndex, summary: snippet.slice(0, 400), evidence: paraText.slice(0, 1100) }] } : {}),
+      sections: [],
+    });
+  }
+  const combinedBaseDocs = mergeStoryDocuments(llmDocs, [...visualPropDocs, ...sensedDocs]);
   const resolvedStoryDocuments = malformedDocs
     ? []
-    : (llmDocs.length > 0
-        ? mergeStoryDocuments(llmDocs, sensedDocs)
-        : (sensedDocs.length > 0 ? sensedDocs : undefined));
+    : (combinedBaseDocs.length > 0 ? combinedBaseDocs : undefined);
 
   const normRefOptions = {
     paragraphSpeakers,
@@ -3393,7 +3408,7 @@ export function buildSidecarSystemPrompt(
 ): string {
   const outputs: Record<SidecarChannel, string> = {
     storyReferences: "Salient story references only. Resolve aliases and omit incidental details.",
-    storyDocuments: "Up to 12 important, specifically named/titled, or explicitly read/inspected documents with visible text. Skip casual background mentions (e.g. 'his phone', 'a sign on the wall', 'a book on the shelf', 'a note'). Anchor names, aliases, observations and sections to numbered paragraphs. Copy section wording verbatim. Shape: [{name,kind:"
+    storyDocuments: "Up to 12 physically present, plot-significant documents, letters, logs, or maps. Ignore spoken metaphors, hypotheticals, and generic office nouns (e.g. 'stamps files', 'file cabinets', 'when he slides a ledger'). Link follow-up mentions (e.g. 'folded parchment') to an existing open document title instead of creating a new entry. Anchor names, aliases, observations and sections to numbered paragraphs. Copy section wording verbatim. Shape: [{name,kind:"
       + JSON.stringify(STORY_DOCUMENT_KINDS) + ",paragraphIndex,aliases?,visualDetails?,observations?:[{paragraphIndex,summary?,material?,condition?,visualDetails?,evidence}],sections:[{paragraphIndex,text,evidence}]}].",
     suppressedDocumentNouns: "A list of document-like nouns used figuratively or casually rather than as readable artifacts.",
     npcBeliefs: 'Only explicitly text-evidenced knowledge anchored to the paragraph where it is revealed (no invented lore or future spoilers). Set isSecret:true when the fact or suspicion is hidden from other characters or kept private. Shape: [{npc,topic,belief,status:"knows"|"suspects"|"unaware",isSecret?:boolean,paragraphIndex}].',
@@ -3643,13 +3658,15 @@ export async function extractTurnLoreAsync(
     ? rec.suppressedDocumentNouns.filter((x): x is string => typeof x === "string" && x.trim().length > 0).map((x) => x.trim()).slice(0, 24)
     : [];
   const llmDocs = normalizeStoryDocuments(rec.storyDocuments, params.paragraphs);
+  const llmEvaluatedDocs = selected.has("storyDocuments") && Array.isArray(rec.storyDocuments);
+  const strictSensedDocs = filterStrictStoryDocuments(rawSensedDocs, {
+    ...(params.openDocumentTitles ? { knownDocumentNames: params.openDocumentTitles } : {}),
+    suppressedNouns: suppressedDocumentNouns,
+  }).filter((d) => !llmEvaluatedDocs || d.sections.length > 0);
   const storyDocuments = strict
     ? mergeStoryDocuments(
         filterStrictStoryDocuments(llmDocs, { suppressedNouns: suppressedDocumentNouns, fromSidecarLlm: true }),
-        filterStrictStoryDocuments(rawSensedDocs, {
-          ...(params.openDocumentTitles ? { knownDocumentNames: params.openDocumentTitles } : {}),
-          suppressedNouns: suppressedDocumentNouns,
-        }),
+        strictSensedDocs,
       )
     : mergeStoryDocuments(llmDocs, rawSensedDocs);
   const npcBeliefs = parseSidecarNpcBeliefs(rec.npcBeliefs);

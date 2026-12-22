@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import type { SpindleAPI } from "lumiverse-spindle-types";
 import { DEFAULT_CONFIG } from "../../config.js";
-import { createNarrativeDirectorInterceptor, polishDirectorBriefWithAi } from "./narrative-director.js";
+import { buildEstablishedDocumentsContext, createNarrativeDirectorInterceptor, polishDirectorBriefWithAi } from "./narrative-director.js";
 import { chatStatePath } from "./storage.js";
+import { filterStoryDnaForActiveBranch } from "./story-dna-projection.js";
 
 test("Wave 1B AI-03: polishDirectorBriefWithAi uses 5,000 token cap and suppresses Gemini thinking", async () => {
   let capturedCall: Record<string, unknown> | null = null;
@@ -119,4 +120,77 @@ test("Wave 1B AI-09/NAR-01: Narrative Director filters out dead swipes and proje
   expect(note).toContain("Lantern Code");
   expect(note).not.toContain("Dead Branch Secret");
   expect(note).not.toContain("Hidden Dagger");
+});
+
+test("Established documents sync into Main Story AI context even when Narrative Director is disabled, scoped to active swipes", async () => {
+  const store = new Map<string, unknown>();
+  store.set("config.json", {
+    ...DEFAULT_CONFIG,
+    enabled: true,
+    narrativeDirectorEnabled: false,
+  });
+  const storyDnaData = {
+    locations: {},
+    items: {},
+    documents: {
+      "doc-live": {
+        id: "doc-live",
+        name: "Returner Estate Notice",
+        kind: "letter",
+        aliases: [],
+        sections: [],
+        autoDiscovered: true,
+        composedContent: "Present the brass disc in person at Vault #03 on Trade Row.",
+        composedByAi: true,
+        seenInSwipes: ["m-live::0"],
+      },
+      "doc-dead": {
+        id: "doc-dead",
+        name: "Dead Branch Memo",
+        kind: "note",
+        aliases: [],
+        sections: [],
+        autoDiscovered: true,
+        composedContent: "This belongs to an abandoned swipe and must not leak.",
+        composedByAi: true,
+        seenInSwipes: ["m-live::1"],
+      },
+    },
+    thoughtCabinet: [],
+    loreEvents: [],
+    revision: 2,
+  };
+
+  const filtered = filterStoryDnaForActiveBranch(storyDnaData as any, new Set(["m-live::0"]));
+  const directBrief = buildEstablishedDocumentsContext(filtered, 2000);
+  expect(directBrief).toContain("Returner Estate Notice");
+  expect(directBrief).toContain("Vault #03");
+  expect(directBrief).not.toContain("Dead Branch Memo");
+
+  const spindle = {
+    permissions: { has: () => true },
+    userStorage: {
+      getJson: async (path: string, opts: { fallback: unknown }) => {
+        if (path.endsWith("story-dna.json")) return storyDnaData;
+        return store.get(path) ?? opts.fallback;
+      },
+    },
+    chat: {
+      getMessages: async () => [{ id: "m-live", role: "assistant", swipe_id: 0, content: "Live reply" }],
+    },
+    sendToFrontend: () => {},
+  } as unknown as SpindleAPI;
+
+  const interceptor = createNarrativeDirectorInterceptor(spindle);
+  const result = await interceptor(
+    [{ role: "user", content: "What does the notice say?" }],
+    { chatId: "chat-1", generationType: "normal", isDryRun: true } as any,
+  );
+  const injected = (Array.isArray(result) ? result : (result as any).messages) as Array<{ role: string; content: string }>;
+  const note = injected.find((m) => m.role === "system")?.content ?? "";
+
+  expect(note).toContain("[Established In-Story Documents — Keep Canon]:");
+  expect(note).toContain("Returner Estate Notice");
+  expect(note).toContain("Vault #03");
+  expect(note).not.toContain("Dead Branch Memo");
 });

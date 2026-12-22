@@ -20,9 +20,14 @@ import {
   saveStoryThread,
   deleteStoryThread,
   saveDocumentTranscriptNote,
+  saveComposedDocumentContent,
   addCustomLexiconTerm,
   mutateStoryDNASet,
 } from './story-dna-store.js';
+import { resolvePlannerConnection, resolveSidecarConnection } from './connections.js';
+import { swipeTurnTag } from '../../shared/character-dna.js';
+import { loadConfig } from './storage.js';
+import { loadCharacterDNALibrary } from './character-dna-store.js';
 import { activeBranchSwipeTags, activeMessageSwipeMap } from './character-dna-workflow.js';
 import { generateItemPropArtwork } from './document-art.js';
 import { loadReadingPosition, loadTurnRecord, turnPath } from './storage.js';
@@ -144,6 +149,80 @@ export async function handleStoryDnaRequest(
         kind: request.kind,
         note: request.note,
       }, userId, request.revision);
+      await reply(storyDna);
+      return;
+    }
+    if (request.action === 'save_document_content') {
+      const storyDna = await saveComposedDocumentContent(spindle, request.chatId, {
+        documentId: request.documentId,
+        name: request.name,
+        kind: request.kind,
+        content: request.content,
+        composedByAi: false,
+      }, userId, request.revision);
+      await reply(storyDna);
+      return;
+    }
+    if (request.action === 'compose_document') {
+      if (typeof spindle.generate?.raw !== 'function') {
+        throw new Error('Model generation is unavailable in this host.');
+      }
+      const [config, current, dnaLib, messages] = await Promise.all([
+        loadConfig(spindle, userId),
+        loadStoryDNASet(spindle, request.chatId, userId),
+        loadCharacterDNALibrary(spindle, request.chatId, userId).catch(() => ({ version: 1 as const, characters: {} })),
+        typeof spindle.chat?.getMessages === 'function' ? spindle.chat.getMessages(request.chatId).catch(() => []) : Promise.resolve([]),
+      ]);
+      const connection = (await resolveSidecarConnection(spindle, config, userId).catch(() => null))
+        ?? (await resolvePlannerConnection(spindle, config, userId).catch(() => null));
+      const existingDoc = current.documents?.[request.documentId];
+      const castSummary = Object.values(dnaLib.characters ?? {}).slice(0, 8).map((c) => c.name).join(', ');
+      const recentText = messages
+        .slice(-6)
+        .map((m) => `${m.is_user ? 'Player' : (m.name || 'Story')}: ${String(m.content ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 500)}`)
+        .join('\n');
+      const res = await spindle.generate.raw({
+        type: 'raw',
+        ...(connection ? { connection_id: connection.id, provider: connection.provider, model: connection.model } : {}),
+        ...(userId ? { userId } : {}),
+        reasoning: { source: 'off' },
+        parameters: { temperature: 0.7, max_tokens: 550 },
+        messages: [
+          {
+            role: 'system',
+            content: 'You write realistic, concise in-universe text for an interactive story prop (a letter, note, ledger, journal entry, or terminal log). Ground every detail in the recent story context and cast. Output ONLY the plain text written on the document itself—no commentary, no XML tags, no markdown fences.',
+          },
+          {
+            role: 'user',
+            content: [
+              `Document title: ${request.name} (${request.kind ?? 'document'})`,
+              existingDoc?.visualDetails ? `Physical appearance: ${existingDoc.visualDetails}` : '',
+              castSummary ? `Cast: ${castSummary}` : '',
+              request.hint?.trim() ? `Player steering hint: ${request.hint.trim()}` : '',
+              recentText ? `Recent story context:\n${recentText}` : '',
+            ].filter(Boolean).join('\n\n'),
+          },
+        ],
+      });
+      const rawText = typeof res === 'string'
+        ? res
+        : typeof (res as { content?: unknown } | null)?.content === 'string'
+          ? (res as { content: string }).content
+          : '';
+      const composed = rawText.trim();
+      if (!composed) {
+        throw new Error('The model returned empty document contents. Try again.');
+      }
+      const lastAssistant = [...messages].reverse().find((m) => !m.is_user);
+      const swipeTag = lastAssistant ? swipeTurnTag(lastAssistant.id, lastAssistant.swipe_id) : undefined;
+      const storyDna = await saveComposedDocumentContent(spindle, request.chatId, {
+        documentId: request.documentId,
+        name: request.name,
+        kind: request.kind,
+        content: composed,
+        composedByAi: true,
+        ...(swipeTag ? { swipeTag } : {}),
+      }, userId, current.revision ?? 0);
       await reply(storyDna);
       return;
     }

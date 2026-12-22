@@ -97,4 +97,80 @@ describe("Phase 3: Native VN Stage Preset Mechanics (Thought Peek, Fate Badge, S
       stage.destroy();
     }
   });
+
+  test("renders Beat Prop Chip for turn documents without inline docEntityIds word highlighting", () => {
+    const { stage } = createStage();
+    try {
+      stage.setStoryDna({
+        locations: {},
+        items: {},
+        documents: {
+          "doc-letter-1": {
+            id: "doc-letter-1",
+            name: "Returner Estate Letter",
+            kind: "letter",
+            composedContent: "Present the brass disc at Vault #03.",
+            composedByAi: true,
+            seenInSwipes: ["m1::0"],
+            updatedAt: 1,
+          },
+        },
+        thoughtCabinet: [],
+        loreEvents: [],
+        revision: 1,
+      } as any);
+      stage.loadTurn({
+        mode: "standard",
+        paragraphs: [
+          { id: "p0", text: "She passes the folded parchment letter across the desk.", speaker: "Valentina Vasconcelos" },
+        ],
+        choices: [],
+        initialParagraphIndex: 0,
+        presentation: {
+          version: 2,
+          key: { chatId: "chat1", assistantMessageId: "m1", swipeId: 0, sourceFingerprint: "fp123456", revision: 0 },
+          paragraphCount: 1,
+          availableThrough: 0,
+          entities: [
+            {
+              id: "doc-letter-1",
+              name: "Returner Estate Letter",
+              kind: "object",
+              aliases: ["letter", "folded parchment"],
+              firstParagraph: 0,
+              facts: [],
+            },
+          ],
+          baseline: {},
+          changes: [],
+          beats: [{ paragraphIndex: 0, locationId: null, drawableEntityId: null, speakerEntityId: null }],
+          documents: [
+            {
+              id: "doc-letter-1",
+              name: "Returner Estate Letter",
+              kind: "letter",
+              aliases: ["letter", "folded parchment"],
+              paragraphIndex: 0,
+              observations: [{ paragraphIndex: 0, evidence: "folded parchment letter" }],
+              sections: [],
+            },
+          ],
+        },
+      } as any);
+
+      const root = (stage as unknown as { themeRoot: FakeNode }).themeRoot;
+      const docPill = root.querySelector("[data-vn-doc-pill]") as FakeNode | null;
+      expect(docPill).not.toBeNull();
+      expect(docPill!.textContent).toContain("Returner Estate Letter");
+      expect(docPill!.title).toContain("Read");
+
+      // Prose should not wrap "letter" or "folded parchment" in inline entity boxes
+      const textWrap = (stage as unknown as { dialogueText: FakeNode }).dialogueText;
+      expect(textWrap).not.toBeNull();
+      expect(textWrap.innerHTML).not.toContain('data-vn-entity="doc-letter-1"');
+      expect(root.querySelector('[data-vn-entity="doc-letter-1"]')).toBeNull();
+    } finally {
+      stage.destroy();
+    }
+  });
 });

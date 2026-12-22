@@ -1779,9 +1779,13 @@ export class VnStage {
       ? []
       : this.turnThoughtPeeks.filter((p) => p.paragraphIndex === beatIndex);
     const fates = this.turnFateOutcomes.filter((f) => f.paragraphIndex === beatIndex);
+    const propTitles = new Set(props.map((p) => (p.title ?? "").trim().toLowerCase()).filter(Boolean));
+    const beatDocs = this.dossiers.beatDocuments(beatIndex).filter(
+      (doc) => !propTitles.has(doc.name.trim().toLowerCase()),
+    );
     this.closeThoughtPopover();
     if (this.beatPillsEl) {
-      if ((props.length === 0 && peeks.length === 0 && fates.length === 0) || this.narrative.hidden) {
+      if ((props.length === 0 && beatDocs.length === 0 && peeks.length === 0 && fates.length === 0) || this.narrative.hidden) {
         this.beatPillsEl.hidden = true;
         this.beatPillsEl.replaceChildren();
       } else {
@@ -1798,6 +1802,20 @@ export class VnStage {
           btn.onclick = (event) => {
             event.stopPropagation();
             this.propOverlay.open(props, idx, btn);
+          };
+          nodes.push(btn);
+        });
+        beatDocs.forEach((doc) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "vn-beat-prop-pill vn-beat-doc-pill";
+          btn.setAttribute("data-vn-doc-pill", doc.id);
+          const icon = doc.kind === "map" ? "🗺️" : doc.kind === "letter" ? "✉️" : doc.kind === "phone" ? "📱" : doc.kind === "terminal" ? "💻" : doc.kind === "journal" ? "📖" : "📜";
+          btn.textContent = `${icon} ${doc.name}`;
+          btn.title = doc.kind === "map" ? `Inspect or generate ${doc.name}` : `Read ${doc.name}`;
+          btn.onclick = (event) => {
+            event.stopPropagation();
+            this.dossiers.openDocumentById(doc.id, btn);
           };
           nodes.push(btn);
         });

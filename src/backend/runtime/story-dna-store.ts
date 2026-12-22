@@ -429,6 +429,53 @@ export async function saveDocumentTranscriptNote(
   });
 }
 
+export async function saveComposedDocumentContent(
+  spindle: SpindleAPI,
+  chatId: string,
+  params: {
+    documentId: string;
+    name: string;
+    kind?: string | undefined;
+    content: string;
+    composedByAi?: boolean | undefined;
+    swipeTag?: string | undefined;
+  },
+  userId?: string,
+  revision?: number,
+): Promise<StoryDNASet> {
+  return mutateStoryDNASet(spindle, chatId, userId, revision, (set) => {
+    set.documents ??= {};
+    const existing = set.documents[params.documentId];
+    const clean = params.content.trim().slice(0, 6000);
+    if (existing) {
+      if (clean) existing.composedContent = clean;
+      else delete existing.composedContent;
+      if (params.composedByAi !== undefined) existing.composedByAi = params.composedByAi;
+      if (params.swipeTag) {
+        const seen = existing.seenInSwipes ?? [];
+        if (!seen.includes(params.swipeTag)) existing.seenInSwipes = [...seen, params.swipeTag].slice(-64);
+      }
+      existing.locked = true;
+      existing.autoDiscovered = false;
+      existing.lastUpdated = Date.now();
+    } else {
+      set.documents[params.documentId] = StoryDocumentLedgerEntrySchema.parse({
+        id: params.documentId,
+        name: params.name,
+        kind: params.kind ?? 'note',
+        aliases: [],
+        sections: [],
+        ...(clean ? { composedContent: clean } : {}),
+        ...(params.composedByAi !== undefined ? { composedByAi: params.composedByAi } : {}),
+        ...(params.swipeTag ? { seenInSwipes: [params.swipeTag] } : {}),
+        locked: true,
+        autoDiscovered: false,
+        lastUpdated: Date.now(),
+      });
+    }
+  });
+}
+
 export async function addCustomLexiconTerm(
   spindle: SpindleAPI,
   chatId: string,

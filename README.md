@@ -2,6 +2,13 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.223
+
+Implemented **Preset-Agnostic Diegetic Story Documents & Maps**:
+- **Clean Document Sensing**: Stripped inline HTML style attributes (`color:#CC79A7`) and masked spoken dialogue metaphors (`"stamps files"`, `"whole file cabinets"`, `"slides a pen or a ledger"`) so only real narrative documents, explicit quoted text, maps, and `<visuals>` props are surfaced.
+- **Beat Prop Chips (No Noisy Prose Boxes)**: Replaced inline `[data-vn-entity]` word boxes on document terms in prose with clean clickable Beat Prop Chips (`🗺️`, `✉️`, `📱`, `💻`, `📖`, `📜`) in the beat header bar that open the Document Reader directly.
+- **AI Document Composer & Main Story AI Canon Sync**: Added `✨ Compose Contents (AI)` (with optional steering hint + inline edit/save) for unwritten readable props, `🗺️ Generate Map / Close-Up` for maps, and automatic branch-scoped injection of composed document canon into Main Story AI context via `narrative-director.ts` even when Narrative Director is off.
+
 ## Testing release 0.2.82-beta.222
 
 Polished **Preset Synergy** readability, persistence, and mobile visual QA:

@@ -89,6 +89,8 @@ export class StageDossiers {
  private documentAssets:Record<string,DocumentAssetView>={};
  private documentArtBusy=new Set<string>();
  private documentArtErrors=new Map<string,string>();
+ private documentComposeBusy=new Set<string>();
+ private documentComposeErrors=new Map<string,string>();
  private documentArtRequester?:(documentId:string,throughParagraphIndex:number,forceRegenerate?:boolean)=>void;
  private lightboxOpener?:(imageUrl:string,alt:string)=>void;
  private snapshotAt:(index:number)=>PresentationSnapshot|undefined=()=>undefined;
@@ -161,7 +163,33 @@ export class StageDossiers {
    busy:this.documentArtBusy.has(docId),
    ...(this.documentArtErrors.get(docId)?{error:this.documentArtErrors.get(docId)!}:{}),
    ...(this.storyDna.documents?.[docId]?.customNotes?{customNote:this.storyDna.documents[docId]!.customNotes}:{}),
+   ...(this.storyDna.documents?.[docId]?.composedContent?{composedContent:this.storyDna.documents[docId]!.composedContent}:{}),
+   composeBusy:this.documentComposeBusy.has(docId),
+   ...(this.documentComposeErrors.get(docId)?{composeError:this.documentComposeErrors.get(docId)!}:{}),
    ...(this.storyDnaRequester?{
+    onCompose:(hint?:string)=>{
+     const doc=this.visibleCombinedDocuments().find(d=>d.id===docId);
+     this.documentComposeBusy.add(docId);
+     this.documentComposeErrors.delete(docId);
+     this.card.refreshActiveDocument(docId);
+     this.storyDnaRequester?.({
+      action:'compose_document',
+      documentId:docId,
+      name:doc?.name??docId,
+      ...(doc?.kind?{kind:doc.kind}:{}),
+      ...(hint?{hint}:{}),
+     });
+    },
+    onSaveComposed:(content:string)=>{
+     const doc=this.visibleCombinedDocuments().find(d=>d.id===docId);
+     this.storyDnaRequester?.({
+      action:'save_document_content',
+      documentId:docId,
+      name:doc?.name??docId,
+      ...(doc?.kind?{kind:doc.kind}:{}),
+      content,
+     });
+    },
     onSaveNote:(note:string)=>{
      const doc=this.visibleCombinedDocuments().find(d=>d.id===docId);
      this.storyDnaRequester?.({
@@ -217,8 +245,15 @@ export class StageDossiers {
  }
  setStoryDna(storyDna:StoryDNASet):void {
   this.storyDna=storyDna;
+  const hadCompose=this.documentComposeBusy.size>0;
+  for(const docId of [...this.documentComposeBusy]){
+   if(storyDna.documents?.[docId]?.composedContent) this.documentComposeBusy.delete(docId);
+  }
   this.card.setStoryDna(storyDna);
-  if(this.card.isOpen())this.card.setSceneHubContext(this.buildSceneHubContext(this.snapshot()));
+  if(this.card.isOpen()){
+   this.card.setSceneHubContext(this.buildSceneHubContext(this.snapshot()));
+   if(hadCompose) this.card.refreshActiveDocument();
+  }
  }
  setStoryDnaRequester(fn:StoryDnaRequester):void {
   this.storyDnaRequester=fn;
@@ -229,7 +264,13 @@ export class StageDossiers {
   if(this.card.isOpen())this.card.setSceneHubContext(this.buildSceneHubContext(this.snapshot()));
  }
  setStoryDnaError(error:string):void {
+  const hadCompose=this.documentComposeBusy.size>0;
+  for(const docId of this.documentComposeBusy){
+   this.documentComposeErrors.set(docId,error);
+  }
+  this.documentComposeBusy.clear();
   this.card.setStoryDnaError(error);
+  if(hadCompose) this.card.refreshActiveDocument();
  }
  setLocationArtLibrary(library:LocationArtLibrary):void {
   this.locationArtLibrary=library;
@@ -537,6 +578,14 @@ export class StageDossiers {
    presentCast:hub.presentCast.filter(c=>c.present!==false).map(c=>({id:c.id,name:c.name})),
    documents:docs.map(d=>({id:d.id,name:d.name,kind:d.kind})),
   };
+ }
+ beatDocuments(index:number):StoryDocument[] {
+  const docs=visibleStoryDocuments(this.presentation?.documents??[],Math.max(0,index));
+  return docs.filter(d=>
+   d.paragraphIndex===index
+   || d.sections.some(s=>s.paragraphIndex===index)
+   || Boolean(d.observations?.some(o=>o.paragraphIndex===index))
+  );
  }
  openDocumentById(docId:string,trigger:HTMLElement):boolean {
   const docs=this.visibleCombinedDocuments();
@@ -1001,6 +1050,7 @@ export class StageDossiers {
    const surfaceCounts=new Map<string,number>();
    const keptOccurrences:number[]=[];
    const anchors=rawAnchors.filter(a=>{
+    if(docEntityIds.has(a.entityId)) return false;
     const surface=rawText.slice(a.start,a.end).trim();
     const key=surface.toLowerCase();
     const occ=surfaceCounts.get(key)??0;

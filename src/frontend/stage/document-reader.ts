@@ -21,7 +21,12 @@ export type DocumentReaderOptions = {
   busy?: boolean;
   error?: string;
   customNote?: string;
+  composedContent?: string;
+  composeBusy?: boolean;
+  composeError?: string;
   onGenerate?: (regenerate: boolean) => void;
+  onCompose?: (hint?: string) => void;
+  onSaveComposed?: (content: string) => void;
   onLightbox?: (asset: DocumentAssetView) => void;
   onSaveNote?: (note: string) => void;
   onExamineCloser?: () => void;
@@ -107,7 +112,11 @@ export function populateDocumentArtStage(
     btn.type = 'button';
     btn.dataset.documentArtGen = '';
     btn.disabled = Boolean(options.busy);
-    btn.textContent = options.busy ? 'Generating View…' : '✨ Generate Document View';
+    btn.textContent = options.busy
+      ? 'Generating View…'
+      : documentRecord.kind === 'map'
+        ? '🗺️ Generate Map / Close-Up'
+        : '✨ Generate Document View';
     btn.onclick = () => options.onGenerate?.(false);
     empty.append(note, btn);
     stage.append(empty);
@@ -231,13 +240,93 @@ export function createDocumentReader(
       passage.append(text, source);
       transcript.append(passage);
     }
+  } else if (options.composedContent?.trim()) {
+    const canonWrap = document.createElement('div');
+    canonWrap.dataset.documentComposed = '';
+    const head = document.createElement('div');
+    head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;';
+    const badge = document.createElement('span');
+    badge.style.cssText = 'font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;opacity:.85;';
+    badge.textContent = 'Canon · Synced to Story AI';
+    head.append(badge);
+    const bodyP = document.createElement('p');
+    bodyP.style.whiteSpace = 'pre-wrap';
+    bodyP.textContent = options.composedContent.trim();
+    canonWrap.append(head, bodyP);
+    if (options.onSaveComposed) {
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.textContent = 'Edit';
+      editBtn.style.cssText = 'font-size:11px;padding:3px 9px;border-radius:999px;cursor:pointer;';
+      const editorBox = document.createElement('div');
+      editorBox.hidden = true;
+      const ta = document.createElement('textarea');
+      ta.maxLength = 6000;
+      ta.value = options.composedContent.trim();
+      ta.style.cssText = 'width:100%;min-height:96px;margin-top:8px;';
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:6px;';
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.textContent = 'Save Canon';
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.textContent = 'Cancel';
+      editBtn.onclick = () => { editorBox.hidden = !editorBox.hidden; if (!editorBox.hidden) ta.focus(); };
+      cancelBtn.onclick = () => { ta.value = options.composedContent?.trim() ?? ''; editorBox.hidden = true; };
+      saveBtn.onclick = () => {
+        const next = ta.value.trim();
+        if (!next) return;
+        bodyP.textContent = next;
+        editorBox.hidden = true;
+        options.onSaveComposed?.(next);
+      };
+      row.append(cancelBtn, saveBtn);
+      editorBox.append(ta, row);
+      head.append(editBtn);
+      canonWrap.append(editorBox);
+    }
+    transcript.append(canonWrap);
   } else {
     const emptyText = document.createElement('p');
     emptyText.dataset.documentEmptyText = '';
-    emptyText.textContent = hasVisualSummary
-      ? 'No verbatim text transcribed yet. Visual cues above reflect what has been seen so far.'
-      : 'No verbatim text transcribed yet.';
+    emptyText.textContent = documentRecord.kind === 'map'
+      ? 'Use the map generator above to visualize this map from the story context.'
+      : hasVisualSummary
+        ? 'No verbatim text written in the story yet.'
+        : 'No verbatim text written in the story yet.';
     transcript.append(emptyText);
+    if (documentRecord.kind !== 'map' && options.onCompose) {
+      const composeBox = document.createElement('div');
+      composeBox.dataset.documentComposeBox = '';
+      composeBox.style.cssText = 'margin-top:10px;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,0.14);display:grid;gap:8px;';
+      const hintInput = document.createElement('input');
+      hintInput.type = 'text';
+      hintInput.maxLength = 400;
+      hintInput.placeholder = 'Optional hint (e.g. a warning from her brother)…';
+      hintInput.disabled = Boolean(options.composeBusy);
+      const composeBtn = document.createElement('button');
+      composeBtn.type = 'button';
+      composeBtn.dataset.documentComposeBtn = '';
+      composeBtn.disabled = Boolean(options.composeBusy);
+      composeBtn.textContent = options.composeBusy ? 'Composing contents…' : '✨ Compose Contents (AI)';
+      composeBtn.onclick = () => {
+        composeBtn.disabled = true;
+        composeBtn.textContent = 'Composing contents…';
+        options.onCompose?.(hintInput.value.trim() || undefined);
+      };
+      const note = document.createElement('small');
+      note.style.opacity = '0.78';
+      note.textContent = 'Writes in-universe text and syncs it into your Main Story AI context so it stays canon.';
+      composeBox.append(hintInput, composeBtn, note);
+      if (options.composeError) {
+        const err = document.createElement('small');
+        err.style.color = '#fda4af';
+        err.textContent = options.composeError;
+        composeBox.append(err);
+      }
+      transcript.append(composeBox);
+    }
   }
   scrollWrap.append(transcript);
 

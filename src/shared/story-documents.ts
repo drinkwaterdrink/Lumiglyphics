@@ -381,7 +381,7 @@ export function validateStoryDocuments(value: unknown, paragraphs: readonly { te
     if (ids.has(d.id) || names.has(d.name.toLowerCase()) || !introText) continue;
     const normIntro = normalizeForGroundMatch(introText);
     const aliases = [d.name, ...(d.aliases ?? [])];
-    const introMatched = aliases.some((a) => {
+    const introMatched = d.id.startsWith('doc-prop-') || aliases.some((a) => {
       const n = normalizeForGroundMatch(a);
       return Boolean(n && normIntro.includes(n));
     });
@@ -440,15 +440,38 @@ function singularizeHead(word: string): string {
   return lower;
 }
 
+const INLINE_HTML_TAG_RE = /<\/?(?:span|font|b|i|em|strong|u|s|small|sub|sup|mark|code|br)\b[^>]*>/gi;
+
+export function stripInlineHtmlForSensing(text: string): string {
+  if (!text || text.indexOf('<') === -1) return text;
+  return text.replace(INLINE_HTML_TAG_RE, '');
+}
+
+/**
+ * Masks spoken dialogue quotes ("...") with spaces when scanning for physical
+ * document introductions, while keeping quotes that immediately follow a
+ * narration reading verb (e.g. `The letter reads: "..."`).
+ */
+function maskSpokenDialogueForSensing(text: string): string {
+  return text.replace(/["“]([^"”\n]{1,2000})["”]/g, (full, _inner: string, offset: number) => {
+    const before = text.slice(Math.max(0, offset - 48), offset);
+    if (/(?:reads?|says?|printed|written|inscribed|scrawled|scribbled|etched|stamped|titled|labeled|labelled|marked|headed|displays?|shows?|bears?|lists?)\s*(?::|,)?\s*$/i.test(before)) {
+      return full;
+    }
+    return ' '.repeat(full.length);
+  });
+}
+
 const DIALOGUE_ATTRIBUTION_RE = /^\s*(?:,?\s*(?:he|she|they|it|someone|a\s+voice|[A-Z][\p{L}']+))\s+(?:said|says|asks?|asked|replied|whispers?|whispered|murmurs?|murmured|mutters?|muttered|adds?|added|calls?|called|snaps?|snapped)\b/u;
 const READING_CUE_RE = /\b(?:reads?|reading|says?|printed|written|inscribed|scrawled|scribbled|etched|stamped|titled|labeled|labelled|marked|headed|displays?|displaying|shows?|showing|bears?|lists?|lettering|headline|text)\b/i;
 
 function captureDocumentQuotes(
-  text: string,
+  rawText: string,
   paragraphIndex: number,
   doc: StoryDocument,
   claimed: SpanRange[],
 ): void {
+  const text = stripInlineHtmlForSensing(rawText);
   const tryPush = (rawQuote: string, qStart: number): void => {
     const clean = rawQuote.trim();
     if (clean.length < 2 || clean.length > 2000 || qStart < 0) return;
@@ -462,21 +485,21 @@ function captureDocumentQuotes(
     claimed.push({ start, end });
   };
 
-  const hasReadingVerb = READING_CUE_RE.test(text);
   const doubleQuoteRe = /["“]([^"”\n]{2,2000})["”]/g;
   let qm: RegExpExecArray | null;
   while ((qm = doubleQuoteRe.exec(text)) !== null) {
     const afterQuote = text.slice(qm.index + qm[0].length, qm.index + qm[0].length + 48);
     const beforeQuote = text.slice(Math.max(0, qm.index - 40), qm.index);
     if (DIALOGUE_ATTRIBUTION_RE.test(afterQuote)) continue;
-    if (/\b(?:says?|asks?|replied|whispered|murmured|called),\s*$/i.test(beforeQuote) && !hasReadingVerb) continue;
-    const localContext = text.slice(Math.max(0, qm.index - 70), Math.min(text.length, qm.index + qm[0].length + 40));
-    if (!READING_CUE_RE.test(localContext) && !hasReadingVerb) continue;
+    if (/\b(?:says?|asks?|replied|whispered|murmured|called),\s*$/i.test(beforeQuote)) continue;
+    const beforeWindow = text.slice(Math.max(0, qm.index - 70), qm.index);
+    const afterWindow = text.slice(qm.index + qm[0].length, Math.min(text.length, qm.index + qm[0].length + 40));
+    if (!READING_CUE_RE.test(beforeWindow) && !READING_CUE_RE.test(afterWindow)) continue;
     tryPush(qm[1]!, qm.index + 1);
   }
 
   // Also capture single-quoted short codes/inscriptions when directly introduced by a reading verb
-  if (hasReadingVerb) {
+  if (READING_CUE_RE.test(text)) {
     const singleQuoteRe = /(?:reads?|says?|stamped|inscribed|scrawled|titled|marked|headed)\s*(?::|,)?\s*['‘]([^'’\n]{2,400})['’]/gi;
     let sqm: RegExpExecArray | null;
     while ((sqm = singleQuoteRe.exec(text)) !== null) {
@@ -534,31 +557,37 @@ export function senseDocumentsDeterministically(paragraphs: readonly { text: str
   };
 
   for (let i = 0; i < paragraphs.length; i++) {
-    const text = paragraphs[i]?.text ?? '';
+    const rawPara = paragraphs[i]?.text ?? '';
+    const text = stripInlineHtmlForSensing(rawPara);
     if (!text.trim()) continue;
+    const scanText = maskSpokenDialogueForSensing(text);
     DOC_MEDIA_NOUN_RE.lastIndex = 0;
     let m: RegExpExecArray | null;
-    while ((m = DOC_MEDIA_NOUN_RE.exec(text)) !== null) {
+    while ((m = DOC_MEDIA_NOUN_RE.exec(scanText)) !== null) {
       let rawModifier = (m[1] ?? '').trim().toLowerCase();
       const rawNoun = (m[2] ?? m[0]).trim();
       let phrase = m[0].trim();
       const headSingular = singularizeHead(rawNoun);
       let start = m.index;
       const end = start + m[0].length;
+      const afterNounSlice = scanText.slice(end, Math.min(scanText.length, end + 24));
+      if (/^\s+(?:cabinets?|drawers?|shelves?|shelf|racks?|boxes?|trails?|tigers?|holders?|stands?|clips?|weights?|cutters?|mills?|shops?|stores?|cases?|ends?|marks?|worms?)\b/i.test(afterNounSlice)) {
+        continue;
+      }
       if (!rawModifier) {
-        const prefixSlice = text.slice(Math.max(0, start - 28), start);
+        const prefixSlice = scanText.slice(Math.max(0, start - 28), start);
         const adjMatch = /(?:^|[\s,(])([a-z][a-z'-]{2,20})\s+$/i.exec(prefixSlice);
         const adj = adjMatch?.[1]?.trim();
-        if (adj && !/^(?:the|and|for|with|from|into|onto|that|this|these|those|some|another|such|each|every|any|one|two|three|several|many|few|same|only|next|last|first|second|third|his|her|their|your|our|was|were|are|has|had|have|read|reads|reading|holding|held|left|found|took|take|saw|see|seen|spotted|beside|under|over|near|above|below|across|around|against|crowded|filled|covered|written|printed|pinned|tucked|slipped)$/i.test(adj)) {
+        if (adj && !/^(?:the|and|for|with|from|into|onto|that|this|these|those|some|another|such|each|every|any|one|two|three|several|many|few|same|only|next|last|first|second|third|his|her|their|your|our|was|were|are|has|had|have|read|reads|reading|holding|held|left|found|took|take|saw|see|seen|spotted|beside|under|over|near|above|below|across|around|against|crowded|filled|covered|written|printed|pinned|tucked|slipped|stamps?|burns?|burning|whole|entire|spare|extra|loose|slides?|sliding)$/i.test(adj)) {
           rawModifier = adj.toLowerCase();
           phrase = `${adj} ${phrase}`;
           start = start - adj.length - 1;
         }
       }
-      if (isIdiomaticDocumentMention(text, start, end)) continue;
+      if (isIdiomaticDocumentMention(scanText, start, end)) continue;
 
-      const beforeSlice = text.slice(Math.max(0, start - 36), start);
-      const afterSlice = text.slice(end, Math.min(text.length, end + 40));
+      const beforeSlice = scanText.slice(Math.max(0, start - 36), start);
+      const afterSlice = scanText.slice(end, Math.min(scanText.length, end + 40));
       const surrounding = `${beforeSlice} ${afterSlice}`;
 
       // Filter ambiguous words when they act as verbs ("She notices his boots", "He files away")
@@ -817,6 +846,9 @@ const GENERIC_MODIFIER_WORDS = new Set([
   'dark', 'light', 'plain', 'simple', 'other', 'another', 'first', 'last',
   'next', 'same', 'own', 'blank', 'empty', 'open', 'closed', 'wooden', 'metal',
   'plastic', 'glass', 'digital', 'printed', 'handwritten', 'nearby', 'local',
+  'folded', 'crumpled', 'damp', 'wet', 'soaked', 'torn', 'ripped', 'yellowed',
+  'faded', 'stained', 'sealed', 'creased', 'tattered', 'whole', 'entire',
+  'stamps', 'stamped', 'spare', 'extra', 'loose', 'heavy', 'official',
 ]);
 
 function hasMeaningfulObservation(doc: StoryDocument): boolean {
@@ -889,6 +921,10 @@ export function filterStrictStoryDocuments(
     }
 
     if (!hasMeaningfulObservation(normalized) && !isDistinctiveDocumentTitle(doc.name)) {
+      continue;
+    }
+
+    if (normalized.kind !== 'map' && !normalized.sections.length) {
       continue;
     }
 
