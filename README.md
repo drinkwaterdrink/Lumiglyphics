@@ -2,6 +2,12 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.219
+
+Implemented **Preset Synergy Phase 2 (Zero-Call Preset Telemetry Sync & 3-Layer Hybrid Continuity)**:
+- **Zero-Call Preset Telemetry Parser (`preset-telemetry.ts`)**: Deterministically extracts `<status>` (Clothes, Physical, Inventory, and `(Off-scene)`/`(Departed)` exclusions), `<continuity>` (`Stage:` furniture anchors, proximity, postures), `<truths>`/`<hidden_truths>` (`Knows:`/`Suspects:`/`Misled:` epistemic beliefs), `<threads>`/`<story_threads>`, and `@New Faces` (`<face>`/`<extra>` with `(secret)` stripping and unrevealed true-name spoiler guards) at zero extra LLM cost.
+- **3-Layer Hybrid Continuity**: Merged `reusedScene` → `presetTelemetry` → `proposal`/`inferAttireStateFromNarrative` in `planner.ts` and hydrated unlocked Character DNA fields in `controller.ts` so clothing, physical state, and spatial posture tracking seamlessly persist even when switching mid-chat from a tracker-rich preset to a plain-prose preset.
+
 ## Testing release 0.2.82-beta.218
 
 Implemented **Preset Synergy Phase 1 (On-Stage Diegetic HTML Visual Props & Built-In Prop Skin Kit)**:

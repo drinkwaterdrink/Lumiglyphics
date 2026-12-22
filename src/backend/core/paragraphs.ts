@@ -1,6 +1,7 @@
 import type { Choice, Paragraph } from "../../shared/contracts.js";
 import { isTextEffectId } from "../../shared/text-effects.js";
 import { escapePanelText, extractPanelSpans, maskPanelSpans, panelHash, MAX_PANELS, MAX_PANEL_HTML, MAX_PANEL_TOTAL, type PanelArtifact, type PanelSpan } from "../../shared/panels.js";
+import { extractPresetTelemetry, type PresetTelemetry } from "./preset-telemetry.js";
 
 export type PrepareNarrativeOptions = {
   ignoredTags?: readonly string[];
@@ -127,6 +128,25 @@ export const BUILTIN_HEURISTIC_TAGS: readonly string[] = [
   "psychological-states",
   "undercurrents",
   "continuity",
+  "face",
+  "extra",
+  "companions",
+  "diary",
+  "diaries",
+  "outline",
+  "story_arcs",
+  "story-arcs",
+  "momentum",
+  "momentum_engine",
+  "momentum-engine",
+  "conflict",
+  "scratchpad",
+  "exchange",
+  "recap",
+  "story_so_far",
+  "story-so-far",
+  "dem_warning",
+  "format_check",
 ];
 
 function cleanAttributeOrText(val: string | undefined): string | undefined {
@@ -463,6 +483,7 @@ export type PreparedNarrative = {
   detectedSceneMetadata?: DetectedSceneMetadata;
   detectedSpeakers?: DetectedSpeakerInfo[];
   structuredHints?: StructuredTurnHints;
+  presetTelemetry?: PresetTelemetry;
 };
 
 type RawChoice = { id?: string | undefined; label: string; submission: string };
@@ -1243,12 +1264,40 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
     usedIds.add(id);
     return { id, label: choice.label, submission: choice.submission, source: "authored", unlocksAfterParagraph };
   });
+  const presetTelemetry = smartProseFilter
+    ? extractPresetTelemetry(controls.publicSource, paragraphs.map((p) => p.text).join("\n"))
+    : undefined;
+  const mergedStructuredHints: StructuredTurnHints | undefined = (() => {
+    if (!presetTelemetry) return structuredHints;
+    const offSet = new Set(presetTelemetry.offSceneCharacters.map((n) => n.toLowerCase()));
+    const npcs = [...(structuredHints?.presentNpcs ?? []).filter((n) => !offSet.has(n.toLowerCase()))];
+    for (const c of presetTelemetry.onSceneCharacters) {
+      if (!npcs.some((n) => n.toLowerCase() === c.name.toLowerCase())) npcs.push(c.name);
+    }
+    const items = [...(structuredHints?.inventoryItems ?? [])];
+    for (const c of presetTelemetry.onSceneCharacters) {
+      for (const item of c.inventoryItems) {
+        if (!items.some((x) => x.toLowerCase() === item.toLowerCase())) items.push(item);
+      }
+    }
+    const docs = structuredHints?.knownDocuments ?? [];
+    const loc = structuredHints?.location;
+    if (!loc && npcs.length === 0 && items.length === 0 && docs.length === 0) return undefined;
+    return {
+      ...(loc ? { location: loc } : {}),
+      presentNpcs: npcs.slice(0, 24),
+      inventoryItems: items.slice(0, 24),
+      knownDocuments: docs,
+    };
+  })();
+
   return {
     paragraphs,
     choices,
     panels,
     ...(detectedSceneMetadata ? { detectedSceneMetadata } : {}),
     ...(detectedSpeakers.length > 0 ? { detectedSpeakers } : {}),
-    ...(structuredHints ? { structuredHints } : {}),
+    ...(mergedStructuredHints ? { structuredHints: mergedStructuredHints } : {}),
+    ...(presetTelemetry ? { presetTelemetry } : {}),
   };
 }

@@ -2202,6 +2202,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
   rejectedAliases: RegistryMergeReport["rejectedAliases"];
   /** Per-turn subject categories that disagreed with a durable one and were ignored. */
   rejectedSubjects: RegistryMergeReport["rejectedSubjects"];
+  presetTelemetry?: import("../core/preset-telemetry.js").PresetTelemetry;
 }> {
   const ignoredTags = parseIgnoredTags(input.config.ignoredTags);
   input.usage ??= createReplyUsage();
@@ -2542,6 +2543,13 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
     previousCharacter: (input.previousScene?.character && !isScenarioTitle(input.previousScene.character)) ? input.previousScene.character : (isScenarioTitle(input.singleCharacter.protagonist.name) ? "" : input.singleCharacter.protagonist.name),
     previousAttire: input.previousScene?.attire ?? null, continuity, isPersona, isReset: isAttireReset });
 
+  const offSceneKeys = new Set(
+    (narrative.presetTelemetry?.offSceneCharacters ?? [])
+      .map((n) => characterAppearanceKey(n))
+      .filter(Boolean),
+  );
+  const proseLower = narrative.paragraphs.map((p) => p.text).join("\n").toLowerCase();
+
   for (const proposal of proposals) {
     const activeChar = timeline.snapshots[proposal.startParagraph]!.character;
 
@@ -2552,7 +2560,11 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
     const reusedScene = previous !== null && !decision.startsNewScene && sameChar ? previous : null;
 
     const sceneCast: string[] = proposal.cast && proposal.cast.length > 0
-      ? proposal.cast.filter((c) => !isPersona(c))
+      ? proposal.cast.filter((c) => {
+          if (isPersona(c)) return false;
+          const k = characterAppearanceKey(c);
+          return !(k && offSceneKeys.has(k) && !proseLower.includes(c.trim().toLowerCase()));
+        })
       : (activeChar ? [activeChar] : (protagonistName ? [protagonistName] : []));
     if (sceneCast.length === 0 && protagonistName) sceneCast.push(protagonistName);
 
@@ -2615,6 +2627,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
       ...(() => {
         const mergedAttireStates: Record<string, CharacterAttireState> = {
           ...(reusedScene?.attireStates ?? {}),
+          ...(narrative.presetTelemetry?.attireStates ?? {}),
           ...(proposal.attireStates ?? {}),
         };
         if (activeChar && !mergedAttireStates[activeChar]) {
@@ -2624,16 +2637,20 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
           );
           if (inferred) mergedAttireStates[activeChar] = inferred;
         }
-        const mergedStagingState: SceneStagingState | undefined = proposal.stagingState
+        const telemetryStaging = narrative.presetTelemetry?.stagingHint;
+        const mergedPostures: Record<string, string> = {
+          ...(reusedScene?.stagingState?.postures ?? {}),
+          ...(telemetryStaging?.postures ?? {}),
+          ...(proposal.stagingState?.postures ?? {}),
+        };
+        const mergedStagingState: SceneStagingState | undefined = (reusedScene?.stagingState || telemetryStaging || proposal.stagingState)
           ? {
               ...(reusedScene?.stagingState ?? {}),
-              ...proposal.stagingState,
-              postures: {
-                ...(reusedScene?.stagingState?.postures ?? {}),
-                ...(proposal.stagingState.postures ?? {}),
-              },
+              ...(telemetryStaging ?? {}),
+              ...(proposal.stagingState ?? {}),
+              ...(Object.keys(mergedPostures).length > 0 ? { postures: mergedPostures } : {}),
             }
-          : reusedScene?.stagingState;
+          : undefined;
         return {
           ...(Object.keys(mergedAttireStates).length > 0 ? { attireStates: mergedAttireStates } : {}),
           ...(mergedStagingState ? { stagingState: mergedStagingState } : {}),
@@ -3186,7 +3203,8 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
     characterRegistry: registry,
     rejectedAliases: registryReport.rejectedAliases,
     rejectedSubjects: registryReport.rejectedSubjects,
-    usage: input.usage ?? createReplyUsage()
+    usage: input.usage ?? createReplyUsage(),
+    ...(narrative.presetTelemetry ? { presetTelemetry: narrative.presetTelemetry } : {}),
   };
 }
 

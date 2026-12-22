@@ -2397,6 +2397,9 @@ async function processAssistantMessage(
         const swipeTag = swipeTurnTag(message.id, message.swipe_id);
         const turnCastNames = new Set<string>();
         const lowerText = resolved.toLowerCase();
+        const telemetry = result.presetTelemetry;
+        const offSceneLower = new Set((telemetry?.offSceneCharacters ?? []).map((n) => n.trim().toLowerCase()));
+        const proseLower = result.plan.paragraphs.map((p) => p.text).join("\n").toLowerCase();
         for (const sc of result.plan.scenes ?? []) {
           if (typeof sc.character === 'string' && sc.character.trim()) turnCastNames.add(sc.character.trim());
           for (const ch of sc.cast ?? []) {
@@ -2408,6 +2411,16 @@ async function processAssistantMessage(
           for (const sub of cue.ensembleSubjects ?? []) {
             if (!sub.persona && sub.name?.trim()) turnCastNames.add(sub.name.trim());
           }
+        }
+        for (const c of telemetry?.onSceneCharacters ?? []) {
+          if (c.name.trim()) turnCastNames.add(c.name.trim());
+        }
+        for (const nf of telemetry?.newFaces ?? []) {
+          if (nf.name.trim()) turnCastNames.add(nf.name.trim());
+        }
+        for (const name of [...turnCastNames]) {
+          const nl = name.toLowerCase();
+          if (offSceneLower.has(nl) && !proseLower.includes(nl)) turnCastNames.delete(name);
         }
         const pres = view.presentation;
         const presEntities = pres
@@ -2426,6 +2439,8 @@ async function processAssistantMessage(
           && prevLocationName.trim().toLowerCase() !== nextLocationName.trim().toLowerCase()
         );
         if (turnCastNames.size > 0 || locationChanged || isReswipeOrReplan) {
+          const newFaceMap = new Map((telemetry?.newFaces ?? []).map((nf) => [nf.name.trim().toLowerCase(), nf]));
+          const statusMap = new Map((telemetry?.onSceneCharacters ?? []).map((c) => [c.name.trim().toLowerCase(), c]));
           await mutateCharacterDnaLibrary(spindle, chatId, userId, undefined, l => {
             if (locationChanged) {
               for (const char of Object.values(l.characters)) {
@@ -2439,18 +2454,30 @@ async function processAssistantMessage(
               if (!name || isScenarioTitle(name)) continue;
               if (userSpeaker !== 'You' && name.toLowerCase() === userSpeaker.toLowerCase()) continue;
               if (l.deleted?.[name] || findCharacterDNA(l.deleted ?? {}, name)) continue;
-              const existingChar = findCharacterDNA(l.characters, name);
+              let existingChar = findCharacterDNA(l.characters, name);
               if (!existingChar) {
                 const dna = createEmptyCharacterDNA(name);
                 dna.autoDiscovered = true;
                 dna.seenInSwipes = [swipeTag];
                 l.characters[dna.id] = dna;
-              } else {
-                if (existingChar.autoDiscovered) {
-                  const seen = existingChar.seenInSwipes ?? [];
-                  if (!seen.includes(swipeTag)) {
-                    existingChar.seenInSwipes = [...seen, swipeTag].slice(-60);
-                  }
+                existingChar = dna;
+              } else if (existingChar.autoDiscovered) {
+                const seen = existingChar.seenInSwipes ?? [];
+                if (!seen.includes(swipeTag)) {
+                  existingChar.seenInSwipes = [...seen, swipeTag].slice(-60);
+                }
+              }
+              if (existingChar && !existingChar.locked) {
+                const nf = newFaceMap.get(name.toLowerCase());
+                if (nf) {
+                  if (!existingChar.build.gender && nf.gender) existingChar.build.gender = nf.gender.slice(0, 100);
+                  if (!existingChar.build.age && nf.age) existingChar.build.age = nf.age.slice(0, 100);
+                  if (!existingChar.faceFeatures && nf.appearance) existingChar.faceFeatures = nf.appearance.slice(0, 200);
+                  if (!existingChar.demeanor && nf.personality) existingChar.demeanor = nf.personality.slice(0, 200);
+                }
+                const st = statusMap.get(name.toLowerCase());
+                if (st?.clothes && !existingChar.activeOutfit) {
+                  existingChar.activeOutfit = st.clothes.slice(0, 1000);
                 }
               }
             }
@@ -2464,10 +2491,20 @@ async function processAssistantMessage(
           if (operation.controller.signal.aborted || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch) {
             throw new Error("A newer reply superseded the Story DNA harvest.");
           }
+          const hasTelemetrySidecar = Boolean(
+            telemetry && (telemetry.npcBeliefs.length > 0 || telemetry.threadUpdates.length > 0 || telemetry.wardrobeDeltas.length > 0),
+          );
           harvestTurnStoryDNA(record.plan, set, swipeTag, prevLocationName, {
             mindLedgerEnabled: config.mindLedgerEnabled,
             chapterCodexEnabled: config.chapterCodexEnabled,
             onSkippedNames: count => spindle.log.warn(`Story DNA skipped ${count} invalid inferred names.`),
+            ...(hasTelemetrySidecar && telemetry ? {
+              sidecar: {
+                ...(telemetry.npcBeliefs.length > 0 ? { npcBeliefs: telemetry.npcBeliefs } : {}),
+                ...(telemetry.threadUpdates.length > 0 ? { threadUpdates: telemetry.threadUpdates } : {}),
+                ...(telemetry.wardrobeDeltas.length > 0 ? { wardrobeDeltas: telemetry.wardrobeDeltas } : {}),
+              },
+            } : {}),
           });
           if (isSameSwipeReplan) {
             const scrubbed = scrubStoryDNASwipes(set, { [record.plan.key.assistantMessageId]: swipeTag });
