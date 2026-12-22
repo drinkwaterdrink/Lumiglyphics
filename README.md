@@ -2,6 +2,13 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.222
+
+Polished **Preset Synergy** readability, persistence, and mobile visual QA:
+- **Automatic `@Dialogue Color` Contrast Clamping**: Added `clampDialogueColorForContrast` in `rich-text.ts` (wired to each preset's light/dark dialogue surface in `vn-stage.ts`) so dark speaker colors lift cleanly on dark themes and pale colors darken cleanly on light/paper themes while preserving hue.
+- **`@Sage` → Chapter Codex Persistence**: `harvestTurnStoryDNA` now upserts `<sage>` `[World]` and `[Character]` insights into branch-scoped `chapterCodex` entries so lore notes persist across turns and clean up on swipes/deletions.
+- **Live Chromium Mobile Visual QA**: Added `scripts/preset-synergy-browser-fixture.ts` and `scripts/test-preset-synergy-browser.ts`, verifying `StagePropOverlay`, `Quote in Reply →`, Mind-Peek pill/popover, `@Sage` inline tooltips, and contrast-clamped dialogue at `360×800` and `320×568` viewports.
+
 ## Testing release 0.2.82-beta.221
 
 Implemented **Preset Synergy Phase 4 (Bidirectional Spindle Macros, `<director_cue>` Hints & Preset Authoring Kit)**:

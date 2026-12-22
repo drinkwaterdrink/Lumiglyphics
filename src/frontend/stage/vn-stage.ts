@@ -1749,6 +1749,7 @@ export class VnStage {
     body.textContent = peek.text;
     card.append(head, body);
     this.beatPillsEl?.after(card);
+    if (this.dialogueText.parentElement) this.dialogueText.parentElement.scrollTop = 0;
     this.thoughtPopoverEl = card;
     this.openThoughtKey = key;
     trigger.setAttribute("aria-expanded", "true");
@@ -4243,6 +4244,7 @@ export class VnStage {
       forceQuotes: shouldStripMarkdown,
       hasSpeaker: Boolean(paragraph.speaker && paragraph.speaker.trim()),
       stripUnknownTags: stripUnknown,
+      surfaceTone: this.dialogueSurfaceTone(),
     });
     if (
       this.currentRenderedParagraphId === paragraph.id &&
@@ -4284,6 +4286,14 @@ export class VnStage {
     } else {
       this.startTypewriter(formatted);
     }
+  }
+
+  private dialogueSurfaceTone(): "dark" | "light" {
+    const preset = this.root.dataset.vnPreset;
+    if (preset === "paper-novel" || preset === "sumi-scroll" || preset === "botanical-herbarium") {
+      return "light";
+    }
+    return "dark";
   }
 
   private speakerResonance(speaker: string): "warmth" | "trust" | "tension" | "neutral" {

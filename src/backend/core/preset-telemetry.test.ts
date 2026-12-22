@@ -214,4 +214,41 @@ describe("Phase 2: Zero-Call Preset Telemetry Sync", () => {
   test("extractPresetTelemetry returns undefined on plain prose with no telemetry tags", () => {
     expect(extractPresetTelemetry("Just regular story text with no XML blocks.")).toBeUndefined();
   });
+
+  test("persists @Sage insights into Chapter Codex and filters them cleanly by active branch", () => {
+    const raw = `<prose>You look across Lake Mobius toward the distant mist.</prose>
+<sage>
+- [World] Lake Mobius | The Known Edge | Humanity inhabits continents within Lake Mobius.
+</sage>`;
+    const prepared = prepareNarrative(raw);
+    const set = StoryDNASetSchema.parse({});
+    harvestTurnStoryDNA(
+      {
+        schemaVersion: 1,
+        key: { chatId: "c1", assistantMessageId: "m1", swipeId: 0, sourceFingerprint: "fingerprint-1", revision: 1 },
+        paragraphs: prepared.paragraphs,
+        panels: [],
+        paragraphSpeakers: [],
+        scenes: [],
+        visualCues: [],
+        audioCues: [],
+        effectCues: [],
+        choices: [],
+        sageInsights: prepared.sageInsights,
+        initialContinuity: ContinuityStateSchema.parse({ revision: 0 }),
+        continuityDeltas: [],
+        terminalContinuity: ContinuityStateSchema.parse({ revision: 0 }),
+        planningStatus: "planned",
+        createdAt: new Date().toISOString(),
+      },
+      set,
+      swipeTurnTag("m1", 0),
+      null,
+      { chapterCodexEnabled: true },
+    );
+    const active = filterStoryDnaForActiveBranch(set, new Set([swipeTurnTag("m1", 0)]));
+    expect(active.chapterCodex?.some((c) => c.title.includes("The Known Edge") && c.summary.includes("Lake Mobius"))).toBe(true);
+    const otherSwipe = filterStoryDnaForActiveBranch(set, new Set([swipeTurnTag("m1", 1)]));
+    expect(otherSwipe.chapterCodex?.some((c) => c.title.includes("The Known Edge"))).toBe(false);
+  });
 });

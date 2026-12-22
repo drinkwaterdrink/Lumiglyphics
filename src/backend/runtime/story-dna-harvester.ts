@@ -250,6 +250,38 @@ export function harvestTurnStoryDNA(
     lastLoc = loc;
   }
 
+  if (options?.chapterCodexEnabled !== false && plan.sageInsights?.length) {
+    const codex = [...(set.chapterCodex ?? [])];
+    const sceneLoc = plan.scenes[0]?.environment.location?.trim();
+    for (const insight of plan.sageInsights) {
+      const entryId = `sage-${createItemId(`${insight.tag}-${insight.phrase}`)}`.slice(0, 250);
+      const existing = codex.find((e) => e.id === entryId);
+      if (existing) {
+        if (swipeTag && !(existing.seenInSwipes ?? []).includes(swipeTag)) {
+          existing.seenInSwipes = [...(existing.seenInSwipes ?? []), swipeTag].slice(-60);
+          changed = true;
+        }
+        continue;
+      }
+      codex.push({
+        id: entryId,
+        title: `${insight.title} (${insight.phrase})`.slice(0, 180),
+        location: (insight.tag === "World" ? insight.phrase : (sceneLoc || "Story")).slice(0, 180),
+        who: insight.tag === "Character" ? [insight.phrase.slice(0, 120)] : [],
+        where: (sceneLoc || insight.phrase).slice(0, 180),
+        whatChanged: [`Sage · ${insight.tag}`],
+        summary: `[${insight.tag}] ${insight.phrase} — ${insight.insight}`.slice(0, 2000),
+        ...(plan.key?.assistantMessageId ? { messageId: plan.key.assistantMessageId.slice(0, 160) } : {}),
+        seenInSwipes: swipeTag ? [swipeTag] : [],
+        timestamp: Date.now(),
+      });
+      changed = true;
+    }
+    if (changed) {
+      set.chapterCodex = codex.slice(-40);
+    }
+  }
+
   for (const ref of plan.storyReferences ?? []) {
     if (ref.kind !== 'place') continue;
     const placeName = ref.name.trim();

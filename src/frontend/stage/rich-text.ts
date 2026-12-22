@@ -151,7 +151,76 @@ const TEXT_STYLE_VALUES: Record<string, (value: string) => boolean> = {
   }),
 };
 
-function sanitizeTextStyle(style: string): string {
+function parseHexOrRgb(color: string): [number, number, number] | null {
+  const trimmed = color.trim();
+  const hex3 = /^#([\da-f])([\da-f])([\da-f])$/i.exec(trimmed);
+  if (hex3) {
+    return [
+      Number.parseInt(hex3[1]! + hex3[1]!, 16),
+      Number.parseInt(hex3[2]! + hex3[2]!, 16),
+      Number.parseInt(hex3[3]! + hex3[3]!, 16),
+    ];
+  }
+  const hex6 = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(trimmed);
+  if (hex6) {
+    return [
+      Number.parseInt(hex6[1]!, 16),
+      Number.parseInt(hex6[2]!, 16),
+      Number.parseInt(hex6[3]!, 16),
+    ];
+  }
+  const rgb = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i.exec(trimmed);
+  if (rgb) {
+    return [
+      Math.min(255, Number.parseInt(rgb[1]!, 10)),
+      Math.min(255, Number.parseInt(rgb[2]!, 10)),
+      Math.min(255, Number.parseInt(rgb[3]!, 10)),
+    ];
+  }
+  return null;
+}
+
+export function clampDialogueColorForContrast(color: string, surface: "dark" | "light"): string {
+  const rgb = parseHexOrRgb(color);
+  if (!rgb) return color;
+  const r = rgb[0] / 255;
+  const g = rgb[1] / 255;
+  const b = rgb[2] / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+  let h = 0;
+  if (delta > 0) {
+    if (max === r) h = ((g - b) / delta) % 6;
+    else if (max === g) h = (b - r) / delta + 2;
+    else h = (r - g) / delta + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  const l = (max + min) / 2;
+  const s = delta === 0 ? 0 : delta / (1 - Math.abs(2 * l - 1));
+  const clampedL = surface === "dark"
+    ? Math.max(0.60, Math.min(0.88, l))
+    : Math.max(0.22, Math.min(0.46, l));
+  if (Math.abs(clampedL - l) < 0.005) return color;
+
+  const c = (1 - Math.abs(2 * clampedL - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = clampedL - c / 2;
+  let rp = 0;
+  let gp = 0;
+  let bp = 0;
+  if (h < 60) [rp, gp, bp] = [c, x, 0];
+  else if (h < 120) [rp, gp, bp] = [x, c, 0];
+  else if (h < 180) [rp, gp, bp] = [0, c, x];
+  else if (h < 240) [rp, gp, bp] = [0, x, c];
+  else if (h < 300) [rp, gp, bp] = [x, 0, c];
+  else [rp, gp, bp] = [c, 0, x];
+  const toHex = (n: number) => Math.round(Math.max(0, Math.min(255, (n + m) * 255))).toString(16).padStart(2, "0");
+  return `#${toHex(rp)}${toHex(gp)}${toHex(bp)}`;
+}
+
+function sanitizeTextStyle(style: string, surfaceTone?: "dark" | "light"): string {
   return style.split(";").flatMap((declaration) => {
     const match = /^\s*([a-z-]+)\s*:\s*([^:]+?)\s*$/i.exec(declaration);
     if (!match) return [];
@@ -160,7 +229,9 @@ function sanitizeTextStyle(style: string): string {
     // Reject syntax outside this tiny grammar before property validation.
     if (/[^a-z\d#.%+\-(),\/\s]/i.test(value) || /\/\*|\*\//.test(value)) return [];
     const validate = Object.hasOwn(TEXT_STYLE_VALUES, property) ? TEXT_STYLE_VALUES[property] : undefined;
-    return validate?.(value) ? [`${property}:${value}`] : [];
+    if (!validate?.(value)) return [];
+    const finalVal = property === "color" && surfaceTone ? clampDialogueColorForContrast(value, surfaceTone) : value;
+    return [`${property}:${finalVal}`];
   }).join(";");
 }
 
@@ -168,7 +239,7 @@ function sanitizeTextStyle(style: string): string {
  * Safely restore allowed HTML tags and sanitize their attributes.
  * Prevents XSS (scripts, event handlers, javascript: URIs, untrusted tags).
  */
-function sanitizeAndRestoreAllowedHtml(escapedText: string): string {
+function sanitizeAndRestoreAllowedHtml(escapedText: string, surfaceTone?: "dark" | "light"): string {
   // Matches escaped tags: &lt;tag-name ...&gt; or &lt;/tag-name&gt;
   return escapedText.replace(/&lt;(\/?[a-zA-Z][a-zA-Z0-9]*)(.*?)&gt;/gs, (fullMatch, rawTag: string, rawAttrs: string) => {
     const isClosing = rawTag.startsWith("/");
@@ -203,7 +274,7 @@ function sanitizeAndRestoreAllowedHtml(escapedText: string): string {
       let val = match[2] ?? match[3] ?? match[4] ?? "";
 
       if (attrName === "style") {
-        val = sanitizeTextStyle(val);
+        val = sanitizeTextStyle(val, surfaceTone);
         if (!val) continue;
       } else if (attrName === "data-vn-text-fx") {
         // Only catalogue ids; anything else drops the attribute.
@@ -216,6 +287,7 @@ function sanitizeAndRestoreAllowedHtml(escapedText: string): string {
         if (!GENERIC_FONTS.test(val)) continue;
       } else if (attrName === "color") {
         if (!isTextColor(val)) continue;
+        if (surfaceTone) val = clampDialogueColorForContrast(val, surfaceTone);
       } else if (attrName === "size") {
         if (!/^[+-]?[1-7]$/.test(val)) continue;
       }
@@ -299,6 +371,7 @@ export type DialogueFormatOptions = {
   forceQuotes?: boolean;
   hasSpeaker?: boolean;
   stripUnknownTags?: boolean;
+  surfaceTone?: "dark" | "light";
 };
 
 const DANGEROUS_HTML_TAGS = new Set([
@@ -431,7 +504,7 @@ export function formatDialogueText(
   }
 
   // 6. Restore sanitized safe tags
-  formatted = sanitizeAndRestoreAllowedHtml(formatted);
+  formatted = sanitizeAndRestoreAllowedHtml(formatted, options.surfaceTone);
 
   // 7. Paired text effect tags become effect spans (unpaired ones are dropped)
   formatted = restoreTextEffectTags(formatted);
