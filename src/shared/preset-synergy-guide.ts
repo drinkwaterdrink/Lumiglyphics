@@ -1,0 +1,30 @@
+export const PRESET_MACRO_NAMES = {
+  castDna: "lumiglyphics_cast_dna",
+  sceneWardrobe: "lumiglyphics_scene_wardrobe",
+  authorGuide: "lumiglyphics_author_guide",
+} as const;
+
+export const PRESET_SYNERGY_AUTHOR_GUIDE: string = [
+  "Lumiglyphics Visual Novel Synergy Guide (paste into a preset, character card, or lorebook):",
+  "",
+  "1. On-Stage Diegetic Props (<visuals>):",
+  '   Wrap letters, notices, terminal logs, phone texts, dossiers, or news clippings in <visuals preset="parchment" title="Short Title">...HTML...</visuals>.',
+  "   Built-in responsive skins: parchment | terminal | phone | dossier | relic | clipping.",
+  "",
+  "2. Private Thoughts, Lore, Expressive Text, Fate & Choices:",
+  '   - Private thoughts (hidden from prose, optional Mind-Peek pill): <true_thoughts character="Name" color="#HEX">...</true_thoughts>',
+  "   - Inline lore tooltips: <sage>\\n- [World|Character] Exact phrase | Short title | Concise insight\\n</sage>",
+  "   - Expressive dialogue: <shake>, <tremble>, <wave>, <bounce>, <rainbow>, <glow>, <pulse>, <glitch>, <whisper>, <shout>, <fade>, <float>, <burn>, <frost>, <sway>, <slam>, <dread> (or <whispering>, <trembling>, <angry>, <excited>, <dizzy>, <crying>, <anxious>, <hurt>, <intoxicated>).",
+  '   - Colored dialogue: <span style="color:#HEX">"..."</span>',
+  '   - Deterministic Fate branches: <fate odds="65"><pass>...</pass><fail>...</fail></fate>',
+  "   - Numbered choices: <cyoa>1. [Tone] Choice title: Brief action.</cyoa>",
+  "",
+  "3. Zero-Call Continuity & Director Hints:",
+  "   - Scene HUD & Wardrobe: <tracker>Time | Date | Location | Weather</tracker>, <status>Name | Physical: ... | Clothes: ... | Inventory: ...</status>, <continuity>Stage: ...</continuity>",
+  '   - Optional beat framing/audio hint: <director_cue shot="dramatic-closeup" mood="warm_amber" sfx="door_creak" />',
+  "",
+  "4. Live Lumiglyphics Macros (for your preset prompt blocks):",
+  "   - {{lumiglyphics_cast_dna}} -> Active cast visual descriptions & anchors",
+  "   - {{lumiglyphics_scene_wardrobe}} -> Current outfits, furniture anchor & postures",
+  "   - {{lumiglyphics_author_guide}} -> Inserts this compact formatting reference",
+].join("\n");

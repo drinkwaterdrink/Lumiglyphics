@@ -476,6 +476,13 @@ export function extractStructuredTurnHints(
   };
 }
 
+export type DirectorCueHint = {
+  paragraphIndex: number;
+  shot?: string;
+  mood?: string;
+  sfx?: string;
+};
+
 export type PreparedNarrative = {
   paragraphs: Paragraph[];
   choices: Choice[];
@@ -487,6 +494,7 @@ export type PreparedNarrative = {
   thoughtPeeks?: ThoughtPeek[];
   sageInsights?: SageInsight[];
   fateOutcomes?: FateOutcome[];
+  directorCues?: DirectorCueHint[];
 };
 
 type RawChoice = { id?: string | undefined; label: string; submission: string };
@@ -1111,6 +1119,18 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
     }
   }
 
+  // Extract optional <director_cue shot="..." mood="..." sfx="..." /> beat hints before masking.
+  const rawDirectorCues: Array<{ start: number; shot?: string; mood?: string; sfx?: string }> = [];
+  for (const match of controls.publicSource.matchAll(/<director[-_]?cue\b([^>]*)(?:\/>|>[\s\S]*?<\/director[-_]?cue\s*>)/gi)) {
+    const attrs = parseAttributes(match[1] ?? "");
+    const shot = attrs.shot?.trim().slice(0, 80);
+    const mood = attrs.mood?.trim().slice(0, 80);
+    const sfx = attrs.sfx?.trim().slice(0, 80);
+    if ((shot || mood || sfx) && rawDirectorCues.length < 16) {
+      rawDirectorCues.push({ start: match.index ?? 0, ...(shot ? { shot } : {}), ...(mood ? { mood } : {}), ...(sfx ? { sfx } : {}) });
+    }
+  }
+
   // Extract @Sage inline lore insights (- [World|Character] Phrase | Title | Insight) before <sage> blocks are hidden.
   const sageInsights: SageInsight[] = [];
   const seenSagePhrases = new Set<string>();
@@ -1215,6 +1235,9 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
       hidden.push({ start: match.index!, end: match.index! + match[0].length });
     }
     for (const match of content.matchAll(/<cyoa\b[^>]*>[\s\S]*?<\/cyoa\s*>/gi)) {
+      hidden.push({ start: match.index!, end: match.index! + match[0].length });
+    }
+    for (const match of content.matchAll(/<director[-_]?cue\b[^>]*(?:\/>|>[\s\S]*?<\/director[-_]?cue\s*>)/gi)) {
       hidden.push({ start: match.index!, end: match.index! + match[0].length });
     }
   }
@@ -1415,6 +1438,12 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
     roll: item.roll,
     passed: item.passed,
   }));
+  const directorCues: DirectorCueHint[] = rawDirectorCues.map((item) => ({
+    paragraphIndex: mapOffsetToParagraph(item.start),
+    ...(item.shot ? { shot: item.shot } : {}),
+    ...(item.mood ? { mood: item.mood } : {}),
+    ...(item.sfx ? { sfx: item.sfx } : {}),
+  }));
 
   return {
     paragraphs,
@@ -1427,5 +1456,6 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
     ...(thoughtPeeks.length > 0 ? { thoughtPeeks } : {}),
     ...(sageInsights.length > 0 ? { sageInsights } : {}),
     ...(fateOutcomes.length > 0 ? { fateOutcomes } : {}),
+    ...(directorCues.length > 0 ? { directorCues } : {}),
   };
 }

@@ -15,6 +15,13 @@ export function renderAdvancedRoutes({group,find,more,pageLink}:AdvancedRouteMar
               <label data-field ${find("Display regex rules", "regex replace formatting dialogue pattern")}><span>Display regex rules</span><textarea name="displayRegexRules" spellcheck="false" placeholder="/§([^§]+)§/g => <em class=&quot;vn-transmission&quot;>$1</em>"></textarea><small>One rule per line: <code>/pattern/flags =&gt; replacement</code>. Dialogue formatting only.</small>${more("<code>pattern =&gt; replacement</code> also works. An empty replacement hides a match from dialogue, not from image planning. Only safe inline formatting renders here. For full HTML/SVG cards, open Panels in the novel view.")}</label>
               <div data-actions><button type="button" data-try-text-filter>Try on this reply</button><button type="button" data-suggest-text-filter>Suggest classification</button></div>
               <div data-text-filter-preview hidden aria-live="polite"></div>
+              <details data-preset-synergy-guide style="margin-top:12px;">
+                <summary>Preset Synergy &amp; HTML Prop Authoring Guide</summary>
+                <div style="display:grid;gap:8px;margin-top:8px;">
+                  <small>Use these tags and live macros in your Lumiverse preset or character card to unlock on-stage HTML props (<code>parchment</code>, <code>terminal</code>, <code>phone</code>, <code>dossier</code>, <code>relic</code>, <code>clipping</code>), Mind-Peek thoughts, Sage tooltips, expressive text FX, deterministic Fate checks, and live cast/wardrobe macros (<code>{{lumiglyphics_cast_dna}}</code>, <code>{{lumiglyphics_scene_wardrobe}}</code>, <code>{{lumiglyphics_author_guide}}</code>).</small>
+                  <div data-actions><button type="button" data-copy-preset-guide>Copy Preset Synergy Guide</button></div>
+                </div>
+              </details>
             `, { id: "filtering", apply: true })}</section>
             <section data-workspace-page="parameters">${group("Models and parameters", `
               <div data-row>

@@ -2,6 +2,13 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.221
+
+Implemented **Preset Synergy Phase 4 (Bidirectional Spindle Macros, `<director_cue>` Hints & Preset Authoring Kit)**:
+- **Bidirectional Spindle Macros (`preset-macros.ts`)**: Registered `{{lumiglyphics_cast_dna}}`, `{{lumiglyphics_scene_wardrobe}}`, and `{{lumiglyphics_author_guide}}` on Spindle's macro registry (`updateMacroValue` cached for instant zero-RPC prompt assembly) so roleplay presets can pull live Character Folio DNA, active outfits, spatial anchors, and postures straight into their prompt blocks.
+- **Optional `<director_cue>` Beat Hints**: Presets can emit `<director_cue shot="..." mood="..." sfx="..." />` to hint shot templates and SFX cues directly to the planner at zero extra LLM cost (automatically stripped from reader prose).
+- **In-App Authoring Kit**: Added a collapsible *Preset Synergy & HTML Prop Authoring Guide* card with a one-click Copy button in Settings → Text filtering.
+
 ## Testing release 0.2.82-beta.220
 
 Implemented **Preset Synergy Phase 3 (Native VN Stage Interactive Preset Mechanics)**:

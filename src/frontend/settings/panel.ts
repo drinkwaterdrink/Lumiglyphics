@@ -104,6 +104,7 @@ import {
 } from "./model.js";
 import { SETTINGS_TOKENS_CSS } from "./controls-css.js";
 import { TEXT_EFFECT_AUTHOR_GUIDE, TEXT_EFFECT_CATALOGUE } from "../../shared/text-effects.js";
+import { PRESET_SYNERGY_AUTHOR_GUIDE } from "../../shared/preset-synergy-guide.js";
 import { formatDialogueText } from "../stage/rich-text.js";
 import { applyTextEffects } from "../stage/text-effects.js";
 import { VN_TEXT_EFFECTS_CSS } from "../theme/text-effects-css.js";
@@ -1675,6 +1676,8 @@ export class VisualNovelSettingsPanel {
     this.root.prepend(fxStyle);
     const guide = this.root.querySelector<HTMLButtonElement>("[data-copy-guide]")!;
     guide.addEventListener("click", () => void this.copyText(TEXT_EFFECT_AUTHOR_GUIDE, guide));
+    const presetGuide = this.root.querySelector<HTMLButtonElement>("[data-copy-preset-guide]");
+    presetGuide?.addEventListener("click", () => void this.copyText(PRESET_SYNERGY_AUTHOR_GUIDE, presetGuide));
     const list = this.root.querySelector<HTMLElement>("[data-text-fx-list]")!;
     list.replaceChildren(...TEXT_EFFECT_CATALOGUE.map((effect) => {
       const item = document.createElement("li");

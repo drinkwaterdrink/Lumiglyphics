@@ -1,5 +1,6 @@
 export { BackendSession } from "./backend-session.js";
 import { BackendSession } from "./backend-session.js";
+import { registerPresetSynergyMacros, syncPresetSynergyMacros } from "./preset-macros.js";
 import { applyContentFidelityToPrompt, EDGE_SAFE_REWRITE_SYSTEM_PROMPT } from "../../shared/content-fidelity.js";
 import { z } from 'zod';
 import {isScenarioTitle,sanitizeDisplayCharacterName} from '../../shared/card-role.js';
@@ -1493,6 +1494,13 @@ export async function sendState(
     readingPosition: await loadReadingPosition(spindle, chatId, userId)
   }, userId);
   const cachedDirectorNote = getLatestDirectorNote(userId, chatId);
+  if (spindle.userStorage) {
+    void loadCharacterDNALibrary(spindle, chatId, userId)
+      .then((dnaLibrary) => syncPresetSynergyMacros(spindle, { dnaLibrary, scene: record?.plan.scenes[0] ?? chatState.latestScene }))
+      .catch(() => {});
+  } else {
+    syncPresetSynergyMacros(spindle, { scene: record?.plan.scenes[0] ?? chatState.latestScene });
+  }
   if (cachedDirectorNote) {
     spindle.sendToFrontend({ type: "vn_director_note", ...cachedDirectorNote }, userId);
   }
@@ -2489,6 +2497,10 @@ async function processAssistantMessage(
               l.characters = scrubbed.characters;
             }
           });
+          syncPresetSynergyMacros(spindle, { scene: record.plan.scenes[0] });
+          void loadCharacterDNALibrary(spindle, chatId, userId)
+            .then((dnaLibrary) => syncPresetSynergyMacros(spindle, { dnaLibrary }))
+            .catch(() => {});
         }
         await mutateStoryDNASet(spindle, chatId, userId, undefined, (set) => {
           if (operation.controller.signal.aborted || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch) {
@@ -3134,6 +3146,10 @@ async function replanCurrentTurn(spindle: SpindleAPI, request: Extract<FrontendR
               mindLedgerEnabled: config.mindLedgerEnabled, chapterCodexEnabled: config.chapterCodexEnabled,
             });
           });
+          syncPresetSynergyMacros(spindle, { scene: record.plan.scenes[0] });
+          void loadCharacterDNALibrary(spindle, action.chatId, userId)
+            .then((dnaLibrary) => syncPresetSynergyMacros(spindle, { dnaLibrary }))
+            .catch(() => {});
         } catch {}
       }
       if (!committed()) return;
@@ -4557,6 +4573,7 @@ function attachBackendHandlers(spindle: SpindleAPI, session: BackendSession): vo
       }),
     );
   }
+  session.track(registerPresetSynergyMacros(spindle));
   void loadConfig(spindle).then((cfg) => {
     if (session.signal.aborted) return;
     rememberDebugFlag(undefined, cfg);

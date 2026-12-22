@@ -2866,6 +2866,16 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
           selection = { template: templateSnapshot(candidate), fallbackReason: `Director AI framing: selected ${candidate.id} from context.` };
         }
       }
+      const explicitCueHint = narrative.directorCues?.find((d) => d.paragraphIndex === cue.paragraphIndex);
+      if (explicitCueHint?.shot) {
+        const needle = explicitCueHint.shot.toLowerCase();
+        const hintedTemplate = input.config.imageTemplates.find(
+          (t) => t.enabled && (t.id.toLowerCase() === needle || t.name.toLowerCase() === needle),
+        );
+        if (hintedTemplate) {
+          selection = { template: templateSnapshot(hintedTemplate), fallbackReason: `Preset <director_cue> selected ${hintedTemplate.id}.` };
+        }
+      }
       rollingTemplates.push(selection.template.id);
       const originalSnapshot=timeline.snapshots[cue.paragraphIndex]!;
       const activeProposal=[...proposals].reverse().find(proposal=>proposal.startParagraph<=cue.paragraphIndex);
@@ -2940,7 +2950,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
         promptDelta: "",
         assetJobId: id("asset", `${sourceFingerprint}:${cue.paragraphIndex}:${index}`),
         ...(cue.bgm ? { bgm: cue.bgm } : {}),
-        ...(cue.sfx ? { sfx: cue.sfx } : {})
+        ...(cue.sfx || explicitCueHint?.sfx ? { sfx: cue.sfx ?? explicitCueHint!.sfx! } : {})
       });
     };
   let cues = selectedCues.map((cue, index) => materializeCue(cue, index));
