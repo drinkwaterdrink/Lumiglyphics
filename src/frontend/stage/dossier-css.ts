@@ -33,6 +33,9 @@ export const DOSSIER_CSS = `
 [data-vn-root] [data-entity-anchor][data-entity-doc="true"]::after{content:" 🗏";font-size:.78em;opacity:.72;vertical-align:0.05em}
 [data-vn-root] [data-entity-anchor]:hover{background:color-mix(in srgb,var(--vn-accent,#9ec6f0) 28%,transparent)}
 [data-entity-anchor]:focus-visible{outline:2px solid var(--vn-accent,#9ec6f0);outline-offset:3px}
+[data-vn-root] [data-vn-sage-term]{font:inherit;font-weight:650;color:inherit;background:color-mix(in srgb,#d8b9ff 16%,var(--vn-accent,#9ec6f0) 10%);border:0;text-decoration:underline dotted 1.5px color-mix(in srgb,#d8b9ff 78%,var(--vn-accent,#9ec6f0));text-underline-offset:3px;border-radius:.2em;padding:0 .12em;cursor:pointer;text-align:inherit;display:inline;line-height:inherit;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+[data-vn-root] [data-vn-sage-term]:hover{background:color-mix(in srgb,#d8b9ff 28%,var(--vn-accent,#9ec6f0) 14%)}
+[data-vn-sage-term]:focus-visible{outline:2px solid color-mix(in srgb,#d8b9ff 85%,var(--vn-accent,#9ec6f0));outline-offset:3px}
 [data-vn-dossier][hidden]{display:none!important}
 [data-vn-dossier]{position:absolute;inset:0;z-index:200;display:flex;align-items:flex-end;justify-content:center;background:rgba(4,7,14,.74);backdrop-filter:blur(6px);padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));box-sizing:border-box}
 [data-vn-dossier-card]{box-sizing:border-box;width:min(100%,580px);max-height:min(86dvh,calc(100dvh - 24px));overflow:auto;overscroll-behavior:contain;padding:20px;border:1px solid var(--vn-panel-border,#666);border-radius:18px;background:var(--vn-panel-solid,#171b26);color:var(--vn-chrome-text,var(--vn-text,#eef1f7));box-shadow:0 16px 56px rgba(0,0,0,.65);touch-action:pan-y;font:inherit;line-height:1.55;scroll-padding-top:76px}
@@ -192,6 +195,8 @@ section[data-reference-current] h3,section[data-reference-observations] h3{font-
 .story-dna-footer button{min-height:44px;min-width:44px;margin:0!important;font-size:12px!important}
 .vn-inline-tooltip-popover{position:fixed;z-index:260;width:min(320px,calc(100vw - 24px));padding:12px;border-radius:var(--vn-shell-radius,14px);background:var(--vn-shell-panel,rgba(15,23,36,.96));backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--vn-shell-border-strong,var(--vn-shell-border));box-shadow:0 14px 36px rgba(0,0,0,.58);color:var(--vn-shell-text,#eef4f1);display:flex;flex-direction:column;gap:8px}
 .vn-inline-tooltip-head{display:flex;align-items:center;gap:10px}
+.vn-inline-tooltip-badge{margin-right:auto;display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:750;text-transform:uppercase;letter-spacing:.05em;background:color-mix(in srgb,#d8b9ff 18%,transparent);border:1px solid color-mix(in srgb,#d8b9ff 42%,var(--vn-shell-border,rgba(255,255,255,.2)));color:inherit}
+.vn-sage-popover .vn-inline-tooltip-title{display:block;font-size:13.5px;line-height:1.3}
 .vn-inline-tooltip-thumb{width:42px;height:42px;border-radius:8px;overflow:hidden;flex:none;display:grid;place-items:center;background:var(--vn-shell-button,rgba(255,255,255,.08));font-weight:700}
 .vn-inline-tooltip-thumb img{width:100%;height:100%;object-fit:cover;display:block}
 .vn-inline-tooltip-title{flex:1;min-width:0}

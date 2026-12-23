@@ -2,6 +2,13 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.224
+
+Fixed `@Sage` inline lore highlights and popovers:
+- **Visible Fixed Popovers**: Updated `showSagePopover` in `dossiers.ts` to use `.vn-inline-tooltip-popover.vn-sage-popover` (`position: fixed; z-index: 260;`) and `.vn-inline-tooltip-body`, plus toggle-on-reclick so tapping `@Sage` terms opens the insight card cleanly on-screen.
+- **Clean Inline Highlight Styling**: Added `[data-vn-root] [data-vn-sage-term]` and `.vn-inline-tooltip-badge` styling in `dossier-css.ts` so `@Sage` terms render as crisp dotted-underline inline lore links instead of browser-default grey buttons.
+- **Chromium Viewport Assertion**: Tightened `scripts/test-preset-synergy-browser.ts` to assert `position === "fixed"`, `borderTopWidth === "0px"`, and full vertical/horizontal bounds inside `360×800`.
+
 ## Testing release 0.2.82-beta.223
 
 Implemented **Preset-Agnostic Diegetic Story Documents & Maps**:

@@ -937,9 +937,14 @@ export class StageDossiers {
   if (this.ready) this.refresh(this.index);
  }
  private showSagePopover(insight: SageInsight, trigger: HTMLElement): void {
+  if (this.tooltipPopover && this.tooltipTrigger === trigger) {
+   this.dismissTooltipPopover(true);
+   return;
+  }
   this.dismissTooltipPopover();
   const pop = document.createElement('div');
-  pop.className = 'vn-inline-tooltip';
+  pop.className = 'vn-inline-tooltip-popover vn-sage-popover';
+  pop.style.maxWidth = 'calc(100vw - 20px)';
   pop.setAttribute('data-vn-sage-popover', '');
   pop.setAttribute('role', 'dialog');
   pop.setAttribute('aria-label', `${insight.tag}: ${insight.title}`);
@@ -960,7 +965,7 @@ export class StageDossiers {
   title.className = 'vn-inline-tooltip-title';
   title.textContent = insight.title;
   const body = document.createElement('p');
-  body.className = 'vn-inline-tooltip-summary';
+  body.className = 'vn-inline-tooltip-body';
   body.textContent = insight.insight;
   pop.append(head, title, body);
   this.root.append(pop);
@@ -1019,6 +1024,7 @@ export class StageDossiers {
     btn.type = 'button';
     btn.className = 'vn-entity-ref vn-sage-term';
     btn.setAttribute('data-vn-sage-term', insight.tag);
+    btn.setAttribute('aria-haspopup', 'dialog');
     btn.title = `${insight.tag}: ${insight.title}`;
     btn.textContent = exact;
     btn.addEventListener('click', (e) => {

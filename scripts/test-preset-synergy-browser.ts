@@ -46,15 +46,21 @@ try {
   assert.ok(dialogueSpanColor && !dialogueSpanColor.includes("30, 58, 138"),
     `Dark navy #1E3A8A should be contrast-clamped for dark theme, got ${dialogueSpanColor}`);
 
-  // Tap Sage inline term and verify popover fits
+  // Tap Sage inline term and verify popover fits and is fixed/visible on screen
   const sageTerm = page.locator("[data-vn-sage-term]").first();
   await sageTerm.waitFor({ state: "visible" });
+  const sageTermBorder = await sageTerm.evaluate((el) => getComputedStyle(el).borderTopWidth);
+  assert.strictEqual(sageTermBorder, "0px", `Sage inline term should not render browser-default button border, got ${sageTermBorder}`);
   await sageTerm.click();
   const sagePop = page.locator("[data-vn-sage-popover]");
   await sagePop.waitFor({ state: "visible" });
+  const sagePopPosition = await sagePop.evaluate((el) => getComputedStyle(el).position);
+  assert.strictEqual(sagePopPosition, "fixed", `Sage popover must use fixed positioning, got ${sagePopPosition}`);
   const sagePopBox = await sagePop.boundingBox();
-  assert.ok(sagePopBox && sagePopBox.x >= 0 && sagePopBox.x + sagePopBox.width <= 360,
-    `Sage popover must fit 360px width (got ${JSON.stringify(sagePopBox)})`);
+  assert.ok(
+    sagePopBox && sagePopBox.width > 120 && sagePopBox.height > 40 && sagePopBox.x >= 0 && sagePopBox.x + sagePopBox.width <= 360 && sagePopBox.y >= 0 && sagePopBox.y + sagePopBox.height <= 800,
+    `Sage popover must fit visibly inside 360x800 viewport (got ${JSON.stringify(sagePopBox)})`,
+  );
   await page.screenshot({ path: ".cache/preset-synergy-stage-360.png" });
 
   // 4. Re-check narrow 320x568 viewport
