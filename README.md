@@ -2,6 +2,12 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.225
+
+Made Character DNA **Auto-fill All** faster and resilient to minor LLM formatting quirks:
+- **Resilient Proposal Normalization**: Added `normalizeRawDnaChanges` in `character-dna-autofill.ts` so valid Character DNA proposals succeed on the first attempt instead of failing/retrying on harmless LLM JSON quirks (case differences like `"GENERATED"`, extra metadata keys, comma-separated array fields, blank/null empty fields, source names instead of `source:0` IDs, or missing `sourceRefs` on inferred fields), while still failing closed if zero valid fields are returned.
+- **Faster Evidence Collection & Prompting**: Parallelized `chat.getMessages`/`loadReadingPosition` and `loadVisualContext`/`collectContextSources`, tightened the evidence character budget (`24k` → `14k`) and passage window, and reduced the output token budget (`3500` → `2400`) to cut Auto-fill All latency.
+
 ## Testing release 0.2.82-beta.224
 
 Fixed `@Sage` inline lore highlights and popovers:

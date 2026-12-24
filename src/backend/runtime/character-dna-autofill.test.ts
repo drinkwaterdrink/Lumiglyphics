@@ -126,3 +126,53 @@ it('Wave 1B AI-01: characterDnaPromptOverride preserves immutable_output_contrac
   expect(MASTER_CHARACTER_DNA_PROMPT).toContain('"source:0"');
   expect(result.changes[0]?.value).toBe('silver hair');
 });
+
+it('normalizes minor LLM proposal quirks on the first call without failing or retrying', async () => {
+  let calls = 0;
+  const target = createEmptyCharacterDNA('Valentina');
+  const s: any = {
+    connections: { list: async () => [{ id: 'text', provider: 'openai', model: 'gpt-5', is_default: true }] },
+    generate: {
+      raw: async () => {
+        calls++;
+        return {
+          content: JSON.stringify({
+            notes: 'extra metadata key should be ignored',
+            changes: [
+              { path: 'build.age', value: 'mid forties', classification: 'GENERATED', sourceRefs: ['extra'], reason: 'extra key' },
+              { path: 'hair.color', value: 'deep espresso brown', classification: 'Evidence', sourceRefs: ['SimTracker'] },
+              { path: 'eyes.color', value: 'amber', classification: 'inferred', sourceRefs: [] },
+              { path: 'distinguishingFeatures', value: 'beauty mark beneath left eye, gold compass pendant', classification: 'generated', sourceRefs: [] },
+              { path: 'colorPalette', value: ['burgundy', '', 'cream'], classification: 'generated', sourceRefs: [] },
+              { path: 'demeanor', value: '', classification: 'generated', sourceRefs: [] },
+              { path: 'faceFeatures', value: null, classification: 'generated', sourceRefs: [] },
+              { path: 'hair.color', value: 'blonde', classification: 'generated', sourceRefs: [] },
+              { path: 'unknownField', value: 'ignored', classification: 'generated', sourceRefs: [] },
+            ],
+          }),
+        };
+      },
+    },
+  };
+  const result = await proposeCharacterDna(s, {
+    chatId: 'c',
+    userId: 'u',
+    target,
+    config: { plannerConnectionId: 'text' } as any,
+    signal: new AbortController().signal,
+    revision: 0,
+    evidence: {
+      evidence: [{ id: 'source:0', source: 'SimTracker', text: 'Valentina has deep espresso brown hair.', kind: 'context' }],
+      statuses: [],
+    },
+  });
+  expect(calls).toBe(1);
+  expect(result.changes.find((c) => c.path === 'build.age')?.classification).toBe('generated');
+  expect(result.changes.find((c) => c.path === 'build.age')?.sourceRefs).toEqual([]);
+  expect(result.changes.find((c) => c.path === 'hair.color')?.value).toBe('deep espresso brown');
+  expect(result.changes.find((c) => c.path === 'hair.color')?.sourceRefs).toEqual(['source:0']);
+  expect(result.changes.find((c) => c.path === 'eyes.color')?.classification).toBe('generated');
+  expect(result.changes.find((c) => c.path === 'distinguishingFeatures')?.value).toEqual(['beauty mark beneath left eye', 'gold compass pendant']);
+  expect(result.changes.find((c) => c.path === 'colorPalette')?.value).toEqual(['burgundy', 'cream']);
+  expect(result.changes.some((c) => c.path === 'demeanor' || c.path === 'faceFeatures')).toBe(false);
+});
