@@ -789,7 +789,7 @@ export async function resolveCacheCues(
   if (provider === "novelai") config = { ...config, imageModel: config.imageModel || profile.model || "nai-diffusion-4-5-full" };
   const verify = options.verifyImage ?? defaultSceneImageVerifier(spindle, userId);
   const log = options.log ?? (() => {});
-  const [characterDNALibrary, storyDNASet] = await Promise.all([
+  let [characterDNALibrary, storyDNASet] = await Promise.all([
     options.characterDNALibrary !== undefined
       ? Promise.resolve(options.characterDNALibrary)
       : loadCharacterDNALibrary(spindle, plan.key.chatId, userId).catch(() => ({ version: 1 as const, characters: {} })),
@@ -1077,7 +1077,7 @@ export async function prepareAssetJobs(
   userId?: string,
   options: Pick<SceneCacheOptions, "resolvedSourceText" | "verifyImage"> = {}
 ): Promise<AssetJob[]> {
-  const [characterDNALibrary, storyDNASet] = await Promise.all([
+  let [characterDNALibrary, storyDNASet] = await Promise.all([
     loadCharacterDNALibrary(spindle, plan.key.chatId, userId).catch(() => ({ version: 1 as const, characters: {} })),
     loadStoryDNASet(spindle, plan.key.chatId, userId).catch(() => ({ locations: {}, items: {}, revision: 0 })),
   ]);
@@ -1933,12 +1933,12 @@ export async function generateAssets(
             frozen.parameters = { ...frozen.parameters, negativePrompt };
           }
           if (!cueUsesCharacterReference(cue)) frozen = { ...frozen, parameters: withoutImageReferences(frozen.parameters ?? {}) };
-          const metadataFor = (selectedCue: VisualCue, targetScene: SceneState = scene): ImagePromptMetadata | undefined => selectedCue.imageTemplate ? {
+          const metadataFor = (selectedCue: VisualCue, targetScene: SceneState = scene, briefOverride?: ReturnType<typeof compileTemplateCue>["brief"]): ImagePromptMetadata | undefined => selectedCue.imageTemplate ? {
             ...(selectedCue.presentationRuleTrace ? {presentationRuleTrace:selectedCue.presentationRuleTrace} : {}),
             template: selectedCue.imageTemplate, selectionReason: selectedCue.imageTemplateReason ?? "Default template", format: config.imagePromptFormat,
-            brief: (selectedCue === cue && targetScene === scene && initialCompiled)
+            brief: briefOverride ?? ((selectedCue === cue && targetScene === scene && initialCompiled)
               ? initialCompiled.brief
-              : compileTemplateCue(config, targetScene, selectedCue, characterAppearance, characterDNALibrary, storyDNASet).brief,
+              : compileTemplateCue(config, targetScene, selectedCue, characterAppearance, characterDNALibrary, storyDNASet).brief),
             sharedStyle:sharedStyleSnapshot(config,selectedCue.imageTemplate),
             trackerStatus: selectedCue.trackerStatus ?? (config.includeSimTrackerContext ? "not_found" : "disabled"),
             ...(selectedCue.trackerSourceMessageId ? { trackerSourceMessageId: selectedCue.trackerSourceMessageId } : {})
@@ -2089,7 +2089,11 @@ export async function generateAssets(
                 imageTemplateReason: options?.correctedCue ? "Manual subject correction" : "Manual template selection",
                 presentationRuleTrace: undefined,
               };
-              const nextCompiled = compileTemplateCue(latestConfig, relightScene, nextCue, characterAppearance, characterDNALibrary, storyDNASet);
+              const [latestCharacterDNALibrary, latestStoryDNASet] = await Promise.all([
+                loadCharacterDNALibrary(spindle, plan.key.chatId, userId).catch(() => characterDNALibrary),
+                loadStoryDNASet(spindle, plan.key.chatId, userId).catch(() => storyDNASet),
+              ]);
+              const nextCompiled = compileTemplateCue(latestConfig, relightScene, nextCue, characterAppearance, latestCharacterDNALibrary, latestStoryDNASet);
               const effectiveConnectionId = options?.connectionId !== undefined ? (options.connectionId.trim() || undefined) : selected?.id;
               const effectiveSelected = effectiveConnectionId && typeof spindle.imageGen?.getConnection === 'function'
                 ? await spindle.imageGen.getConnection(effectiveConnectionId, userId)
@@ -2128,14 +2132,14 @@ export async function generateAssets(
               const nextPortraitsForCue = compatiblePortraitsFor(effectiveCharacterKey, nextPortrait);
               const nextDnaForRefs = !referenceAnchoringEnabled(latestConfig) || !cueUsesCharacterReference(nextCue) || wantsCapture
                 ? undefined
-                : characterDNALibrary;
+                : latestCharacterDNALibrary;
               if (nextDnaForRefs) {
                 await hydrateDnaReferenceImages(spindle, plan.key.chatId, userId, nextDnaForRefs, nextCue, signal);
               }
               const updated = applyImageEdits({...frozen,prompt:nextCompiled.prompt,negativePrompt:nextCompiled.negativePrompt,ensembleCast:nextCompiled.brief.ensembleCast}, {});
               const effectiveModel = options?.model !== undefined ? (options.model.trim() || undefined) : (updated.model || latestConfig.imageModel || effectiveSelected?.model);
               const nextNai = effectiveProvider === "novelai"
-                ? compileNovelAiRequest({ ...latestConfig, imageModel: effectiveModel ?? "" }, relightScene, nextCue, characterAppearance, characterDNALibrary, storyDNASet)
+                ? compileNovelAiRequest({ ...latestConfig, imageModel: effectiveModel ?? "" }, relightScene, nextCue, characterAppearance, latestCharacterDNALibrary, latestStoryDNASet)
                 : null;
               const nextRefPlan = effectiveProvider && (nextPortrait || nextDnaForRefs)
                 ? await resolveReferencePlanBudgeted({ brief: nextCompiled.brief, cue: nextCue, portraits: nextPortraitsForCue, characterDNALibrary: nextDnaForRefs })
@@ -2193,7 +2197,7 @@ export async function generateAssets(
                 framingReason: rebuildFraming.reason,
                 ...(rebuildFraming.uncertain ? { uncertain: true } : {}),
               };
-              const nextMetadata=metadataFor(nextCue, relightScene)!;
+              const nextMetadata=metadataFor(nextCue, relightScene, nextCompiled.brief)!;
               if (latestConfig.imagePromptEngineVersion === 2) {
                 const profileV2=await loadImagePromptProfileV2(spindle,latestConfig,effectiveProvider,request.model,request.parameters);
                 if(request.model)preparedRequest.model=request.model;else delete preparedRequest.model;
@@ -2277,7 +2281,17 @@ export async function generateAssets(
           }
           const rawParams = providerOutputParameters(approved.parameters ?? {});
           const safeParams = sanitizeImagePayloadParameters(rawParams, activeProvider, approved.model);
-          assertEnsembleAppearance(ensembleCast, providerRequest.prompt, safeParams.characterTags);
+          let effectiveEnsembleCast = ensembleCast;
+          if (effectiveEnsembleCast?.some((m) => !m.appearance?.trim()) && cue.imageTemplate) {
+            const freshDna = await loadCharacterDNALibrary(spindle, plan.key.chatId, userId).catch(() => characterDNALibrary);
+            const freshStory = await loadStoryDNASet(spindle, plan.key.chatId, userId).catch(() => storyDNASet);
+            const refreshed = compileTemplateCue(config, scene, cue, characterAppearance, freshDna, freshStory);
+            if (refreshed.brief.ensembleCast?.length) {
+              effectiveEnsembleCast = refreshed.brief.ensembleCast;
+              if (providerRequest.prompt === approved.prompt) providerRequest.prompt = refreshed.prompt;
+            }
+          }
+          assertEnsembleAppearance(effectiveEnsembleCast, providerRequest.prompt, safeParams.characterTags);
           const canStream=await supportsPreview(activeProvider??"",jobSignal);
           // The last asynchronous boundary: toggles during review/connection refresh
           // are checked again synchronously before the actual provider invocation.

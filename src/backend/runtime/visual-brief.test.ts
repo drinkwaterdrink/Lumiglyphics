@@ -422,3 +422,30 @@ test('a wardrobe lock is independent of identity across early, removed and repla
    }
  }
 });
+
+test('grounds first-name persona mentions like Aleister in solo/OTS visual descriptions', () => {
+  const aleister = createEmptyCharacterDNA('Aleister Crowley');
+  aleister.hair.color = 'unruly strawberry-blonde';
+  aleister.eyes.color = 'glacial-blue';
+  const yaga = createEmptyCharacterDNA('Masamichi Yaga');
+  yaga.hair.color = 'dark';
+  const soloCue = {
+    ...cue,
+    character: 'Masamichi Yaga',
+    subjectCategory: 'male' as const,
+    poseExpressionId: 'idle',
+    visualDescription: 'Over-the-shoulder view past Aleister toward Masamichi Yaga seated across the wooden desk.',
+    ensembleSubjects: [
+      { name: 'Masamichi Yaga', appearance: 'stocky man with dark hair' },
+      { name: 'Aleister Crowley', appearance: 'unruly strawberry-blonde hair, glacial-blue eyes' },
+    ],
+  };
+  const brief = buildVisualBrief(
+    DEFAULT_CONFIG,
+    { ...scene, cast: ['Masamichi Yaga', 'Aleister Crowley'] },
+    soloCue as any,
+    undefined,
+    { [aleister.id]: aleister, [yaga.id]: yaga },
+  );
+  assert.match(brief.action, /Aleister \(.*strawberry-blonde/i);
+});

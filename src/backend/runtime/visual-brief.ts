@@ -343,17 +343,17 @@ export function buildVisualBrief(
   // (e.g. "Aleister Crowley") never reach image models without their story visual DNA.
   if (!noPeople && !ensemble && cleanedVisualDescription) {
     const appearanceEntries = Object.entries(appearances ?? {});
-    const candidateMap = new Map<string, { displayName: string; rawAppearance: string }>();
+    const candidateMap = new Map<string, { displayName: string; aliases: string[]; rawAppearance: string }>();
 
     for (const dna of Object.values(chars ?? {})) {
       if (!dna?.name || isMemberExcluded(dna.name) || areNamesEquivalent(dna.name, name)) continue;
       const formatted = formatCharacterDNAForImagePrompt(dna, { includeOutfit: false });
-      if (formatted) candidateMap.set(characterAppearanceKey(dna.name), { displayName: dna.name, rawAppearance: formatted });
+      if (formatted) candidateMap.set(characterAppearanceKey(dna.name), { displayName: dna.name, aliases: [...(dna.aliases ?? [])], rawAppearance: formatted });
     }
     for (const [appName, appText] of appearanceEntries) {
       if (!appName || !appText?.trim() || isMemberExcluded(appName) || areNamesEquivalent(appName, name)) continue;
       const k = characterAppearanceKey(appName);
-      if (!candidateMap.has(k)) candidateMap.set(k, { displayName: appName, rawAppearance: appText.trim() });
+      if (!candidateMap.has(k)) candidateMap.set(k, { displayName: appName, aliases: [], rawAppearance: appText.trim() });
     }
     for (const castName of scene.cast) {
       if (!castName || isMemberExcluded(castName) || areNamesEquivalent(castName, name)) continue;
@@ -361,7 +361,17 @@ export function buildVisualBrief(
       if (!candidateMap.has(k)) {
         const cont = Object.entries(scene.continuity?.characters ?? {}).find(([cn]) => areNamesEquivalent(cn, castName))?.[1];
         const contApp = cont?.appearance ? Object.entries(cont.appearance).filter(([key])=>key!=="visibleMark"&&key!=="hairCondition").map(([,value])=>value).filter(Boolean).join(", ") : "";
-        if (contApp) candidateMap.set(k, { displayName: castName, rawAppearance: contApp });
+        if (contApp) candidateMap.set(k, { displayName: castName, aliases: [], rawAppearance: contApp });
+      }
+    }
+
+    const firstTokenCounts = new Map<string, number>();
+    const primaryFirst = name.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+    for (const entry of candidateMap.values()) {
+      const parts = entry.displayName.trim().split(/\s+/);
+      if (parts.length >= 2 && parts[0]!.length >= 3) {
+        const first = parts[0]!.toLowerCase();
+        firstTokenCounts.set(first, (firstTokenCounts.get(first) ?? 0) + 1);
       }
     }
 
@@ -369,13 +379,28 @@ export function buildVisualBrief(
     const allowedVisible = rawVisible
       ? rawVisible.map((v: string) => v.trim()).filter(Boolean)
       : null;
-    for (const { displayName, rawAppearance } of candidateMap.values()) {
-      if (allowedVisible && !allowedVisible.some((v: string) => areNamesEquivalent(v, displayName))) continue;
-      const escaped = displayName.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      if (!escaped) continue;
-      const nameRe = new RegExp(`\\b${escaped}\\b(?!\\s*\\()`, "i");
-      const match = nameRe.exec(cleanedVisualDescription);
-      if (!match) continue;
+    for (const { displayName, aliases, rawAppearance } of candidateMap.values()) {
+      const firstPart = displayName.trim().split(/\s+/);
+      const uniqueFirst = firstPart.length >= 2 && firstPart[0]!.length >= 3 && firstPart[0]!.toLowerCase() !== primaryFirst && firstTokenCounts.get(firstPart[0]!.toLowerCase()) === 1
+        ? [firstPart[0]!]
+        : [];
+      const surfaceTerms = [...new Set([displayName, ...aliases, ...uniqueFirst].map(t => t.trim()).filter(Boolean))]
+        .sort((a, b) => b.length - a.length);
+      if (allowedVisible && !allowedVisible.some((v: string) => surfaceTerms.some((t) => areNamesEquivalent(v, t)))) continue;
+      let matchedRe: RegExp | null = null;
+      let match: RegExpExecArray | null = null;
+      for (const term of surfaceTerms) {
+        const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        if (!escaped) continue;
+        const re = new RegExp(`\\b${escaped}\\b(?!\\s*\\()`, "i");
+        const m = re.exec(cleanedVisualDescription);
+        if (m) {
+          matchedRe = re;
+          match = m;
+          break;
+        }
+      }
+      if (!match || !matchedRe) continue;
       {
         const before = cleanedVisualDescription.slice(Math.max(0, match.index - 40), match.index);
         if (/\b(?:from|about|of|for|remembering|recalling|mentioning|thinking of|dreaming of|missing|letter from|note from|message from|owned by|belonged to)\s+$/i.test(before)) {
@@ -384,7 +409,7 @@ export function buildVisualBrief(
       }
       const concise = optimizeAppearanceTextForImagePrompt(rawAppearance).slice(0, 140).replace(/[,\s]+$/, "");
       if (concise && isUsableIdentity(displayName, concise.split(/[,;\n]/))) {
-        cleanedVisualDescription = cleanedVisualDescription.replace(nameRe, (matched) => `${matched} (${concise})`);
+        cleanedVisualDescription = cleanedVisualDescription.replace(matchedRe, (matched) => `${matched} (${concise})`);
       }
     }
   }

@@ -941,7 +941,8 @@ export class CharacterFolio implements WorkspaceSurface {
         if (ent.kind === 'npc' && ent.name?.trim()) {
           const name = ent.name.trim();
           detectedNames.add(name);
-          const key = name.toLowerCase();
+          const matchingId = findMatchingCharacterId(this.library, name);
+          const key = (matchingId && this.library[matchingId]) ? this.library[matchingId].name.toLowerCase() : name.toLowerCase();
           const existingLore = this.loreMap[key] || {};
           const presentInSnap = snap.presentEntityIds ? snap.presentEntityIds.includes(ent.id) : false; if (!mentioned(name) && !presentInSnap) { detectedNames.delete(name); continue; } existingLore.inScene = snap.presentEntityIds?.includes(ent.id) ?? true;
           const anyEnt = ent as any;
@@ -975,6 +976,7 @@ export class CharacterFolio implements WorkspaceSurface {
           const matchingId = findMatchingCharacterId(this.library, charName);
           const key = (matchingId && this.library[matchingId]) ? this.library[matchingId].name.toLowerCase() : charName.toLowerCase();
           const existingLore = this.loreMap[key] || {};
+          existingLore.inScene = true;
           existingLore.cgs = existingLore.cgs || [];
           if (!existingLore.cgs.some(c => c.imageUrl === imageUrl)) {
             existingLore.cgs.unshift({
@@ -1001,6 +1003,20 @@ export class CharacterFolio implements WorkspaceSurface {
       for (const c of anyCast) {
         if (c && typeof c === 'object' && typeof c.name === 'string' && c.name.trim() && mentioned(c.name)) {
           detectedNames.add(c.name.trim());
+        }
+      }
+    }
+
+    // 5. Mark active user persona as In Scene when referenced by name, first name, alias, or 2nd-person ("you"/"your")
+    const userSpeaker = turn?.userSpeaker?.trim();
+    if (userSpeaker && userSpeaker !== 'You' && cursor >= 0) {
+      const personaId = findMatchingCharacterId(this.library, userSpeaker);
+      const personaChar = personaId ? this.library[personaId] : undefined;
+      if (personaChar) {
+        const personaTerms = [personaChar.name, ...personaChar.aliases, ...(personaChar.name.trim().split(/\s+/).length >= 2 ? [personaChar.name.trim().split(/\s+/)[0]!] : [])].filter(Boolean);
+        if (personaTerms.some((t) => mentioned(t)) || /\b(?:you|your|yours|yourself)\b/i.test(visibleText)) {
+          const pKey = personaChar.name.toLowerCase();
+          this.loreMap[pKey] = { ...(this.loreMap[pKey] || {}), inScene: true };
         }
       }
     }
@@ -1142,6 +1158,16 @@ export class CharacterFolio implements WorkspaceSurface {
   private rosterQuery = '';
   private rosterInSceneOnly = false;
 
+  private loreForCharacter(char: CharacterDNA) {
+    const direct = this.loreMap[char.name.toLowerCase()] || this.loreMap[char.id];
+    if (direct) return direct;
+    for (const alias of char.aliases ?? []) {
+      const hit = this.loreMap[alias.trim().toLowerCase()];
+      if (hit) return hit;
+    }
+    return {};
+  }
+
   private renderRoster(): void {
     this.rosterControls.replaceChildren();
     this.rosterCarousel.replaceChildren();
@@ -1185,15 +1211,14 @@ export class CharacterFolio implements WorkspaceSurface {
     const q = this.rosterQuery.trim().toLowerCase();
     const visibleCharacters = characters.filter((char) => {
       const charKey = char.name.toLowerCase();
-      const lore = this.loreMap[charKey] || this.loreMap[char.id] || {};
+      const lore = this.loreForCharacter(char);
       if (this.rosterInSceneOnly && !lore.inScene && this.activeCharacterId !== char.id) return false;
       if (!q) return true;
       return charKey.includes(q) || (char.aliases ?? []).some((a) => a.toLowerCase().includes(q));
     });
 
     for (const char of visibleCharacters) {
-      const charKey = char.name.toLowerCase();
-      const lore = this.loreMap[charKey] || this.loreMap[char.id] || {};
+      const lore = this.loreForCharacter(char);
       const isActive = this.activeCharacterId === char.id;
 
       const chip = document.createElement('button');
@@ -1316,8 +1341,7 @@ export class CharacterFolio implements WorkspaceSurface {
     }
 
     const char = this.library[this.activeCharacterId]!;
-    const charKey = char.name.toLowerCase();
-    const lore = this.loreMap[charKey] || this.loreMap[char.id] || {};
+    const lore = this.loreForCharacter(char);
     const isMale = char.build.gender?.toLowerCase() === 'man' || char.build.gender?.toLowerCase() === 'male';
 
     // 1. HERO SECTION

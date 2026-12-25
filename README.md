@@ -2,6 +2,13 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.226
+
+Fixed stale Character DNA on held picture rebuilds, persona DNA grounding, and the `In Scene` indicator for the active user persona:
+- **Live Character DNA Reload on Picture Review/Rebuild**: `images.ts` now reloads fresh `characterDNALibrary` and `storyDNASet` on **Prepare replacement** (and before final dispatch if an ensemble member's appearance was empty) and passes the rebuilt brief into `metadataFor`, so saving a character's DNA in Character Folio resolves `"No usable appearance was resolved"` without replanning the whole turn.
+- **Consistent User Persona Detection & First-Name Grounding**: `planner.ts` now matches first-name persona references (e.g., `"Aleister"` → `"Aleister Crowley"`) and auto-includes the persona in `ensembleSubjects` when over-the-shoulder or camera-relative framing puts them in frame; `visual-brief.ts` grounds aliases and unique first-name mentions inside solo/OTS visual descriptions.
+- **Persona `In Scene` Glowing Dot**: `character-folio.ts` now resolves `loreMap` across canonical IDs/aliases and marks the active `userSpeaker` persona as `inScene` when referenced by name, first name, alias, or 2nd-person (`"you"`/`"your"`).
+
 ## Testing release 0.2.82-beta.225
 
 Made Character DNA **Auto-fill All** faster and resilient to minor LLM formatting quirks:

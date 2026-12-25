@@ -631,3 +631,27 @@ it('hydrates persistent galleries across VN deactivation and matches subtab badg
     restore();
   }
 });
+
+it('marks active user persona In Scene when 2nd-person or first-name references appear in the beat', () => {
+  const restore = installFakeDocument();
+  try {
+    const folio: any = new CharacterFolio();
+    const aleister = createEmptyCharacterDNA('Aleister Crowley', 'aleister');
+    aleister.hair.color = 'strawberry blond';
+    folio.setLibrary({ version: 2, revision: 1, characters: { aleister } });
+    folio.syncFromTurn({
+      chatId: 'c1',
+      messageId: 'm1',
+      swipeId: 0,
+      sourceFingerprint: 'fp-00000002',
+      revision: 0,
+      userSpeaker: 'Aleister Crowley',
+      paragraphs: ['Yaga slides the slip across the desk toward you.'],
+      subjectCandidates: [],
+      assets: [],
+    } as any, 0);
+    expect(folio.loreMap['aleister crowley']?.inScene).toBe(true);
+  } finally {
+    restore();
+  }
+});

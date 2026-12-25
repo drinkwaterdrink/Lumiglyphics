@@ -1,4 +1,5 @@
 import { isGenericLocation } from "./location-name.js";
+import { areNamesEquivalent } from "../../shared/nicknames.js";
 import {
   CharacterAttireStateSchema,
   SceneStagingStateSchema,
@@ -1895,11 +1896,17 @@ function resolveSingleCharacter(
   const frozenName = normalizeCharacterName(frozen.protagonist.name);
 
   const personaName = normalizeCharacterName(visualContext.personaIdentity?.name ?? "");
+  const personaTokens = personaName.split(/\s+/).filter(Boolean);
+  const personaFirst = personaTokens.length >= 2 && personaTokens[0]!.length >= 3 ? personaTokens[0]!.toLowerCase() : "";
   const isPersonaName = (candidate: string): boolean => {
     if (!candidate) return false;
     const n = candidate.trim().toLowerCase();
     if (n === "user" || n === "player" || n === "persona" || n === "{{user}}") return true;
-    return Boolean(personaName && characterAppearanceKey(candidate) === characterAppearanceKey(personaName));
+    if (!personaName) return false;
+    if (characterAppearanceKey(candidate) === characterAppearanceKey(personaName)) return true;
+    if (areNamesEquivalent(candidate, personaName)) return true;
+    if (personaFirst && n === personaFirst) return true;
+    return false;
   };
 
   // If the planner introduces or focuses on a different non-persona character with usable tags,
@@ -2322,11 +2329,17 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
     visualContext.plannerContext+='\nCard role: scenario/world/narrator. The card title is a wrapper, not a drawable person or dialogue speaker. Select actual described on-screen people, or an environment template for scenery. Narration uses Narrator.';
   }
   const personaName = visualContext.personaIdentity?.name;
+  const personaFirstToken = (() => {
+    const parts = (personaName ?? "").trim().split(/\s+/).filter(Boolean);
+    return parts.length >= 2 && parts[0]!.length >= 3 ? parts[0]!.toLowerCase() : "";
+  })();
   const isPersona = (name: string | null | undefined): boolean => {
     if (!name) return false;
     const n = name.trim().toLowerCase();
     if (n === "user" || n === "player" || n === "persona" || n === "{{user}}") return true;
-    if (personaName && n === personaName.trim().toLowerCase()) return true;
+    if (!personaName) return false;
+    if (n === personaName.trim().toLowerCase() || areNamesEquivalent(name, personaName)) return true;
+    if (personaFirstToken && n === personaFirstToken) return true;
     return false;
   };
   // Stable ids and explicit aliases are resolved from this registry before any
@@ -2896,9 +2909,20 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
         const environmentTemplate=input.config.imageTemplates.find(template=>template.enabled&&template.category==='environment'&&template.subjectMode==='none');
         if(environmentTemplate)selection={template:templateSnapshot(environmentTemplate),fallbackReason:'No drawable character appearance was resolved for this scenario. Showing the established setting without people; correct the subject to draw a character.'};
       }
-      const visible = selection.template.subjectMode === "ensemble"
+      const baseVisible = selection.template.subjectMode === "ensemble"
         ? cue.visibleCharacters || stagedCast.length ? stagedCast : scene.cast
         : cue.visibleCharacters ?? [...scene.cast, ...(personaName ? [personaName] : [])];
+      const cueFramingText = [cue.visualDescription ?? "", ...(cue.shotHint?.spatialRelationships ?? [])].join(" ");
+      const personaExplicitlyInFrame = Boolean(
+        personaName &&
+        !baseVisible.some((n) => isPersona(n)) &&
+        (
+          new RegExp(`\\b${personaName.trim().replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}\\b`, "i").test(cueFramingText) ||
+          (personaFirstToken ? new RegExp(`\\b${personaFirstToken.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}\\b`, "i").test(cueFramingText) : false) ||
+          /\b(?:over\s+your\s+shoulder|past\s+your\s+shoulder|past\s+you|beside\s+you|across\s+from\s+you|facing\s+you)\b/i.test(cueFramingText)
+        )
+      );
+      const visible = personaExplicitlyInFrame && personaName ? [...baseVisible, personaName] : baseVisible;
       const momentFor=(name:string)=>[
         ...timeline.appearanceAt(name,cue.paragraphIndex).map(value=>name+" shows "+value),
         ...timeline.heldAt(name,cue.paragraphIndex).slice(0,4).map(item=>name+" holds "+item)
