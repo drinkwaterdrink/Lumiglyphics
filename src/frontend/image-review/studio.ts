@@ -102,6 +102,8 @@ export class ImageStudio {
   private review = true;
   private templates: ImageTemplate[] = [];
   private templateRequest = "";
+  private pendingStyle: { key: string; id: string } | null = null;
+  private styleSelectionKey(): string { const record = this.record(); return record ? this.draftKey(record) : `job:${this.selectedJob}`; }
   private defaultTemplate = "portrait";
   private studioLayoutMode: 'unified' | 'tabs' = 'tabs';
   private promptEditorExpanded = false;
@@ -332,6 +334,7 @@ export class ImageStudio {
     };
 
     this.el<HTMLButtonElement>('[data-change-style-btn]').onclick = () => {
+      this.pendingStyle = null;
       if (this.record()?.state !== 'review') {
         if (!this.turn || !this.selectedJob || this.preparing.has(this.selectedJob)) return;
         const styleId = this.el<HTMLSelectElement>('[data-style-select]').value;
@@ -873,7 +876,7 @@ export class ImageStudio {
     for(const selector of ['[data-template]','[data-use-template]','[data-template-confirm]']){const element=this.el(selector);template.append(element.tagName?.toUpperCase()==='SELECT'?element.closest('label')!:element);}tools.append(template);
 
     const styleTools=document.createElement('details');styleTools.dataset.styleTools='';styleTools.open=false;
-    styleTools.innerHTML=`<summary>Change Style</summary>
+    styleTools.innerHTML=`<summary>Style in use</summary>
       <div style="margin:8px 0">
         <div data-active-style-badge style="font-size:11px;font-weight:600;margin-bottom:6px;color:var(--accent,#7c9cff)">
           Style used: <span data-active-style-name style="color:inherit">Neutral / follow the scene</span>
@@ -1226,6 +1229,20 @@ export class ImageStudio {
     if (templateLabel.firstChild) templateLabel.firstChild.textContent = 'Template';
     templateSelectEl.className = 'select-input';
 
+    // Style sits directly beside Template so a picture can be re-rendered in another look.
+    const styleSelectEl = styleTools.querySelector<HTMLSelectElement>('[data-style-select]')!;
+    const styleLabel = styleSelectEl.closest('label')!;
+    styleLabel.className = 'field-label';
+    if (styleLabel.firstChild) styleLabel.firstChild.textContent = 'Style';
+    styleSelectEl.className = 'select-input';
+    styleSelectEl.removeAttribute('style');
+    styleSelectEl.onchange = () => {
+      this.pendingStyle = { key: this.styleSelectionKey(), id: styleSelectEl.value };
+    };
+    const templateStylePair = document.createElement('div');
+    templateStylePair.className = 'template-style-pair';
+    templateStylePair.append(templateLabel, styleLabel);
+
     const modelSelectEl = modelTools.querySelector<HTMLSelectElement>('[data-artwork-connection]')!;
     const modelLabel = modelSelectEl.closest('label')!;
     modelLabel.className = 'field-label';
@@ -1260,13 +1277,17 @@ export class ImageStudio {
     };
     shapeLabel.append(shapeSelect);
 
-    threeSelects.append(templateLabel, modelLabel, shapeLabel);
+    threeSelects.append(templateStylePair, modelLabel, shapeLabel);
 
     const templateApplyRow = document.createElement('div');
     templateApplyRow.className = 'row';
     const useTemplateBtn = template.querySelector<HTMLButtonElement>('[data-use-template]')!;
     useTemplateBtn.className = 'chip-btn';
-    templateApplyRow.append(useTemplateBtn);
+    const applyStyleBtn = styleTools.querySelector<HTMLButtonElement>('[data-change-style-btn]')!;
+    applyStyleBtn.className = 'chip-btn';
+    applyStyleBtn.style.marginTop = '0';
+    applyStyleBtn.textContent = 'Apply style';
+    templateApplyRow.append(useTemplateBtn, applyStyleBtn);
 
     const cameraStyleWrap = document.createElement('div');
     cameraStyleWrap.innerHTML = `<div class="field-label" style="margin-bottom:6px">Camera &amp; Style</div><div class="chip-row" data-quick-mod-row><button type="button" class="chip-btn" data-quick-mod="camera" data-mod-val="close-up portrait" aria-pressed="false">Close-up</button><button type="button" class="chip-btn" data-quick-mod="camera" data-mod-val="wide establishing shot" aria-pressed="false">Wide</button><button type="button" class="chip-btn" data-quick-mod="style" data-mod-val="warm golden hour sunlight" aria-pressed="false">Golden Hour</button><button type="button" class="chip-btn" data-quick-mod="style" data-mod-val="high-contrast noir chiaroscuro" aria-pressed="false">Noir</button><button type="button" class="chip-btn" data-quick-ai-rewrite aria-expanded="false"><svg class="ico" aria-hidden="true" style="width:14px;height:14px" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg><span>AI Rewrite</span></button></div>`;
@@ -3178,7 +3199,7 @@ export class ImageStudio {
       }
     }
 
-    styleSelect.value = matchedStyleId;
+    styleSelect.value = (this.pendingStyle && this.pendingStyle.key === this.styleSelectionKey() && [...styleSelect.querySelectorAll('option')].some(o => o.value === this.pendingStyle!.id)) ? this.pendingStyle.id : matchedStyleId;
     const styleBadge = this.root.querySelector<HTMLElement>('[data-active-style-name]');
     if (styleBadge) {
       styleBadge.textContent = matchedStyleName;

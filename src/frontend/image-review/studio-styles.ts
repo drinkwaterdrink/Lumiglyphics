@@ -506,15 +506,23 @@ section[data-state="generating"] [data-thumbnail]::after {
 }
 .three-selects {
   display: grid;
-  grid-template-columns: 1fr 1fr 0.78fr;
+  grid-template-columns: 2fr 1fr 0.78fr;
   gap: 8px;
 }
+.template-style-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  min-width: 0;
+}
+.template-style-pair > label { min-width: 0; }
 @container (max-width: 440px) {
   .three-selects { grid-template-columns: 1fr 1fr; }
   .three-selects > :first-child { grid-column: 1 / -1; }
 }
 @container (max-width: 340px) {
   .three-selects { grid-template-columns: 1fr; }
+  .template-style-pair { grid-template-columns: 1fr; }
 }
 .select-input, select {
   min-height: 44px;

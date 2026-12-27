@@ -265,7 +265,10 @@ export function resolveTemplateIdentity(
   }
 
   const dnaAppearance = lockedDNA ? formatCharacterDNAForImagePrompt(lockedDNA, { includeOutfit: false, includeTransientConditions }) : undefined;
-  const saved = (lockedDNA?.locked && dnaAppearance)
+  // Curated Folio DNA (locked, or saved/edited by the user) is authoritative. Only auto-discovered
+  // DNA yields to a chat-saved appearance, otherwise a partial saved line silently replaced the full DNA.
+  const curatedDna = Boolean(lockedDNA && (lockedDNA.locked || !lockedDNA.autoDiscovered));
+  const saved = (curatedDna && dnaAppearance)
     || Object.entries(appearances ?? {}).find(([key]) => areNamesEquivalent(key, name))?.[1]?.trim()
     || dnaAppearance;
   const resolved = cue.resolvedIdentity?.trim() || (sameCharacter ? scene.identityPrompt?.trim() : "") || "";
@@ -287,6 +290,53 @@ export function resolveTemplateIdentity(
     identity,
     lockedDNA
   };
+}
+
+/**
+ * Fit an appearance clause list into a character budget without losing the
+ * features that identify a person. The old tail cut silently removed whatever came
+ * last (eyes, marks, sometimes hair). Clauses are grouped under the feature they
+ * describe, the opening identity group is always kept, and the lowest-value groups
+ * are dropped first while the original order is preserved.
+ */
+export function boundAppearanceByPriority(value: string, limit: number): string {
+  const text = value.trim();
+  if (text.length <= limit) return text;
+  const fragments = text.split(/\s*[,;]\s*/).map(part => part.trim()).filter(Boolean);
+  const classes: Array<[RegExp, number]> = [
+    [/\b(?:hair|bald|ponytail|braids?|curls|waves|bangs|bun)\b/i, 5],
+    [/\b(?:eyes?|eyed|gaze)\b/i, 5],
+    [/\b(?:skin|complexion|fur|scales|feathers|horns?|ears?|tail|wings?)\b/i, 4],
+    [/\b(?:face|jaw|cheek|cheekbones|nose|lips?|mouth|brow|chin)\b/i, 3],
+    [/\b(?:figure|build|frame|physique|stature|slender|athletic|curvy|muscular|tall|petite|short)\b/i, 3],
+    [/\b(?:mark|scar|freckles?|mole|tattoo|pendant|glasses|piercing)\b/i, 2],
+  ];
+  const groups: Array<{ parts: string[]; score: number; lead: boolean }> = [];
+  fragments.forEach((fragment, index) => {
+    const hit = classes.find(([re]) => re.test(fragment));
+    if (index === 0 || (!hit && groups.length)) {
+      if (index === 0) groups.push({ parts: [fragment], score: 9, lead: true });
+      else groups[groups.length - 1]!.parts.push(fragment);
+      return;
+    }
+    groups.push({ parts: [fragment], score: hit ? hit[1] : 1, lead: false });
+  });
+  const join = (kept: typeof groups): string => kept.flatMap(group => group.parts).join(', ');
+  let kept = [...groups];
+  while (join(kept).length > limit) {
+    let worst = -1;
+    kept.forEach((group, index) => {
+      if (group.lead) return;
+      if (worst < 0 || group.score < kept[worst]!.score || (group.score === kept[worst]!.score && index > worst)) worst = index;
+    });
+    if (worst < 0) break;
+    kept.splice(worst, 1);
+  }
+  const result = join(kept);
+  if (result.length <= limit) return result;
+  const clipped = result.slice(0, limit);
+  const boundary = Math.max(clipped.lastIndexOf(','), clipped.lastIndexOf(';'));
+  return (boundary > 0 ? clipped.slice(0, boundary) : clipped.replace(/\s+\S*$/, '')).trim();
 }
 
 export function buildVisualBrief(
@@ -409,7 +459,7 @@ export function buildVisualBrief(
           continue;
         }
       }
-      const concise = optimizeAppearanceTextForImagePrompt(rawAppearance).slice(0, 140).replace(/[,\s]+$/, "");
+      const concise = boundAppearanceByPriority(optimizeAppearanceTextForImagePrompt(rawAppearance), 140);
       if (concise && isUsableIdentity(displayName, concise.split(/[,;\n]/))) {
         cleanedVisualDescription = cleanedVisualDescription.replace(matchedRe, (matched) => `${matched} (${concise})`);
       }
@@ -600,8 +650,9 @@ export function buildVisualBrief(
   const isHighCap = Boolean(config.imageModel && /ideogram|recraft|grok|flux|nano-banana|seedream|midjourney|gpt-image/i.test(config.imageModel)) || Boolean(config.imagePromptBudgetOverride);
   const baseBudget = isHighCap ? (config.imagePromptBudgetOverride ? config.imagePromptBudget : 4000) : 1800;
   const descriptionBudget = Math.max(0, Math.floor((Math.max(Math.min(baseBudget,4000), nameBudget) - nameBudget) / Math.max(1, members.length)));
-  const boundClause = (value:string, limit:number): string => {
+  const boundClause = (value:string, limit:number, byPriority = false): string => {
     if (value.length <= limit) return value;
+    if (byPriority) return boundAppearanceByPriority(value, limit);
     const clipped = value.slice(0, limit);
     const boundary = Math.max(clipped.lastIndexOf(","), clipped.lastIndexOf(";"));
     return (boundary > 0 ? clipped.slice(0,boundary) : clipped.replace(/\s+\S*$/, "")).trim();
@@ -611,7 +662,7 @@ export function buildVisualBrief(
     const identityAllowance = Math.min(descriptionBudget, Math.max(80, Math.ceil(descriptionBudget / 2)));
     const wardrobeAllowance = Math.max(0, descriptionBudget - Math.min(member.appearance.length, identityAllowance) - outfitLead.length);
     const boundedAttire = boundClause(member.attire ?? "", wardrobeAllowance);
-    const boundedAppearance = boundClause(member.appearance, descriptionBudget - (boundedAttire ? outfitLead.length + boundedAttire.length : 0));
+    const boundedAppearance = boundClause(member.appearance, descriptionBudget - (boundedAttire ? outfitLead.length + boundedAttire.length : 0), true);
     const castMember: Member = {
       name: member.name,
       appearance: boundedAppearance,

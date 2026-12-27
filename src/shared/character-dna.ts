@@ -398,10 +398,14 @@ function contentTokens(phrase: string): string[] {
     .filter(w => w.length > 1 && !STOP_WORDS.has(w));
 }
 
-function deduplicateDescriptiveClauses(rawClauses: string[], isFirstIdentityClause = false): string[] {
+function deduplicateDescriptiveClauses(rawClauses: string[], isFirstIdentityClause = false, protectedClauses: ReadonlySet<string> = new Set()): string[] {
   const result: string[] = [];
   const seenPhrases = new Set<string>();
-  const seenTokens = new Set<string>();
+  // Tokens pooled across kept clauses so one fact stated in several fields appears once.
+  // Clauses the dedicated hair/eye fields produced are protected: their colour words can
+  // coincide with skin, face or mark wording, and must never be erased by that overlap.
+  const keptTokenSets: Array<Set<string>> = [];
+  const pooled = new Set<string>();
 
   rawClauses.forEach((raw, idx) => {
     // Keep the opening identity clause intact while recording all its tokens
@@ -409,7 +413,8 @@ function deduplicateDescriptiveClauses(rawClauses: string[], isFirstIdentityClau
       const trimmed = raw.trim();
       if (trimmed) {
         seenPhrases.add(trimmed.toLowerCase().replace(/\s+/g, ' '));
-        contentTokens(trimmed).forEach(t => seenTokens.add(t));
+        contentTokens(trimmed).forEach(t => pooled.add(t));
+        keptTokenSets.push(new Set(contentTokens(trimmed)));
         result.push(trimmed);
       }
       return;
@@ -423,15 +428,14 @@ function deduplicateDescriptiveClauses(rawClauses: string[], isFirstIdentityClau
       const tokens = contentTokens(part);
       if (tokens.length === 0) continue;
 
-      if (!/^wearing\b/i.test(part) && seenTokens.size > 0) {
-        const overlapCount = tokens.filter(t => seenTokens.has(t)).length;
-        if (overlapCount === tokens.length || (tokens.length >= 3 && overlapCount / tokens.length >= 0.75)) {
-          continue;
-        }
+      if (!/^wearing\b/i.test(part) && !protectedClauses.has(raw) && pooled.size > 0) {
+        const overlap = tokens.filter(t => pooled.has(t)).length;
+        if (overlap === tokens.length || (tokens.length >= 3 && overlap / tokens.length >= 0.75)) continue;
       }
 
       seenPhrases.add(norm);
-      tokens.forEach(t => seenTokens.add(t));
+      keptTokenSets.push(new Set(tokens));
+      tokens.forEach(t => pooled.add(t));
       result.push(part);
     }
   });
@@ -609,7 +613,7 @@ export function formatCharacterDNAToPromptClause(
     rawClauses.push(...dna.distinguishingFeatures);
   }
 
-  const deduped = deduplicateDescriptiveClauses(rawClauses, hasIdentityLead);
+  const deduped = deduplicateDescriptiveClauses(rawClauses, hasIdentityLead, new Set([hairText, eyesText].filter(Boolean)));
 
   const currentOutfit = options?.includeOutfit !== false ? (dna.activeOutfit || dna.signatureOutfit) : undefined;
   if (currentOutfit && !isGenericAttire(currentOutfit)) {
