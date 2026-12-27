@@ -3,7 +3,13 @@ import {
   MASTER_SCENE_PLANNER_PROMPT,
   MASTER_LORE_REFERENCE_PROMPT,
   MASTER_CHARACTER_DNA_PROMPT,
+  MASTER_CHARACTER_DNA_POLISH_PROMPT,
+  MASTER_LOCATION_DNA_PROMPT,
+  MASTER_ITEM_DNA_PROMPT,
+  MASTER_DOCUMENT_COMPOSER_PROMPT,
+  MASTER_PROMPT_SYNTHESIZER_PROMPT,
   MASTER_PROMPT_ENGINEER_PROMPT,
+  MASTER_NARRATIVE_DIRECTOR_PROMPT,
   MASTER_FRAMING_DIRECTOR_PROMPT,
 } from '../../shared/master-system-prompts.js';
 import {renderAdvancedRoutes} from './advanced-routes.js';
@@ -154,14 +160,14 @@ const ADVANCED_KEYS = [
   "novelAiQualityTags", "novelAiUseDefaultNegative",
   "imageModel", "imageConcurrency", "parserParameters", "imageParameters", "audioDirectory", "systemOneMode", "systemOneApiUrl", "systemOneModel",
   "includeRecentMessages", "includeCharacterContext", "includePersonaContext", "includeLorebookContext", "debugLogging",
-  "selectedSharedStyleId", "promptPrefix", "promptSuffix", "negativePrompt", "originalReference", "originalCreationName", "customPlannerInstructions", "referencePromptOverride", "characterDnaPromptOverride", "promptEngineerOverride", "narrativeDirectorPromptOverride", "framingDirectorPromptOverride", "activeSystemPromptProfileId",
+  "selectedSharedStyleId", "promptPrefix", "promptSuffix", "negativePrompt", "originalReference", "originalCreationName", "customPlannerInstructions", "referencePromptOverride", "characterDnaPromptOverride", "characterDnaPolishOverride", "locationDnaPromptOverride", "itemDnaPromptOverride", "documentComposerOverride", "promptSynthesizerOverride", "promptEngineerOverride", "narrativeDirectorPromptOverride", "framingDirectorPromptOverride", "activeSystemPromptProfileId",
   "ignoredTags", "displayRegexRules", "customCss",
 ] as const;
 type AdvancedKey = (typeof ADVANCED_KEYS)[number];
 const DRAFT_IMPACT = {
   "Reader display after saving": ["customCss", "displayRegexRules"],
-  "Future picture preparation and requests": ["novelAiQualityTags", "novelAiUseDefaultNegative", "imageModel", "imageConcurrency", "imageParameters", "selectedSharedStyleId", "promptPrefix", "promptSuffix", "negativePrompt", "originalReference", "originalCreationName", "promptEngineerOverride", "characterDnaPromptOverride"],
-  "The next reply the reader prepares": ["parserParameters", "systemOneMode", "systemOneApiUrl", "systemOneModel", "includeRecentMessages", "includeCharacterContext", "includePersonaContext", "includeLorebookContext", "customPlannerInstructions", "referencePromptOverride", "narrativeDirectorPromptOverride", "framingDirectorPromptOverride", "activeSystemPromptProfileId", "ignoredTags"],
+  "Future picture preparation and requests": ["novelAiQualityTags", "novelAiUseDefaultNegative", "imageModel", "imageConcurrency", "imageParameters", "selectedSharedStyleId", "promptPrefix", "promptSuffix", "negativePrompt", "originalReference", "originalCreationName", "promptSynthesizerOverride", "promptEngineerOverride", "characterDnaPromptOverride", "characterDnaPolishOverride", "locationDnaPromptOverride", "itemDnaPromptOverride"],
+  "The next reply the reader prepares": ["parserParameters", "systemOneMode", "systemOneApiUrl", "systemOneModel", "includeRecentMessages", "includeCharacterContext", "includePersonaContext", "includeLorebookContext", "customPlannerInstructions", "referencePromptOverride", "documentComposerOverride", "narrativeDirectorPromptOverride", "framingDirectorPromptOverride", "activeSystemPromptProfileId", "ignoredTags"],
   "Future audio lookups": ["audioDirectory"],
   "Diagnostics after saving": ["debugLogging"],
 } as const satisfies Record<string, readonly AdvancedKey[]>;
@@ -735,17 +741,63 @@ export class VisualNovelSettingsPanel {
               <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);margin-bottom:0.5rem;">
                 <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">🧭 Pre-Turn Narrative Director Brain</summary>
                 <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
-                  <small style="color:var(--set-muted);">Custom continuity &amp; pacing guidance appended only when Narrative Director runs in AI-Assisted mode before a story reply:</small>
+                  <small style="color:var(--set-muted);">Continuity &amp; pacing system prompt used when Narrative Director runs in AI-Assisted mode before a story reply:</small>
+                  <pre style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${esc(MASTER_NARRATIVE_DIRECTOR_PROMPT)}</pre>
                   <label data-field ${find("Narrative director prompt override", "narrative director story pacing prompt override")}><span>Custom narrative direction guidance</span><textarea name="narrativeDirectorPromptOverride" placeholder="Optional pacing, tone, or continuity emphasis for Pre-Turn Narrative Director..."></textarea></label>
                 </div>
               </details>
 
-              <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);">
+              <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);margin-bottom:0.5rem;">
                 <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">🎥 Specialist Picture Framing Director Brain</summary>
                 <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
-                  <small style="color:var(--set-muted);">Specialist cinematography &amp; template selection instructions used when Picture Direction runs in Enhanced AI Framing mode:</small>
+                  <small style="color:var(--set-muted);">Specialist cinematography &amp; template selection instructions used when Picture Direction runs in Enhanced AI Framing mode (templates are injected dynamically from your enabled catalog):</small>
                   <pre style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${esc(MASTER_FRAMING_DIRECTOR_PROMPT)}</pre>
                   <label data-field ${find("Framing director prompt override", "framing director camera cinematography prompt override")}><span>Custom framing direction guidance</span><textarea name="framingDirectorPromptOverride" placeholder="Optional camera, lens, or template-selection guidance for Picture Framing Director..."></textarea></label>
+                </div>
+              </details>
+
+              <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);margin-bottom:0.5rem;">
+                <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">✨ AI Image Prompt Synthesizer Brain</summary>
+                <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
+                  <small style="color:var(--set-muted);">Optional AI prompt composer weaving Framing Director shot specs, Character/Location DNA, active Style DNA, model dialect rules, and prior scene continuity into cohesive prompts:</small>
+                  <pre style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${esc(MASTER_PROMPT_SYNTHESIZER_PROMPT)}</pre>
+                  <label data-field ${find("AI Prompt Synthesizer override", "prompt synthesizer composer image prompt ai override")}><span>Custom AI Prompt Synthesizer guidance</span><textarea name="promptSynthesizerOverride" placeholder="Optional visual voice or composition guidance for AI Prompt Synthesizer..."></textarea></label>
+                </div>
+              </details>
+
+              <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);margin-bottom:0.5rem;">
+                <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">✨ Character DNA Appearance Polisher Brain</summary>
+                <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
+                  <small style="color:var(--set-muted);">Compiles structured Character DNA fields into one locked natural-language physical appearance prompt (excluding outfits):</small>
+                  <pre style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${esc(MASTER_CHARACTER_DNA_POLISH_PROMPT)}</pre>
+                  <label data-field ${find("Character DNA polish override", "character dna polish appearance prompt override")}><span>Custom Character DNA polisher guidance</span><textarea name="characterDnaPolishOverride" placeholder="Optional phrasing guidance for Character DNA AI Polish..."></textarea></label>
+                </div>
+              </details>
+
+              <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);margin-bottom:0.5rem;">
+                <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">🏛️ Location &amp; Scenery DNA Extractor Brain</summary>
+                <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
+                  <small style="color:var(--set-muted);">Extracts camera-visible architecture, lighting, atmosphere, and landmark props for Story World locations:</small>
+                  <pre style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${esc(MASTER_LOCATION_DNA_PROMPT)}</pre>
+                  <label data-field ${find("Location DNA prompt override", "location scenery dna extractor prompt override")}><span>Custom Location DNA guidance</span><textarea name="locationDnaPromptOverride" placeholder="Optional guidance for Location DNA Auto-Fill..."></textarea></label>
+                </div>
+              </details>
+
+              <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);margin-bottom:0.5rem;">
+                <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">🗝️ Item &amp; Prop DNA Extractor Brain</summary>
+                <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
+                  <small style="color:var(--set-muted);">Extracts concrete materials, craftsmanship, wear, and named colors for recurring story objects and artifacts:</small>
+                  <pre style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${esc(MASTER_ITEM_DNA_PROMPT)}</pre>
+                  <label data-field ${find("Item DNA prompt override", "item prop dna extractor prompt override")}><span>Custom Item DNA guidance</span><textarea name="itemDnaPromptOverride" placeholder="Optional guidance for Item DNA Auto-Fill..."></textarea></label>
+                </div>
+              </details>
+
+              <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);">
+                <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">📜 In-Universe Document Composer Brain</summary>
+                <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
+                  <small style="color:var(--set-muted);">Writes authentic in-world text for inspectable letters, notices, dossiers, ledgers, and terminal logs grounded in story context and earlier documents:</small>
+                  <pre style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${esc(MASTER_DOCUMENT_COMPOSER_PROMPT)}</pre>
+                  <label data-field ${find("Document composer prompt override", "document composer prop letter writer prompt override")}><span>Custom Document Composer guidance</span><textarea name="documentComposerOverride" placeholder="Optional tone, era, or formatting guidance for composed story documents..."></textarea></label>
                 </div>
               </details>
             `, { id: "system-prompts", apply: true });
@@ -904,8 +956,9 @@ export class VisualNovelSettingsPanel {
               `, { id: "director-story", find: find("Story Direction", "story direction narrative director continuity pacing before reply") })}
               ${group("Picture Direction (after reply)", `
                 <label data-field ${find("Picture Direction", "picture direction framing director ai enhanced standard off camera shot")}><span>Picture Direction mode</span><select name="pictureDirectionMode"><option value="enhanced">Enhanced AI Framing — Specialist shot &amp; template pass (default; up to 1 extra text call per illustrated batch)</option><option value="standard">Standard — Ordinary planner shot selection (0 extra AI calls)</option><option value="off">Off — Manual &amp; fixed camera templates only (0 extra AI calls)</option></select><small>Controls automatic camera framing for new picture cues. Manual template overrides and fixed camera decisions stay authoritative. Turning this off or using Native/Data Saver skips the specialist pass.</small></label>
+                <label data-field ${find("AI Image Prompt Synthesizer", "ai image prompt synthesizer batched per-picture deterministic composer")}><span>AI Image Prompt Synthesizer</span><select name="imagePromptSynthesizerMode"><option value="off">Off — Fast Deterministic V2 Compiler (Default, 0 extra AI calls)</option><option value="batched">AI Unified Turn Pass (1 call for all pictures — strongest cross-shot consistency)</option><option value="per-picture">AI Parallel Per-Picture (Simultaneous dedicated call per picture — maximum detail)</option></select><small>Optional AI pass that weaves Framing Director output, Character/Location DNA, active Style DNA, and model dialect rules into seamless prompts — with automatic DNA protection and instant fallback to deterministic V2.</small></label>
                 <div data-actions><button type="button" data-page-link="context">Customize Director brain prompts</button></div>
-              `, { id: "director-pictures", find: find("Picture Direction", "picture direction framing director ai camera shot selection") })}
+              `, { id: "director-pictures", find: find("Picture Direction", "picture direction framing director ai camera shot selection synthesizer") })}
             </section>
             ${group("Your turn", `
               <label data-field ${find("How you reply", "reply mode cyoa choose suggestions write standard")}><span>How you reply</span><select name="mode"><option value="standard">Write your own reply</option><option value="cyoa">Choose from suggestions</option></select></label>
@@ -2133,6 +2186,11 @@ export class VisualNovelSettingsPanel {
         this.control<HTMLTextAreaElement>("referencePromptOverride").value = profile.referencePrompt ?? "";
         this.control<HTMLTextAreaElement>("characterDnaPromptOverride").value = profile.characterDnaPrompt ?? "";
         this.control<HTMLTextAreaElement>("promptEngineerOverride").value = profile.promptEngineerPrompt ?? "";
+        this.control<HTMLTextAreaElement>("promptSynthesizerOverride").value = profile.promptSynthesizerPrompt ?? "";
+        this.control<HTMLTextAreaElement>("characterDnaPolishOverride").value = profile.characterDnaPolishPrompt ?? "";
+        this.control<HTMLTextAreaElement>("locationDnaPromptOverride").value = profile.locationDnaPrompt ?? "";
+        this.control<HTMLTextAreaElement>("itemDnaPromptOverride").value = profile.itemDnaPrompt ?? "";
+        this.control<HTMLTextAreaElement>("documentComposerOverride").value = profile.documentComposerPrompt ?? "";
         this.control<HTMLTextAreaElement>("narrativeDirectorPromptOverride").value = profile.narrativeDirectorPrompt ?? "";
         this.control<HTMLTextAreaElement>("framingDirectorPromptOverride").value = profile.framingDirectorPrompt ?? "";
         profileName.value = profile.name;
@@ -2141,6 +2199,11 @@ export class VisualNovelSettingsPanel {
         this.control<HTMLTextAreaElement>("referencePromptOverride").value = "";
         this.control<HTMLTextAreaElement>("characterDnaPromptOverride").value = "";
         this.control<HTMLTextAreaElement>("promptEngineerOverride").value = "";
+        this.control<HTMLTextAreaElement>("promptSynthesizerOverride").value = "";
+        this.control<HTMLTextAreaElement>("characterDnaPolishOverride").value = "";
+        this.control<HTMLTextAreaElement>("locationDnaPromptOverride").value = "";
+        this.control<HTMLTextAreaElement>("itemDnaPromptOverride").value = "";
+        this.control<HTMLTextAreaElement>("documentComposerOverride").value = "";
         this.control<HTMLTextAreaElement>("narrativeDirectorPromptOverride").value = "";
         this.control<HTMLTextAreaElement>("framingDirectorPromptOverride").value = "";
         profileName.value = "";
@@ -2149,6 +2212,11 @@ export class VisualNovelSettingsPanel {
       this.markDraft("referencePromptOverride");
       this.markDraft("characterDnaPromptOverride");
       this.markDraft("promptEngineerOverride");
+      this.markDraft("promptSynthesizerOverride");
+      this.markDraft("characterDnaPolishOverride");
+      this.markDraft("locationDnaPromptOverride");
+      this.markDraft("itemDnaPromptOverride");
+      this.markDraft("documentComposerOverride");
       this.markDraft("narrativeDirectorPromptOverride");
       this.markDraft("framingDirectorPromptOverride");
     });
@@ -2163,6 +2231,11 @@ export class VisualNovelSettingsPanel {
       const referencePromptOverride = this.control<HTMLTextAreaElement>("referencePromptOverride").value;
       const characterDnaPromptOverride = this.control<HTMLTextAreaElement>("characterDnaPromptOverride").value;
       const promptEngineerOverride = this.control<HTMLTextAreaElement>("promptEngineerOverride").value;
+      const promptSynthesizerOverride = this.control<HTMLTextAreaElement>("promptSynthesizerOverride").value;
+      const characterDnaPolishOverride = this.control<HTMLTextAreaElement>("characterDnaPolishOverride").value;
+      const locationDnaPromptOverride = this.control<HTMLTextAreaElement>("locationDnaPromptOverride").value;
+      const itemDnaPromptOverride = this.control<HTMLTextAreaElement>("itemDnaPromptOverride").value;
+      const documentComposerOverride = this.control<HTMLTextAreaElement>("documentComposerOverride").value;
       const narrativeDirectorPromptOverride = this.control<HTMLTextAreaElement>("narrativeDirectorPromptOverride").value;
       const framingDirectorPromptOverride = this.control<HTMLTextAreaElement>("framingDirectorPromptOverride").value;
 
@@ -2175,6 +2248,11 @@ export class VisualNovelSettingsPanel {
         referencePrompt: referencePromptOverride,
         characterDnaPrompt: characterDnaPromptOverride,
         promptEngineerPrompt: promptEngineerOverride,
+        promptSynthesizerPrompt: promptSynthesizerOverride,
+        characterDnaPolishPrompt: characterDnaPolishOverride,
+        locationDnaPrompt: locationDnaPromptOverride,
+        itemDnaPrompt: itemDnaPromptOverride,
+        documentComposerPrompt: documentComposerOverride,
         narrativeDirectorPrompt: narrativeDirectorPromptOverride,
         framingDirectorPrompt: framingDirectorPromptOverride,
       };
@@ -2188,6 +2266,11 @@ export class VisualNovelSettingsPanel {
         referencePromptOverride,
         characterDnaPromptOverride,
         promptEngineerOverride,
+        promptSynthesizerOverride,
+        characterDnaPolishOverride,
+        locationDnaPromptOverride,
+        itemDnaPromptOverride,
+        documentComposerOverride,
         narrativeDirectorPromptOverride,
         framingDirectorPromptOverride,
       }, `Brain profile “${name}” ${existingKey ? "updated" : "saved"}.`);
@@ -2439,6 +2522,7 @@ export class VisualNovelSettingsPanel {
           readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, directorAi: mode !== "off" }),
         };
       }
+      case "imagePromptSynthesizerMode": return { imagePromptSynthesizerMode: target.value === "batched" || target.value === "per-picture" ? target.value : "off" };
       case "imagePromptBudgetOverride": return {imagePromptBudgetOverride:checked};
       case "imagePromptBudget": {
         const value=Number(target.value);
@@ -2983,6 +3067,11 @@ export class VisualNovelSettingsPanel {
       customPlannerInstructions: this.control<HTMLTextAreaElement>("customPlannerInstructions").value,
       referencePromptOverride: this.control<HTMLTextAreaElement>("referencePromptOverride").value,
       characterDnaPromptOverride: this.control<HTMLTextAreaElement>("characterDnaPromptOverride").value,
+      characterDnaPolishOverride: this.control<HTMLTextAreaElement>("characterDnaPolishOverride").value,
+      locationDnaPromptOverride: this.control<HTMLTextAreaElement>("locationDnaPromptOverride").value,
+      itemDnaPromptOverride: this.control<HTMLTextAreaElement>("itemDnaPromptOverride").value,
+      documentComposerOverride: this.control<HTMLTextAreaElement>("documentComposerOverride").value,
+      promptSynthesizerOverride: this.control<HTMLTextAreaElement>("promptSynthesizerOverride").value,
       promptEngineerOverride: this.control<HTMLTextAreaElement>("promptEngineerOverride").value,
       narrativeDirectorPromptOverride: this.control<HTMLTextAreaElement>("narrativeDirectorPromptOverride").value,
       framingDirectorPromptOverride: this.control<HTMLTextAreaElement>("framingDirectorPromptOverride").value,
@@ -3083,6 +3172,11 @@ export class VisualNovelSettingsPanel {
     set("customPlannerInstructions", () => { this.control<HTMLTextAreaElement>("customPlannerInstructions").value = config.customPlannerInstructions; });
     set("referencePromptOverride", () => { this.control<HTMLTextAreaElement>("referencePromptOverride").value = config.referencePromptOverride ?? ""; });
     set("characterDnaPromptOverride", () => { this.control<HTMLTextAreaElement>("characterDnaPromptOverride").value = config.characterDnaPromptOverride ?? ""; });
+    set("characterDnaPolishOverride", () => { this.control<HTMLTextAreaElement>("characterDnaPolishOverride").value = config.characterDnaPolishOverride ?? ""; });
+    set("locationDnaPromptOverride", () => { this.control<HTMLTextAreaElement>("locationDnaPromptOverride").value = config.locationDnaPromptOverride ?? ""; });
+    set("itemDnaPromptOverride", () => { this.control<HTMLTextAreaElement>("itemDnaPromptOverride").value = config.itemDnaPromptOverride ?? ""; });
+    set("documentComposerOverride", () => { this.control<HTMLTextAreaElement>("documentComposerOverride").value = config.documentComposerOverride ?? ""; });
+    set("promptSynthesizerOverride", () => { this.control<HTMLTextAreaElement>("promptSynthesizerOverride").value = config.promptSynthesizerOverride ?? ""; });
     set("promptEngineerOverride", () => { this.control<HTMLTextAreaElement>("promptEngineerOverride").value = config.promptEngineerOverride ?? ""; });
     set("narrativeDirectorPromptOverride", () => { this.control<HTMLTextAreaElement>("narrativeDirectorPromptOverride").value = config.narrativeDirectorPromptOverride ?? ""; });
     set("framingDirectorPromptOverride", () => { this.control<HTMLTextAreaElement>("framingDirectorPromptOverride").value = config.framingDirectorPromptOverride ?? ""; });
@@ -3109,6 +3203,7 @@ export class VisualNovelSettingsPanel {
       ? collection.selected.map(output => SIDECAR_COLLECTION_LABELS[output]).join(", ")
       : "Background model off. Recognized document quotes remain available.";
     this.control<HTMLSelectElement>("imagePromptEngineVersion").value = String(config.imagePromptEngineVersion ?? 2);
+    this.control<HTMLSelectElement>("imagePromptSynthesizerMode").value = config.imagePromptSynthesizerMode ?? "off";
     this.control<HTMLSelectElement>("ideogramPromptMode").value = config.ideogramPromptMode ?? "auto";
     this.control<HTMLSelectElement>("flux3KleinPromptMode").value = config.flux3KleinPromptMode ?? "auto";
     this.control<HTMLSelectElement>("musePromptMode").value = config.musePromptMode ?? "auto";

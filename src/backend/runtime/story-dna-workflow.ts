@@ -1,4 +1,5 @@
 import { reviewStoryAutofill, type ReadAutofillScope } from "./story-dna-autofill-review.js";
+import { MASTER_DOCUMENT_COMPOSER_PROMPT } from "../../shared/master-system-prompts.js";
 import type { SpindleAPI } from 'lumiverse-spindle-types';
 import {
   type StoryDNASet,
@@ -181,6 +182,14 @@ export async function handleStoryDnaRequest(
         .slice(-6)
         .map((m) => `${m.is_user ? 'Player' : (m.name || 'Story')}: ${String(m.content ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 500)}`)
         .join('\n');
+      const priorDocuments = Object.values(current.documents ?? {})
+        .filter((d) => d.id !== request.documentId && (d.name || d.composedContent || d.sections?.length))
+        .slice(-5)
+        .map((d) => {
+          const snippet = (d.composedContent ?? d.sections?.[0]?.text ?? d.visualDetails ?? '').replace(/\s+/g, ' ').trim().slice(0, 140);
+          return `- ${d.name} (${d.kind ?? 'document'}): ${snippet}`;
+        })
+        .join('\n');
       const res = await spindle.generate.raw({
         type: 'raw',
         ...(connection ? { connection_id: connection.id, provider: connection.provider, model: connection.model } : {}),
@@ -190,7 +199,9 @@ export async function handleStoryDnaRequest(
         messages: [
           {
             role: 'system',
-            content: 'You write realistic, concise in-universe text for an interactive story prop (a letter, note, ledger, journal entry, or terminal log). Ground every detail in the recent story context and cast. Output ONLY the plain text written on the document itself—no commentary, no XML tags, no markdown fences.',
+            content: config.documentComposerOverride?.trim()
+              ? `${MASTER_DOCUMENT_COMPOSER_PROMPT}\n\n<custom_document_guidance>\n${config.documentComposerOverride.trim()}\n</custom_document_guidance>`
+              : MASTER_DOCUMENT_COMPOSER_PROMPT,
           },
           {
             role: 'user',
@@ -198,6 +209,7 @@ export async function handleStoryDnaRequest(
               `Document title: ${request.name} (${request.kind ?? 'document'})`,
               existingDoc?.visualDetails ? `Physical appearance: ${existingDoc.visualDetails}` : '',
               castSummary ? `Cast: ${castSummary}` : '',
+              priorDocuments ? `Earlier chat documents:\n${priorDocuments}` : '',
               request.hint?.trim() ? `Player steering hint: ${request.hint.trim()}` : '',
               recentText ? `Recent story context:\n${recentText}` : '',
             ].filter(Boolean).join('\n\n'),

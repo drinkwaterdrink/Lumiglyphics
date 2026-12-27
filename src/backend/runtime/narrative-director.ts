@@ -11,6 +11,7 @@ import type { SceneState } from "../../shared/contracts.js";
 import type { RpgState } from "../../shared/rpg-state.js";
 import type { StoryDNASet } from "../../shared/story-dna.js";
 import { resolvePlannerConnection } from "./connections.js";
+import { MASTER_NARRATIVE_DIRECTOR_PROMPT } from "../../shared/master-system-prompts.js";
 import { activeBranchSwipeTags } from "./character-dna-workflow.js";
 import { buildOutboundDramaticBrief, nonReasoningParametersFor } from "./planner.js";
 import { loadChatState, loadConfig, loadReadingPosition, loadTurnRecord, type StoredTurnRecord } from "./storage.js";
@@ -286,12 +287,8 @@ export async function polishDirectorBriefWithAi(
         {
           role: "system",
           content: (() => {
-            const base =
-              "You are a concise Pre-Turn Narrative Director for an interactive story. " +
-              "Write 2 to 4 plain-text sentences of scene continuity and pacing guidance for the story narrator based ONLY on CONTINUITY STATE and RECENT EXCHANGES. " +
-              "Keep spatial/cast continuity accurate, highlight urgent deadlines or open threads without spoiling hidden secrets, and never rewrite the player's action or include meta labels.";
             const custom = params.config.narrativeDirectorPromptOverride?.trim();
-            return custom ? `${base}\n\nCUSTOM NARRATIVE DIRECTION GUIDANCE:\n${custom}` : base;
+            return custom ? `${MASTER_NARRATIVE_DIRECTOR_PROMPT}\n\n<custom_narrative_guidance>\n${custom}\n</custom_narrative_guidance>` : MASTER_NARRATIVE_DIRECTOR_PROMPT;
           })(),
         },
         {

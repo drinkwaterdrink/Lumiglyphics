@@ -24,6 +24,7 @@ import type { SpindleAPI } from "lumiverse-spindle-types";
 import { applyImageEdits, compactImageRequest, type ImageGenerationRequest, type ImagePreparationMetadata, type RebuildOptions } from "./image-review.js";
 import { assertPromptLengths, fitPromptToBudget } from '../../shared/prompt-length.js';
 import {rewriteImagePrompt,enrichImagePrompt,assertEffectivePromptBudget} from './prompt-rewrite.js';
+import {synthesizeImagePrompts, type SynthesizerCueInput, type SynthesizedPromptResult} from './prompt-synthesizer.js';
 import {assertEnsembleAppearance} from './prompt-protection.js';
 import type { VisualNovelConfig } from "../../config.js";
 import { DEFAULT_CONFIG } from "../../config.js";
@@ -1683,9 +1684,67 @@ export async function generateAssets(
       ? plan.visualCues.filter((cue) => initialJobs.some((job) => job.jobId === cue.assetJobId))
       : plan.visualCues;
     const sceneShotChain = new Map<string, { jobId: string; promise: Promise<{ cue: VisualCue; shotSpec: ImageShotSpec; styleDNA: StyleDNA } | undefined> }>();
+    const lastScenePromptByScene = new Map<string, string>();
     const startedOrDoneJobIds = new Set<string>(
       initialJobs.filter((j) => j.status === "generated" || j.status === "browser_ready").map((j) => j.jobId),
     );
+    // Optional batched AI Prompt Synthesizer: 1 single LLM pass across all pending cues of the turn (deadlock-free at any concurrency).
+    let batchedSynthesizedPrompts: Map<string, SynthesizedPromptResult> | undefined;
+    if (config.imagePromptSynthesizerMode === "batched" && config.imagePromptEngineVersion === 2 && !signal.aborted) {
+      const pendingBatchItems: SynthesizerCueInput[] = [];
+      const batchProfileV2 = resolveImagePromptProfileV2(provider, config.imageModel || profile.model);
+      for (const cue of scheduledCues) {
+        const existing = initialJobs.find((job) => job.jobId === cue.assetJobId);
+        if (!existing || existing.status === "generated" || existing.status === "browser_ready" || !cue.imageTemplate) continue;
+        const scene = sceneForCue(plan, cue);
+        const compiled = compileTemplateCue(config, scene, cue, characterAppearance, characterDNALibrary, storyDNASet);
+        const meta: ImagePromptMetadata = {
+          template: cue.imageTemplate,
+          selectionReason: cue.imageTemplateReason ?? "Default template",
+          format: config.imagePromptFormat,
+          brief: compiled.brief,
+          sharedStyle: sharedStyleSnapshot(config, cue.imageTemplate),
+          trackerStatus: cue.trackerStatus ?? (config.includeSimTrackerContext ? "not_found" : "disabled"),
+        };
+        const baseReq: ImageGenerationRequest = {
+          prompt: compiled.prompt,
+          ...(compiled.negativePrompt ? { negativePrompt: compiled.negativePrompt } : {}),
+          ...(config.imageModel || profile.model ? { model: config.imageModel || profile.model! } : {}),
+          parameters: {},
+        };
+        const builtBatch = buildV2ImageRequest({
+          config,
+          cue,
+          request: baseReq,
+          profile: batchProfileV2,
+          brief: compiled.brief,
+          metadata: meta,
+          styleId: config.selectedSharedStyleId,
+          portraits: initialPortraits,
+          characterDNALibrary,
+          shadow: { prompt: compiled.prompt, ...(compiled.negativePrompt ? { negativePrompt: compiled.negativePrompt } : {}) },
+          referenceSummary: "Batch synthesis preview",
+        });
+        const sceneScopeKey = `${cue.sceneId}:${cue.sceneRevision}`;
+        pendingBatchItems.push({
+          jobId: existing.jobId,
+          request: builtBatch.request,
+          metadata: builtBatch.metadata,
+          referencePlan: builtBatch.referencePlan,
+          previousScenePrompt: lastScenePromptByScene.get(sceneScopeKey),
+        });
+        lastScenePromptByScene.set(sceneScopeKey, builtBatch.request.prompt);
+      }
+      if (pendingBatchItems.length > 0) {
+        batchedSynthesizedPrompts = await synthesizeImagePrompts(spindle, {
+          mode: "batched",
+          items: pendingBatchItems,
+          config,
+          userId,
+          signal,
+        });
+      }
+    }
     const promises = scheduledCues.map((cue) => {
       const existing = initialJobs.find((job) => job.jobId === cue.assetJobId);
       if (!existing) throw new Error(`Missing asset job ${cue.assetJobId}.`);
@@ -1959,13 +2018,13 @@ export async function generateAssets(
           };
           const initialMetadata = metadataFor(cue);
           const regenerateFor=(selectedCue:VisualCue)=>(request:ImageGenerationRequest,guidance?:string,pinnedClauses?:readonly string[],writerSignal=jobSignal)=>{
-            if(guidance)return enrichImagePrompt(spindle,request,metadataFor(selectedCue),config,userId,writerSignal,guidance,pinnedClauses);
+            if(guidance)return enrichImagePrompt(spindle,request,metadataFor(selectedCue),config,userId,writerSignal,guidance,pinnedClauses,lastScenePromptByScene.get(sceneScopeKey));
             const maxAllowed=request.promptProfileV2?.hardMaxCharacters??request.promptProfile?.maxCharacters??3000;
             const posOnly=request.promptProfile?.negativeMode==='positive-only'||request.promptProfileV2?.negativePolicy==='positive-only';
             const mode=(request.prompt.length+(request.negativePrompt?.length??0)>maxAllowed)||(posOnly&&Boolean(request.negativePrompt?.trim()))?'fit':'reroll';
             return rewriteImagePrompt(spindle,request,metadataFor(selectedCue),config,userId,writerSignal,mode,pinnedClauses);
           };
-          const enrichFor=(selectedCue:VisualCue)=>(request:ImageGenerationRequest,guidance?:string,pinnedClauses?:readonly string[],writerSignal=jobSignal)=>enrichImagePrompt(spindle,request,metadataFor(selectedCue),config,userId,writerSignal,guidance,pinnedClauses);
+          const enrichFor=(selectedCue:VisualCue)=>(request:ImageGenerationRequest,guidance?:string,pinnedClauses?:readonly string[],writerSignal=jobSignal)=>enrichImagePrompt(spindle,request,metadataFor(selectedCue),config,userId,writerSignal,guidance,pinnedClauses,lastScenePromptByScene.get(sceneScopeKey));
           frozen.promptProfile=await loadImagePromptProfile(spindle,config,selected?.provider??provider,frozen.model);
           const frozenFraming = selectSmartFramingRatio({
             globalAspectRatio: config.imageOutputAspectRatio,
@@ -2017,6 +2076,39 @@ export async function generateAssets(
               referenceSummary:portrait?`${portrait.source??'captured'} portrait: ${portrait.name} (${portrait.imageId})`:wantsCapture?'No reference yet; this picture will establish the portrait':'No extension reference'
             });
             frozen=built.request;
+            if (config.imagePromptSynthesizerMode === "batched") {
+              const synth = batchedSynthesizedPrompts?.get(scheduledJob.jobId);
+              if (synth?.synthesized) {
+                frozen = applyImageEdits(
+                  { ...frozen, prompt: synth.prompt, ...(synth.negativePrompt !== undefined ? { negativePrompt: synth.negativePrompt } : {}) },
+                  {},
+                );
+                if (profileV2.negativePolicy === "positive-only") delete frozen.negativePrompt;
+              }
+            } else if (config.imagePromptSynthesizerMode === "per-picture") {
+              const perMap = await synthesizeImagePrompts(spindle, {
+                mode: "per-picture",
+                items: [{
+                  jobId: scheduledJob.jobId,
+                  request: frozen,
+                  metadata: built.metadata ?? initialMetadata,
+                  referencePlan: built.referencePlan,
+                  previousScenePrompt: lastScenePromptByScene.get(sceneScopeKey),
+                }],
+                config,
+                userId,
+                signal: jobSignal,
+              });
+              const synth = perMap.get(scheduledJob.jobId);
+              if (synth?.synthesized) {
+                frozen = applyImageEdits(
+                  { ...frozen, prompt: synth.prompt, ...(synth.negativePrompt !== undefined ? { negativePrompt: synth.negativePrompt } : {}) },
+                  {},
+                );
+                if (profileV2.negativePolicy === "positive-only") delete frozen.negativePrompt;
+              }
+            }
+            if (frozen.prompt?.trim()) lastScenePromptByScene.set(sceneScopeKey, frozen.prompt);
             if (profileV2.features.references === true && referenceAnchoringEnabled(config) && cueUsesCharacterReference(cue) && !wantsCapture && (built.referencePlan?.references.length ?? 0) > 0) {
               const effProv = selected?.provider?.trim().toLowerCase() ?? provider;
               const multi = multiReferenceParametersFor(effProv, built.referencePlan, config, portrait, true);

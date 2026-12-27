@@ -23,6 +23,7 @@ import {
 import { loadConfig, loadTurnRecord, turnPath } from './storage.js';
 import { extractSimTracker } from './simtracker.js';
 import { targetDnaPassages } from './character-dna-autofill.js';
+import { MASTER_LOCATION_DNA_PROMPT, MASTER_ITEM_DNA_PROMPT } from '../../shared/master-system-prompts.js';
 import { resolvePlannerConnection, resolveSidecarConnection } from './connections.js';
 import { structuredJsonParametersFor } from './planner.js';
 import { jsonObject } from './planner/json-repair.js';
@@ -874,8 +875,9 @@ export async function autofillLocationDNA(
           messages: [
             {
               role: 'system',
-              content:
-                'Extract image-prompt-ready visual Scenery DNA JSON for ONLY the named story location using the evidence provided. Write concrete, camera-visible spatial architecture, materials, light quality/color temperature, atmosphere, and recurring landmark props without abstract lore or raw measurements so diffusion models render consistent backgrounds. Keep named story details concise. Return strict JSON matching {"environmentDescription"?:string,"lighting"?:string,"atmosphere"?:string,"architecture"?:string,"persistentElements"?:string[],"loreText"?:string}.',
+              content: config.locationDnaPromptOverride?.trim()
+                ? `${MASTER_LOCATION_DNA_PROMPT}\n\n<custom_location_dna_guidance>\n${config.locationDnaPromptOverride.trim()}\n</custom_location_dna_guidance>`
+                : MASTER_LOCATION_DNA_PROMPT,
             },
             {
               role: 'user',
@@ -1006,8 +1008,9 @@ export async function autofillItemDNA(
           messages: [
             {
               role: 'system',
-              content:
-                'Extract image-prompt-ready visual Item DNA JSON for ONLY the named story object/artifact using the evidence provided. Write concrete surface materials, craftsmanship, wear/patina, silhouettes, and descriptive named colors (never hex codes like #FF0000 or abstract measurements) in "colors" so image generators render the prop accurately. Return strict JSON matching {"itemType"?:string,"description"?:string,"materials"?:string,"distinctiveFeatures"?:string[],"colors"?:string[],"heldBy"?:string,"loreText"?:string}.',
+              content: config.itemDnaPromptOverride?.trim()
+                ? `${MASTER_ITEM_DNA_PROMPT}\n\n<custom_item_dna_guidance>\n${config.itemDnaPromptOverride.trim()}\n</custom_item_dna_guidance>`
+                : MASTER_ITEM_DNA_PROMPT,
             },
             {
               role: 'user',

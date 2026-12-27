@@ -210,15 +210,27 @@ export type VisualNovelConfig = {
   customPlannerInstructions: string;
   referencePromptOverride?: string;
   characterDnaPromptOverride?: string;
+  characterDnaPolishOverride?: string;
+  locationDnaPromptOverride?: string;
+  itemDnaPromptOverride?: string;
+  documentComposerOverride?: string;
+  promptSynthesizerOverride?: string;
   promptEngineerOverride?: string;
   narrativeDirectorPromptOverride?: string;
   framingDirectorPromptOverride?: string;
+  /** Optional AI Prompt Synthesizer mode for initial image prompt assembly. */
+  imagePromptSynthesizerMode: "off" | "batched" | "per-picture";
   systemPromptProfiles?: Record<string, {
     id: string;
     name: string;
     plannerPrompt?: string;
     referencePrompt?: string;
     characterDnaPrompt?: string;
+    characterDnaPolishPrompt?: string;
+    locationDnaPrompt?: string;
+    itemDnaPrompt?: string;
+    documentComposerPrompt?: string;
+    promptSynthesizerPrompt?: string;
     promptEngineerPrompt?: string;
     narrativeDirectorPrompt?: string;
     framingDirectorPrompt?: string;
@@ -355,9 +367,15 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   customPlannerInstructions: "",
   referencePromptOverride: "",
   characterDnaPromptOverride: "",
+  characterDnaPolishOverride: "",
+  locationDnaPromptOverride: "",
+  itemDnaPromptOverride: "",
+  documentComposerOverride: "",
+  promptSynthesizerOverride: "",
   promptEngineerOverride: "",
   narrativeDirectorPromptOverride: "",
   framingDirectorPromptOverride: "",
+  imagePromptSynthesizerMode: "off",
   systemPromptProfiles: {},
   activeSystemPromptProfileId: "default",
   customCss: "",
@@ -667,9 +685,15 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     customPlannerInstructions: stringValue(input.customPlannerInstructions, DEFAULT_CONFIG.customPlannerInstructions),
     referencePromptOverride: stringValue(input.referencePromptOverride, DEFAULT_CONFIG.referencePromptOverride ?? ""),
     characterDnaPromptOverride: stringValue(input.characterDnaPromptOverride, DEFAULT_CONFIG.characterDnaPromptOverride ?? ""),
+    characterDnaPolishOverride: stringValue(input.characterDnaPolishOverride, DEFAULT_CONFIG.characterDnaPolishOverride ?? "").slice(0, 24000),
+    locationDnaPromptOverride: stringValue(input.locationDnaPromptOverride, DEFAULT_CONFIG.locationDnaPromptOverride ?? "").slice(0, 24000),
+    itemDnaPromptOverride: stringValue(input.itemDnaPromptOverride, DEFAULT_CONFIG.itemDnaPromptOverride ?? "").slice(0, 24000),
+    documentComposerOverride: stringValue(input.documentComposerOverride, DEFAULT_CONFIG.documentComposerOverride ?? "").slice(0, 24000),
+    promptSynthesizerOverride: stringValue(input.promptSynthesizerOverride, DEFAULT_CONFIG.promptSynthesizerOverride ?? "").slice(0, 24000),
     promptEngineerOverride: stringValue(input.promptEngineerOverride, DEFAULT_CONFIG.promptEngineerOverride ?? ""),
     narrativeDirectorPromptOverride: stringValue(input.narrativeDirectorPromptOverride, DEFAULT_CONFIG.narrativeDirectorPromptOverride ?? "").slice(0, 24000),
     framingDirectorPromptOverride: stringValue(input.framingDirectorPromptOverride, DEFAULT_CONFIG.framingDirectorPromptOverride ?? "").slice(0, 24000),
+    imagePromptSynthesizerMode: input.imagePromptSynthesizerMode === "batched" || input.imagePromptSynthesizerMode === "per-picture" ? input.imagePromptSynthesizerMode : "off",
     systemPromptProfiles: input.systemPromptProfiles && typeof input.systemPromptProfiles === "object" && !Array.isArray(input.systemPromptProfiles) ? input.systemPromptProfiles as Record<string, any> : {},
     activeSystemPromptProfileId: stringValue(input.activeSystemPromptProfileId, DEFAULT_CONFIG.activeSystemPromptProfileId ?? "default"),
     customCss: stringValue(input.customCss, DEFAULT_CONFIG.customCss),
