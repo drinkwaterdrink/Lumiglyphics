@@ -251,4 +251,70 @@ describe("Phase 2: Zero-Call Preset Telemetry Sync", () => {
     const otherSwipe = filterStoryDnaForActiveBranch(set, new Set([swipeTurnTag("m1", 1)]));
     expect(otherSwipe.chapterCodex?.some((c) => c.title.includes("The Known Edge"))).toBe(false);
   });
+
+  test("extractPresetTelemetry parses Vexa [[internal_states]] attire, staging, user_clothes, beliefs, threads, and anti-spoiler newFaces", () => {
+    const raw = `<!-- GFX_START -->
+[[internal_states]]
+[[state:world]]
+  [[loc]]Dock 4[[/loc]]
+  [[room]]Stone pier with wooden bench[[/room]]
+  [[lighting]]Cool moonlight from north[[/lighting]]
+  [[user_clothes]]Unbuttoned dark jacket over wet t-shirt[[/user_clothes]]
+[[/state:world]]
+[[state:onscreen]]
+  [[ent_on]]
+    [[name]]Mara[[/name]]
+    [[clothes]]Damp navy slicker pulled off shoulders[[/clothes]]
+    [[pose]]Seated on the wooden bench leaning toward user[[/pose]]
+    [[parrott]]Wary→Evaluating | Med[[/parrott]]
+  [[/ent_on]]
+[[/state:onscreen]]
+[[state:offscreen_agendas]]
+  [[ent_off]]
+    [[name]]Captain Vance[[/name]]
+  [[/ent_off]]
+[[/state:offscreen_agendas]]
+[[state:entity_state]]
+  [[ent_col]]
+    [[name]]Mara[[/name]]
+    [[look]]sharp jaw | wet black hair[[/look]]
+    [[persona]]guarded[[/persona]]
+    [[private]]Secret agent[[/private]]
+  [[/ent_col]]
+  [[ent_col]]
+    [[name]]Unseen Stranger[[/name]]
+    [[look]]hooded figure[[/look]]
+  [[/ent_col]]
+[[/state:entity_state]]
+[[state:entityMem]]
+  [[ent_mem]]
+    [[name]]Mara[[/name]]
+    [[mem]]Key is under the mat | T:8:00 PM | V:WITNESSED | C:CERTAIN[[/mem]]
+    [[mem]]Courier is armed | T:8:05 PM | V:INFERRED | C:UNCERTAIN[[/mem]]
+  [[/ent_mem]]
+[[/state:entityMem]]
+[[state:story_notes]]
+  [[threads]]Meet contact before midnight[[/threads]]
+  [[seeds]]Cracked lantern glass[[/seeds]]
+[[/state:story_notes]]
+[[/internal_states]]
+<!-- GFX_END -->`;
+
+    const telemetry = extractPresetTelemetry(raw, "Mara adjusts her coat beside the bench.");
+    expect(telemetry).toBeDefined();
+    expect(telemetry!.onSceneCharacters.map((c) => c.name)).toEqual(["Mara"]);
+    expect(telemetry!.offSceneCharacters).toEqual(["Captain Vance"]);
+    expect(telemetry!.attireStates["Mara"]?.summary).toContain("Damp navy slicker");
+    expect(telemetry!.attireStates["__user__"]?.summary).toContain("Unbuttoned dark jacket");
+    expect(telemetry!.stagingHint?.anchorFurniture).toContain("Lighting: Cool moonlight from north");
+    expect(telemetry!.stagingHint?.postures?.["Mara"]).toContain("Seated on the wooden bench");
+    expect(telemetry!.npcBeliefs).toHaveLength(2);
+    expect(telemetry!.npcBeliefs[0]!.status).toBe("knows");
+    expect(telemetry!.npcBeliefs[1]!.status).toBe("suspects");
+    expect(telemetry!.threadUpdates).toHaveLength(2);
+    // Anti-spoiler: Unseen Stranger omitted because not in prose; private field never copied
+    expect(telemetry!.newFaces).toHaveLength(1);
+    expect(telemetry!.newFaces[0]!.name).toBe("Mara");
+    expect(JSON.stringify(telemetry!.newFaces)).not.toContain("Secret agent");
+  });
 });

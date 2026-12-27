@@ -346,9 +346,220 @@ function parseNewFacesBlocks(rawContent: string, proseText?: string): PresetNewF
   return drafts;
 }
 
+function matchVexaSections(raw: string, tag: string): string[] {
+  const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`(?:\\[\\[|<)${escaped}\\b[^\\]>]*(?:\\]\\]|>)([\\s\\S]*?)(?:\\[\\[|<)\\/${escaped}\\s*(?:\\]\\]|>)`, "gi");
+  const out: string[] = [];
+  for (const m of raw.matchAll(re)) {
+    if (m[1]) out.push(m[1]);
+  }
+  return out;
+}
+
+function matchVexaField(block: string, tag: string): string | undefined {
+  const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`(?:\\[\\[|<)${escaped}\\b[^\\]>]*(?:\\]\\]|>)([\\s\\S]*?)(?:\\[\\[|<)\\/${escaped}\\s*(?:\\]\\]|>)`, "i");
+  const m = re.exec(block);
+  return cleanValue(m?.[1]);
+}
+
+function parseVexaState(rawContent: string, proseText?: string): {
+  onSceneCharacters: PresetStatusCharacter[];
+  offSceneCharacters: string[];
+  attireStates: Record<string, CharacterAttireState>;
+  wardrobeDeltas: Array<{ character: string; activeOutfit: string }>;
+  postures: Record<string, string>;
+  stagingHint?: SceneStagingState;
+  npcBeliefs: PresetTelemetry["npcBeliefs"];
+  threadUpdates: PresetTelemetry["threadUpdates"];
+  newFaces: PresetNewFaceDraft[];
+} {
+  const onSceneCharacters: PresetStatusCharacter[] = [];
+  const offSceneCharacters: string[] = [];
+  const attireStates: Record<string, CharacterAttireState> = {};
+  const wardrobeDeltas: Array<{ character: string; activeOutfit: string }> = [];
+  const postures: Record<string, string> = {};
+  const npcBeliefs: PresetTelemetry["npcBeliefs"] = [];
+  const threadUpdates: PresetTelemetry["threadUpdates"] = [];
+  const newFaces: PresetNewFaceDraft[] = [];
+
+  if (!/(?:\[\[|<)\s*(?:internal[-_]?states?|state:(?:world|onscreen|offscreen|offscreen_agendas|entity_state|entityMem|story_notes|chekhov|inv))\b/i.test(rawContent)) {
+    return { onSceneCharacters, offSceneCharacters, attireStates, wardrobeDeltas, postures, npcBeliefs, threadUpdates, newFaces };
+  }
+
+  // Inventory items (user/party inventory hints)
+  const invItems: string[] = [];
+  for (const invSec of matchVexaSections(rawContent, "state:inv")) {
+    const rawInv = matchVexaField(invSec, "inv");
+    if (!rawInv) continue;
+    for (const piece of rawInv.split(/[\n,|;]+/)) {
+      const cleaned = cleanValue(piece);
+      if (cleaned && cleaned.length <= 120 && !invItems.includes(cleaned)) invItems.push(cleaned);
+    }
+  }
+
+  // On-screen characters
+  for (const osSec of matchVexaSections(rawContent, "state:onscreen")) {
+    for (const ent of matchVexaSections(osSec, "ent_on")) {
+      const name = matchVexaField(ent, "name");
+      if (!name || name.length < 2 || name.length > 100) continue;
+      const clothes = matchVexaField(ent, "clothes") ?? matchVexaField(ent, "outfit") ?? matchVexaField(ent, "attire");
+      const pose = matchVexaField(ent, "pose") ?? matchVexaField(ent, "physical");
+      const parrott = matchVexaField(ent, "parrott");
+      onSceneCharacters.push({
+        name,
+        ...(pose ? { physical: pose } : {}),
+        ...(clothes ? { clothes } : {}),
+        ...(parrott ? { mental: parrott } : {}),
+        inventoryItems: [],
+      });
+      if (clothes) {
+        const inferred = inferAttireStateFromNarrative(clothes, clothes) ?? {
+          mode: "dressed" as const,
+          summary: clothes.slice(0, 320),
+        };
+        attireStates[name] = inferred;
+        wardrobeDeltas.push({ character: name, activeOutfit: clothes.slice(0, 320) });
+      }
+      if (pose) {
+        postures[name] = pose.slice(0, 240);
+      }
+    }
+  }
+
+  // World staging + optional user_clothes
+  let stagingHint: SceneStagingState | undefined;
+  const worldSections = matchVexaSections(rawContent, "state:world");
+  if (worldSections.length > 0) {
+    const ws = worldSections[worldSections.length - 1]!;
+    const loc = matchVexaField(ws, "loc");
+    const room = matchVexaField(ws, "room");
+    const userPos = matchVexaField(ws, "user_pos");
+    const userClothes = matchVexaField(ws, "user_clothes");
+    const lighting = matchVexaField(ws, "lighting");
+
+    if (userClothes) {
+      attireStates["__user__"] = inferAttireStateFromNarrative(userClothes, userClothes) ?? {
+        mode: "dressed" as const,
+        summary: userClothes.slice(0, 320),
+      };
+    }
+
+    const anchorSource = [room, userPos, loc].filter(Boolean).join(" — ");
+    const anchorMatch = anchorSource.match(ANCHOR_FURNITURE_RE);
+    const anchorParts: string[] = [];
+    if (anchorMatch?.[0]) anchorParts.push(anchorMatch[0].trim());
+    if (lighting) anchorParts.push(`Lighting: ${lighting}`);
+    const anchorFurniture = anchorParts.length > 0 ? anchorParts.join(" · ").slice(0, 160) : undefined;
+    if (anchorFurniture || Object.keys(postures).length > 0) {
+      stagingHint = {
+        ...(anchorFurniture ? { anchorFurniture } : {}),
+        ...(Object.keys(postures).length > 0 ? { postures } : {}),
+      };
+    }
+  } else if (Object.keys(postures).length > 0) {
+    stagingHint = { postures };
+  }
+
+  // Attach party inventory hint to first on-scene character only if needed (handled via structuredHints separately too).
+  if (invItems.length > 0 && onSceneCharacters.length > 0 && onSceneCharacters[0]!.inventoryItems.length === 0) {
+    onSceneCharacters[0]!.inventoryItems = invItems.slice(0, 12);
+  }
+
+  // Off-screen characters
+  for (const offSec of [...matchVexaSections(rawContent, "state:offscreen_agendas"), ...matchVexaSections(rawContent, "state:offscreen")]) {
+    for (const ent of matchVexaSections(offSec, "ent_off")) {
+      const name = matchVexaField(ent, "name");
+      if (name && !offSceneCharacters.some((n) => n.toLowerCase() === name.toLowerCase())) {
+        offSceneCharacters.push(name);
+      }
+    }
+  }
+
+  // Immutable character appearance drafts (anti-spoiler: skip if prose never mentions name; NEVER read [[private]])
+  const proseLower = proseText?.toLowerCase();
+  for (const esSec of matchVexaSections(rawContent, "state:entity_state")) {
+    for (const ent of matchVexaSections(esSec, "ent_col")) {
+      const name = matchVexaField(ent, "name");
+      if (!name) continue;
+      if (proseLower && !proseLower.includes(name.toLowerCase())) continue;
+      const look = matchVexaField(ent, "look");
+      const persona = matchVexaField(ent, "persona");
+      newFaces.push({
+        name,
+        ...(look ? { appearance: look.slice(0, 600) } : {}),
+        ...(persona ? { personality: persona.slice(0, 300) } : {}),
+      });
+    }
+  }
+
+  // Epistemic memory (`[[state:entityMem]]`) -> npcBeliefs
+  for (const memSec of matchVexaSections(rawContent, "state:entityMem")) {
+    for (const ent of matchVexaSections(memSec, "ent_mem")) {
+      const npc = matchVexaField(ent, "name");
+      if (!npc) continue;
+      for (const mem of matchVexaSections(ent, "mem")) {
+        const cleaned = cleanValue(mem);
+        if (!cleaned) continue;
+        const parts = cleaned.split("|").map((p) => p.trim()).filter(Boolean);
+        const fact = parts[0];
+        if (!fact) continue;
+        const confSeg = parts.find((p) => /^C\s*:/i.test(p));
+        const conf = (confSeg?.split(":")[1] ?? "CERTAIN").trim().toUpperCase();
+        const status: "knows" | "suspects" | "unaware" =
+          conf === "FALSE" ? "unaware" : conf === "UNCERTAIN" ? "suspects" : "knows";
+        npcBeliefs.push({
+          npc: npc.slice(0, 120),
+          topic: fact.slice(0, 140),
+          belief: fact.slice(0, 400),
+          status,
+        });
+      }
+    }
+  }
+
+  // Threads, seeds & Chekhov's Gun
+  for (const noteSec of matchVexaSections(rawContent, "state:story_notes")) {
+    for (const field of ["threads", "seeds"]) {
+      const body = matchVexaField(noteSec, field);
+      if (!body) continue;
+      for (const rawPiece of body.split(/[\n;]+/)) {
+        const line = rawPiece.replace(/^\s*[-*•]\s*/, "").trim();
+        if (!line || EMPTY_VALUE_RE.test(line)) continue;
+        const isResolved = /\[resolved\]|\(resolved\)|closed$/i.test(line);
+        const title = line.replace(/^\[[^\]]+\]\s*/, "").trim().slice(0, 160);
+        if (title) threadUpdates.push({ title, action: isResolved ? "resolve" : "open" });
+      }
+    }
+  }
+  for (const chkSec of matchVexaSections(rawContent, "state:chekhov")) {
+    for (const item of matchVexaSections(chkSec, "item")) {
+      const rawItem = cleanValue(item);
+      if (!rawItem) continue;
+      const isFired = /fired|resolved|closed/i.test(matchVexaField(item, "fired") ?? "");
+      const title = (matchVexaField(item, "name") ?? rawItem).slice(0, 160);
+      if (title) threadUpdates.push({ title, action: isFired ? "resolve" : "open" });
+    }
+  }
+
+  return {
+    onSceneCharacters,
+    offSceneCharacters,
+    attireStates,
+    wardrobeDeltas,
+    postures,
+    ...(stagingHint ? { stagingHint } : {}),
+    npcBeliefs,
+    threadUpdates,
+    newFaces,
+  };
+}
+
 /**
  * Deterministically extracts structured continuity, attire, epistemic truths,
  * story threads, and newcomer drafts from rich preset sidecar tags with zero LLM calls.
+ * Supports both Deus Ex XML (`<status>`, `<continuity>`, `<truths>`, `<threads>`, `<face>`)
+ * and Vexa bracket (`[[internal_states]]`, `[[state:world]]`, `[[state:onscreen]]`, etc.) formats.
  */
 export function extractPresetTelemetry(rawContent: string, proseText?: string): PresetTelemetry | undefined {
   if (!rawContent) return undefined;
@@ -357,27 +568,70 @@ export function extractPresetTelemetry(rawContent: string, proseText?: string): 
   const npcBeliefs = parseTruthsBlocks(rawContent, status.onSceneCharacters.map((c) => c.name));
   const threadUpdates = parseThreadBlocks(rawContent);
   const newFaces = parseNewFacesBlocks(rawContent, proseText);
+  const vexa = parseVexaState(rawContent, proseText);
+
+  const onSceneCharacters = [...status.onSceneCharacters];
+  for (const c of vexa.onSceneCharacters) {
+    if (!onSceneCharacters.some((x) => x.name.toLowerCase() === c.name.toLowerCase())) {
+      onSceneCharacters.push(c);
+    }
+  }
+  const offSceneCharacters = [...status.offSceneCharacters];
+  for (const n of vexa.offSceneCharacters) {
+    if (!offSceneCharacters.some((x) => x.toLowerCase() === n.toLowerCase())) {
+      offSceneCharacters.push(n);
+    }
+  }
+  const attireStates: Record<string, CharacterAttireState> = {
+    ...vexa.attireStates,
+    ...status.attireStates,
+  };
+  const wardrobeDeltas = [...status.wardrobeDeltas];
+  for (const d of vexa.wardrobeDeltas) {
+    if (!wardrobeDeltas.some((x) => x.character.toLowerCase() === d.character.toLowerCase())) {
+      wardrobeDeltas.push(d);
+    }
+  }
+  const mergedPostures = {
+    ...vexa.postures,
+    ...status.postures,
+  };
+  const mergedStagingHint: SceneStagingState | undefined = (stagingHint || vexa.stagingHint)
+    ? {
+        ...(vexa.stagingHint ?? {}),
+        ...(stagingHint ?? {}),
+        ...(Object.keys(mergedPostures).length > 0 ? { postures: mergedPostures } : {}),
+      }
+    : undefined;
+  const mergedBeliefs = [...npcBeliefs, ...vexa.npcBeliefs];
+  const mergedThreads = [...threadUpdates, ...vexa.threadUpdates];
+  const mergedNewFaces = [...newFaces];
+  for (const f of vexa.newFaces) {
+    if (!mergedNewFaces.some((x) => x.name.toLowerCase() === f.name.toLowerCase())) {
+      mergedNewFaces.push(f);
+    }
+  }
 
   if (
-    status.onSceneCharacters.length === 0
-    && status.offSceneCharacters.length === 0
-    && Object.keys(status.attireStates).length === 0
-    && !stagingHint
-    && npcBeliefs.length === 0
-    && threadUpdates.length === 0
-    && newFaces.length === 0
+    onSceneCharacters.length === 0
+    && offSceneCharacters.length === 0
+    && Object.keys(attireStates).length === 0
+    && !mergedStagingHint
+    && mergedBeliefs.length === 0
+    && mergedThreads.length === 0
+    && mergedNewFaces.length === 0
   ) {
     return undefined;
   }
 
   return {
-    onSceneCharacters: status.onSceneCharacters,
-    offSceneCharacters: status.offSceneCharacters,
-    attireStates: status.attireStates,
-    wardrobeDeltas: status.wardrobeDeltas,
-    ...(stagingHint ? { stagingHint } : {}),
-    npcBeliefs,
-    threadUpdates,
-    newFaces,
+    onSceneCharacters,
+    offSceneCharacters,
+    attireStates,
+    wardrobeDeltas,
+    ...(mergedStagingHint ? { stagingHint: mergedStagingHint } : {}),
+    npcBeliefs: mergedBeliefs,
+    threadUpdates: mergedThreads,
+    newFaces: mergedNewFaces,
   };
 }

@@ -2638,9 +2638,17 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
       } : {}),
       attire: timeline.snapshots[proposal.startParagraph]!.attire || null,
       ...(() => {
+        const telemetryAttire: Record<string, CharacterAttireState> = { ...(narrative.presetTelemetry?.attireStates ?? {}) };
+        if (telemetryAttire["__user__"]) {
+          const userPersonaName = (personaName ?? "").trim();
+          if (userPersonaName && !telemetryAttire[userPersonaName]) {
+            telemetryAttire[userPersonaName] = telemetryAttire["__user__"]!;
+          }
+          delete telemetryAttire["__user__"];
+        }
         const mergedAttireStates: Record<string, CharacterAttireState> = {
           ...(reusedScene?.attireStates ?? {}),
-          ...(narrative.presetTelemetry?.attireStates ?? {}),
+          ...telemetryAttire,
           ...(proposal.attireStates ?? {}),
         };
         if (activeChar && !mergedAttireStates[activeChar]) {

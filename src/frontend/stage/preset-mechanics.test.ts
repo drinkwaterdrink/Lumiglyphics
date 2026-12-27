@@ -98,6 +98,60 @@ describe("Phase 3: Native VN Stage Preset Mechanics (Thought Peek, Fate Badge, S
     }
   });
 
+  test("renders interactive animated dice roll stage for Vexa rolls and dismisses cleanly on tap", () => {
+    const { stage } = createStage();
+    try {
+      stage.loadTurn({
+        mode: "standard",
+        paragraphs: [
+          { id: "p0", text: "She watches you reach for the latch.", speaker: "Mara" },
+        ],
+        choices: [],
+        initialParagraphIndex: 0,
+      });
+      stage.setTurnPanels([], "chat1:m2:0:fp2");
+      stage.setPresetMechanics({
+        fateOutcomes: [
+          {
+            paragraphIndex: 0,
+            odds: 40,
+            roll: 17,
+            modifier: 2,
+            total: 19,
+            dc: 15,
+            die: "d20",
+            label: "Persuasion",
+            tier: "success",
+            passed: true,
+            source: "vexa_roll",
+            note: "Her guard softens slightly.",
+          },
+        ],
+      });
+
+      const root = (stage as unknown as { themeRoot: FakeNode }).themeRoot;
+      const fatePill = root.querySelector("[data-vn-fate-pill]") as FakeNode | null;
+      expect(fatePill).not.toBeNull();
+      expect(fatePill!.textContent).toContain("Persuasion");
+      expect(fatePill!.textContent).toContain("d20 (19 vs DC 15)");
+
+      // Tapping the pill opens the animated dice stage card
+      fatePill!.dispatchEvent(new FakeEvent("click"));
+      const diceStage = root.querySelector("[data-vn-dice-stage]") as FakeNode | null;
+      expect(diceStage).not.toBeNull();
+      expect(diceStage!.getAttribute("data-vn-dice-tier")).toBe("success");
+      expect(diceStage!.textContent).toContain("SUCCESS");
+      expect(diceStage!.textContent).toContain("d20: 17 + 2 = 19 vs DC 15");
+      expect(diceStage!.textContent).toContain("Her guard softens slightly.");
+
+      // Clicking the dice stage dismisses it
+      diceStage!.dispatchEvent(new FakeEvent("click"));
+      expect(root.querySelector("[data-vn-dice-stage]")).toBeNull();
+    } finally {
+      stage.destroy();
+    }
+  });
+
   test("renders Beat Prop Chip for turn documents without inline docEntityIds word highlighting", () => {
     const { stage } = createStage();
     try {

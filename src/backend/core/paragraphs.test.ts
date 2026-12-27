@@ -778,4 +778,99 @@ Stage: Aleister and Valentina sit facing each other.
     expect(prepared.choices[0]!.label).toContain("[Hold] Watch her face");
     expect(prepared.choices[1]!.label).toContain("[Overt] Press about 1969");
   });
+
+  test("parses Vexa v1.5 bracket syntax, readable props, mid-prose GFX, lore, rolls, peeks, director cues, choices, and state:thoughts cleanly", () => {
+    const raw = `[🕰️ 8:18 PM | 🗓️ Friday, October 12, 2026 | 📍 Rainy Harbor - Dock 4 | 🌧️ Rain, 52°F]
+
+[[director_cue shot="two-shot" mood="tense" sfx="rain"]]
+Mara lifts the parcel beneath the [[vexa_lore term="harbor beacon"]]Green signal lamp marking safe anchorage.[[/vexa_lore]]. [[periwinkle:bite]]"You're late."[[/periwinkle:bite]]
+
+[[heavy]]THUNK.[[/heavy]]
+
+[[vexa_roll type="skill" label="Persuasion" die="d20" roll="17" mod="+2" dc="15" tier="success" passed="true"]]Her guard softens slightly.[[/vexa_roll]]
+
+[[vexa_sms title="Mara SMS"]]
+[[vexa_msg from="Mara" time="20:10"]]Pier 4. Come alone.[[/vexa_msg]]
+[[/vexa_sms]]
+
+<!-- GFX_START -->
+<style>.harbor-card{padding:10px;}</style>
+<div class="harbor-card"><h3>Manifest Slip #44</h3><p>Sealed vials.</p></div>
+<!-- GFX_END -->
+
+[[vexa_choices]]
+[[vexa_choice tag="Hold"]]Wait for her to speak first.[[/vexa_choice]]
+[[vexa_choice tag="Overt"]]Ask about the manifest.[[/vexa_choice]]
+[[/vexa_choices]]
+
+<!-- GFX_START -->
+[[internal_states]]
+[[state:world]]
+  [[ct]]2[[/ct]]
+  [[loc]]Rainy Harbor - Dock 4[[/loc]]
+  [[time]]8:18 PM[[/time]]
+  [[date]]Friday, October 12, 2026[[/date]]
+  [[weather]]Rain, 52°F[[/weather]]
+  [[lighting]]Amber lantern rim light from left[[/lighting]]
+  [[user_clothes]]Wet charcoal coat[[/user_clothes]]
+[[/state:world]]
+[[state:entity_state]]
+  [[ent_col]]
+    [[name]]Mara[[/name]]
+    [[fontColor]]periwinkle #8FA8FF[[/fontColor]]
+    [[look]]angular jaw | wet black hair[[/look]]
+    [[private]]Forged the manifest.[[/private]]
+  [[/ent_col]]
+[[/state:entity_state]]
+[[state:thoughts]]
+  [[ent_think]]
+    [[name]]Mara[[/name]]
+    [[tQ2]]Relieved he came alone.[[/tQ2]]
+    [[tQ5]]Take the parcel before Vance spots us.[[/tQ5]]
+  [[/ent_think]]
+[[/state:thoughts]]
+[[/internal_states]]
+<!-- GFX_END -->`;
+
+    const prepared = prepareNarrative(raw);
+    const prose = prepared.paragraphs.map((p) => p.text).join("\n");
+
+    expect(prose).toContain("harbor beacon");
+    expect(prose).toContain('<shake><span style="color:#8FA8FF">"You\'re late."</span></shake>');
+    expect(prose).toContain("<slam>THUNK.</slam>");
+    expect(prose).not.toMatch(/\[\[|director_cue|vexa_roll|vexa_sms|vexa_choices|internal_states|Forged the manifest/i);
+
+    expect(prepared.panels).toHaveLength(2);
+    expect(prepared.panels.map((p) => p.title)).toEqual(["Mara SMS", "Manifest Slip #44"]);
+    expect(prepared.panels[0]!.preset).toBe("phone");
+    expect(prepared.panels[1]!.kind).toBe("visual_prop");
+
+    expect(prepared.sageInsights).toEqual([
+      { tag: "World", phrase: "harbor beacon", title: "harbor beacon", insight: "Green signal lamp marking safe anchorage." },
+    ]);
+    expect(prepared.fateOutcomes).toHaveLength(1);
+    expect(prepared.fateOutcomes![0]).toMatchObject({
+      source: "vexa_roll",
+      label: "Persuasion",
+      die: "d20",
+      roll: 17,
+      modifier: 2,
+      total: 19,
+      dc: 15,
+      tier: "success",
+      passed: true,
+    });
+    expect(prepared.thoughtPeeks).toHaveLength(1);
+    expect(prepared.thoughtPeeks![0]).toMatchObject({
+      character: "Mara",
+      color: "#8FA8FF",
+      text: "Take the parcel before Vance spots us.",
+    });
+    expect(prepared.directorCues).toEqual([
+      { paragraphIndex: 0, shot: "two-shot", mood: "tense", sfx: "rain" },
+    ]);
+    expect(prepared.choices).toHaveLength(2);
+    expect(prepared.choices[0]!.label).toBe("[Hold] — Wait for her to speak first.");
+    expect(prepared.detectedSceneMetadata?.lighting).toBe("Amber lantern rim light from left");
+  });
 });

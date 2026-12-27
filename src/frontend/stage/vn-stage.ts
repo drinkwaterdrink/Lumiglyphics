@@ -286,6 +286,10 @@ export class VnStage {
   private turnFateOutcomes: FateOutcome[] = [];
   private thoughtPopoverEl: HTMLElement | null = null;
   private openThoughtKey: string | null = null;
+  private diceStageEl: HTMLDivElement | null = null;
+  private diceTimer: ReturnType<typeof setTimeout> | null = null;
+  private diceFrameTimers: ReturnType<typeof setTimeout>[] = [];
+  private animatedRollKeys = new Set<string>();
   private turnVisualPropIdentity = "";
   private readonly beatPillsEl: HTMLElement | null;
   readonly workspace: ReaderWorkspace;
@@ -1702,6 +1706,8 @@ export class VnStage {
       this.dossiers.setSageInsights(undefined);
     }
     this.turnVisualPropIdentity = turnIdentity;
+    this.animatedRollKeys.clear();
+    this.closeDiceStage();
     this.propOverlay.setTurnIdentity(turnIdentity);
     this.lastScrubberKey = "";
     this.renderScrubber();
@@ -1712,6 +1718,146 @@ export class VnStage {
     this.thoughtPopoverEl?.remove();
     this.thoughtPopoverEl = null;
     this.openThoughtKey = null;
+  }
+  private closeDiceStage(): void {
+    if (this.diceTimer !== null) {
+      clearTimeout(this.diceTimer);
+      this.diceTimer = null;
+    }
+    for (const t of this.diceFrameTimers) clearTimeout(t);
+    this.diceFrameTimers = [];
+    this.diceStageEl?.remove();
+    this.diceStageEl = null;
+  }
+  private formatDiceTierLabel(fate: FateOutcome): string {
+    if (fate.tier === "crit_success") return "CRITICAL SUCCESS";
+    if (fate.tier === "success") return "SUCCESS";
+    if (fate.tier === "near_miss") return "NEAR MISS";
+    if (fate.tier === "failure") return "FAILURE";
+    if (fate.tier === "crit_failure") return "CRITICAL FAILURE";
+    return fate.passed ? "PASSED" : "FAILED";
+  }
+  private formatDicePillLabel(fate: FateOutcome): string {
+    if (fate.source === "vexa_roll") {
+      const check = fate.label ?? "Roll";
+      const die = fate.die ?? "d20";
+      const shown = fate.total ?? fate.roll;
+      const vs = fate.dc !== undefined ? ` vs DC ${fate.dc}` : "";
+      const outcome = fate.tier === "crit_success" ? "Crit!"
+        : fate.tier === "crit_failure" ? "Crit Fail"
+          : fate.tier === "near_miss" ? "Near Miss"
+            : fate.passed ? "Pass" : "Fail";
+      return `🎲 ${check} · ${die} (${shown}${vs}) — ${outcome}`;
+    }
+    return `🎲 Fate · ${fate.odds}% — ${fate.passed ? "Passed" : "Failed"}`;
+  }
+  private showDiceRollAnimation(fate: FateOutcome, rollKey: string, trigger?: HTMLButtonElement | null): void {
+    this.closeDiceStage();
+    this.closeThoughtPopover();
+    this.animatedRollKeys.add(rollKey);
+    const tierClass = fate.tier ?? (fate.passed ? "success" : "failure");
+    const isD100 = !fate.die || /d100|%/i.test(fate.die);
+    const dieMax = isD100 ? 100 : (Number.parseInt((fate.die ?? "d20").replace(/\D/g, ""), 10) || 20);
+    const reducedMotion = typeof window !== "undefined"
+      && typeof window.matchMedia === "function"
+      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const canAnimate = !reducedMotion && typeof window !== "undefined" && typeof window.matchMedia === "function";
+
+    const stage = document.createElement("div");
+    stage.className = `vn-dice-stage vn-dice-tier-${tierClass}${canAnimate ? " is-rolling" : " is-settled"}`;
+    stage.setAttribute("data-vn-dice-stage", "");
+    stage.setAttribute("data-vn-dice-tier", tierClass);
+    stage.setAttribute("role", "status");
+    stage.setAttribute("aria-live", "polite");
+    stage.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.closeDiceStage();
+    });
+
+    const dieWrap = document.createElement("div");
+    dieWrap.className = "vn-die-wrap";
+    const svgNS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", "0 0 64 64");
+    svg.setAttribute("class", "vn-die-svg");
+    svg.setAttribute("aria-hidden", "true");
+    const outerPoly = document.createElementNS(svgNS, "polygon");
+    outerPoly.setAttribute("points", isD100 ? "32,4 58,24 48,58 16,58 6,24" : "32,4 57,18 57,46 32,60 7,46 7,18");
+    outerPoly.setAttribute("class", "vn-die-shell");
+    const innerPoly = document.createElementNS(svgNS, "polygon");
+    innerPoly.setAttribute("points", isD100 ? "32,12 49,27 42,50 22,50 15,27" : "32,13 48,25 42,46 22,46 16,25");
+    innerPoly.setAttribute("class", "vn-die-facet");
+    svg.append(outerPoly, innerPoly);
+    const numEl = document.createElement("span");
+    numEl.className = "vn-die-number";
+    numEl.textContent = String(fate.roll);
+    dieWrap.append(svg, numEl);
+
+    const info = document.createElement("div");
+    info.className = "vn-dice-info";
+    const head = document.createElement("div");
+    head.className = "vn-dice-head";
+    const badge = document.createElement("span");
+    badge.className = "vn-dice-badge";
+    badge.textContent = this.formatDiceTierLabel(fate);
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "vn-dice-close";
+    closeBtn.setAttribute("aria-label", "Dismiss dice roll");
+    closeBtn.textContent = "×";
+    closeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.closeDiceStage();
+      trigger?.focus();
+    });
+    head.append(badge, closeBtn);
+
+    const title = document.createElement("div");
+    title.className = "vn-dice-title";
+    title.textContent = fate.label ?? "Fate Roll";
+
+    const breakdown = document.createElement("div");
+    breakdown.className = "vn-dice-breakdown";
+    if (fate.source === "vexa_roll") {
+      const modStr = fate.modifier !== undefined && fate.modifier !== 0
+        ? ` ${fate.modifier > 0 ? "+" : "−"} ${Math.abs(fate.modifier)} = ${fate.total ?? fate.roll + fate.modifier}`
+        : "";
+      const dcStr = fate.dc !== undefined ? ` vs DC ${fate.dc}` : "";
+      breakdown.textContent = `${fate.die ?? "d20"}: ${fate.roll}${modStr}${dcStr}`;
+    } else {
+      breakdown.textContent = `Rolled ${fate.roll} against ${fate.odds}% odds`;
+    }
+    info.append(head, title, breakdown);
+    if (fate.note) {
+      const note = document.createElement("div");
+      note.className = "vn-dice-note";
+      note.textContent = fate.note;
+      info.append(note);
+    }
+
+    stage.append(dieWrap, info);
+    this.beatPillsEl?.after(stage);
+    this.diceStageEl = stage;
+
+    if (canAnimate) {
+      const ticks = 6;
+      const stepMs = 80;
+      for (let i = 0; i < ticks; i += 1) {
+        const fake = ((fate.roll + (i + 1) * 7) % dieMax) + 1;
+        this.diceFrameTimers.push(setTimeout(() => {
+          numEl.textContent = String(fake);
+        }, i * stepMs));
+      }
+      this.diceFrameTimers.push(setTimeout(() => {
+        numEl.textContent = String(fate.roll);
+        stage.classList.remove("is-rolling");
+        stage.classList.add("is-settled");
+      }, ticks * stepMs + 40));
+    }
+
+    this.diceTimer = setTimeout(() => {
+      this.closeDiceStage();
+    }, canAnimate ? 3800 : 3200);
   }
   private toggleThoughtPopover(peek: ThoughtPeek, key: string, trigger: HTMLButtonElement): void {
     if (this.openThoughtKey === key && this.thoughtPopoverEl) {
@@ -1784,6 +1930,7 @@ export class VnStage {
       (doc) => !propTitles.has(doc.name.trim().toLowerCase()),
     );
     this.closeThoughtPopover();
+    this.closeDiceStage();
     if (this.beatPillsEl) {
       if ((props.length === 0 && beatDocs.length === 0 && peeks.length === 0 && fates.length === 0) || this.narrative.hidden) {
         this.beatPillsEl.hidden = true;
@@ -1835,15 +1982,44 @@ export class VnStage {
           };
           nodes.push(btn);
         });
-        fates.forEach((fate) => {
-          const badge = document.createElement("span");
-          badge.className = "vn-beat-prop-pill vn-beat-fate-pill";
-          badge.setAttribute("data-vn-fate-pill", fate.passed ? "passed" : "failed");
-          badge.textContent = `🎲 Fate · ${fate.odds}% — ${fate.passed ? "Passed" : "Failed"}`;
-          badge.title = `Rolled ${fate.roll} against ${fate.odds}% odds`;
-          nodes.push(badge);
+        fates.forEach((fate, idx) => {
+          const rollKey = `${this.turnVisualPropIdentity}:${beatIndex}:${idx}:${fate.roll}:${fate.label ?? "fate"}`;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `vn-beat-prop-pill vn-beat-fate-pill${fate.tier ? ` vn-fate-tier-${fate.tier}` : ""}`;
+          btn.setAttribute("data-vn-fate-pill", fate.passed ? "passed" : "failed");
+          btn.textContent = this.formatDicePillLabel(fate);
+          btn.title = fate.source === "vexa_roll"
+            ? `${fate.die ?? "d20"} rolled ${fate.roll}${fate.dc !== undefined ? ` vs DC ${fate.dc}` : ""} — tap to replay dice roll`
+            : `Rolled ${fate.roll} against ${fate.odds}% odds — tap to replay dice roll`;
+          btn.onclick = (event) => {
+            event.stopPropagation();
+            this.showDiceRollAnimation(fate, rollKey, btn);
+          };
+          nodes.push(btn);
         });
         this.beatPillsEl.replaceChildren(...nodes);
+        if (
+          allowAutoOpen
+          && fates.length > 0
+          && !this.narrative.hidden
+          && !this.isSkipping
+          && !this.isRewinding
+          && !this.isCleanView
+          && !this.isBacklogOpen
+          && !this.workspace.isOpen()
+          && !this.dossiers.isOpen()
+        ) {
+          const firstUnseenIdx = fates.findIndex((f, idx) => {
+            const key = `${this.turnVisualPropIdentity}:${beatIndex}:${idx}:${f.roll}:${f.label ?? "fate"}`;
+            return !this.animatedRollKeys.has(key);
+          });
+          if (firstUnseenIdx >= 0) {
+            const fate = fates[firstUnseenIdx]!;
+            const key = `${this.turnVisualPropIdentity}:${beatIndex}:${firstUnseenIdx}:${fate.roll}:${fate.label ?? "fate"}`;
+            this.showDiceRollAnimation(fate, key, null);
+          }
+        }
       }
     }
     if (
@@ -2281,6 +2457,8 @@ export class VnStage {
   }
 
   destroy(): void {
+    this.closeDiceStage();
+    this.closeThoughtPopover();
     this.speechReadAlong.clear();
     this.resetDisplayEvaluation();this.displayExecutor.dispose();
     this.sceneLoad?.abort();this.sceneLoad=null;

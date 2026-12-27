@@ -2,6 +2,14 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.227
+
+Added native **`[Lumi] Vexa v1.5` Preset Synergy** and an **animated dice roll stage visual**:
+- **Vexa Double-Bracket Expressive Tags & Lore**: `text-effects.ts` now converts Vexa's 16-color `[[color:tone]]` dialogue spans, legacy `[[font color="#HEX"]]`, and standalone kinetic tags (`[[heavy]]`, `[[stretch]]`, `[[echo]]`, `[[fracture]]`); `paragraphs.ts` extracts inline `[[vexa_lore term="..."]]` into clickable `@Sage` tooltips and Chapter Codex entries while keeping prose natural.
+- **Vexa Readable Props & Mid-Prose GFX Cards**: `panels.ts` now parses `[[vexa_sms]]`, `[[vexa_discord]]`, `[[vexa_parchment]]`, `[[vexa_terminal]]`, `[[vexa_notification]]`, and mid-prose `<!-- GFX_START -->` visual cards (separate from trailing `[[internal_states]]`) as Beat Prop Chips and Stage Prop Overlay cards.
+- **Vexa `[[internal_states]]` Telemetry, Peeks, Director Cues & Choices**: `preset-telemetry.ts` extracts live `[[clothes]]`/`[[pose]]`, `[[user_clothes]]`/`[[lighting]]`, off-screen cast, anti-spoiler `newFaces` (excluding `[[private]]`), `[[state:entityMem]]` beliefs, and `[[state:story_notes]]`/`[[state:chekhov]]` threads; `paragraphs.ts` bridges `[[state:thoughts]]` and optional `[[vexa_peek]]` to Mind-Peek pills, `[[director_cue]]` to camera/mood hints, and `[[vexa_choices]]` to reader buttons.
+- **Animated Dice Roll Visual (`<fate>` & `[[vexa_roll]]`)**: Upgraded the beat roll pill in `vn-stage.ts` into a tappable button that triggers a faceted inline SVG `d20`/`d100` tumble animation with rolling number ticks, tier-colored impact glow, modifier/DC breakdown, optional note, and full `prefers-reduced-motion` support.
+
 ## Testing release 0.2.82-beta.226
 
 Fixed stale Character DNA on held picture rebuilds, persona DNA grounding, and the `In Scene` indicator for the active user persona:

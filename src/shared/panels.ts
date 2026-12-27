@@ -222,3 +222,145 @@ export function maskPanelSpans(source: string, spans: readonly Pick<PanelSpan, "
   }
   return result;
 }
+
+const VEXA_PROP_DEFAULT_TITLES: Record<string, string> = {
+  vexa_sms: "Text Messages",
+  vexa_discord: "Channel Chat",
+  vexa_parchment: "Parchment Note",
+  vexa_terminal: "Terminal Readout",
+  vexa_notification: "Notification",
+};
+
+const VEXA_PROP_PRESETS: Record<string, PropPresetId> = {
+  vexa_sms: "phone",
+  vexa_discord: "phone",
+  vexa_parchment: "parchment",
+  vexa_terminal: "terminal",
+  vexa_notification: "phone",
+};
+
+const VEXA_PROP_STYLE = `<style>
+.vexa-prop-card{font-family:system-ui,-apple-system,sans-serif;max-width:520px;margin:8px auto;border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,0.14);background:rgba(15,19,28,0.92);color:#eef2f7;font-size:13.5px;line-height:1.45}
+.vexa-prop-head{padding:10px 14px;font-weight:700;font-size:12px;letter-spacing:0.06em;text-transform:uppercase;border-bottom:1px solid rgba(255,255,255,0.1);display:flex;align-items:center;gap:8px;background:rgba(255,255,255,0.04)}
+.vexa-prop-body{padding:12px 14px;white-space:pre-wrap;word-break:break-word}
+.vexa-prop-sms .vexa-prop-body,.vexa-prop-discord .vexa-prop-body{display:flex;flex-direction:column;gap:8px;white-space:normal}
+.vexa-prop-msg{padding:8px 11px;border-radius:10px;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.08)}
+.vexa-prop-discord .vexa-prop-msg{border-radius:6px;background:rgba(88,101,242,0.08);border-left:2px solid rgba(114,137,218,0.65)}
+.vexa-prop-msg-meta{display:flex;justify-content:space-between;gap:8px;font-size:11px;opacity:0.75;margin-bottom:3px;font-weight:600}
+.vexa-prop-msg-text{white-space:pre-wrap;word-break:break-word}
+.vexa-prop-parchment{font-family:Georgia,"Times New Roman",serif;background:linear-gradient(155deg,#efe6d2 0%,#e0d1b2 100%);color:#231c14;border-color:#7c6543;box-shadow:inset 0 0 24px rgba(107,89,60,0.22)}
+.vexa-prop-parchment .vexa-prop-head{border-bottom-color:rgba(79,63,42,0.28);background:rgba(79,63,42,0.08);color:#4f3f2a}
+.vexa-prop-terminal{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;background:#07100c;color:#9ef5be;border-color:rgba(74,222,128,0.4)}
+.vexa-prop-terminal .vexa-prop-head{background:rgba(74,222,128,0.09);border-bottom-color:rgba(74,222,128,0.25);color:#7cf0a7}
+.vexa-prop-notification{background:rgba(22,28,42,0.95);border-left:3px solid #60a5fa}
+.vexa-prop-notification .vexa-prop-head{font-size:11px;color:#93c5fd}
+</style>`;
+
+function parsePropAttrs(raw: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const m of raw.matchAll(/([:\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s\]>]+))/g)) {
+    out[m[1]!.toLowerCase()] = decodeHtmlEntities(m[2] ?? m[3] ?? m[4] ?? "").trim();
+  }
+  return out;
+}
+
+function renderVexaPropHtml(kind: string, title: string, rawBody: string): string {
+  const safeTitle = escapePanelText(title);
+  const variant = kind.replace(/^vexa_/, "");
+  const icon = kind === "vexa_sms" ? "💬"
+    : kind === "vexa_discord" ? "#"
+      : kind === "vexa_parchment" ? "📜"
+        : kind === "vexa_terminal" ? ">_"
+          : "🔔";
+
+  if (kind === "vexa_sms" || kind === "vexa_discord") {
+    const msgs: string[] = [];
+    const msgRe = /(?:\[\[|<)vexa_msg\b([^\]>]*)(?:\]\]|>)([\s\S]*?)(?:\[\[|<)\/vexa_msg\s*(?:\]\]|>)/gi;
+    for (const m of rawBody.matchAll(msgRe)) {
+      const attrs = parsePropAttrs(m[1] ?? "");
+      const from = escapePanelText((attrs.from || attrs.sender || attrs.author || "Unknown").slice(0, 60));
+      const time = attrs.time ? escapePanelText(attrs.time.slice(0, 32)) : "";
+      const body = escapePanelText((m[2] ?? "").trim());
+      msgs.push(
+        `<div class="vexa-prop-msg"><div class="vexa-prop-msg-meta"><span>${from}</span>${time ? `<span>${time}</span>` : ""}</div><div class="vexa-prop-msg-text">${body}</div></div>`,
+      );
+    }
+    const content = msgs.length > 0 ? msgs.join("") : `<div class="vexa-prop-msg-text">${escapePanelText(rawBody.trim())}</div>`;
+    return `<div class="vn-prop-root" data-prop-preset="phone">${VEXA_PROP_STYLE}<div class="vexa-prop-card vexa-prop-${variant}"><div class="vexa-prop-head"><span>${icon}</span><span>${safeTitle}</span></div><div class="vexa-prop-body">${content}</div></div></div>`;
+  }
+
+  const safeBody = escapePanelText(rawBody.trim());
+  const preset = VEXA_PROP_PRESETS[kind] ?? "parchment";
+  return `<div class="vn-prop-root" data-prop-preset="${preset}">${VEXA_PROP_STYLE}<div class="vexa-prop-card vexa-prop-${variant}"><div class="vexa-prop-head"><span>${icon}</span><span>${safeTitle}</span></div><div class="vexa-prop-body">${safeBody}</div></div></div>`;
+}
+
+/**
+ * Extracts Vexa Readable Props (`[[vexa_sms]]`, `[[vexa_discord]]`, `[[vexa_parchment]]`,
+ * `[[vexa_terminal]]`, `[[vexa_notification]]`, or angle-bracket equivalents) as visual prop spans.
+ */
+export function extractVexaPropSpans(source: string): PanelSpan[] {
+  if (!source || (!source.includes("vexa_") && !/VEXA_/i.test(source))) return [];
+  if (source.length > 1_000_000) return [];
+  const spans: PanelSpan[] = [];
+  let total = 0;
+  const re = /(?:\[\[|<)(vexa_(?:sms|discord|parchment|terminal|notification))\b([^\]>]*)(?:\]\]|>)([\s\S]*?)(?:\[\[|<)\/\1\s*(?:\]\]|>)/gi;
+  for (const m of source.matchAll(re)) {
+    if (spans.length >= MAX_PANELS) break;
+    const kind = m[1]!.toLowerCase();
+    const attrs = parsePropAttrs(m[2] ?? "");
+    const rawBody = m[3] ?? "";
+    const title = (attrs.title || attrs.label || VEXA_PROP_DEFAULT_TITLES[kind] || "Readable Prop").slice(0, 80);
+    const html = renderVexaPropHtml(kind, title, rawBody);
+    if (html.length > MAX_PANEL_HTML || total + html.length > MAX_PANEL_TOTAL) continue;
+    const plainTextExcerpt = extractPanelPlainText(html);
+    const preset = VEXA_PROP_PRESETS[kind] ?? "parchment";
+    spans.push({
+      start: m.index ?? 0,
+      end: (m.index ?? 0) + m[0].length,
+      html,
+      title,
+      kind: "visual_prop",
+      preset,
+      ...(plainTextExcerpt ? { plainTextExcerpt } : {}),
+    });
+    total += html.length;
+  }
+  return spans;
+}
+
+const GFX_ENVELOPE_RE = /(?:<!--\s*GFX[-_\s]*START\s*-->|\[GFX[-_\s]*START\]|<GFX[-_\s]*START\b[^>]*>)([\s\S]*?)(?:<!--\s*GFX[-_\s]*END\s*-->|\[GFX[-_\s]*END\]|<\/GFX[-_\s]*START>|<\/GFX[-_\s]*END>|$)/gi;
+
+/**
+ * Extracts Vexa mid-prose GFX Engine visual cards (`<!-- GFX_START --> ... <!-- GFX_END -->`)
+ * while ignoring trailing envelopes that contain `[[internal_states]]` / `<internal_states>`.
+ */
+export function extractMidProseGfxSpans(source: string): PanelSpan[] {
+  if (!source || !/GFX[-_\s]*START/i.test(source)) return [];
+  if (source.length > 1_000_000) return [];
+  const spans: PanelSpan[] = [];
+  let total = 0;
+  for (const m of source.matchAll(GFX_ENVELOPE_RE)) {
+    if (spans.length >= MAX_PANELS) break;
+    const inner = (m[1] ?? "").trim();
+    if (!inner) continue;
+    if (/(?:\[\[|<)\s*internal[-_]?states?\b/i.test(inner)) continue;
+    if (!/<(?:style|div|section|article|aside|table|svg|figure|details)\b/i.test(inner)) continue;
+    const html = /<(?:div|section|article|aside|table|svg|figure|details)\b/i.test(inner) && !/^<style\b/i.test(inner)
+      ? inner
+      : `<div class="vn-prop-root">${inner}</div>`;
+    if (html.length > MAX_PANEL_HTML || total + html.length > MAX_PANEL_TOTAL || /<Choice\b/i.test(html)) continue;
+    const extractedTitle = extractVisualPropTitle(html, "div", undefined, undefined);
+    const title = extractedTitle === "Inline card" ? "Scene Visual" : extractedTitle;
+    const plainTextExcerpt = extractPanelPlainText(html);
+    spans.push({
+      start: m.index ?? 0,
+      end: (m.index ?? 0) + m[0].length,
+      html,
+      title,
+      kind: "visual_prop",
+      ...(plainTextExcerpt ? { plainTextExcerpt } : {}),
+    });
+    total += html.length;
+  }
+  return spans;
+}

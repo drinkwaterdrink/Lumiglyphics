@@ -413,6 +413,14 @@ export const FateOutcomeSchema = z.object({
   odds: z.number().int().min(0).max(100),
   roll: z.number().int().min(0).max(100),
   passed: z.boolean(),
+  label: z.string().trim().min(1).max(120).optional(),
+  die: z.string().trim().min(1).max(16).optional(),
+  dc: z.number().int().min(-100).max(200).optional(),
+  modifier: z.number().int().min(-100).max(100).optional(),
+  total: z.number().int().min(-200).max(400).optional(),
+  tier: z.enum(["crit_success", "success", "near_miss", "failure", "crit_failure"]).optional(),
+  source: z.enum(["fate", "vexa_roll"]).optional(),
+  note: z.string().trim().min(1).max(240).optional(),
 }).strict();
 export type FateOutcome = z.infer<typeof FateOutcomeSchema>;
 
