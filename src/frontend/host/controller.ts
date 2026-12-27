@@ -1959,6 +1959,12 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       if(message.proposal)characterFolio.setProposal(message.proposal);
       return;
     }
+    if(type==='vn_character_dna_progress'&&message.type==='vn_character_dna_progress'){
+      const owner=dnaRequests.get(message.requestId);
+      if(!owner||(dnaTurnScoped(owner.action)&&owner.turnToken!==dnaTurnToken)||owner.chatId!==message.chatId||message.chatId!==chatId()||message.chatId!==characterFolio.getContext())return;
+      characterFolio.setProgress(message);
+      return;
+    }
     if(type==='vn_error'&&message.type==='vn_error'&&message.operation==='vn_character_dna'){
       const owner=message.requestId?dnaRequests.get(message.requestId):undefined;if(message.requestId)dnaRequests.delete(message.requestId);
       if(owner&&(!dnaTurnScoped(owner.action)||owner.turnToken===dnaTurnToken)&&owner.chatId===chatId()&&owner.chatId===characterFolio.getContext()){characterFolio.showError(message.error);if(message.error.includes('DNA changed'))sendDna({action:'list'});}

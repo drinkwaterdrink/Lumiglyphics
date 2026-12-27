@@ -205,8 +205,14 @@ export async function handleCharacterDnaRequest(spindle:SpindleAPI,request:DnaRe
    if(!active&&findCharacterDNA(library.deleted??{},request.characterId??request.characterName))throw new Error('This character was deleted. Restore it first.');
    const target=active??createEmptyCharacterDNA(request.characterName,request.characterId);
    if(target.locked)throw new Error('Unlock this character’s DNA before auto-filling.');
-   const config=await loadConfig(spindle,userId);const input={chatId:request.chatId,userId,target,config,signal:state.abort!.signal};
+   const emitProgress=(event:{stage:string;detail?:string;reasoning?:string;completed?:number;total?:number})=>{
+    if(map.get(scope)!==state||state.abort!.signal.aborted)return;
+    spindle.sendToFrontend({type:'vn_character_dna_progress',chatId:request.chatId,requestId:request.requestId,characterId:target.id,...event},userId);
+   };
+   emitProgress({stage:'Gathering story, card & tracker evidence…',completed:0,total:1});
+   const config=await loadConfig(spindle,userId);const input={chatId:request.chatId,userId,target,config,signal:state.abort!.signal,onProgress:emitProgress};
    const evidence=await collectCharacterDnaEvidence(spindle,input);state.contextKey=evidence.contextKey??'null';
+   emitProgress({stage:'Evidence collected',detail:`${evidence.evidence.length} excerpt(s) ready.`,completed:0,total:1});
    const proposal=await proposeCharacterDna(spindle,{...input,evidence,revision:library.revision??0,...(request.fields?{fields:request.fields}:{})});
    if(map.get(scope)!==state||state.abort!.signal.aborted)return;
    state.proposal=proposal;state.target=target;await reply({proposal});return;
@@ -214,7 +220,11 @@ export async function handleCharacterDnaRequest(spindle:SpindleAPI,request:DnaRe
   if(request.action==='compile_prompt'){
    previous?.abort?.abort();const state:Session={abort:new AbortController(),created:Date.now()};map.set(scope,state);
    const config=await loadConfig(spindle,userId);
-   const compiledPrompt=await compileCharacterDnaPromptWithAi(spindle,{userId,dna:request.dna,config,signal:state.abort!.signal});
+   const emitProgress=(event:{stage:string;detail?:string;reasoning?:string;completed?:number;total?:number})=>{
+    if(map.get(scope)!==state||state.abort!.signal.aborted)return;
+    spindle.sendToFrontend({type:'vn_character_dna_progress',chatId:request.chatId,requestId:request.requestId,characterId:request.dna.id,...event},userId);
+   };
+   const compiledPrompt=await compileCharacterDnaPromptWithAi(spindle,{userId,dna:request.dna,config,signal:state.abort!.signal,onProgress:emitProgress});
    if(map.get(scope)!==state||state.abort!.signal.aborted)return;
    map.delete(scope);
    await reply({compiledPrompt,compiledForId:request.dna.id});return;

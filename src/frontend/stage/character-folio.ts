@@ -84,6 +84,14 @@ export class CharacterFolio implements WorkspaceSurface {
   private notice='';
   private deleteConfirm=false;
   private mergeOther='';
+  private selectedFillFields=new Set<DnaField>();
+  private progressStage='';
+  private progressDetail='';
+  private progressCompleted=0;
+  private progressTotal=0;
+  private progressLog:string[]=[];
+  private progressReasoning='';
+  private reasoningOpen=false;
   private accumulatedCgs = new Map<string, Array<{ imageUrl: string; caption?: string }>>();
   private persistentGalleries: Record<string, Array<{ imageUrl: string; imageId?: string; caption?: string; messageId?: string }>> = Object.create(null);
 
@@ -97,7 +105,7 @@ export class CharacterFolio implements WorkspaceSurface {
   }
   setContext(chatId:string|null):void{
     if(this.chatId===chatId)return;
-    this.handlers.onCancelDNA?.();this.chatId=chatId;this.sceneActionTools=null;this.sceneActionForName=null;this.discoveredIds.clear();this.swipeCharacterCache.clear();this.lastRenderedSwipeKey=null;this.turnRpgCompanions.clear();this.activeSubTab='dna';this.library=Object.create(null);this.dirty.clear();this.saving.clear();this.compilingPrompt.clear();this.savedLibrary=Object.create(null);this.loreMap=Object.create(null);this.deleted={};this.revision=0;this.activeCharacterId=null;this.proposal=null;this.pending=false;this.notice='';this.latestTurnText='';this.deleteConfirm=false;this.mergeOther='';this.accumulatedCgs.clear();this.persistentGalleries=Object.create(null);this.renderRoster();this.renderDetail();
+    this.handlers.onCancelDNA?.();this.chatId=chatId;this.sceneActionTools=null;this.sceneActionForName=null;this.discoveredIds.clear();this.swipeCharacterCache.clear();this.lastRenderedSwipeKey=null;this.turnRpgCompanions.clear();this.activeSubTab='dna';this.library=Object.create(null);this.dirty.clear();this.saving.clear();this.compilingPrompt.clear();this.savedLibrary=Object.create(null);this.loreMap=Object.create(null);this.deleted={};this.revision=0;this.activeCharacterId=null;this.proposal=null;this.pending=false;this.notice='';this.latestTurnText='';this.deleteConfirm=false;this.mergeOther='';this.selectedFillFields.clear();this.resetProgress();this.reasoningOpen=false;this.accumulatedCgs.clear();this.persistentGalleries=Object.create(null);this.renderRoster();this.renderDetail();
   }
   getContext():string|null{return this.chatId;}
   setGalleries(galleries?: Record<string, Array<{ imageUrl: string; imageId?: string; caption?: string; messageId?: string }>>): void {
@@ -173,9 +181,10 @@ export class CharacterFolio implements WorkspaceSurface {
     }
   }
   invalidateContext():void{this.cancelProposal();this.renderDetail();}
-  setProposal(proposal:DnaProposal):void{if(proposal.characterId!==this.activeCharacterId)return;this.pending=false;this.proposal=proposal;this.notice='';this.renderDetail();}
+  setProposal(proposal:DnaProposal):void{if(proposal.characterId!==this.activeCharacterId)return;this.pending=false;this.proposal=proposal;this.notice='';this.resetProgress();this.renderDetail();}
   applyCompiledPrompt(characterId:string,compiledPrompt:string):void{
     this.compilingPrompt.delete(characterId);
+    this.resetProgress();
     const char=this.library[characterId];
     if(!char){if(this.activeCharacterId===characterId)this.renderDetail();return;}
     char.compiledPrompt=compiledPrompt;
@@ -185,8 +194,30 @@ export class CharacterFolio implements WorkspaceSurface {
     this.notice='Polished appearance prompt ready. Save changes to use it in pictures.';
     if(this.activeCharacterId===characterId)this.renderDetail();
   }
-  showError(error:string):void{this.saving.clear();this.compilingPrompt.clear();this.pending=false;this.notice=error;this.renderDetail();}
-  private cancelProposal():void{if(this.pending||this.proposal)this.handlers.onCancelDNA?.();this.proposal=null;this.pending=false;this.notice='';}
+  setProgress(event:{characterId:string;stage:string;detail?:string;reasoning?:string;completed?:number;total?:number}):void{
+    if(!event.characterId||event.characterId!==this.activeCharacterId)return;
+    if(event.stage)this.progressStage=event.stage;
+    if(event.detail!==undefined)this.progressDetail=event.detail;
+    if(typeof event.completed==='number')this.progressCompleted=event.completed;
+    if(typeof event.total==='number')this.progressTotal=event.total;
+    const line=[event.stage,event.detail].filter(Boolean).join(' — ');
+    if(line&&this.progressLog[this.progressLog.length-1]!==line){
+      this.progressLog.push(line);
+      if(this.progressLog.length>24)this.progressLog.splice(0,this.progressLog.length-24);
+    }
+    if(event.reasoning){
+      const chunk=event.reasoning.trim();
+      if(chunk){
+        this.progressReasoning=this.progressReasoning?`${this.progressReasoning}\n\n---\n\n${chunk}`:chunk;
+        if(this.progressReasoning.length>12000)this.progressReasoning=this.progressReasoning.slice(-12000);
+      }
+    }
+    const char=this.library[event.characterId];
+    if(char)this.refreshWorkflowInPlace(char);
+  }
+  showError(error:string):void{this.saving.clear();this.compilingPrompt.clear();this.pending=false;this.progressStage='Stopped';this.progressDetail=error;this.notice=error;this.renderDetail();}
+  private resetProgress():void{this.progressStage='';this.progressDetail='';this.progressCompleted=0;this.progressTotal=0;this.progressLog=[];this.progressReasoning='';}
+  private cancelProposal():void{if(this.pending||this.proposal)this.handlers.onCancelDNA?.();this.proposal=null;this.pending=false;this.notice='';this.resetProgress();}
 
 
   constructor(private readonly handlers: CharacterFolioHandlers = {}) {
@@ -205,6 +236,14 @@ export class CharacterFolio implements WorkspaceSurface {
         .folio-suggestion small {grid-column:2;color:var(--vn-shell-accent,#8ae9b3);font-weight:700;}
         .folio-workflow summary {min-height:44px;display:flex;align-items:center;cursor:pointer;}
         .folio-workflow select {width:100%;min-height:44px;}
+        .folio-progress-head {display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;margin:4px 0;}
+        .folio-progress-bar {width:100%;height:6px;accent-color:var(--vn-shell-accent,#8ae9b3);margin:4px 0 8px;}
+        .folio-reasoning-disclosure {margin-top:8px;border:1px solid var(--vn-shell-border,#34505b);border-radius:8px;padding:0 10px;background:rgba(0,0,0,0.2);}
+        .folio-reasoning-disclosure summary {font-size:12px;font-weight:600;color:var(--vn-shell-accent,#8ae9b3);}
+        .folio-reasoning-log {margin:0 0 8px;padding-left:18px;font-size:11.5px;opacity:0.85;display:flex;flex-direction:column;gap:3px;}
+        .folio-reasoning-text {margin:0 0 10px;padding:8px;border-radius:6px;background:rgba(0,0,0,0.35);font-size:11.5px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow-y:auto;}
+        .folio-field-label-wrap {display:inline-flex;align-items:center;gap:6px;min-width:0;}
+        .folio-field-select {width:16px;height:16px;accent-color:var(--vn-shell-accent,#8ae9b3);cursor:pointer;flex-shrink:0;margin:0;}
         .folio-action-btn:disabled,.btn-field-autofill:disabled {opacity:.5;cursor:default;}
         .folio-action-btn:focus-visible,.btn-field-autofill:focus-visible {outline:2px solid var(--vn-shell-accent,#8ae9b3);outline-offset:2px;}
         .character-folio-surface .folio-prompt-header {display:block;}
@@ -1225,7 +1264,7 @@ export class CharacterFolio implements WorkspaceSurface {
       chip.type = 'button';
       chip.className = `folio-roster-item${isActive ? ' active' : ''}`;
       chip.onclick = () => {
-        this.cancelProposal();this.deleteConfirm=false;this.mergeOther='';
+        this.cancelProposal();this.deleteConfirm=false;this.mergeOther='';this.selectedFillFields.clear();this.reasoningOpen=false;
         this.activeCharacterId = char.id;
         this.renderRoster();
         this.renderDetail();
@@ -1486,6 +1525,30 @@ export class CharacterFolio implements WorkspaceSurface {
       this.autoFillAllFields(char);
     };
 
+    const fillSelectedBtn = document.createElement('button');
+    fillSelectedBtn.type = 'button';
+    fillSelectedBtn.className = 'folio-action-btn btn-accent';
+    fillSelectedBtn.setAttribute('data-dna-fill-selected', '');
+    fillSelectedBtn.disabled = char.locked || this.pending || this.selectedFillFields.size === 0;
+    fillSelectedBtn.hidden = this.selectedFillFields.size === 0;
+    fillSelectedBtn.textContent = `✨ Fill Selected (${this.selectedFillFields.size})`;
+    fillSelectedBtn.onclick = () => {
+      if (this.selectedFillFields.size === 0) return;
+      this.requestAutoFill(char, [...this.selectedFillFields]);
+    };
+
+    const clearSelectedBtn = document.createElement('button');
+    clearSelectedBtn.type = 'button';
+    clearSelectedBtn.className = 'folio-action-btn';
+    clearSelectedBtn.setAttribute('data-dna-clear-selected', '');
+    clearSelectedBtn.hidden = this.selectedFillFields.size === 0;
+    clearSelectedBtn.textContent = 'Clear selection';
+    clearSelectedBtn.onclick = () => {
+      this.selectedFillFields.clear();
+      this.element.querySelectorAll<HTMLInputElement>('[data-dna-select-field]').forEach(cb => { cb.checked = false; });
+      this.updateSelectionButtons(char);
+    };
+
     const lockToggleBtn = document.createElement('button');
     lockToggleBtn.type = 'button';lockToggleBtn.setAttribute('aria-label',char.locked?'Unlock DNA':'Lock DNA');
     lockToggleBtn.className = 'folio-action-btn';
@@ -1509,7 +1572,7 @@ export class CharacterFolio implements WorkspaceSurface {
     const deleteButton=document.createElement('button');deleteButton.type='button';deleteButton.className='folio-action-btn';deleteButton.textContent='Delete character';deleteButton.onclick=()=>{this.cancelProposal();this.deleteConfirm=true;this.renderDetail();};
 
     const saveButton=document.createElement('button');saveButton.type='button';saveButton.className='folio-action-btn btn-accent';saveButton.textContent='Save changes';saveButton.setAttribute('data-dna-save','');saveButton.disabled=!this.dirty.has(char.id)||this.saving.has(char.id);saveButton.onclick=()=>{this.cancelProposal();char.autoDiscovered=false;this.saving.add(char.id);saveButton.disabled=true;this.handlers.onSaveDNA?.(structuredClone(char),this.revision);};
-    heroActions.append(autoFillAllBtn, lockToggleBtn, copyPromptBtn,deleteButton,saveButton);
+    heroActions.append(autoFillAllBtn, fillSelectedBtn, clearSelectedBtn, lockToggleBtn, copyPromptBtn,deleteButton,saveButton);
     const heroAliases = document.createElement('div');
     heroAliases.className = 'folio-hero-aliases';
     heroAliases.style.cssText = 'margin:10px 0 6px;padding:8px 12px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.14);border-radius:8px;display:flex;flex-direction:column;gap:4px;';
@@ -1676,9 +1739,13 @@ export class CharacterFolio implements WorkspaceSurface {
     polishBtn.textContent = isCompiling ? 'Polishing…' : '✨ Polish with AI';
     polishBtn.disabled = isCompiling || !this.handlers.onCompilePromptDNA;
     polishBtn.onclick = () => {
+      this.resetProgress();
+      this.progressStage='Polishing appearance prompt';
+      this.progressDetail='Sending character DNA to AI…';
       this.compilingPrompt.add(char.id);
       polishBtn.disabled = true;
       polishBtn.textContent = 'Polishing…';
+      this.refreshWorkflowInPlace(char);
       this.handlers.onCompilePromptDNA?.(structuredClone(char));
     };
 
@@ -3200,9 +3267,28 @@ export class CharacterFolio implements WorkspaceSurface {
 
     const headRow = document.createElement('div');
     headRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;';
+    const labelWrap = document.createElement('div');
+    labelWrap.className = 'folio-field-label-wrap';
+    if (onAutoFill && path) {
+      const selectCb = document.createElement('input');
+      selectCb.type = 'checkbox';
+      selectCb.className = 'folio-field-select';
+      selectCb.setAttribute('data-dna-select-field', path);
+      selectCb.setAttribute('aria-label', `Select ${label} for auto-fill`);
+      selectCb.checked = this.selectedFillFields.has(path);
+      selectCb.disabled = this.pending || Boolean(this.activeCharacterId && this.library[this.activeCharacterId]?.locked);
+      selectCb.onchange = () => {
+        if (selectCb.checked) this.selectedFillFields.add(path);
+        else this.selectedFillFields.delete(path);
+        const activeChar = this.activeCharacterId ? this.library[this.activeCharacterId] : undefined;
+        if (activeChar) this.updateSelectionButtons(activeChar);
+      };
+      labelWrap.append(selectCb);
+    }
     const lbl = document.createElement('label');
     lbl.textContent = label;
-    headRow.append(lbl);
+    labelWrap.append(lbl);
+    headRow.append(labelWrap);
 
     const wrap = document.createElement('div');
     wrap.className = 'folio-input-wrap';
@@ -3272,18 +3358,88 @@ export class CharacterFolio implements WorkspaceSurface {
     return field;
   }
 
+  private updateSelectionButtons(char:CharacterDNA):void{
+    const count=this.selectedFillFields.size;
+    const fillBtn=this.element.querySelector<HTMLButtonElement>('[data-dna-fill-selected]');
+    if(fillBtn){
+      fillBtn.hidden=count===0;
+      fillBtn.disabled=char.locked||this.pending||count===0;
+      fillBtn.textContent=`✨ Fill Selected (${count})`;
+    }
+    const clearBtn=this.element.querySelector<HTMLButtonElement>('[data-dna-clear-selected]');
+    if(clearBtn)clearBtn.hidden=count===0;
+  }
+  private refreshWorkflowInPlace(char:CharacterDNA):void{
+    const existing=this.detailContainer.querySelector<HTMLElement>('[data-folio-workflow]');
+    const next=this.buildWorkflowElement(char);
+    if(existing){
+      if(next)existing.replaceWith(next);
+      else existing.remove();
+      return;
+    }
+    if(next){
+      const hero=this.detailContainer.querySelector('.folio-hero-card');
+      if(hero)hero.after(next);
+      else this.detailContainer.prepend(next);
+    }
+  }
   private requestAutoFill(char:CharacterDNA,fields?:DnaField[]):void{
     if(char.locked||this.pending)return;
     if(this.dirty.has(char.id)){this.notice='Save your manual changes before requesting suggestions.';this.renderDetail();return;}
-    this.cancelProposal();this.pending=true;this.notice='Reading context and preparing suggestions…';this.renderDetail();
+    this.cancelProposal();this.pending=true;this.progressStage=fields?.length?`Preparing ${fields.length} selected field${fields.length===1?'':'s'}`:'Preparing Auto-Fill All';this.progressDetail='Reading context and preparing suggestions…';this.notice='Reading context and preparing suggestions…';this.renderDetail();
     this.handlers.onAutoFillDNA?.(char.name,char.id,fields);
   }
   private autoFillAllFields(char:CharacterDNA):void{this.requestAutoFill(char);}
 
   private renderWorkflow(char:CharacterDNA):void{
-    const box=document.createElement('section');box.className='folio-workflow';box.setAttribute('aria-live','polite');
+    const box=this.buildWorkflowElement(char);
+    if(box)this.detailContainer.append(box);
+  }
+  private buildWorkflowElement(char:CharacterDNA):HTMLElement|null{
+    const box=document.createElement('section');box.className='folio-workflow';box.setAttribute('data-folio-workflow','');box.setAttribute('aria-live','polite');
     const button=(name:string,action:()=>void)=>{const b=document.createElement('button');b.type='button';b.className='folio-action-btn';b.textContent=name;b.onclick=action;return b;};
     if(this.notice){const p=document.createElement('p');p.textContent=this.notice;box.append(p);}
+    const isWorking=this.pending||this.compilingPrompt.has(char.id);
+    if(isWorking||this.progressLog.length>0||this.progressReasoning.length>0){
+      if(this.progressStage){
+        const head=document.createElement('div');head.className='folio-progress-head';
+        const stageSpan=document.createElement('strong');stageSpan.textContent=this.progressStage;
+        head.append(stageSpan);
+        if(this.progressTotal>1){
+          const countSpan=document.createElement('span');countSpan.textContent=`${this.progressCompleted} / ${this.progressTotal}`;
+          head.append(countSpan);
+        }
+        box.append(head);
+      }
+      if(isWorking&&this.progressTotal>1){
+        const bar=document.createElement('progress');bar.className='folio-progress-bar';bar.max=this.progressTotal;bar.value=Math.max(0,Math.min(this.progressCompleted,this.progressTotal));
+        box.append(bar);
+      }
+      if(this.progressLog.length>0||this.progressReasoning.length>0){
+        const details=document.createElement('details');
+        details.className='folio-reasoning-disclosure';
+        details.setAttribute('data-dna-reasoning-disclosure','');
+        details.open=this.reasoningOpen;
+        details.ontoggle=()=>{this.reasoningOpen=details.open;};
+        const summary=document.createElement('summary');
+        const labelParts=['Progress & Reasoning'];
+        if(this.progressReasoning.length>0)labelParts.push('reasoning available');
+        else if(this.progressLog.length>0)labelParts.push(`${this.progressLog.length} step${this.progressLog.length===1?'':'s'}`);
+        summary.textContent=labelParts.join(' · ');
+        details.append(summary);
+        if(this.progressLog.length>0){
+          const list=document.createElement('ul');list.className='folio-reasoning-log';
+          for(const entry of this.progressLog){const li=document.createElement('li');li.textContent=entry;list.append(li);}
+          details.append(list);
+        }
+        if(this.progressReasoning.length>0){
+          const pre=document.createElement('pre');pre.className='folio-reasoning-text';pre.setAttribute('data-dna-reasoning-text','');
+          pre.textContent=this.progressReasoning;
+          details.append(pre);
+        }
+        box.append(details);
+      }
+    }
     if(this.pending)box.append(button('Cancel auto-fill',()=>{this.cancelProposal();this.renderDetail();}));
     if(this.deleteConfirm){const p=document.createElement('p');p.textContent=`Delete ${char.name} from this chat’s Cast? Story, lore and gallery images remain. You can undo this.`;box.append(p,button('Delete from this chat',()=>{this.deleteConfirm=false;this.handlers.onDeleteDNA?.(char,this.revision);}),button('Keep character',()=>{this.deleteConfirm=false;this.renderDetail();}));}
     const p=this.proposal;
@@ -3334,7 +3490,7 @@ export class CharacterFolio implements WorkspaceSurface {
         }
         this.mergeOther = '';
       }));details.open=true;}}box.append(details);}
-    if(box.children.length)this.detailContainer.append(box);
+    return box.children.length?box:null;
   }
 
   back(): boolean {

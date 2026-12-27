@@ -375,6 +375,7 @@ export type BackendResponse =
       characterKey: string;
     }
   | { type: "vn_character_dna"; chatId: string; requestId: string; library: CharacterDNALibrary; activeDna?: CharacterDNA; proposal?: DnaProposal; compiledPrompt?: string; compiledForId?: string; characterGalleries?: Record<string, Array<{ imageUrl: string; imageId?: string; caption?: string; messageId?: string }>>; error?: string }
+  | { type: "vn_character_dna_progress"; chatId: string; requestId: string; characterId: string; stage: string; detail?: string; reasoning?: string; completed?: number; total?: number }
   | { type: "vn_story_autofill"; chatId: string; requestId: string; result: Exclude<StoryAutofillResult, { error: string }> }
   | { type: "vn_story_dna"; chatId: string; requestId?: string; storyDna: StoryDNASet }
     | {
