@@ -2,6 +2,15 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.228
+
+Added **5 toggleable Vexa-inspired reader & director systems** (working across Vexa v1.5, Deus Ex v5, and regular presets):
+- **Interactive Blueprint Mini-Map & Spatial Room Consistency (`atlasMiniMapEnabled`)**: Parses Vexa `[[state:locations]]` floorplans (with topological graph fallback from `StoryDNASet.locations` on other presets), turns the reader `[data-vn-caption-scene]` location pin into an interactive multi-floor SVG Blueprint Mini-Map drawer showing rooms, doorways, landmarks, occupants, and `YOU [X,Y]`, and feeds saved room dimensions & exits into `visual-brief.ts` for consistent architecture across shots.
+- **"Poker Face vs. Inner Feeling" Subtext Micro-Expressions & Vocal Masks (`subtextDirectionEnabled`)**: Synthesizes restrained camera-visible facial composure paired with subtle eye/jaw micro-tells from Vexa Inner Weather (`IW`) + `TFDY`/`Parrott`, Deus Ex `<psych>`, or masked-emotion prose (preventing overacted stock grins/panic in portraits), and derives zero-LLM Gemini TTS `speechDirections` from inline tone tags and vocal masks.
+- **Live Relationship Matrix, Emotional Dams & Two-Shot Spacing (`liveRelationshipMatrixEnabled`)**: Syncs Vexa `[[state:pair]]` (12 Greek axes, expectations, boundaries) + `[[state:dam]]` (`sealed`/`straining`/`cracking`/`open` sluices) and Deus Ex `<relationships>` into Character Folio's Relationships tab (with editable Unspoken/Obstacle fields, Dam badges, and active axes summary), and guides body-language spacing in multi-character shots.
+- **Temporary Physical Conditions Layer (`transientConditionsEnabled`)**: Tracks temporary visual tells (rain-soaked hair, alcohol/emotional flush, wrapped bandages, bruises, fatigue) across turns—clearing weather tells on room shifts and durable tells on recovery or via Character Folio's interactive add/remove condition strip.
+- **Chekhov Visual Foreshadowing & "Meanwhile…" Cutaway Postcards (`chekhovPropsEnabled`, `meanwhileCutawaysEnabled`)**: Quietly weaves concrete room-planted Chekhov props/seeds into background scene prompts while filtering out abstract plot spoilers, and surfaces public `<meanwhile>` / opt-in `[[vexa_meanwhile]]` vignettes as a final-beat **"Meanwhile…"** postcard modal (never exposing secret `[[state:offscreen_agendas]]`).
+
 ## Testing release 0.2.82-beta.227
 
 Added native **`[Lumi] Vexa v1.5` Preset Synergy** and an **animated dice roll stage visual**:

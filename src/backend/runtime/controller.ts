@@ -13,7 +13,7 @@ import {ImageDispatchPolicy} from './image-dispatch-policy.js';
 import type {ImageActivityInput} from '../../shared/image-usage.js';
 import {resolveSceneAmbient} from '../../shared/scene-atmosphere.js';
 import { createEmptyCharacterDNA, findCharacterDNA, formatCharacterDNAForImagePrompt, isCharacterActiveOnBranch, scrubCharacterDNASwipes, swipeTurnTag } from '../../shared/character-dna.js';
-import { scrubStoryDNASwipes } from '../../shared/story-dna.js';
+import { findMatchingLocation, scrubStoryDNASwipes } from '../../shared/story-dna.js';
 import { purgeDeletedCharacterFromStorage, mutateChatState, type AncestryInvalidationMarker, type StoredChatState } from './storage.js';
 import { resolvePlannerConnection } from './connections.js';
 import { structuredJsonParametersFor, summarizeDramaticBeatsForSidecar } from './planner.js';
@@ -392,6 +392,19 @@ export function scheduleSplitHorizonLore(
           });
           if (!anyChanged) nextParagraphs = current.plan.paragraphs;
         }
+        const mergedSpeechDirections = (() => {
+          const existing = current.plan.speechDirections ?? [];
+          if (!lore.speechDirections.length) return existing;
+          if (!existing.length) return lore.speechDirections;
+          const combined = [...existing];
+          for (const item of lore.speechDirections) {
+            if (combined.length >= 32) break;
+            if (!combined.some((e) => e.paragraphIndex === item.paragraphIndex && e.anchor.toLowerCase() === item.anchor.toLowerCase())) {
+              combined.push(item);
+            }
+          }
+          return combined;
+        })();
         return {
           ...current,
           ...(!hasLore ? { sidecarState: 'settled' as const } : {}),
@@ -400,7 +413,7 @@ export function scheduleSplitHorizonLore(
             paragraphs: nextParagraphs,
             ...(mergedRefs.length ? { storyReferences: mergedRefs } : {}),
             ...(mergedDocs !== undefined ? { storyDocuments: mergedDocs } : {}),
-            ...(lore.speechDirections.length ? { speechDirections: lore.speechDirections } : {}),
+            ...(mergedSpeechDirections.length ? { speechDirections: mergedSpeechDirections } : {}),
           },
         };
       }, isCurrent);
@@ -454,7 +467,7 @@ export function scheduleSplitHorizonLore(
         revision: params.turnKey.revision,
         ...(presentation ? { presentation } : {}),
         ...(referenceHistory ? { referenceHistory } : {}),
-        ...(lore.speechDirections.length ? { speechDirections: lore.speechDirections } : {}),
+        ...((updated.plan.speechDirections?.length ?? 0) > 0 ? { speechDirections: updated.plan.speechDirections } : {}),
         ...(patchedParagraphTexts.length ? { paragraphTexts: patchedParagraphTexts } : {}),
       }, params.userId);
       if (!config.useNativeCardImages && config.generateImages && !config.dataSaverMode && !config.reviewImages && config.documentImageMode === "auto" && updated.plan.storyDocuments?.length) {
@@ -1227,6 +1240,7 @@ export function turnView(record: StoredTurnRecord, companionProposals?: readonly
     ...(record.plan.thoughtPeeks?.length ? { thoughtPeeks: record.plan.thoughtPeeks } : {}),
     ...(record.plan.sageInsights?.length ? { sageInsights: record.plan.sageInsights } : {}),
     ...(record.plan.fateOutcomes?.length ? { fateOutcomes: record.plan.fateOutcomes } : {}),
+    ...(record.plan.meanwhileCutaways?.length ? { meanwhileCutaways: record.plan.meanwhileCutaways } : {}),
     assets: record.jobs.map((job) => assetView(record, job)),
     ...(record.imageRequests ? { imageRequests: record.imageRequests } : {}),
     ...(audioCues.length > 0 ? { audioCues } : {}),
@@ -2449,14 +2463,31 @@ async function processAssistantMessage(
           prevLocationName && nextLocationName
           && prevLocationName.trim().toLowerCase() !== nextLocationName.trim().toLowerCase()
         );
-        if (turnCastNames.size > 0 || locationChanged || isReswipeOrReplan) {
+        const hasDnaTelemetryWork = Boolean(
+          (config.liveRelationshipMatrixEnabled !== false && telemetry?.relationshipUpdates?.length)
+          || (config.transientConditionsEnabled !== false && (
+            (telemetry?.transientConditions && Object.keys(telemetry.transientConditions).length > 0)
+            || telemetry?.clearedConditionCharacters?.length
+          ))
+        );
+        if (turnCastNames.size > 0 || locationChanged || isReswipeOrReplan || hasDnaTelemetryWork) {
           const newFaceMap = new Map((telemetry?.newFaces ?? []).map((nf) => [nf.name.trim().toLowerCase(), nf]));
           const statusMap = new Map((telemetry?.onSceneCharacters ?? []).map((c) => [c.name.trim().toLowerCase(), c]));
+          const resolveWho = (raw: string): string => {
+            if (raw === '__user__' || raw.toLowerCase() === 'user' || raw.toLowerCase() === 'you') {
+              return userSpeaker !== 'You' ? userSpeaker : 'Protagonist / User';
+            }
+            return raw;
+          };
           await mutateCharacterDnaLibrary(spindle, chatId, userId, undefined, l => {
             if (locationChanged) {
+              // Weather/surface conditions (rain-soaked, snow-dusted) clear naturally on scene transitions,
+              // whereas durable temporary conditions (bandages, injuries, flush/intoxication, fatigue) persist until healed or cleared.
               for (const char of Object.values(l.characters)) {
                 if (!char.locked && char.transientConditions?.length) {
-                  char.transientConditions = [];
+                  char.transientConditions = char.transientConditions.filter(
+                    (cond) => !/\b(?:rain[- ]soaked|snow[- ]dusted|frost[- ]rimmed|sweat)\b/i.test(cond),
+                  );
                 }
               }
             }
@@ -2492,6 +2523,80 @@ async function processAssistantMessage(
                 }
               }
             }
+            // Feature #4: Temporary physical conditions (rain, flush/buzz, bandages, fatigue)
+            if (config.transientConditionsEnabled !== false && telemetry) {
+              for (const rawCleared of telemetry.clearedConditionCharacters ?? []) {
+                const who = resolveWho(rawCleared);
+                const target = findCharacterDNA(l.characters, who);
+                if (target && !target.locked) target.transientConditions = [];
+              }
+              for (const [rawWho, conds] of Object.entries(telemetry.transientConditions ?? {})) {
+                if (!conds.length) continue;
+                const who = resolveWho(rawWho);
+                const target = findCharacterDNA(l.characters, who);
+                if (!target || target.locked) continue;
+                const next = [...(target.transientConditions ?? [])];
+                for (const cond of conds) {
+                  const trimmed = cond.trim().slice(0, 160);
+                  if (trimmed && !next.some((x) => x.toLowerCase() === trimmed.toLowerCase()) && next.length < 12) {
+                    next.push(trimmed);
+                  }
+                }
+                target.transientConditions = next;
+              }
+            }
+            // Feature #3: Live Relationship Matrix & Emotional Dams
+            if (config.liveRelationshipMatrixEnabled !== false && telemetry?.relationshipUpdates?.length) {
+              for (const relUpd of telemetry.relationshipUpdates) {
+                const fromName = resolveWho(relUpd.fromCharacter);
+                const targetName = resolveWho(relUpd.targetCharacter);
+                if (!fromName || !targetName || fromName.toLowerCase() === targetName.toLowerCase()) continue;
+                const owner = findCharacterDNA(l.characters, fromName);
+                if (!owner || owner.locked) continue;
+                const rels = [...(owner.relationships ?? [])];
+                const existingIdx = rels.findIndex((r) => r.targetName.trim().toLowerCase() === targetName.trim().toLowerCase());
+                const beatText = [
+                  relUpd.dynamicLabel,
+                  relUpd.sluiceState ? `dam:${relUpd.sluiceState}` : '',
+                  relUpd.unspoken ?? '',
+                ].filter(Boolean).join(' · ').slice(0, 500);
+                if (existingIdx >= 0) {
+                  const prev = rels[existingIdx]!;
+                  const beats = [...(prev.recentBeats ?? [])];
+                  if (beatText && beats.at(-1)?.text !== beatText) {
+                    beats.push({ text: beatText, messageId: message.id.slice(0, 120), timestamp: Date.now() });
+                  }
+                  rels[existingIdx] = {
+                    ...prev,
+                    affinity: relUpd.affinity,
+                    trust: relUpd.trust,
+                    dynamicLabel: relUpd.dynamicLabel || prev.dynamicLabel,
+                    status: relUpd.status ?? prev.status,
+                    ...(relUpd.sluiceState ? { sluiceState: relUpd.sluiceState } : {}),
+                    ...(relUpd.axesSummary ? { axesSummary: relUpd.axesSummary } : {}),
+                    ...(relUpd.unspoken ? { unspoken: relUpd.unspoken } : {}),
+                    ...(relUpd.obstacle ? { obstacle: relUpd.obstacle } : {}),
+                    recentBeats: beats.slice(-12),
+                    lastUpdated: Date.now(),
+                  };
+                } else if (rels.length < 40) {
+                  rels.push({
+                    targetName: targetName.slice(0, 120),
+                    affinity: relUpd.affinity,
+                    trust: relUpd.trust,
+                    dynamicLabel: relUpd.dynamicLabel || 'Tracked Bond',
+                    status: relUpd.status ?? '',
+                    ...(relUpd.sluiceState ? { sluiceState: relUpd.sluiceState } : {}),
+                    ...(relUpd.axesSummary ? { axesSummary: relUpd.axesSummary } : {}),
+                    ...(relUpd.unspoken ? { unspoken: relUpd.unspoken } : {}),
+                    ...(relUpd.obstacle ? { obstacle: relUpd.obstacle } : {}),
+                    recentBeats: beatText ? [{ text: beatText, messageId: message.id.slice(0, 120), timestamp: Date.now() }] : [],
+                    lastUpdated: Date.now(),
+                  });
+                }
+                owner.relationships = rels;
+              }
+            }
             if (isSameSwipeReplan) {
               const scrubbed = scrubCharacterDNASwipes(l, { [record.plan.key.assistantMessageId]: swipeTag });
               l.characters = scrubbed.characters;
@@ -2521,10 +2626,57 @@ async function processAssistantMessage(
               },
             } : {}),
           });
+          // Feature #1: Persist Vexa Atlas floorplan and enrich active LocationDNA architecture/exits
+          if (config.atlasMiniMapEnabled !== false && telemetry?.atlasMap) {
+            const incoming = telemetry.atlasMap;
+            const maps = (set.atlasMaps ??= {});
+            const prevMap = maps[incoming.id];
+            const seen = [...new Set([...(prevMap?.seenInSwipes ?? []), swipeTag])].slice(-64);
+            maps[incoming.id] = {
+              ...incoming,
+              seenInSwipes: seen,
+              updatedAt: Date.now(),
+            };
+            const activeRoom = incoming.activeRoomId
+              ? incoming.rooms.find((r) => r.id === incoming.activeRoomId)
+              : incoming.rooms[0];
+            if (activeRoom) {
+              const targetLocName = record.plan.scenes.at(-1)?.environment.location || activeRoom.name;
+              const matchedLoc = findMatchingLocation(set.locations, targetLocName) ?? findMatchingLocation(set.locations, activeRoom.name);
+              if (matchedLoc && !matchedLoc.locked) {
+                if (activeRoom.dim && !matchedLoc.architecture) {
+                  matchedLoc.architecture = `Room dimensions ${activeRoom.dim}${activeRoom.exits.length ? `; doorways ${activeRoom.exits.map((e) => `${e.direction} to ${e.targetId}`).join(', ')}` : ''}`.slice(0, 500);
+                }
+                if (activeRoom.features.length) {
+                  const cleanFeats = activeRoom.features.map((f) => f.replace(/\s*\[[^\]]*\]\s*$/g, '').trim()).filter(Boolean);
+                  const merged = [...matchedLoc.persistentElements];
+                  for (const cf of cleanFeats) {
+                    if (!merged.some((m) => m.toLowerCase() === cf.toLowerCase()) && merged.length < 24) {
+                      merged.push(cf.slice(0, 300));
+                    }
+                  }
+                  matchedLoc.persistentElements = merged;
+                }
+                const exitTargets = activeRoom.exits
+                  .map((e) => incoming.rooms.find((r) => r.id === e.targetId)?.name ?? e.targetId)
+                  .filter(Boolean);
+                if (exitTargets.length) {
+                  const conn = [...(matchedLoc.connectedLocations ?? [])];
+                  for (const et of exitTargets) {
+                    if (!conn.some((c) => c.toLowerCase() === et.toLowerCase()) && conn.length < 24) {
+                      conn.push(et.slice(0, 160));
+                    }
+                  }
+                  matchedLoc.connectedLocations = conn;
+                }
+              }
+            }
+          }
           if (isSameSwipeReplan) {
             const scrubbed = scrubStoryDNASwipes(set, { [record.plan.key.assistantMessageId]: swipeTag });
             set.locations = scrubbed.locations;
             set.items = scrubbed.items;
+            set.atlasMaps = scrubbed.atlasMaps;
             set.thoughtCabinet = scrubbed.thoughtCabinet;
             set.chapterCodex = scrubbed.chapterCodex;
             set.npcBeliefs = scrubbed.npcBeliefs;

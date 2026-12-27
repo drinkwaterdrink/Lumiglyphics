@@ -2675,6 +2675,15 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
         return {
           ...(Object.keys(mergedAttireStates).length > 0 ? { attireStates: mergedAttireStates } : {}),
           ...(mergedStagingState ? { stagingState: mergedStagingState } : {}),
+          ...(input.config.subtextDirectionEnabled !== false && narrative.presetTelemetry?.microExpressions && Object.keys(narrative.presetTelemetry.microExpressions).length > 0
+            ? { microExpressions: narrative.presetTelemetry.microExpressions }
+            : {}),
+          ...(input.config.liveRelationshipMatrixEnabled !== false && narrative.presetTelemetry?.relationshipSpacingHint
+            ? { relationshipSpacingHint: narrative.presetTelemetry.relationshipSpacingHint }
+            : {}),
+          ...(input.config.chekhovPropsEnabled !== false && narrative.presetTelemetry?.chekhovProps?.length
+            ? { chekhovProps: narrative.presetTelemetry.chekhovProps.slice(0, 6) }
+            : {}),
         };
       })(),
       ...resolveSceneAmbient({weather:mergedEnv.weather,location:mergedEnv.location,description:mergedEnv.description,lighting:mergedEnv.lighting,timeOfDay:mergedEnv.timeOfDay,respectEnclosure:true,explicit:proposal.ambient!==undefined?normalizeAmbientEffect(proposal.ambient):undefined,...(reusedScene?{previous:{sameScene:true,ambient:reusedScene.ambient,ambientSource:reusedScene.ambientSource}}:{})}),
@@ -3227,9 +3236,15 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
     planningStatus: usedFallback || cues.some((cue) => !cue.resolvedIdentity) || (cues.length === 0 && narrative.paragraphs.length > 0) ? "partial" : "planned",
     ...(rpgState ? { rpgState } : {}),
     ...(planner.resolvedThreads?.length ? { resolvedThreads: planner.resolvedThreads } : {}),
+    ...(input.config.subtextDirectionEnabled !== false && narrative.presetSpeechDirections?.length
+      ? { speechDirections: narrative.presetSpeechDirections }
+      : {}),
     ...(narrative.thoughtPeeks?.length ? { thoughtPeeks: narrative.thoughtPeeks } : {}),
     ...(narrative.sageInsights?.length ? { sageInsights: narrative.sageInsights } : {}),
     ...(narrative.fateOutcomes?.length ? { fateOutcomes: narrative.fateOutcomes } : {}),
+    ...(input.config.meanwhileCutawaysEnabled !== false && narrative.meanwhileCutaways?.length
+      ? { meanwhileCutaways: narrative.meanwhileCutaways }
+      : {}),
     createdAt: new Date().toISOString()
   }));
   plan = await freshPlanPreferences(spindle,plan,input.config,input.previousScene,input.characterAppearance,input.userId);

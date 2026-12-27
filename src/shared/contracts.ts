@@ -190,6 +190,9 @@ export const SceneStateSchema = z.object({
   attire: TextSchema.nullable().optional(),
   attireStates: z.record(z.string().trim().max(120), CharacterAttireStateSchema).optional(),
   stagingState: SceneStagingStateSchema.optional(),
+  microExpressions: z.record(z.string().trim().max(120), z.string().trim().max(220)).optional(),
+  relationshipSpacingHint: z.string().trim().max(220).optional(),
+  chekhovProps: z.array(z.string().trim().min(1).max(180)).max(6).optional(),
   ambientSource: z.enum(["explicit","weather"]).optional(),
   ambient: AmbientEffectSchema.nullable().optional()
 }).strict();
@@ -424,6 +427,14 @@ export const FateOutcomeSchema = z.object({
 }).strict();
 export type FateOutcome = z.infer<typeof FateOutcomeSchema>;
 
+export const MeanwhileCutawaySchema = z.object({
+  kind: z.enum(["Character", "Event"]),
+  subject: z.string().trim().min(1).max(120),
+  location: z.string().trim().max(120).optional(),
+  text: z.string().trim().min(1).max(600),
+}).strict();
+export type MeanwhileCutaway = z.infer<typeof MeanwhileCutawaySchema>;
+
 export const TurnPlanSchema = z.object({
   schemaVersion: z.literal(1),
   storyReferences: z.array(StoryReferenceSchema).max(32).optional(),
@@ -473,6 +484,7 @@ export const TurnPlanSchema = z.object({
   thoughtPeeks: z.array(ThoughtPeekSchema).max(32).optional(),
   sageInsights: z.array(SageInsightSchema).max(24).optional(),
   fateOutcomes: z.array(FateOutcomeSchema).max(16).optional(),
+  meanwhileCutaways: z.array(MeanwhileCutawaySchema).max(12).optional(),
   replyUsage: ReplyUsageSchema.optional(),
   createdAt: TimestampSchema
 }).strict().superRefine((plan, context) => {

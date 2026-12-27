@@ -457,10 +457,13 @@ export type VisualStageThemeTarget = Pick<
   setShowPanelsMenu?: (enabled: boolean) => void;
   setStageVisualPropsMode?: (mode: import("../../shared/panels.js").StageVisualPropsMode) => void;
   setCharacterThoughtsMode?: (mode: import("../../config.js").CharacterThoughtsMode) => void;
+  setAtlasMiniMapEnabled?: (enabled: boolean) => void;
+  setMeanwhileCutawaysEnabled?: (enabled: boolean) => void;
   setPresetMechanics?: (mechanics?: {
     thoughtPeeks?: ReadonlyArray<import("../../shared/contracts.js").ThoughtPeek> | undefined;
     sageInsights?: ReadonlyArray<import("../../shared/contracts.js").SageInsight> | undefined;
     fateOutcomes?: ReadonlyArray<import("../../shared/contracts.js").FateOutcome> | undefined;
+    meanwhileCutaways?: ReadonlyArray<import("../../shared/contracts.js").MeanwhileCutaway> | undefined;
   }) => void;
 };
 
@@ -507,6 +510,8 @@ export function applyVisualConfigToStage(
   stage.setShowPanelsMenu?.(config.showPanelsMenu === true);
   stage.setStageVisualPropsMode?.(config.stageVisualPropsMode);
   stage.setCharacterThoughtsMode?.(config.characterThoughtsMode);
+  stage.setAtlasMiniMapEnabled?.(config.atlasMiniMapEnabled !== false);
+  stage.setMeanwhileCutawaysEnabled?.(config.meanwhileCutawaysEnabled !== false);
 }
 
 /**
@@ -1838,7 +1843,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       syncSpeechCursor(next, decision.paragraphIndex);
       panels.setTurn(next, decision.paragraphIndex);
       stage.setTurnPanels?.(next.panels, `${next.chatId}:${next.messageId}:${next.swipeId}:${next.sourceFingerprint}`);
-      stage.setPresetMechanics?.({ thoughtPeeks: next.thoughtPeeks, sageInsights: next.sageInsights, fateOutcomes: next.fateOutcomes });
+      stage.setPresetMechanics?.({ thoughtPeeks: next.thoughtPeeks, sageInsights: next.sageInsights, fateOutcomes: next.fateOutcomes, meanwhileCutaways: next.meanwhileCutaways });
       void syncImageForParagraph(decision.paragraphIndex);
       return;
     }
@@ -1860,7 +1865,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     stage.setTurnPanels?.(undefined, "");
     stage.loadTurn({ ...stageTurnInput(next, mode, preserveImage, configRef.current?.effectIntensity ?? "full"), initialParagraphIndex: cursor, suppressResumeNotice: Boolean(resume) });
     stage.setTurnPanels?.(next.panels, `${next.chatId}:${next.messageId}:${next.swipeId}:${next.sourceFingerprint}`);
-    stage.setPresetMechanics?.({ thoughtPeeks: next.thoughtPeeks, sageInsights: next.sageInsights, fateOutcomes: next.fateOutcomes });
+    stage.setPresetMechanics?.({ thoughtPeeks: next.thoughtPeeks, sageInsights: next.sageInsights, fateOutcomes: next.fateOutcomes, meanwhileCutaways: next.meanwhileCutaways });
     stage.setChoiceEchoes(next.choiceEchoes);
     // Loading a turn resets store progress. Restore it after the new stage exists.
     stage.setAssetProgress(computeAssetProgress(next,retryQueue,localPictureOperations));

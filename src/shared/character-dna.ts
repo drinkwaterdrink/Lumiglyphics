@@ -38,6 +38,10 @@ export const CharacterRelationshipSchema = z.object({
   trust: z.number().int().min(-100).max(100).default(0),
   dynamicLabel: z.string().max(160).default(""),
   status: z.string().max(300).default(""),
+  sluiceState: z.enum(["sealed", "straining", "cracking", "open"]).optional(),
+  axesSummary: z.string().max(240).optional(),
+  unspoken: z.string().max(300).optional(),
+  obstacle: z.string().max(300).optional(),
   recentBeats: z.array(CharacterRelationshipBeatSchema).max(12).default([]),
   lastUpdated: z.number().int().nonnegative().default(() => Date.now()),
 }).strict();
@@ -440,21 +444,21 @@ function deduplicateDescriptiveClauses(rawClauses: string[], isFirstIdentityClau
  */
 export function formatCharacterDNAForImagePrompt(
   dna: CharacterDNA,
-  options?: { includeOutfit?: boolean | undefined }
+  options?: { includeOutfit?: boolean | undefined; includeTransientConditions?: boolean | undefined }
 ): string {
   return formatCharacterDNAToPromptClause(dna, { ...options, optimizeForImagePrompt: true });
 }
 
 export function formatCharacterDNATagsForImagePrompt(
   dna: CharacterDNA,
-  options?: { includeOutfit?: boolean | undefined }
+  options?: { includeOutfit?: boolean | undefined; includeTransientConditions?: boolean | undefined }
 ): string[] {
   return formatCharacterDNAToTags(dna, { ...options, optimizeForImagePrompt: true });
 }
 
 export function formatCharacterDNAToTags(
   dna: CharacterDNA,
-  options?: { includeOutfit?: boolean | undefined; optimizeForImagePrompt?: boolean | undefined }
+  options?: { includeOutfit?: boolean | undefined; includeTransientConditions?: boolean | undefined; optimizeForImagePrompt?: boolean | undefined }
 ): string[] {
   const optimize = options?.optimizeForImagePrompt === true;
   const tags: string[] = [];
@@ -506,7 +510,7 @@ export function formatCharacterDNAToTags(
   const visualDemeanor = filterVisualDemeanor(dna.demeanor);
   if (visualDemeanor) dedupedTags.push(visualDemeanor);
 
-  if (Array.isArray(dna.transientConditions) && dna.transientConditions.length > 0) {
+  if (options?.includeTransientConditions !== false && Array.isArray(dna.transientConditions) && dna.transientConditions.length > 0) {
     for (const cond of dna.transientConditions.slice(0, 3)) {
       const cleaned = cond.trim();
       if (cleaned) dedupedTags.push(cleaned);
@@ -521,7 +525,7 @@ export function formatCharacterDNAToTags(
  */
 export function formatCharacterDNAToPromptClause(
   dna: CharacterDNA,
-  options?: { includeOutfit?: boolean | undefined; optimizeForImagePrompt?: boolean | undefined }
+  options?: { includeOutfit?: boolean | undefined; includeTransientConditions?: boolean | undefined; optimizeForImagePrompt?: boolean | undefined }
 ): string {
   if (dna.lockCompiledPrompt && dna.compiledPrompt?.trim()) {
     const lockedParts = [dna.compiledPrompt.trim()];
@@ -532,7 +536,7 @@ export function formatCharacterDNAToPromptClause(
         lockedParts.push(currentOutfit.startsWith('wearing ') ? currentOutfit : `wearing ${currentOutfit}`);
       }
     }
-    if (Array.isArray(dna.transientConditions) && dna.transientConditions.length > 0) {
+    if (options?.includeTransientConditions !== false && Array.isArray(dna.transientConditions) && dna.transientConditions.length > 0) {
       for (const cond of dna.transientConditions.slice(0, 3)) {
         const cleaned = cond.trim();
         if (cleaned) lockedParts.push(cleaned);
@@ -617,7 +621,7 @@ export function formatCharacterDNAToPromptClause(
     deduped.push(visualDemeanor);
   }
 
-  if (Array.isArray(dna.transientConditions) && dna.transientConditions.length > 0) {
+  if (options?.includeTransientConditions !== false && Array.isArray(dna.transientConditions) && dna.transientConditions.length > 0) {
     for (const cond of dna.transientConditions.slice(0, 3)) {
       const cleaned = cond.trim();
       if (cleaned) deduped.push(cleaned);

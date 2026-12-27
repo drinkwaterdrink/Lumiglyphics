@@ -65,9 +65,10 @@ import { RpgStageController, RPG_HUD_CSS } from "./rpg-hud.js";
 import { computeRpgTensionLevel, type RpgMode, type RpgState } from "../../shared/rpg-state.js";
 import { buildPlayerEpistemicLeverageOptions } from "../../shared/dramatic-irony.js";
 import type { PanelArtifact, StageVisualPropsMode } from "../../shared/panels.js";
-import type { FateOutcome, SageInsight, ThoughtPeek } from "../../shared/contracts.js";
+import type { FateOutcome, MeanwhileCutaway, SageInsight, ThoughtPeek } from "../../shared/contracts.js";
 import type { CharacterThoughtsMode } from "../../config.js";
 import { StagePropOverlay } from "./stage-prop-overlay.js";
+import { BlueprintMiniMapDrawer } from "./blueprint-minimap.js";
 
 export type { StageEffect };
 export type { AmbientEffect };
@@ -279,11 +280,16 @@ export class VnStage {
   private quickReplyInput: HTMLTextAreaElement | null = null;
   private dossiers!: StageDossiers;
   private propOverlay!: StagePropOverlay;
+  private blueprintMiniMap!: BlueprintMiniMapDrawer;
   private stageVisualPropsMode: StageVisualPropsMode = "auto_open";
   private characterThoughtsMode: CharacterThoughtsMode = "peek";
+  private atlasMiniMapEnabled = true;
+  private meanwhileCutawaysEnabled = true;
   private turnVisualProps: PanelArtifact[] = [];
   private turnThoughtPeeks: ThoughtPeek[] = [];
   private turnFateOutcomes: FateOutcome[] = [];
+  private turnMeanwhileCutaways: MeanwhileCutaway[] = [];
+  private meanwhileOverlayEl: HTMLDivElement | null = null;
   private thoughtPopoverEl: HTMLElement | null = null;
   private openThoughtKey: string | null = null;
   private diceStageEl: HTMLDivElement | null = null;
@@ -601,6 +607,23 @@ export class VnStage {
     this.dossiers.connectWorkspace(this.workspace, shell);
     this.dossiers.setParagraphJumper((idx) => { this.jumpToParagraph(idx); this.focus(); });
     this.dossiers.setLightboxOpener((src, title) => FullscreenLightbox.open({ src, title, subtitle: "Document Close-up Inspection", themeSource: this.root }));
+    this.blueprintMiniMap = new BlueprintMiniMapDrawer(this.root, () => {
+      this.dossiers.openTrayFromStage();
+    });
+    const captionSceneTrigger = this.themeRoot.querySelector<HTMLElement>("[data-vn-caption-scene]");
+    if (captionSceneTrigger) {
+      const activateBlueprint = (e: Event) => {
+        if (captionSceneTrigger.getAttribute("data-vn-blueprint-trigger") !== "true") return;
+        e.stopPropagation();
+        e.preventDefault();
+        const locLabel = (captionSceneTrigger.textContent || "SCENE").trim();
+        this.blueprintMiniMap.open(this.storyDnaSnapshot, locLabel, captionSceneTrigger);
+      };
+      captionSceneTrigger.addEventListener("click", activateBlueprint);
+      captionSceneTrigger.addEventListener("keydown", (e: KeyboardEvent) => {
+        if (e.key === "Enter" || e.key === " ") activateBlueprint(e);
+      });
+    }
     this.propOverlay = new StagePropOverlay(this.panelMount, {
       onOpenChange: (open) => {
         if (open) { this.toggleSkip(false); this.holdAutoPlay(); }
@@ -694,6 +717,7 @@ export class VnStage {
     this.storyDnaSnapshot = storyDna;
     this.inferredOutfits = inferredSceneOutfits(storyDna);
     this.dossiers.setStoryDna(storyDna);
+    this.syncCaptionBlueprintAffordance();
     if (this.state.phase === "awaiting-input") this.renderContextChoices();
   }
   setStoryDnaRequester(fn: StoryDnaRequester): void { this.dossiers.setStoryDnaRequester(fn); }
@@ -1686,14 +1710,117 @@ export class VnStage {
     if (this.characterThoughtsMode === "hidden") this.closeThoughtPopover();
     this.renderBeatVisualProps(false);
   }
+  setAtlasMiniMapEnabled(enabled: boolean): void {
+    this.atlasMiniMapEnabled = enabled !== false;
+    if (!this.atlasMiniMapEnabled) this.blueprintMiniMap?.close();
+    this.syncCaptionBlueprintAffordance();
+  }
+  setMeanwhileCutawaysEnabled(enabled: boolean): void {
+    this.meanwhileCutawaysEnabled = enabled !== false;
+    if (!this.meanwhileCutawaysEnabled) this.closeMeanwhileOverlay();
+    this.renderBeatVisualProps(false);
+  }
+  private syncCaptionBlueprintAffordance(): void {
+    const sceneSpan = this.themeRoot.querySelector<HTMLElement>("[data-vn-caption-scene]");
+    if (!sceneSpan) return;
+    const loc = (sceneSpan.textContent || "SCENE").trim();
+    const available = this.atlasMiniMapEnabled && Boolean(loc) && this.blueprintMiniMap?.hasAvailableMap(this.storyDnaSnapshot, loc);
+    if (available) {
+      sceneSpan.setAttribute("data-vn-blueprint-trigger", "true");
+      sceneSpan.setAttribute("role", "button");
+      sceneSpan.setAttribute("tabindex", "0");
+      sceneSpan.title = `${loc} — tap to open floorplan`;
+    } else {
+      sceneSpan.removeAttribute("data-vn-blueprint-trigger");
+      sceneSpan.removeAttribute("role");
+      sceneSpan.removeAttribute("tabindex");
+      sceneSpan.title = loc;
+    }
+  }
+  private closeMeanwhileOverlay(restoreTrigger?: HTMLElement | null): void {
+    this.meanwhileOverlayEl?.remove();
+    this.meanwhileOverlayEl = null;
+    restoreTrigger?.focus?.();
+  }
+  private openMeanwhileOverlay(cutaways: readonly MeanwhileCutaway[], trigger?: HTMLElement | null): void {
+    if (!cutaways.length) return;
+    this.closeMeanwhileOverlay();
+    this.closeThoughtPopover();
+    this.closeDiceStage();
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "vn-meanwhile-backdrop";
+    backdrop.setAttribute("data-vn-meanwhile-overlay", "");
+    backdrop.setAttribute("role", "dialog");
+    backdrop.setAttribute("aria-modal", "true");
+    backdrop.setAttribute("aria-label", "Meanwhile off-scene vignettes");
+    backdrop.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (e.target === backdrop) this.closeMeanwhileOverlay(trigger);
+    });
+
+    const card = document.createElement("div");
+    card.className = "vn-meanwhile-sheet";
+    card.addEventListener("click", (e) => e.stopPropagation());
+
+    const head = document.createElement("div");
+    head.className = "vn-meanwhile-head";
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "vn-meanwhile-title-wrap";
+    const iconEl = document.createElement("span");
+    iconEl.className = "vn-meanwhile-icon";
+    iconEl.setAttribute("aria-hidden", "true");
+    iconEl.innerHTML = `<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="15" height="12" rx="2"/><line x1="6.5" y1="4" x2="6.5" y2="16"/><line x1="13.5" y1="4" x2="13.5" y2="16"/></svg>`;
+    const titleEl = document.createElement("h3");
+    titleEl.className = "vn-meanwhile-title";
+    titleEl.textContent = "Meanwhile…";
+    titleWrap.append(iconEl, titleEl);
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "vn-meanwhile-close";
+    closeBtn.setAttribute("aria-label", "Close cutaways");
+    closeBtn.textContent = "×";
+    closeBtn.onclick = () => this.closeMeanwhileOverlay(trigger);
+    head.append(titleWrap, closeBtn);
+    card.append(head);
+
+    const list = document.createElement("div");
+    list.className = "vn-meanwhile-list";
+    for (const item of cutaways) {
+      const post = document.createElement("article");
+      post.className = "vn-meanwhile-postcard";
+      const postHead = document.createElement("div");
+      postHead.className = "vn-meanwhile-post-head";
+      const subj = document.createElement("strong");
+      subj.textContent = item.subject;
+      const badge = document.createElement("span");
+      badge.className = "vn-meanwhile-kind";
+      badge.textContent = item.location ? `${item.kind} · ${item.location}` : item.kind;
+      postHead.append(subj, badge);
+      const body = document.createElement("p");
+      body.className = "vn-meanwhile-post-text";
+      body.textContent = item.text;
+      post.append(postHead, body);
+      list.append(post);
+    }
+    card.append(list);
+    backdrop.append(card);
+    this.root.appendChild(backdrop);
+    this.meanwhileOverlayEl = backdrop;
+    closeBtn.focus?.();
+  }
   setPresetMechanics(mechanics?: {
     thoughtPeeks?: ReadonlyArray<ThoughtPeek> | undefined;
     sageInsights?: ReadonlyArray<SageInsight> | undefined;
     fateOutcomes?: ReadonlyArray<FateOutcome> | undefined;
+    meanwhileCutaways?: ReadonlyArray<MeanwhileCutaway> | undefined;
   }): void {
     this.turnThoughtPeeks = mechanics?.thoughtPeeks ? [...mechanics.thoughtPeeks] : [];
     this.turnFateOutcomes = mechanics?.fateOutcomes ? [...mechanics.fateOutcomes] : [];
+    this.turnMeanwhileCutaways = mechanics?.meanwhileCutaways ? [...mechanics.meanwhileCutaways] : [];
     this.closeThoughtPopover();
+    this.closeMeanwhileOverlay();
     this.dossiers.setSageInsights(mechanics?.sageInsights);
     this.renderBeatVisualProps(false);
   }
@@ -1702,7 +1829,9 @@ export class VnStage {
     if (!turnIdentity) {
       this.turnThoughtPeeks = [];
       this.turnFateOutcomes = [];
+      this.turnMeanwhileCutaways = [];
       this.closeThoughtPopover();
+      this.closeMeanwhileOverlay();
       this.dossiers.setSageInsights(undefined);
     }
     this.turnVisualPropIdentity = turnIdentity;
@@ -1925,6 +2054,8 @@ export class VnStage {
       ? []
       : this.turnThoughtPeeks.filter((p) => p.paragraphIndex === beatIndex);
     const fates = this.turnFateOutcomes.filter((f) => f.paragraphIndex === beatIndex);
+    const isFinalBeat = beatIndex >= Math.max(0, this.state.paragraphs.length - 1);
+    const meanwhiles = this.meanwhileCutawaysEnabled && isFinalBeat ? this.turnMeanwhileCutaways : [];
     const propTitles = new Set(props.map((p) => (p.title ?? "").trim().toLowerCase()).filter(Boolean));
     const beatDocs = this.dossiers.beatDocuments(beatIndex).filter(
       (doc) => !propTitles.has(doc.name.trim().toLowerCase()),
@@ -1932,7 +2063,7 @@ export class VnStage {
     this.closeThoughtPopover();
     this.closeDiceStage();
     if (this.beatPillsEl) {
-      if ((props.length === 0 && beatDocs.length === 0 && peeks.length === 0 && fates.length === 0) || this.narrative.hidden) {
+      if ((props.length === 0 && beatDocs.length === 0 && peeks.length === 0 && fates.length === 0 && meanwhiles.length === 0) || this.narrative.hidden) {
         this.beatPillsEl.hidden = true;
         this.beatPillsEl.replaceChildren();
       } else {
@@ -1998,6 +2129,19 @@ export class VnStage {
           };
           nodes.push(btn);
         });
+        if (meanwhiles.length > 0) {
+          const mwBtn = document.createElement("button");
+          mwBtn.type = "button";
+          mwBtn.className = "vn-beat-prop-pill vn-beat-meanwhile-pill";
+          mwBtn.setAttribute("data-vn-meanwhile-pill", String(meanwhiles.length));
+          mwBtn.innerHTML = `<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="3" width="12.4" height="10" rx="1.6"/><line x1="5.2" y1="3" x2="5.2" y2="13"/><line x1="10.8" y1="3" x2="10.8" y2="13"/></svg><span>Meanwhile… (${meanwhiles.length})</span>`;
+          mwBtn.title = "View off-scene cutaway postcards";
+          mwBtn.onclick = (event) => {
+            event.stopPropagation();
+            this.openMeanwhileOverlay(meanwhiles, mwBtn);
+          };
+          nodes.push(mwBtn);
+        }
         this.beatPillsEl.replaceChildren(...nodes);
         if (
           allowAutoOpen
@@ -2459,6 +2603,8 @@ export class VnStage {
   destroy(): void {
     this.closeDiceStage();
     this.closeThoughtPopover();
+    this.closeMeanwhileOverlay();
+    this.blueprintMiniMap?.destroy();
     this.speechReadAlong.clear();
     this.resetDisplayEvaluation();this.displayExecutor.dispose();
     this.sceneLoad?.abort();this.sceneLoad=null;
@@ -4091,7 +4237,7 @@ export class VnStage {
     const sceneLoc = (activePlace || "SCENE").trim();
     if (sceneSpan) {
       sceneSpan.textContent = sceneLoc;
-      sceneSpan.title = sceneLoc;
+      this.syncCaptionBlueprintAffordance();
     }
     if (splitSpan) {
       splitSpan.hidden = !sceneLoc;

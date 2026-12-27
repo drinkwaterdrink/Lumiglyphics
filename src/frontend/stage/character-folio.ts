@@ -1963,17 +1963,93 @@ export class CharacterFolio implements WorkspaceSurface {
     presetWrap.append(addPresetBtn);
     lockerBox.append(presetWrap);
     wardCard.append(lockerBox);
+
+    // Interactive Temporary Physical Conditions strip (Feature #4)
+    const persistConditions = (nextConds: string[], msg?: string) => {
+      char.transientConditions = nextConds.slice(0, 12);
+      char.autoDiscovered = false;
+      char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
+      this.dirty.add(char.id);
+      if (msg) this.notice = msg;
+      this.handlers.onSaveDNA?.(structuredClone(char), this.revision);
+      this.renderRoster();
+      this.renderDetail();
+    };
+    const condBox = document.createElement('div');
+    condBox.setAttribute('data-folio-transient-conditions', '');
+    condBox.style.cssText = 'margin-top:10px;padding:10px;border-radius:10px;background:rgba(15,23,42,0.5);border:1px solid rgba(148,163,184,0.2);display:flex;flex-direction:column;gap:8px;';
+    const condHead = document.createElement('div');
+    condHead.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;';
+    const condTitle = document.createElement('span');
+    condTitle.style.cssText = 'font-size:11.5px;font-weight:700;color:#fde68a;';
+    condTitle.textContent = 'Temporary Physical Conditions';
+    condHead.append(condTitle);
+    if (char.transientConditions?.length) {
+      const clearAllBtn = document.createElement('button');
+      clearAllBtn.type = 'button';
+      clearAllBtn.className = 'folio-action-btn rel-btn-sm';
+      clearAllBtn.setAttribute('data-cond-clear-all', '');
+      clearAllBtn.style.cssText = 'padding:3px 9px;font-size:11px;min-height:28px;';
+      clearAllBtn.textContent = 'Clear all';
+      clearAllBtn.onclick = () => persistConditions([], `Cleared temporary conditions for ${char.name}.`);
+      condHead.append(clearAllBtn);
+    }
+    condBox.append(condHead);
     if (char.transientConditions?.length) {
       const condWrap = document.createElement('div');
-      condWrap.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;';
-      for (const cond of char.transientConditions) {
+      condWrap.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;';
+      char.transientConditions.forEach((cond, cIdx) => {
         const pill = document.createElement('span');
-        pill.style.cssText = 'font-size:11px;padding:3px 8px;border-radius:999px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.3);color:#fde68a;';
-        pill.textContent = cond;
+        pill.style.cssText = 'display:inline-flex;align-items:center;gap:5px;font-size:11px;padding:3px 9px;border-radius:999px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.34);color:#fde68a;';
+        const textSpan = document.createElement('span');
+        textSpan.textContent = cond;
+        const rmBtn = document.createElement('button');
+        rmBtn.type = 'button';
+        rmBtn.setAttribute('data-cond-remove', String(cIdx));
+        rmBtn.setAttribute('aria-label', `Remove condition ${cond}`);
+        rmBtn.style.cssText = 'border:none;background:transparent;color:#fde68a;cursor:pointer;font-size:13px;line-height:1;padding:0 2px;';
+        rmBtn.textContent = '×';
+        rmBtn.onclick = () => {
+          const next = (char.transientConditions ?? []).filter((_, idx) => idx !== cIdx);
+          persistConditions(next, `Removed "${cond}".`);
+        };
+        pill.append(textSpan, rmBtn);
         condWrap.append(pill);
-      }
-      wardCard.append(condWrap);
+      });
+      condBox.append(condWrap);
+    } else {
+      const emptyNote = document.createElement('div');
+      emptyNote.style.cssText = 'font-size:11px;color:var(--vn-shell-muted,#94a3b8);';
+      emptyNote.textContent = 'None active — rain-soaked hair, bandages, fatigue, or flush appear here automatically.';
+      condBox.append(emptyNote);
     }
+    const addCondRow = document.createElement('div');
+    addCondRow.style.cssText = 'display:flex;gap:6px;align-items:center;';
+    const condInput = document.createElement('input');
+    condInput.type = 'text';
+    condInput.maxLength = 160;
+    condInput.className = 'rel-text-input';
+    condInput.setAttribute('data-cond-input', '');
+    condInput.placeholder = 'Add temporary tell (e.g. rain-soaked hair, bandaged wrist)...';
+    condInput.style.cssText = 'flex:1;min-width:0;font-size:11.5px;padding:5px 9px;';
+    const addCondBtn = document.createElement('button');
+    addCondBtn.type = 'button';
+    addCondBtn.className = 'folio-action-btn rel-btn-sm';
+    addCondBtn.setAttribute('data-cond-add', '');
+    addCondBtn.textContent = '+ Add';
+    addCondBtn.onclick = () => {
+      const val = condInput.value.trim().slice(0, 160);
+      if (!val) return;
+      const existing = char.transientConditions ?? [];
+      if (existing.some((x) => x.toLowerCase() === val.toLowerCase())) {
+        condInput.value = '';
+        return;
+      }
+      persistConditions([...existing, val], `Added temporary condition "${val}".`);
+    };
+    addCondRow.append(condInput, addCondBtn);
+    condBox.append(addCondRow);
+    wardCard.append(condBox);
     const matchedBeliefs = Object.entries(this.storyDna?.npcBeliefs ?? {})
       .filter(([npcName]) => areNamesEquivalent(npcName, char.name) || (char.aliases ?? []).some((a) => areNamesEquivalent(npcName, a)))
       .flatMap(([, entries]) => entries);
@@ -2316,6 +2392,21 @@ export class CharacterFolio implements WorkspaceSurface {
       scoreBadge.textContent = `Affinity ${bond.affinity >= 0 ? '+' : ''}${bond.affinity} · Trust ${bond.trust >= 0 ? '+' : ''}${bond.trust}`;
       badges.append(scoreBadge);
 
+      if (bond.sluiceState) {
+        const damColor = bond.sluiceState === 'cracking' ? '#fb7185'
+          : bond.sluiceState === 'straining' ? '#f59e0b'
+            : bond.sluiceState === 'open' ? '#34d399'
+              : '#60a5fa';
+        const damBadge = document.createElement('span');
+        damBadge.className = 'folio-tag';
+        damBadge.setAttribute('data-bond-sluice-badge', bond.sluiceState);
+        damBadge.style.borderColor = damColor;
+        damBadge.style.color = damColor;
+        const damTitle = bond.sluiceState.charAt(0).toUpperCase() + bond.sluiceState.slice(1);
+        damBadge.textContent = `Dam: ${damTitle}`;
+        badges.append(damBadge);
+      }
+
       if (bond.fromRpgCompanion) {
         const rpgBadge = document.createElement('span');
         rpgBadge.className = 'folio-tag';
@@ -2325,6 +2416,14 @@ export class CharacterFolio implements WorkspaceSurface {
 
       header.append(title, badges);
       card.append(header);
+
+      if (bond.axesSummary) {
+        const axesRow = document.createElement('div');
+        axesRow.setAttribute('data-bond-axes-summary', '');
+        axesRow.style.cssText = 'font-size:11.5px;padding:6px 10px;border-radius:8px;background:rgba(30,41,59,0.55);border:1px solid rgba(148,163,184,0.22);color:#cbd5e1;font-variant-numeric:tabular-nums;';
+        axesRow.textContent = `Active Matrix: ${bond.axesSummary}`;
+        card.append(axesRow);
+      }
 
       const meterGrid = document.createElement('div');
       meterGrid.className = 'rel-meter-grid';
@@ -2403,24 +2502,67 @@ export class CharacterFolio implements WorkspaceSurface {
       statusInput.setAttribute('aria-label', `Status with ${bond.targetName}`);
       statusField.append(statusLabel, statusInput);
 
-      const markBondDraftDirty = () => {
+      // Unspoken Subtext & Active Obstacle (Feature #3)
+      const subtextGrid = document.createElement('div');
+      subtextGrid.className = 'rel-meter-grid';
+
+      const unspokenField = document.createElement('div');
+      unspokenField.className = 'folio-field';
+      const unspokenLabel = document.createElement('label');
+      unspokenLabel.textContent = 'Unspoken Tension / Expectation';
+      const unspokenInput = document.createElement('input');
+      unspokenInput.type = 'text';
+      unspokenInput.maxLength = 300;
+      unspokenInput.className = 'rel-text-input';
+      unspokenInput.value = bond.unspoken || '';
+      unspokenInput.placeholder = 'Hidden feeling, withheld truth, or unspoken expectation...';
+      unspokenInput.setAttribute('data-bond-unspoken', '');
+      unspokenInput.setAttribute('aria-label', `Unspoken subtext with ${bond.targetName}`);
+      unspokenField.append(unspokenLabel, unspokenInput);
+
+      const obstacleField = document.createElement('div');
+      obstacleField.className = 'folio-field';
+      const obstacleLabel = document.createElement('label');
+      obstacleLabel.textContent = 'Active Obstacle / Boundary';
+      const obstacleInput = document.createElement('input');
+      obstacleInput.type = 'text';
+      obstacleInput.maxLength = 300;
+      obstacleInput.className = 'rel-text-input';
+      obstacleInput.value = bond.obstacle || '';
+      obstacleInput.placeholder = 'Wall, boundary, or conflict keeping distance...';
+      obstacleInput.setAttribute('data-bond-obstacle', '');
+      obstacleInput.setAttribute('aria-label', `Active obstacle with ${bond.targetName}`);
+      obstacleField.append(obstacleLabel, obstacleInput);
+      subtextGrid.append(unspokenField, obstacleField);
+
+      const buildDraftBond = (): CharacterRelationship => {
         const nextAff = Math.max(-100, Math.min(100, Math.round(Number(affNum.value) || 0)));
         const nextTrust = Math.max(-100, Math.min(100, Math.round(Number(trustNum.value) || 0)));
         const nextDyn = dynInput.value.trim().slice(0, 160);
         const nextStatus = statusInput.value.trim().slice(0, 300);
-        const nextRels = structuredClone(char.relationships ?? []);
-        const idx = nextRels.findIndex(
-          (r) => r.targetName.trim().toLowerCase() === bond.targetName.trim().toLowerCase(),
-        );
-        const draftBond: CharacterRelationship = {
+        const nextUnspoken = unspokenInput.value.trim().slice(0, 300);
+        const nextObstacle = obstacleInput.value.trim().slice(0, 300);
+        return {
           targetName: bond.targetName.trim().slice(0, 120),
           affinity: nextAff,
           trust: nextTrust,
           dynamicLabel: nextDyn,
           status: nextStatus,
+          ...(bond.sluiceState ? { sluiceState: bond.sluiceState } : {}),
+          ...(bond.axesSummary ? { axesSummary: bond.axesSummary } : {}),
+          ...(nextUnspoken ? { unspoken: nextUnspoken } : {}),
+          ...(nextObstacle ? { obstacle: nextObstacle } : {}),
           recentBeats: structuredClone(bond.recentBeats ?? []),
           lastUpdated: Date.now(),
         };
+      };
+
+      const markBondDraftDirty = () => {
+        const nextRels = structuredClone(char.relationships ?? []);
+        const idx = nextRels.findIndex(
+          (r) => r.targetName.trim().toLowerCase() === bond.targetName.trim().toLowerCase(),
+        );
+        const draftBond = buildDraftBond();
         if (idx >= 0) nextRels[idx] = draftBond;
         else nextRels.push(draftBond);
         char.relationships = nextRels.slice(0, 40);
@@ -2456,12 +2598,15 @@ export class CharacterFolio implements WorkspaceSurface {
 
       dynInput.oninput = () => markBondDraftDirty();
       statusInput.oninput = () => markBondDraftDirty();
+      unspokenInput.oninput = () => markBondDraftDirty();
+      obstacleInput.oninput = () => markBondDraftDirty();
 
       meterGrid.append(affField, trustField);
       card.append(meterGrid);
 
       textGrid.append(dynField, statusField);
       card.append(textGrid);
+      card.append(subtextGrid);
 
       // Recent Beats
       if (bond.recentBeats && bond.recentBeats.length > 0) {
@@ -2502,23 +2647,11 @@ export class CharacterFolio implements WorkspaceSurface {
       saveBtn.textContent = bond.fromRpgCompanion ? 'Save to DNA' : 'Save Bond';
       saveBtn.setAttribute('data-bond-save', bond.targetName);
       saveBtn.onclick = () => {
-        const nextAff = Math.max(-100, Math.min(100, Math.round(Number(affNum.value) || 0)));
-        const nextTrust = Math.max(-100, Math.min(100, Math.round(Number(trustNum.value) || 0)));
-        const nextDyn = dynInput.value.trim().slice(0, 160);
-        const nextStatus = statusInput.value.trim().slice(0, 300);
         const nextRels = structuredClone(char.relationships ?? []);
         const idx = nextRels.findIndex(
           (r) => r.targetName.trim().toLowerCase() === bond.targetName.trim().toLowerCase()
         );
-        const updatedBond: CharacterRelationship = {
-          targetName: bond.targetName.trim().slice(0, 120),
-          affinity: nextAff,
-          trust: nextTrust,
-          dynamicLabel: nextDyn,
-          status: nextStatus,
-          recentBeats: structuredClone(bond.recentBeats ?? []),
-          lastUpdated: Date.now(),
-        };
+        const updatedBond = buildDraftBond();
         if (idx >= 0) nextRels[idx] = updatedBond;
         else nextRels.push(updatedBond);
         persistRelationships(nextRels, `Saved relationship with ${updatedBond.targetName}.`);

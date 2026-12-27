@@ -1,5 +1,6 @@
-import type { Choice, FateOutcome, Paragraph, SageInsight, ThoughtPeek } from "../../shared/contracts.js";
-import { isTextEffectId, normalizePresetExpressiveTags, normalizeVexaExpressiveTags, resolveVexaColorHex } from "../../shared/text-effects.js";
+import type { Choice, FateOutcome, MeanwhileCutaway, Paragraph, SageInsight, ThoughtPeek } from "../../shared/contracts.js";
+import { isTextEffectId, normalizePresetExpressiveTags, normalizeVexaExpressiveTags, prepareSpeechText, resolveVexaColorHex, VEXA_PALETTE_HEX } from "../../shared/text-effects.js";
+import { normalizeSpeechDirections, type SpeechDirection } from "../../shared/speech-direction.js";
 import { escapePanelText, extractMidProseGfxSpans, extractPanelSpans, extractVexaPropSpans, maskPanelSpans, panelHash, MAX_PANELS, MAX_PANEL_HTML, MAX_PANEL_TOTAL, type PanelArtifact, type PanelSpan } from "../../shared/panels.js";
 import { extractPresetTelemetry, type PresetTelemetry } from "./preset-telemetry.js";
 
@@ -503,6 +504,8 @@ export type PreparedNarrative = {
   thoughtPeeks?: ThoughtPeek[];
   sageInsights?: SageInsight[];
   fateOutcomes?: FateOutcome[];
+  meanwhileCutaways?: MeanwhileCutaway[];
+  presetSpeechDirections?: SpeechDirection[];
   directorCues?: DirectorCueHint[];
 };
 
@@ -1283,6 +1286,78 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
     }
   }
 
+  // Extract public <meanwhile> and optional [[vexa_meanwhile]] cutaway postcards (strictly never reading secret offscreen_agendas).
+  const meanwhileCutaways: MeanwhileCutaway[] = [];
+  const pushMeanwhile = (kindRaw: string | undefined, subjectRaw: string | undefined, textRaw: string | undefined, locationRaw?: string) => {
+    if (meanwhileCutaways.length >= 12) return;
+    const subject = (subjectRaw ?? "").replace(/<[^>]+>/g, "").trim().slice(0, 120);
+    const text = (textRaw ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 600);
+    if (!subject || !text || /^(?:none|∅|n\/a)$/i.test(subject) || /^(?:none|∅|n\/a)$/i.test(text)) return;
+    const kind: MeanwhileCutaway["kind"] = /^event$/i.test((kindRaw ?? "").trim()) ? "Event" : "Character";
+    const location = locationRaw?.replace(/<[^>]+>/g, "").trim().slice(0, 120);
+    if (meanwhileCutaways.some((c) => c.subject.toLowerCase() === subject.toLowerCase() && c.text === text)) return;
+    meanwhileCutaways.push({ kind, subject, ...(location ? { location } : {}), text });
+  };
+  for (const match of controls.publicSource.matchAll(/<meanwhile\b[^>]*>([\s\S]*?)<\/meanwhile\s*>/gi)) {
+    const body = (match[1] ?? "").replace(/<\/?(?:summary|details)\b[^>]*>/gi, "\n");
+    for (const rawLine of body.split(/\r?\n/)) {
+      const m = /^(?:[-*+•]\s*)?\[(Character|Event)\]\s*([^:\n]+?)\s*:\s*(.+)$/i.exec(rawLine.trim());
+      if (m) pushMeanwhile(m[1], m[2], m[3]);
+    }
+  }
+  for (const match of controls.publicSource.matchAll(/(?:\[\[|<)vexa_meanwhile\b[^\]>]*(?:\]\]|>)([\s\S]*?)(?:\[\[|<)\/vexa_meanwhile\s*(?:\]\]|>)/gi)) {
+    const mStart = match.index ?? 0;
+    vexaHiddenRanges.push({ start: mStart, end: mStart + match[0].length });
+    const body = match[1] ?? "";
+    const cutMatches = [...body.matchAll(/(?:\[\[|<)vexa_cutaway\b([^\]>]*)(?:\]\]|>)([\s\S]*?)(?:\[\[|<)\/vexa_cutaway\s*(?:\]\]|>)/gi)];
+    if (cutMatches.length > 0) {
+      for (const cm of cutMatches) {
+        const attrs = parseAttributes(cm[1] ?? "");
+        pushMeanwhile(attrs.kind, attrs.subject || attrs.character || attrs.title, cm[2], attrs.location || attrs.loc);
+      }
+    } else {
+      for (const rawLine of body.split(/\r?\n/)) {
+        const m = /^(?:[-*+•]\s*)?\[(Character|Event)\]\s*([^:\n]+?)\s*:\s*(.+)$/i.exec(rawLine.trim());
+        if (m) pushMeanwhile(m[1], m[2], m[3]);
+      }
+    }
+  }
+
+  // Capture inline tone-tagged dialogue quotes from raw source before tag normalization so we can emit zero-LLM TTS speechDirections.
+  const rawInlineToneCues: Array<{ quote: string; event: SpeechDirection["event"] }> = [];
+  const INLINE_TONE_TO_SPEECH: Record<string, SpeechDirection["event"]> = {
+    whisper: "whispers",
+    whispering: "whispers",
+    quiet: "whispers",
+    tremble: "trembling",
+    trembling: "trembling",
+    anxious: "trembling",
+    bite: "bitterly",
+    angry: "bitterly",
+    shout: "shout",
+    crying: "whimper",
+    hurt: "whimper",
+    excited: "excited",
+    heavy: "serious",
+    stretch: "softly",
+  };
+  const vexaColorsPat = Object.keys(VEXA_PALETTE_HEX).join("|");
+  const vexaToneRe = new RegExp(`\\[\\[(?:${vexaColorsPat}):([a-zA-Z_-]+)\\]\\]([\\s\\S]*?)\\[\\[\\/(?:${vexaColorsPat})(?::\\1)?\\]\\]`, "gi");
+  for (const tm of controls.publicSource.matchAll(vexaToneRe)) {
+    const ev = INLINE_TONE_TO_SPEECH[(tm[1] ?? "").toLowerCase()];
+    const cleanQuote = prepareSpeechText(tm[2] ?? "").replace(/^["']+|["']+$/g, "").trim();
+    if (ev && cleanQuote.length >= 3 && rawInlineToneCues.length < 24) {
+      rawInlineToneCues.push({ quote: cleanQuote.slice(0, 140), event: ev });
+    }
+  }
+  for (const tm of controls.publicSource.matchAll(/<(whispering|quiet|trembling|angry|excited|crying|anxious|hurt|shout)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)) {
+    const ev = INLINE_TONE_TO_SPEECH[(tm[1] ?? "").toLowerCase()];
+    const cleanQuote = prepareSpeechText(tm[2] ?? "").replace(/^["']+|["']+$/g, "").trim();
+    if (ev && cleanQuote.length >= 3 && rawInlineToneCues.length < 24) {
+      rawInlineToneCues.push({ quote: cleanQuote.slice(0, 140), event: ev });
+    }
+  }
+
   // Extract @Sage inline lore insights (- [World|Character] Phrase | Title | Insight) before <sage> blocks are hidden.
   for (const match of controls.publicSource.matchAll(/^[ \t]*<sage(?:\s[^<>]*)?>([\s\S]*?)<\/sage[ \t]*>[ \t]*(?=\n|$)/gim)) {
     const body = (match[1] ?? "").replace(/<\/?(?:summary|details)\b[^>]*>/gi, "\n");
@@ -1667,6 +1742,71 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
     ...(item.sfx ? { sfx: item.sfx } : {}),
   }));
 
+  // Synthesize deterministic zero-LLM TTS speechDirections from inline tone tags + subtext vocal masks.
+  const rawSpeechDirectionCandidates: Array<{ paragraphIndex: number; anchor: string; event: SpeechDirection["event"]; position: "before" }> = [];
+  for (const p of paragraphs) {
+    const spoken = prepareSpeechText(p.text);
+    if (!spoken) continue;
+    let matchedInline = false;
+    for (const cue of rawInlineToneCues) {
+      if (spoken.includes(cue.quote)) {
+        rawSpeechDirectionCandidates.push({
+          paragraphIndex: p.index,
+          anchor: cue.quote,
+          event: cue.event,
+          position: "before",
+        });
+        matchedInline = true;
+        break;
+      }
+    }
+    if (!matchedInline && presetTelemetry?.vocalTones) {
+      const qMatch = /"([^"\n]{4,140})"/.exec(spoken);
+      if (qMatch?.[1]) {
+        const speakerEntry = detectedSpeakers.find((s) => s.paragraphIndex === p.index)?.speaker;
+        let resolvedEvent: SpeechDirection["event"] | undefined;
+        if (speakerEntry) {
+          const matchKey = Object.keys(presetTelemetry.vocalTones).find((k) => k.toLowerCase() === speakerEntry.toLowerCase());
+          if (matchKey) resolvedEvent = presetTelemetry.vocalTones[matchKey];
+        } else {
+          // Match character mentioned in the same or immediately preceding beat, or locked Vexa dialogue hex color
+          const colorMatch = /style="color:(#[0-9a-fA-F]{3,8})"/i.exec(p.text);
+          if (colorMatch?.[1]) {
+            const hexLow = colorMatch[1].toLowerCase();
+            for (const [charLow, cHex] of vexaEntityColors.entries()) {
+              if (cHex.toLowerCase() === hexLow) {
+                const matchKey = Object.keys(presetTelemetry.vocalTones).find((k) => k.toLowerCase() === charLow);
+                if (matchKey) resolvedEvent = presetTelemetry.vocalTones[matchKey];
+                break;
+              }
+            }
+          }
+          if (!resolvedEvent) {
+            const contextLow = `${paragraphs[p.index - 1]?.text ?? ""} ${p.text}`.toLowerCase();
+            for (const [charName, ev] of Object.entries(presetTelemetry.vocalTones)) {
+              const first = charName.toLowerCase().split(/\s+/)[0] ?? charName.toLowerCase();
+              if (first.length >= 3 && contextLow.includes(first)) {
+                resolvedEvent = ev;
+                break;
+              }
+            }
+          }
+        }
+        if (resolvedEvent) {
+          rawSpeechDirectionCandidates.push({
+            paragraphIndex: p.index,
+            anchor: qMatch[1].trim(),
+            event: resolvedEvent,
+            position: "before",
+          });
+        }
+      }
+    }
+  }
+  const presetSpeechDirections = rawSpeechDirectionCandidates.length > 0
+    ? normalizeSpeechDirections(rawSpeechDirectionCandidates, paragraphs)
+    : [];
+
   return {
     paragraphs,
     choices,
@@ -1678,6 +1818,8 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
     ...(thoughtPeeks.length > 0 ? { thoughtPeeks } : {}),
     ...(sageInsights.length > 0 ? { sageInsights } : {}),
     ...(fateOutcomes.length > 0 ? { fateOutcomes } : {}),
+    ...(meanwhileCutaways.length > 0 ? { meanwhileCutaways } : {}),
+    ...(presetSpeechDirections.length > 0 ? { presetSpeechDirections } : {}),
     ...(directorCues.length > 0 ? { directorCues } : {}),
   };
 }

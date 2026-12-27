@@ -890,6 +890,12 @@ export class VisualNovelSettingsPanel {
               <label data-check ${find("Dramatic Irony & Fog-of-War Lens", "dramatic irony fog of war epistemic lens secrets perspectives who knows unaware experimental")}><input name="dramaticIronyLensEnabled" type="checkbox" /><span>Dramatic Irony &amp; Fog-of-War Lens (Experimental)<small>Groups character knowledge by topic inside World Lens Perspectives so you can spot secrets and knowledge gaps at a glance</small></span></label>
               <label data-check ${find("Hands-Free Audio Drama / Commute Mode", "hands free audio drama commute mode listen auto play podcast pocket controls experimental")}><input name="commuteModeEnabled" type="checkbox" /><span>Hands-Free Audio Drama / Commute Mode (Experimental)<small>Shows a calm, thumb-friendly listen-along bar with large Previous / Play-Pause / Next buttons and headphone media controls</small></span></label>
               <label data-check ${find("Chapter codex auto-archive", "chapter codex auto archive timeline scene memory summary world lens")}><input name="chapterCodexEnabled" type="checkbox" /><span>Chapter codex auto-archive<small>Automatically archive completed scene locations and key visual moments into the World Lens Chapter Codex</small></span></label>
+              <label data-check ${find("Interactive blueprint mini-map", "atlas floorplan blueprint minimap room map coordinates exits architecture consistency location pin")}><input name="atlasMiniMapEnabled" type="checkbox" /><span>Interactive blueprint mini-map &amp; spatial rooms<small>Tap the reader location pin to inspect connected room layouts and ground saved room dimensions &amp; doorways in scene artwork</small></span></label>
+              <label data-check ${find("Subtext micro-expressions and vocal mask", "subtext poker face inner weather micro expressions voice acting tts mask composure tfdy psych")}><input name="subtextDirectionEnabled" type="checkbox" /><span>Subtext micro-expressions &amp; vocal masks<small>Direct portraits from outward composure plus subtle eye/jaw tells instead of overacting hidden emotions, and drive TTS vocal delivery automatically</small></span></label>
+              <label data-check ${find("Live relationship matrix and body-language spacing", "relationships aether matrix emotional dam unspoken tension two shot spacing folio bonds")}><input name="liveRelationshipMatrixEnabled" type="checkbox" /><span>Live relationship matrix &amp; two-shot spacing<small>Sync preset relationship dynamics, unspoken tension, and emotional dams into Character Folio and guide body-language spacing in multi-character shots</small></span></label>
+              <label data-check ${find("Temporary physical conditions", "temporary physical conditions rain soaked wet hair flush buzz injuries bandages fatigue dna")}><input name="transientConditionsEnabled" type="checkbox" /><span>Temporary physical conditions<small>Carry wet hair, injuries, bandages, exhaustion, or an intoxicated flush across pictures until healed, dried, or cleared in Character Folio</small></span></label>
+              <label data-check ${find("Chekhov visual foreshadowing props", "chekhov gun foreshadowing planted props seeds background details scene art")}><input name="chekhovPropsEnabled" type="checkbox" /><span>Visual foreshadowing ("Chekhov props")<small>Quietly weave planted physical room details and seeds into background scene compositions before they pay off</small></span></label>
+              <label data-check ${find("Meanwhile cutaway postcards", "meanwhile cutaway postcards off screen vignettes world turns polaroid")}><input name="meanwhileCutawaysEnabled" type="checkbox" /><span>"Meanwhile…" cutaway postcards<small>Surface public off-scene character &amp; world vignettes as an optional cutaway postcard chip on the final beat of a turn</small></span></label>
             `, { find: find("Smart AI reader & filtering", "smart filter prose dialogue extraction cognition trace preset metadata") })}
             <section data-workspace-page="director">
               ${group("Story Direction (before next reply)", `
@@ -2343,6 +2349,12 @@ export class VisualNovelSettingsPanel {
       case "chromaticLutEnabled": return { chromaticLutEnabled: checked };
       case "mindLedgerEnabled": return { mindLedgerEnabled: checked };
       case "chapterCodexEnabled": return { chapterCodexEnabled: checked };
+      case "atlasMiniMapEnabled": return { atlasMiniMapEnabled: checked };
+      case "subtextDirectionEnabled": return { subtextDirectionEnabled: checked };
+      case "liveRelationshipMatrixEnabled": return { liveRelationshipMatrixEnabled: checked };
+      case "transientConditionsEnabled": return { transientConditionsEnabled: checked };
+      case "chekhovPropsEnabled": return { chekhovPropsEnabled: checked };
+      case "meanwhileCutawaysEnabled": return { meanwhileCutawaysEnabled: checked };
       case "narrativeDirectorEnabled": return { narrativeDirectorEnabled: checked };
       case "narrativeDirectorMode": return { narrativeDirectorMode: target.value === "ai-assisted" ? "ai-assisted" : "deterministic" };
       case "pictureDirectionMode": {
@@ -3034,6 +3046,12 @@ export class VisualNovelSettingsPanel {
     this.control<HTMLInputElement>("chromaticLutEnabled").checked = config.chromaticLutEnabled !== false;
     this.control<HTMLInputElement>("mindLedgerEnabled").checked = config.mindLedgerEnabled !== false;
     this.control<HTMLInputElement>("chapterCodexEnabled").checked = config.chapterCodexEnabled !== false;
+    this.control<HTMLInputElement>("atlasMiniMapEnabled").checked = config.atlasMiniMapEnabled !== false;
+    this.control<HTMLInputElement>("subtextDirectionEnabled").checked = config.subtextDirectionEnabled !== false;
+    this.control<HTMLInputElement>("liveRelationshipMatrixEnabled").checked = config.liveRelationshipMatrixEnabled !== false;
+    this.control<HTMLInputElement>("transientConditionsEnabled").checked = config.transientConditionsEnabled !== false;
+    this.control<HTMLInputElement>("chekhovPropsEnabled").checked = config.chekhovPropsEnabled !== false;
+    this.control<HTMLInputElement>("meanwhileCutawaysEnabled").checked = config.meanwhileCutawaysEnabled !== false;
     this.control<HTMLInputElement>("narrativeDirectorEnabled").checked = config.narrativeDirectorEnabled === true;
     const directorModeSelect = this.control<HTMLSelectElement>("narrativeDirectorMode");
     directorModeSelect.value = config.narrativeDirectorMode === "ai-assisted" ? "ai-assisted" : "deterministic";

@@ -4,6 +4,8 @@ import {
   type SceneProximity,
   type SceneStagingState,
 } from "../../shared/content-fidelity.js";
+import type { AtlasMap, AtlasOccupant, AtlasRoom, AtlasRoomExit } from "../../shared/story-dna.js";
+import type { SpeechDirection } from "../../shared/speech-direction.js";
 
 export type PresetStatusCharacter = {
   name: string;
@@ -23,6 +25,19 @@ export type PresetNewFaceDraft = {
   personality?: string;
 };
 
+export type PresetRelationshipUpdate = {
+  fromCharacter: string;
+  targetCharacter: string;
+  affinity: number;
+  trust: number;
+  dynamicLabel: string;
+  status?: string;
+  sluiceState?: "sealed" | "straining" | "cracking" | "open";
+  axesSummary?: string;
+  unspoken?: string;
+  obstacle?: string;
+};
+
 export type PresetTelemetry = {
   onSceneCharacters: PresetStatusCharacter[];
   offSceneCharacters: string[];
@@ -32,6 +47,14 @@ export type PresetTelemetry = {
   npcBeliefs: Array<{ npc: string; topic: string; belief: string; status: "knows" | "suspects" | "unaware" }>;
   threadUpdates: Array<{ title: string; action: "open" | "resolve"; summary?: string }>;
   newFaces: PresetNewFaceDraft[];
+  atlasMap?: AtlasMap;
+  microExpressions?: Record<string, string>;
+  vocalTones?: Record<string, SpeechDirection["event"]>;
+  relationshipUpdates?: PresetRelationshipUpdate[];
+  relationshipSpacingHint?: string;
+  transientConditions?: Record<string, string[]>;
+  clearedConditionCharacters?: string[];
+  chekhovProps?: string[];
 };
 
 const EMPTY_VALUE_RE = /^(?:∅|none|null|empty|n\/a|unknown|-)$/i;
@@ -555,11 +578,722 @@ function parseVexaState(rawContent: string, proseText?: string): {
   };
 }
 
+function parseCoordPair(raw: string | undefined): [number, number] | undefined {
+  if (!raw) return undefined;
+  const m = raw.match(/\[\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*\]/);
+  if (!m) return undefined;
+  const x = Number(m[1]);
+  const y = Number(m[2]);
+  return Number.isFinite(x) && Number.isFinite(y) && Math.abs(x) <= 500 && Math.abs(y) <= 500 ? [x, y] : undefined;
+}
+
+function splitOutsideBrackets(raw: string | undefined): string[] {
+  if (!raw) return [];
+  const out: string[] = [];
+  let buf = "";
+  let depth = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]!;
+    if (ch === "[") depth += 1;
+    else if (ch === "]" && depth > 0) depth -= 1;
+    if (depth === 0 && (ch === "|" || ch === ";" || ch === ",")) {
+      const piece = buf.trim();
+      if (piece) out.push(piece);
+      buf = "";
+    } else {
+      buf += ch;
+    }
+  }
+  const tail = buf.trim();
+  if (tail) out.push(tail);
+  return out;
+}
+
+function parseVexaAtlas(rawContent: string): AtlasMap | undefined {
+  const locSections = matchVexaSections(rawContent, "state:locations");
+  if (locSections.length === 0) return undefined;
+  const sec = locSections[locSections.length - 1]!;
+
+  let activeMapId: string | undefined;
+  let activeLevel: number | undefined;
+  let mapName = "Building Layout";
+  let mainExit: string | undefined;
+  const levels: Array<{ z: number; name: string }> = [];
+
+  for (const idxBlock of matchVexaSections(sec, "map_index")) {
+    const rawMapId = matchVexaField(idxBlock, "active_map_id");
+    if (rawMapId) activeMapId = rawMapId.slice(0, 160);
+    const rawLvl = matchVexaField(idxBlock, "active_level");
+    if (rawLvl && /^[+-]?\d+$/.test(rawLvl.trim())) activeLevel = Number.parseInt(rawLvl.trim(), 10);
+    for (const mapBlock of matchVexaSections(idxBlock, "map")) {
+      const mId = matchVexaField(mapBlock, "id");
+      const mName = matchVexaField(mapBlock, "name");
+      if (mId && (!activeMapId || mId === activeMapId)) {
+        activeMapId = activeMapId ?? mId.slice(0, 160);
+        if (mName) mapName = mName.slice(0, 160);
+      } else if (mName && mapName === "Building Layout") {
+        mapName = mName.slice(0, 160);
+      }
+      const mExit = matchVexaField(mapBlock, "main_exit");
+      if (mExit && !mainExit) mainExit = mExit.slice(0, 160);
+      for (const lvlBlock of matchVexaSections(mapBlock, "level")) {
+        const zStr = matchVexaField(lvlBlock, "z");
+        const lName = matchVexaField(lvlBlock, "name");
+        if (zStr && /^[+-]?\d+$/.test(zStr.trim()) && lName) {
+          const z = Number.parseInt(zStr.trim(), 10);
+          if (!levels.some((l) => l.z === z)) levels.push({ z, name: lName.slice(0, 120) });
+        }
+      }
+    }
+  }
+
+  const rooms: AtlasRoom[] = [];
+  for (const roomTag of ["loc_rend", "loc_load"]) {
+    for (const rBlock of matchVexaSections(sec, roomTag)) {
+      if (rooms.length >= 48) break;
+      const id = matchVexaField(rBlock, "id")?.slice(0, 160);
+      const name = matchVexaField(rBlock, "name")?.slice(0, 160);
+      if (!id || !name || rooms.some((r) => r.id === id)) continue;
+      const rMapId = matchVexaField(rBlock, "map_id")?.slice(0, 160);
+      const dim = matchVexaField(rBlock, "dim")?.slice(0, 80);
+
+      let level = 0;
+      let gridX: number | undefined;
+      let gridY: number | undefined;
+      const rawGrid = matchVexaField(rBlock, "grid");
+      if (rawGrid) {
+        const gm = rawGrid.match(/\[\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*(?:,\s*([+-]?\d+))?\s*\]/);
+        if (gm) {
+          gridX = Number(gm[1]);
+          gridY = Number(gm[2]);
+          if (gm[3] !== undefined) level = Math.max(-50, Math.min(200, Number.parseInt(gm[3], 10)));
+        }
+      }
+
+      let bbox: [number, number, number, number] | undefined;
+      const rawBbox = matchVexaField(rBlock, "bbox");
+      if (rawBbox) {
+        const nums = (rawBbox.match(/[+-]?\d+(?:\.\d+)?/g) ?? []).map(Number);
+        if (nums.length >= 4 && nums.slice(0, 4).every((n) => Number.isFinite(n) && Math.abs(n) <= 500)) {
+          bbox = [nums[0]!, nums[1]!, nums[2]!, nums[3]!];
+        }
+      }
+      if (!bbox && gridX !== undefined && gridY !== undefined && dim) {
+        const dm = dim.match(/(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)/i);
+        if (dm) {
+          const w = Number(dm[1]);
+          const h = Number(dm[2]);
+          if (w > 0 && h > 0) bbox = [gridX, gridY, gridX + w, gridY + h];
+        }
+      }
+
+      const features = splitOutsideBrackets(matchVexaField(rBlock, "features"))
+        .map((f) => cleanValue(f))
+        .filter((f): f is string => Boolean(f))
+        .slice(0, 24)
+        .map((f) => f.slice(0, 240));
+
+      const adj = splitOutsideBrackets(matchVexaField(rBlock, "adj"))
+        .map((a) => a.trim())
+        .filter((a) => a && !/:\s*∅$/i.test(a) && !EMPTY_VALUE_RE.test(a))
+        .slice(0, 16)
+        .map((a) => a.slice(0, 160));
+
+      const occupants: AtlasOccupant[] = [];
+      for (const seg of splitOutsideBrackets(matchVexaField(rBlock, "occupants"))) {
+        const trimmed = seg.trim();
+        if (!trimmed || EMPTY_VALUE_RE.test(trimmed)) continue;
+        const coord = parseCoordPair(trimmed);
+        const occName = cleanValue(trimmed.replace(/\[[^\]]*\]/g, ""));
+        if (occName && occName.length <= 120 && occupants.length < 16) {
+          occupants.push({ name: occName, ...(coord ? { x: coord[0], y: coord[1] } : {}) });
+        }
+      }
+
+      const exits: AtlasRoomExit[] = [];
+      for (const seg of splitOutsideBrackets(matchVexaField(rBlock, "exits"))) {
+        const trimmed = seg.trim();
+        if (!trimmed || EMPTY_VALUE_RE.test(trimmed)) continue;
+        const em = /^([NSEW]|Up|Down)\s*:\s*([A-Za-z0-9_-]+)/i.exec(trimmed);
+        if (!em || /^∅$/i.test(em[2]!)) continue;
+        const coord = parseCoordPair(trimmed);
+        if (exits.length < 16) {
+          exits.push({
+            direction: em[1]!.slice(0, 24),
+            targetId: em[2]!.slice(0, 160),
+            ...(coord ? { x: coord[0], y: coord[1] } : {}),
+          });
+        }
+      }
+
+      rooms.push({
+        id,
+        ...(rMapId ? { mapId: rMapId } : {}),
+        name,
+        ...(dim ? { dim } : {}),
+        ...(bbox ? { bbox } : {}),
+        level,
+        features,
+        adj,
+        occupants,
+        exits,
+      });
+    }
+  }
+
+  if (rooms.length === 0) return undefined;
+
+  let userPos: [number, number] | undefined;
+  let worldLoc: string | undefined;
+  const worldSections = matchVexaSections(rawContent, "state:world");
+  if (worldSections.length > 0) {
+    const ws = worldSections[worldSections.length - 1]!;
+    userPos = parseCoordPair(matchVexaField(ws, "user_pos"));
+    worldLoc = matchVexaField(ws, "loc");
+  }
+
+  let activeRoomId: string | undefined;
+  if (worldLoc) {
+    const locLow = worldLoc.toLowerCase();
+    const tailSeg = locLow.split(/\s*(?:[-–—]|→|->)\s*/).pop()?.trim() ?? locLow;
+    const matched = rooms.find(
+      (r) => r.name.toLowerCase() === tailSeg
+        || r.name.toLowerCase() === locLow
+        || r.id.toLowerCase() === tailSeg.replace(/\s+/g, "_")
+        || locLow.includes(r.name.toLowerCase()),
+    );
+    if (matched) {
+      activeRoomId = matched.id;
+      if (activeLevel === undefined) activeLevel = matched.level;
+    }
+  }
+  if (!activeRoomId && rooms.length > 0) {
+    const onActiveLvl = activeLevel !== undefined ? rooms.find((r) => r.level === activeLevel) : undefined;
+    activeRoomId = (onActiveLvl ?? rooms[0])!.id;
+  }
+
+  const effectiveMapId = (activeMapId && !EMPTY_VALUE_RE.test(activeMapId) ? activeMapId : rooms[0]!.mapId) || "atlas_main";
+  if (levels.length === 0) {
+    const distinctZ = [...new Set(rooms.map((r) => r.level))].sort((a, b) => a - b);
+    for (const z of distinctZ) {
+      levels.push({ z, name: z === 0 ? "Ground Floor" : z > 0 ? `Floor ${z}` : `Basement ${Math.abs(z)}` });
+    }
+  }
+
+  return {
+    id: effectiveMapId.slice(0, 160),
+    name: (worldLoc?.split(/\s*(?:[-–—]|→|->)\s*/)[0]?.trim() || mapName).slice(0, 160),
+    ...(activeLevel !== undefined ? { activeLevel } : {}),
+    levels: levels.slice(0, 24),
+    ...(mainExit ? { mainExit } : {}),
+    ...(userPos ? { userPos } : {}),
+    ...(activeRoomId ? { activeRoomId } : {}),
+    rooms,
+    updatedAt: Date.now(),
+  };
+}
+
+function parseSubtextAndVoice(
+  rawContent: string,
+  statusChars: readonly PresetStatusCharacter[],
+  proseText?: string,
+): {
+  microExpressions: Record<string, string>;
+  vocalTones: Record<string, SpeechDirection["event"]>;
+} {
+  const microExpressions: Record<string, string> = {};
+  const vocalTones: Record<string, SpeechDirection["event"]> = {};
+
+  // 1. Vexa `[[state:onscreen]]`: Inner Weather (IW) vs TFDY + Parrott emotion tree
+  for (const osSec of matchVexaSections(rawContent, "state:onscreen")) {
+    for (const ent of matchVexaSections(osSec, "ent_on")) {
+      const name = matchVexaField(ent, "name");
+      if (!name) continue;
+      const parrott = (matchVexaField(ent, "parrott") ?? "").toLowerCase();
+      const tfdy = matchVexaField(ent, "tfdy") ?? "";
+
+      const pickAxis = (letter: string): number => {
+        const m = new RegExp(`\\b${letter}\\s*([0-4])`, "i").exec(tfdy);
+        return m ? Number(m[1]) : 0;
+      };
+      const T = pickAxis("T");
+      const F = pickAxis("F");
+      const D = pickAxis("D");
+      const Y = pickAxis("Y");
+      const iwMatch = /\bIW\s*([0-4])/i.exec(tfdy);
+      const iw = iwMatch ? Number(iwMatch[1]) : (/\b(?:guarded|wary|tense|rigid|frost|cold)\b/.test(parrott) ? 1 : 2);
+
+      const hasLove = T >= 3 || Y >= 3 || /\b(?:love|lust|desire|affection|longing|fond|tender)\b/.test(parrott);
+      const hasAnger = F >= 3 || /\b(?:anger|rage|fury|disgust|revulsion|resent|irritat|contempt)\b/.test(parrott);
+      const hasFear = D >= 3 || /\b(?:fear|dread|nervous|anxi|panic|uneas|alarm|wary)\b/.test(parrott);
+      const hasSad = /\b(?:sad|grief|sorrow|guilt|shame|hurt|melanchol|lonely)\b/.test(parrott);
+      const hasJoy = /\b(?:joy|amuse|cheer|relief|delight|pride)\b/.test(parrott);
+
+      if (iw <= 1) {
+        if (hasLove) {
+          microExpressions[name] = iw === 0
+            ? "composed frostbound poker-face expression, still features with subtle guarded warmth in the eyes"
+            : "cool composed expression, measured gaze holding back subtle warmth";
+          vocalTones[name] = iw === 0 ? "coldly" : "softly";
+        } else if (hasAnger) {
+          microExpressions[name] = "cool controlled expression, sharp unblinking gaze with subtle tension along the jaw";
+          vocalTones[name] = F >= 3 ? "bitterly" : "coldly";
+        } else if (hasFear) {
+          microExpressions[name] = "impassive guarded mask, level gaze with slight tightness around the eyes and rigid posture";
+          vocalTones[name] = "serious";
+        } else if (hasSad) {
+          microExpressions[name] = "quietly composed expression, restrained stillness at the corners of the mouth";
+          vocalTones[name] = "softly";
+        } else if (iw === 0) {
+          microExpressions[name] = "frostbound impassive expression, cool steady gaze";
+          vocalTones[name] = "coldly";
+        }
+      } else if (iw === 2) {
+        if (hasAnger) {
+          microExpressions[name] = "taut narrowed gaze, pressed lips and restrained jaw tension";
+          vocalTones[name] = "serious";
+        } else if (hasFear) {
+          microExpressions[name] = "wary alert gaze, subtly furrowed brow";
+          vocalTones[name] = "hesitantly";
+        } else if (hasLove) {
+          microExpressions[name] = "attentive softened gaze, subtle hint of warmth at the mouth";
+          vocalTones[name] = "warmly";
+        } else if (hasSad) {
+          microExpressions[name] = "subdued pensive gaze, quiet demeanor";
+          vocalTones[name] = "softly";
+        }
+      } else {
+        if (hasLove) {
+          microExpressions[name] = "openly warm expressive gaze, softened features and gentle flush";
+          vocalTones[name] = "warmly";
+        } else if (hasAnger) {
+          microExpressions[name] = "fierce intense glare, taut jaw and coiled posture";
+          vocalTones[name] = "urgent";
+        } else if (hasJoy) {
+          microExpressions[name] = "genuine bright smile, lively expressive eyes";
+          vocalTones[name] = "excited";
+        } else if (hasFear) {
+          microExpressions[name] = "wide tense eyes, visibly shaken alert expression";
+          vocalTones[name] = "trembling";
+        }
+      }
+    }
+  }
+
+  // 2. Deus Ex `<psych>` & `<status>` Mental/Physical subtext
+  for (const match of rawContent.matchAll(/<(?:psych|psychological_states)\b[^>]*>([\s\S]*?)<\/(?:psych|psychological_states)\s*>/gi)) {
+    const body = (match[1] ?? "").replace(/<\/?(?:summary|details)\b[^>]*>/gi, "\n");
+    for (const rawLine of body.split(/\r?\n/)) {
+      const line = rawLine.replace(/^\s*[-*•]\s*/, "").trim();
+      if (!line.includes("|")) continue;
+      const parts = line.split("|").map((p) => p.trim()).filter(Boolean);
+      const name = cleanValue(parts[0]);
+      if (!name || microExpressions[name]) continue;
+      const joined = parts.slice(1).join(" ").toLowerCase();
+      if (/\b(?:drops charm|razor-precise|taut vigilance|poker|conceal|mask|dry|cold alarm|stiffens|guarded)\b/.test(joined)) {
+        microExpressions[name] = "taut vigilant composure, sharp focused gaze and restrained jaw tension";
+        vocalTones[name] = "serious";
+      } else if (/\b(?:dread|alarm|panic|fear|rattled|shaken)\b/.test(joined)) {
+        microExpressions[name] = "controlled alert expression, guarded eyes concealing inner tension";
+        vocalTones[name] = "urgent";
+      } else if (/\b(?:warmth|tender|affection|fond|relief)\b/.test(joined)) {
+        microExpressions[name] = "warm attentive gaze, subtly softened expression";
+        vocalTones[name] = "warmly";
+      } else if (/\b(?:humiliat|shame|hurt|grief)\b/.test(joined)) {
+        microExpressions[name] = "guarded composed expression, tight mouth and averted eyes";
+        vocalTones[name] = "hesitantly";
+      }
+    }
+  }
+
+  for (const c of statusChars) {
+    if (microExpressions[c.name]) continue;
+    const combined = `${c.mental ?? ""} ${c.physical ?? ""}`.toLowerCase();
+    if (!combined.trim()) continue;
+    if (/\b(?:rigid|alert|guarded|mask|conceal)\b/.test(combined) && /\b(?:alarm|dread|protect|fear|tense)\b/.test(combined)) {
+      microExpressions[c.name] = "controlled rigid composure, sharp alert gaze with subtle jaw tension";
+      vocalTones[c.name] = "serious";
+    }
+  }
+
+  // 3. Preset-agnostic prose masked-emotion fallback
+  if (proseText) {
+    for (const c of statusChars) {
+      if (microExpressions[c.name]) continue;
+      const first = c.name.split(/\s+/)[0] ?? c.name;
+      const esc = first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const re = new RegExp(`\\b${esc}\\b[^.!?\\n]{0,90}\\b(?:kept (?:her|his|their) (?:face|expression) (?:blank|neutral|calm)|forced a (?:calm |polite )?smile|masked (?:her|his|their) (?:panic|anger|fear)|poker face)\\b`, "i");
+      if (re.test(proseText)) {
+        microExpressions[c.name] = "deliberately neutral poker-face expression, subtle tightness around the eyes and jaw";
+        vocalTones[c.name] = "coldly";
+      }
+    }
+  }
+
+  return { microExpressions, vocalTones };
+}
+
+const VEXA_MATRIX_AXES: ReadonlyArray<{ emoji: string; name: string; positive: boolean; trustWeight: number }> = [
+  { emoji: "🌶️", name: "Eros", positive: true, trustWeight: 0.3 },
+  { emoji: "🎲", name: "Ludus", positive: true, trustWeight: 0.2 },
+  { emoji: "🤝", name: "Philia", positive: true, trustWeight: 1.0 },
+  { emoji: "🛠️", name: "Pragma", positive: true, trustWeight: 1.0 },
+  { emoji: "🏠", name: "Storge", positive: true, trustWeight: 0.9 },
+  { emoji: "🕊️", name: "Agape", positive: true, trustWeight: 1.0 },
+  { emoji: "😠", name: "Misos", positive: false, trustWeight: -1.0 },
+  { emoji: "🥊", name: "Eris", positive: false, trustWeight: -0.5 },
+  { emoji: "❄️", name: "Echthros", positive: false, trustWeight: -1.0 },
+  { emoji: "🪨", name: "Stasis", positive: false, trustWeight: -0.2 },
+  { emoji: "🌫️", name: "Adiaphora", positive: false, trustWeight: -0.3 },
+  { emoji: "🐍", name: "Phthonos", positive: false, trustWeight: -0.9 },
+];
+
+function parseRelationshipTelemetry(
+  rawContent: string,
+  onSceneNames: readonly string[],
+): {
+  relationshipUpdates: PresetRelationshipUpdate[];
+  relationshipSpacingHint?: string;
+} {
+  const updates: PresetRelationshipUpdate[] = [];
+
+  // 1. Vexa `[[state:dam]]` sluice & cracking/straining filter map
+  const damByPair = new Map<string, { sluiceState: NonNullable<PresetRelationshipUpdate["sluiceState"]>; intent?: string; clash: boolean }>();
+  const normPairKey = (a: string, b: string) => [a.trim().toLowerCase(), b.trim().toLowerCase()].sort().join("↔");
+
+  for (const damSec of matchVexaSections(rawContent, "state:dam")) {
+    for (const ent of matchVexaSections(damSec, "ent_dam")) {
+      const rawPair = matchVexaField(ent, "pair");
+      if (!rawPair) continue;
+      const names = rawPair.split(/\s*(?:→|->|↔|<->)\s*/).map((s) => s.trim()).filter(Boolean);
+      if (names.length < 2) continue;
+      const sluice = (matchVexaField(ent, "sluice") ?? "").toLowerCase();
+      const filters = (matchVexaField(ent, "filters") ?? "").toLowerCase();
+      const misc = (matchVexaField(ent, "misc") ?? "").toLowerCase();
+      const intent = cleanValue((matchVexaField(ent, "intent") ?? "").replace(/^intent\s*:\s*/i, ""));
+      const clash = /\bclash\s*:\s*y\b/.test(misc);
+      const sluiceState: NonNullable<PresetRelationshipUpdate["sluiceState"]> =
+        filters.includes("crack") ? "cracking"
+          : (filters.includes("strain") || clash) ? "straining"
+            : /\b[el]\s*:\s*(?:open|o)\b/.test(sluice) ? "open"
+              : "sealed";
+      damByPair.set(normPairKey(names[0]!, names[1]!), { sluiceState, ...(intent ? { intent } : {}), clash });
+    }
+  }
+
+  // 2. Vexa `[[state:pair]]` (Aether Matrix)
+  for (const pairSec of matchVexaSections(rawContent, "state:pair")) {
+    for (const pairBlock of matchVexaSections(pairSec, "pair")) {
+      const rawNames = matchVexaField(pairBlock, "names");
+      if (!rawNames) continue;
+      const names = rawNames.split(/\s*(?:↔|<->|→|->)\s*/).map((s) => s.trim()).filter(Boolean);
+      if (names.length < 2) continue;
+      const [charA, charB] = [names[0]!.slice(0, 120), names[1]!.slice(0, 120)];
+      const mode = (matchVexaField(pairBlock, "mode") ?? "").replace(/^mode\s*:\s*/i, "").trim();
+      const pairDam = matchVexaField(pairBlock, "dam") ?? "";
+      const matrixStr = matchVexaField(pairBlock, "matrix") ?? "";
+      const expectStr = cleanValue(matchVexaField(pairBlock, "expect"));
+      const boundStr = cleanValue(matchVexaField(pairBlock, "bound"));
+      const wallStr = cleanValue((matchVexaField(pairBlock, "wall") ?? "").replace(/^wall\s*:\s*/i, ""));
+
+      let posScore = 0;
+      let negScore = 0;
+      let trustRaw = 0;
+      const activeAxes: Array<{ label: string; score: number }> = [];
+      for (const ax of VEXA_MATRIX_AXES) {
+        const escEmoji = ax.emoji.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const m = new RegExp(`${escEmoji}\\s*\\[\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\]`).exec(matrixStr);
+        if (!m) continue;
+        const xp = Number(m[1]);
+        const lvl = Math.max(1, Number(m[2]));
+        const score = (lvl - 1) * 20 + xp;
+        if (score > 0) {
+          if (ax.positive) posScore += score;
+          else negScore += score;
+          trustRaw += score * ax.trustWeight;
+          activeAxes.push({ label: `${ax.name} Lv${lvl}${xp > 0 ? ` (${xp}xp)` : ""}`, score });
+        }
+      }
+      activeAxes.sort((a, b) => b.score - a.score);
+      const axesSummary = activeAxes.slice(0, 4).map((a) => a.label).join(" · ").slice(0, 240) || undefined;
+
+      let affinity = Math.max(-100, Math.min(100, Math.round((posScore - negScore) * 0.85)));
+      const modeLow = mode.toLowerCase();
+      if (affinity === 0) {
+        if (modeLow === "lovers" || modeLow === "committed") affinity = 65;
+        else if (modeLow === "warm" || modeLow === "physical" || modeLow === "slow-burn") affinity = 25;
+        else if (modeLow === "hostile" || modeLow === "severed") affinity = -55;
+        else if (modeLow === "strained") affinity = -20;
+      }
+      const trust = Math.max(-100, Math.min(100, Math.round(trustRaw * 0.85)));
+
+      const damEntry = damByPair.get(normPairKey(charA, charB));
+      const sluiceState: PresetRelationshipUpdate["sluiceState"] = damEntry?.sluiceState
+        ?? (/\b[el]\s*:\s*o\b/i.test(pairDam) ? "open" : pairDam ? "sealed" : undefined);
+      const unspoken = (expectStr || damEntry?.intent)?.slice(0, 300);
+      const obstacle = ([boundStr, wallStr].filter(Boolean).join(" · ") || undefined)?.slice(0, 300);
+      const dynamicLabel = (mode ? mode.charAt(0).toUpperCase() + mode.slice(1) : "Tracked Bond").slice(0, 160);
+      const status = [axesSummary, sluiceState ? `Emotional dam: ${sluiceState}` : ""].filter(Boolean).join(" — ").slice(0, 300);
+
+      updates.push(
+        {
+          fromCharacter: charA,
+          targetCharacter: charB,
+          affinity,
+          trust,
+          dynamicLabel,
+          ...(status ? { status } : {}),
+          ...(sluiceState ? { sluiceState } : {}),
+          ...(axesSummary ? { axesSummary } : {}),
+          ...(unspoken ? { unspoken } : {}),
+          ...(obstacle ? { obstacle } : {}),
+        },
+        {
+          fromCharacter: charB,
+          targetCharacter: charA,
+          affinity,
+          trust,
+          dynamicLabel,
+          ...(status ? { status } : {}),
+          ...(sluiceState ? { sluiceState } : {}),
+          ...(axesSummary ? { axesSummary } : {}),
+          ...(unspoken ? { unspoken } : {}),
+          ...(obstacle ? { obstacle } : {}),
+        },
+      );
+    }
+  }
+
+  // 3. Deus Ex `<relationships>`
+  for (const match of rawContent.matchAll(/<relationships\b[^>]*>([\s\S]*?)<\/relationships\s*>/gi)) {
+    const body = (match[1] ?? "").replace(/<\/?(?:summary|details)\b[^>]*>/gi, "\n");
+    for (const rawLine of body.split(/\r?\n/)) {
+      const line = rawLine.replace(/^\s*[-*•]\s*/, "").trim();
+      if (!line || /^relationships$/i.test(line) || !line.includes("|")) continue;
+      const parts = line.split("|").map((p) => p.trim()).filter(Boolean);
+      const npc = cleanValue(parts[0]);
+      if (!npc || npc.length > 120) continue;
+      let affinity = 0;
+      let stage = "Known";
+      let unspoken: string | undefined;
+      let obstacle: string | undefined;
+      for (const seg of parts.slice(1)) {
+        const kv = /^([A-Za-z ]+)\s*:\s*([\s\S]+)$/.exec(seg);
+        if (!kv) continue;
+        const k = kv[1]!.trim().toLowerCase();
+        const v = cleanValue(kv[2]);
+        if (!v) continue;
+        if (k === "closeness" || k === "affinity") {
+          const n = Number.parseInt(v.replace(/[^\d+-]/g, ""), 10);
+          if (Number.isFinite(n)) affinity = Math.max(-100, Math.min(100, n));
+        } else if (k === "stage" || k === "dynamic") {
+          stage = v.slice(0, 160);
+        } else if (k === "unspoken") {
+          unspoken = v.slice(0, 300);
+        } else if (k === "obstacle") {
+          obstacle = v.slice(0, 300);
+        }
+      }
+      const stageLow = stage.toLowerCase();
+      const sluiceState: PresetRelationshipUpdate["sluiceState"] =
+        /\b(?:tension|strained|conflict|fractur)\b/.test(stageLow) ? "straining"
+          : /\b(?:guarded|cold|distant|stranger)\b/.test(stageLow) ? "sealed"
+            : /\b(?:intimate|lovers|devoted|close|trusted)\b/.test(stageLow) ? "open"
+              : undefined;
+      const trust = Math.max(-100, Math.min(100, obstacle ? Math.round(affinity * 0.65) : affinity));
+      updates.push({
+        fromCharacter: npc,
+        targetCharacter: "__user__",
+        affinity,
+        trust,
+        dynamicLabel: stage,
+        ...(unspoken || obstacle ? { status: [unspoken ? `Unspoken: ${unspoken}` : "", obstacle ? `Obstacle: ${obstacle}` : ""].filter(Boolean).join(" · ").slice(0, 300) } : {}),
+        ...(sluiceState ? { sluiceState } : {}),
+        ...(unspoken ? { unspoken } : {}),
+        ...(obstacle ? { obstacle } : {}),
+      });
+    }
+  }
+
+  // 4. Derive two-shot body-language spacing hint for co-present characters
+  let relationshipSpacingHint: string | undefined;
+  const onSceneLower = new Set(onSceneNames.map((n) => n.toLowerCase()));
+  const activeRel = updates.find((u) =>
+    onSceneLower.has(u.fromCharacter.toLowerCase())
+    && (u.targetCharacter === "__user__" || u.targetCharacter.toLowerCase() === "user" || onSceneLower.has(u.targetCharacter.toLowerCase())),
+  ) ?? updates[0];
+  if (activeRel) {
+    const dynLow = activeRel.dynamicLabel.toLowerCase();
+    if (activeRel.affinity <= -25 || /\b(?:hostile|severed|enemy|bitter)\b/.test(dynLow)) {
+      relationshipSpacingHint = "guarded physical distance between subjects, angled defensive body language and tense personal space";
+    } else if (activeRel.sluiceState === "cracking" || activeRel.sluiceState === "straining" || /\b(?:tension|slow-burn|strained)\b/.test(dynLow)) {
+      relationshipSpacingHint = "charged close proximity with restrained body language and subtle hesitant tension";
+    } else if (activeRel.affinity >= 50 || /\b(?:lovers|physical|committed|intimate)\b/.test(dynLow)) {
+      relationshipSpacingHint = "natural intimate closeness, relaxed open body language angled comfortably toward one another";
+    } else if (activeRel.affinity >= 20 || /\b(?:warm|ally|friend|interested)\b/.test(dynLow)) {
+      relationshipSpacingHint = "comfortable companionable proximity, open engaged posture";
+    }
+  }
+
+  return {
+    relationshipUpdates: updates.slice(0, 32),
+    ...(relationshipSpacingHint ? { relationshipSpacingHint } : {}),
+  };
+}
+
+const PHYSICAL_CONDITION_RULES: ReadonlyArray<{ pattern: RegExp; label: string }> = [
+  { pattern: /\b(?:rain[- ]soaked|drenched|soaked\s+(?:through|hair|skin)|wet\s+(?:black\s+|brown\s+|blonde\s+|dark\s+)?hair)\b/i, label: "rain-soaked hair and damp glistening skin" },
+  { pattern: /\b(?:snow[- ]dusted|frost[- ]rimmed)\b/i, label: "snow-dusted hair and shoulders" },
+  { pattern: /\b(?:taped\s+knuckles|knuckles\s+wrapped|bandaged\s+knuckles|wrapped\s+knuckles)\b/i, label: "wrapped bandaged knuckles" },
+  { pattern: /\b(?:bandaged\s+(?:wrist|arm|hand|shoulder|forehead|brow|neck))\b/i, label: "visible white bandage dressing" },
+  { pattern: /\b(?:split\s+lip|bleeding\s+lip|bloodied\s+lip)\b/i, label: "fresh split lip" },
+  { pattern: /\b(?:bruised\s+(?:cheek|jaw|eye|knuckles))\b/i, label: "subtle facial bruising" },
+  { pattern: /\b(?:stage\s*3\s*\(?wasted|stumbling\s+drunk|heavily\s+intoxicated)\b/i, label: "deeply flushed face, heavy-lidded unfocused eyes and disheveled posture" },
+  { pattern: /\b(?:stage\s*2\s*\(?drunk|slurred\s+speech|bloodshot\s+eyes|tipsy\s+flush|drunken\s+flush|flushed\s+from\s+(?:wine|alcohol|whiskey|drink))\b/i, label: "warm alcohol-flushed cheeks and heavy-lidded glassy eyes" },
+  { pattern: /\b(?:stage\s*1\s*\(?buzzed|mildly\s+buzzed|tipsy)\b/i, label: "subtle warm facial flush, relaxed lowered-guard posture" },
+  { pattern: /\b(?:flushed\s+cheeks|crimson\s+blush|deep\s+blush)\b/i, label: "visibly flushed cheeks" },
+  { pattern: /\b(?:drenched\s+in\s+sweat|sweat[- ]sheened|breathless\s+and\s+sweating)\b/i, label: "subtle exertion sweat sheen on skin" },
+  { pattern: /\b(?:exhausted|sleep[- ]deprived|dark\s+circles\s+under)\b/i, label: "faint tired shadows beneath the eyes" },
+];
+
+const CONDITION_RECOVERY_RE = /\b(?:dried\s+off|toweled\s+(?:her|his|their|your)\s+hair|changed\s+into\s+dry|removed\s+the\s+bandage|unwrapped\s+(?:her|his|their|your)\s+knuckles|fully\s+healed|sobered\s+up|slept\s+soundly\s+until\s+morning)\b/i;
+
+function extractConditionsFromText(text: string | undefined): string[] {
+  if (!text) return [];
+  const found: string[] = [];
+  for (const rule of PHYSICAL_CONDITION_RULES) {
+    if (rule.pattern.test(text) && !found.includes(rule.label)) {
+      found.push(rule.label);
+      if (found.length >= 4) break;
+    }
+  }
+  return found;
+}
+
+function parsePhysicalConditions(
+  rawContent: string,
+  statusChars: readonly PresetStatusCharacter[],
+  vexaChars: readonly PresetStatusCharacter[],
+  proseText?: string,
+): {
+  transientConditions: Record<string, string[]>;
+  clearedConditionCharacters: string[];
+} {
+  const transientConditions: Record<string, string[]> = {};
+  const cleared = new Set<string>();
+  const addConds = (who: string, conds: readonly string[]) => {
+    if (!conds.length) return;
+    const list = (transientConditions[who] ??= []);
+    for (const c of conds) {
+      if (!list.includes(c) && list.length < 4) list.push(c);
+    }
+  };
+
+  // 1. Deus Ex `<status>` & Vexa `[[state:onscreen]]`
+  for (const c of [...statusChars, ...vexaChars]) {
+    const conds = extractConditionsFromText(`${c.physical ?? ""} ${c.clothes ?? ""}`);
+    addConds(c.name, conds);
+  }
+
+  // 2. Vexa `[[state:inv]]` `[[status]]` & `[[state:world]]` `[[user_clothes]]` -> `__user__`
+  for (const invSec of matchVexaSections(rawContent, "state:inv")) {
+    addConds("__user__", extractConditionsFromText(matchVexaField(invSec, "status")));
+  }
+  for (const ws of matchVexaSections(rawContent, "state:world")) {
+    addConds("__user__", extractConditionsFromText(matchVexaField(ws, "user_clothes")));
+  }
+
+  // 3. Prose attribution for named characters & 2nd-person user
+  if (proseText) {
+    const sentences = proseText.split(/(?<=[.!?])\s+/);
+    const knownNames = [...new Set([...statusChars, ...vexaChars].map((c) => c.name))];
+    for (const sent of sentences) {
+      const conds = extractConditionsFromText(sent);
+      const recovered = CONDITION_RECOVERY_RE.test(sent);
+      if (!conds.length && !recovered) continue;
+      let matchedChar = false;
+      for (const name of knownNames) {
+        const first = name.split(/\s+/)[0] ?? name;
+        if (first.length >= 3 && new RegExp(`\\b${first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(sent)) {
+          matchedChar = true;
+          if (recovered) cleared.add(name);
+          else addConds(name, conds);
+        }
+      }
+      if (!matchedChar && /\b(?:you|your)\b/i.test(sent)) {
+        if (recovered) cleared.add("__user__");
+        else addConds("__user__", conds);
+      }
+    }
+  }
+
+  return {
+    transientConditions,
+    clearedConditionCharacters: [...cleared],
+  };
+}
+
+const CHEKHOV_VISUAL_OBJECT_RE = /\b(?:key|lantern|lamp|candle|envelope|disc|token|coin|letter|note|vial|bottle|glass|cup|blade|dagger|knife|sword|pistol|gun|rifle|ring|locket|pendant|necklace|watch|clock|mirror|book|ledger|journal|dossier|map|seal|wax|stain|crack|cracked|window|door|latch|lock|deadbolt|drawer|box|chest|parcel|package|coat|glove|scarf|cigarette|lighter|ash|photograph|card|amulet|feather|ribbon)\b/i;
+const CHEKHOV_ABSTRACT_DISQUALIFIER_RE = /\b(?:19\d\d|20\d\d|archive|manifest|patrol|tomorrow|midnight|06:00|23:59|forged|suspect|secretly|unlogged|courier|dealer|sublevel|underneath|mortality|retest|monitors|intake|syndicate|conspiracy|rumor|gossip)\b/i;
+
+function parseChekhovProps(rawContent: string): string[] {
+  const candidates: string[] = [];
+
+  // 1. Vexa `[[state:chekhov]]` -> `[[chamber]]` -> `[[bullet]]`
+  for (const chkSec of matchVexaSections(rawContent, "state:chekhov")) {
+    for (const chamber of matchVexaSections(chkSec, "chamber")) {
+      for (const bullet of matchVexaSections(chamber, "bullet")) {
+        const desc = cleanValue(bullet.split("|")[0]);
+        if (desc) candidates.push(desc);
+      }
+    }
+  }
+  // 2. Vexa `[[state:story_notes]]` -> `[[seeds]]`
+  for (const noteSec of matchVexaSections(rawContent, "state:story_notes")) {
+    const seeds = matchVexaField(noteSec, "seeds");
+    if (seeds) {
+      for (const seg of seeds.split(/[\n;|]+/)) {
+        const cleaned = cleanValue(seg);
+        if (cleaned) candidates.push(cleaned);
+      }
+    }
+  }
+  // 3. Deus Ex `<threads>` `[Seed]` & `<foreshadow>` `Clues:`
+  for (const match of rawContent.matchAll(/<(?:threads|story_threads)\b[^>]*>([\s\S]*?)<\/(?:threads|story_threads)\s*>/gi)) {
+    for (const rawLine of (match[1] ?? "").split(/\r?\n/)) {
+      const m = /^\s*[-*•]?\s*\[Seed\]\s+(.+)$/i.exec(rawLine.trim());
+      if (m?.[1]) {
+        const cleaned = cleanValue(m[1]);
+        if (cleaned) candidates.push(cleaned);
+      }
+    }
+  }
+  for (const match of rawContent.matchAll(/<(?:foreshadow|foreshadowing)\b[^>]*>([\s\S]*?)<\/(?:foreshadow|foreshadowing)\s*>/gi)) {
+    for (const rawLine of (match[1] ?? "").split(/\r?\n/)) {
+      const clueMatch = /\bClues\s*:\s*([^|\n]+)/i.exec(rawLine);
+      const cleaned = cleanValue(clueMatch?.[1]);
+      if (cleaned) candidates.push(cleaned);
+    }
+  }
+
+  const props: string[] = [];
+  for (const cand of candidates) {
+    if (cand.length < 4 || cand.length > 140) continue;
+    if (!CHEKHOV_VISUAL_OBJECT_RE.test(cand)) continue;
+    if (CHEKHOV_ABSTRACT_DISQUALIFIER_RE.test(cand)) continue;
+    const norm = cand.replace(/[.]+$/, "").trim();
+    if (!props.some((p) => p.toLowerCase() === norm.toLowerCase())) {
+      props.push(norm);
+      if (props.length >= 2) break;
+    }
+  }
+  return props;
+}
+
 /**
  * Deterministically extracts structured continuity, attire, epistemic truths,
- * story threads, and newcomer drafts from rich preset sidecar tags with zero LLM calls.
- * Supports both Deus Ex XML (`<status>`, `<continuity>`, `<truths>`, `<threads>`, `<face>`)
- * and Vexa bracket (`[[internal_states]]`, `[[state:world]]`, `[[state:onscreen]]`, etc.) formats.
+ * story threads, newcomer drafts, Atlas floorplans, subtext micro-expressions,
+ * live relationship matrices, physical conditions, and Chekhov props with zero LLM calls.
  */
 export function extractPresetTelemetry(rawContent: string, proseText?: string): PresetTelemetry | undefined {
   if (!rawContent) return undefined;
@@ -612,6 +1346,17 @@ export function extractPresetTelemetry(rawContent: string, proseText?: string): 
     }
   }
 
+  const atlasMap = parseVexaAtlas(rawContent);
+  const subtext = parseSubtextAndVoice(rawContent, onSceneCharacters, proseText);
+  const rels = parseRelationshipTelemetry(rawContent, onSceneCharacters.map((c) => c.name));
+  const conds = parsePhysicalConditions(rawContent, status.onSceneCharacters, vexa.onSceneCharacters, proseText);
+  const chekhovProps = parseChekhovProps(rawContent);
+
+  const hasMicroExpressions = Object.keys(subtext.microExpressions).length > 0;
+  const hasVocalTones = Object.keys(subtext.vocalTones).length > 0;
+  const hasRelationships = rels.relationshipUpdates.length > 0;
+  const hasConditions = Object.keys(conds.transientConditions).length > 0 || conds.clearedConditionCharacters.length > 0;
+
   if (
     onSceneCharacters.length === 0
     && offSceneCharacters.length === 0
@@ -620,6 +1365,13 @@ export function extractPresetTelemetry(rawContent: string, proseText?: string): 
     && mergedBeliefs.length === 0
     && mergedThreads.length === 0
     && mergedNewFaces.length === 0
+    && !atlasMap
+    && !hasMicroExpressions
+    && !hasVocalTones
+    && !hasRelationships
+    && !rels.relationshipSpacingHint
+    && !hasConditions
+    && chekhovProps.length === 0
   ) {
     return undefined;
   }
@@ -633,5 +1385,13 @@ export function extractPresetTelemetry(rawContent: string, proseText?: string): 
     npcBeliefs: mergedBeliefs,
     threadUpdates: mergedThreads,
     newFaces: mergedNewFaces,
+    ...(atlasMap ? { atlasMap } : {}),
+    ...(hasMicroExpressions ? { microExpressions: subtext.microExpressions } : {}),
+    ...(hasVocalTones ? { vocalTones: subtext.vocalTones } : {}),
+    ...(hasRelationships ? { relationshipUpdates: rels.relationshipUpdates } : {}),
+    ...(rels.relationshipSpacingHint ? { relationshipSpacingHint: rels.relationshipSpacingHint } : {}),
+    ...(Object.keys(conds.transientConditions).length > 0 ? { transientConditions: conds.transientConditions } : {}),
+    ...(conds.clearedConditionCharacters.length > 0 ? { clearedConditionCharacters: conds.clearedConditionCharacters } : {}),
+    ...(chekhovProps.length > 0 ? { chekhovProps } : {}),
   };
 }

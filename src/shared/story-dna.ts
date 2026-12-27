@@ -147,10 +147,62 @@ export const StoryLoreEventSchema = z.object({
 }).strict();
 export type StoryLoreEvent = z.infer<typeof StoryLoreEventSchema>;
 
+export const AtlasRoomExitSchema = z.object({
+  direction: z.string().trim().min(1).max(24),
+  targetId: z.string().trim().min(1).max(160),
+  x: z.number().min(-500).max(500).optional(),
+  y: z.number().min(-500).max(500).optional(),
+}).strict();
+export type AtlasRoomExit = z.infer<typeof AtlasRoomExitSchema>;
+
+export const AtlasOccupantSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  x: z.number().min(-500).max(500).optional(),
+  y: z.number().min(-500).max(500).optional(),
+}).strict();
+export type AtlasOccupant = z.infer<typeof AtlasOccupantSchema>;
+
+export const AtlasRoomSchema = z.object({
+  id: z.string().trim().min(1).max(160),
+  mapId: z.string().trim().max(160).optional(),
+  name: z.string().trim().min(1).max(160),
+  dim: z.string().trim().max(80).optional(),
+  bbox: z.tuple([
+    z.number().min(-500).max(500),
+    z.number().min(-500).max(500),
+    z.number().min(-500).max(500),
+    z.number().min(-500).max(500),
+  ]).optional(),
+  level: z.number().int().min(-50).max(200).default(0),
+  features: z.array(z.string().trim().max(240)).max(24).default([]),
+  adj: z.array(z.string().trim().max(160)).max(16).default([]),
+  occupants: z.array(AtlasOccupantSchema).max(16).default([]),
+  exits: z.array(AtlasRoomExitSchema).max(16).default([]),
+}).strict();
+export type AtlasRoom = z.infer<typeof AtlasRoomSchema>;
+
+export const AtlasMapSchema = z.object({
+  id: z.string().trim().min(1).max(160),
+  name: z.string().trim().min(1).max(160),
+  activeLevel: z.number().int().min(-50).max(200).optional(),
+  levels: z.array(z.object({
+    z: z.number().int().min(-50).max(200),
+    name: z.string().trim().min(1).max(120),
+  }).strict()).max(24).default([]),
+  mainExit: z.string().trim().max(160).optional(),
+  userPos: z.tuple([z.number().min(-500).max(500), z.number().min(-500).max(500)]).optional(),
+  activeRoomId: z.string().trim().max(160).optional(),
+  rooms: z.array(AtlasRoomSchema).max(48).default([]),
+  seenInSwipes: z.array(z.string().trim().max(160)).max(64).optional(),
+  updatedAt: z.number().int().nonnegative().default(() => Date.now()),
+}).strict();
+export type AtlasMap = z.infer<typeof AtlasMapSchema>;
+
 export const StoryDNASetSchema = z.object({
   locations: z.record(z.string(), LocationDNASchema).default({}),
   items: z.record(z.string(), ItemDNASchema).default({}),
   documents: z.record(z.string(), StoryDocumentLedgerEntrySchema).optional(),
+  atlasMaps: z.record(z.string(), AtlasMapSchema).optional(),
   customLexicon: z.array(z.object({
     term: z.string().trim().min(2).max(160),
     kind: z.enum(['document', 'place', 'object', 'item', 'npc']),
@@ -766,11 +818,21 @@ export function scrubStoryDNASwipes(
       if (kept.length > 0) nextNpcBeliefs[npc] = kept;
     }
   }
+  let nextAtlasMaps: Record<string, AtlasMap> | undefined;
+  if (set.atlasMaps) {
+    nextAtlasMaps = {};
+    for (const [mapId, map] of Object.entries(set.atlasMaps)) {
+      if (!map.seenInSwipes?.length || isSwipeEntryActive({ autoDiscovered: true, seenInSwipes: map.seenInSwipes }, activeMessageSwipes)) {
+        nextAtlasMaps[mapId] = map;
+      }
+    }
+  }
   return StoryDNASetSchema.parse({
     ...set,
     locations: nextLocations,
     items: nextItems,
     ...(nextDocuments !== undefined ? { documents: nextDocuments } : {}),
+    ...(nextAtlasMaps !== undefined ? { atlasMaps: nextAtlasMaps } : {}),
     ...(nextThoughtCabinet !== undefined ? { thoughtCabinet: nextThoughtCabinet } : {}),
     ...(nextChapterCodex !== undefined ? { chapterCodex: nextChapterCodex } : {}),
     ...(nextNpcBeliefs !== undefined ? { npcBeliefs: nextNpcBeliefs } : {}),

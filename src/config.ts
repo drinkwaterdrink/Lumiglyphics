@@ -130,6 +130,18 @@ export type VisualNovelConfig = {
   chromaticLutEnabled: boolean;
   mindLedgerEnabled: boolean;
   chapterCodexEnabled: boolean;
+  /** Interactive Blueprint Mini-Map drawer on location pin + spatial room geometry grounding. */
+  atlasMiniMapEnabled: boolean;
+  /** Poker-face vs. inner-feeling micro-expressions in portraits + zero-LLM TTS vocal delivery cues. */
+  subtextDirectionEnabled: boolean;
+  /** Live Relationship Matrix, Emotional Dams & two-shot body-language spacing in Character Folio & prompts. */
+  liveRelationshipMatrixEnabled: boolean;
+  /** Temporary physical conditions layer (rain-soaked, flush/buzz, bandages, fatigue) in DNA & prompts. */
+  transientConditionsEnabled: boolean;
+  /** Quietly weave room-planted Chekhov props / seeds into background scene artwork. */
+  chekhovPropsEnabled: boolean;
+  /** Surface public <meanwhile> / [[vexa_meanwhile]] off-screen vignettes as cutaway postcards. */
+  meanwhileCutawaysEnabled: boolean;
   narrativeDirectorEnabled: boolean;
   narrativeDirectorMode: VisualNovelNarrativeDirectorMode;
   imagePromptDetail?: "auto" | "compact" | "standard" | "detailed";
@@ -265,6 +277,12 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   chromaticLutEnabled: true,
   mindLedgerEnabled: true,
   chapterCodexEnabled: true,
+  atlasMiniMapEnabled: true,
+  subtextDirectionEnabled: true,
+  liveRelationshipMatrixEnabled: true,
+  transientConditionsEnabled: true,
+  chekhovPropsEnabled: true,
+  meanwhileCutawaysEnabled: true,
   narrativeDirectorEnabled: false,
   narrativeDirectorMode: "deterministic",
   imagePromptDetail: "auto",
@@ -552,6 +570,12 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     chromaticLutEnabled: bool(input.chromaticLutEnabled, DEFAULT_CONFIG.chromaticLutEnabled),
     mindLedgerEnabled: bool(input.mindLedgerEnabled, DEFAULT_CONFIG.mindLedgerEnabled),
     chapterCodexEnabled: bool(input.chapterCodexEnabled, DEFAULT_CONFIG.chapterCodexEnabled),
+    atlasMiniMapEnabled: bool(input.atlasMiniMapEnabled, DEFAULT_CONFIG.atlasMiniMapEnabled),
+    subtextDirectionEnabled: bool(input.subtextDirectionEnabled, DEFAULT_CONFIG.subtextDirectionEnabled),
+    liveRelationshipMatrixEnabled: bool(input.liveRelationshipMatrixEnabled, DEFAULT_CONFIG.liveRelationshipMatrixEnabled),
+    transientConditionsEnabled: bool(input.transientConditionsEnabled, DEFAULT_CONFIG.transientConditionsEnabled),
+    chekhovPropsEnabled: bool(input.chekhovPropsEnabled, DEFAULT_CONFIG.chekhovPropsEnabled),
+    meanwhileCutawaysEnabled: bool(input.meanwhileCutawaysEnabled, DEFAULT_CONFIG.meanwhileCutawaysEnabled),
     narrativeDirectorEnabled: bool(input.narrativeDirectorEnabled, DEFAULT_CONFIG.narrativeDirectorEnabled),
     narrativeDirectorMode: narrativeDirectorMode(input.narrativeDirectorMode),
     imagePromptDetail: input.imagePromptDetail === "compact" || input.imagePromptDetail === "standard" || input.imagePromptDetail === "detailed" ? input.imagePromptDetail : "auto",

@@ -285,6 +285,7 @@ export type TurnView = {
   thoughtPeeks?: import("./shared/contracts.js").ThoughtPeek[];
   sageInsights?: import("./shared/contracts.js").SageInsight[];
   fateOutcomes?: import("./shared/contracts.js").FateOutcome[];
+  meanwhileCutaways?: import("./shared/contracts.js").MeanwhileCutaway[];
   assets: AssetView[];
   imageRequests?: ImageRequestRecord[];
   audioCues?: AudioCueView[];

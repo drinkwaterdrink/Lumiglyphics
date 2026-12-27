@@ -243,7 +243,8 @@ export function resolveTemplateIdentity(
   cue: VisualCue,
   appearances?: CharacterAppearanceMap,
   characterDNALibrary?: CharacterDNALibrary | Record<string, CharacterDNA>,
-  storyDNASet?: StoryDNASet
+  storyDNASet?: StoryDNASet,
+  includeTransientConditions = true
 ) {
   const rawName = normalizeCharacterName(cue.character || scene.character || scene.cast[0] || "");
   const deletedChars = (characterDNALibrary && 'deleted' in characterDNALibrary ? characterDNALibrary.deleted : undefined) as Record<string, CharacterDNA> | undefined;
@@ -263,7 +264,7 @@ export function resolveTemplateIdentity(
     }
   }
 
-  const dnaAppearance = lockedDNA ? formatCharacterDNAForImagePrompt(lockedDNA, { includeOutfit: false }) : undefined;
+  const dnaAppearance = lockedDNA ? formatCharacterDNAForImagePrompt(lockedDNA, { includeOutfit: false, includeTransientConditions }) : undefined;
   const saved = (lockedDNA?.locked && dnaAppearance)
     || Object.entries(appearances ?? {}).find(([key]) => areNamesEquivalent(key, name))?.[1]?.trim()
     || dnaAppearance;
@@ -299,7 +300,8 @@ export function buildVisualBrief(
   const template = cue.imageTemplate ?? resolveImageTemplate(config).template;
   const noPeople = template.subjectMode === "none";
   const ensemble = template.subjectMode === "ensemble";
-  const { name, sameCharacter, saved, resolved, identity, lockedDNA } = resolveTemplateIdentity(scene, cue, appearances, characterDNALibrary);
+  const includeTransient = config.transientConditionsEnabled !== false;
+  const { name, sameCharacter, saved, resolved, identity, lockedDNA } = resolveTemplateIdentity(scene, cue, appearances, characterDNALibrary, storyDNASet, includeTransient);
   const dnaAttire = lockedDNA ? ((lockedDNA.activeWardrobeKey && lockedDNA.wardrobeStates?.[lockedDNA.activeWardrobeKey]) || lockedDNA.activeOutfit || lockedDNA.signatureOutfit || null) : null;
   const matchedSceneAttireState: CharacterAttireState | undefined = (() => {
     if (!scene.attireStates) return undefined;
@@ -347,7 +349,7 @@ export function buildVisualBrief(
 
     for (const dna of Object.values(chars ?? {})) {
       if (!dna?.name || isMemberExcluded(dna.name) || areNamesEquivalent(dna.name, name)) continue;
-      const formatted = formatCharacterDNAForImagePrompt(dna, { includeOutfit: false });
+      const formatted = formatCharacterDNAForImagePrompt(dna, { includeOutfit: false, includeTransientConditions: includeTransient });
       if (formatted) candidateMap.set(characterAppearanceKey(dna.name), { displayName: dna.name, aliases: [...(dna.aliases ?? [])], rawAppearance: formatted });
     }
     for (const [appName, appText] of appearanceEntries) {
@@ -425,9 +427,24 @@ export function buildVisualBrief(
     hasActiveSceneAction: cleanedVisualDescription.length > 40 || hasStagingPosture
   });
   const stagingSummaryText = `${scene.stagingState?.anchorFurniture ?? ""} ${Object.values(scene.stagingState?.postures ?? {}).join(" ")}`;
-  const pose = hasStagingPosture && /\b(?:seat|seated|sit|sitting|reclin|lying|kneel|couch|sofa|chair|bed|bench|booth|stool)\b/i.test(stagingSummaryText)
-    ? basePose.replace(/\bstanding,?\s*/gi, "").trim()
-    : basePose;
+  const matchedMicroExpression = (() => {
+    if (config.subtextDirectionEnabled === false || noPeople || ensemble || !scene.microExpressions) return "";
+    const key = characterAppearanceKey(name);
+    for (const [mName, expr] of Object.entries(scene.microExpressions)) {
+      if (characterAppearanceKey(mName) === key || areNamesEquivalent(mName, name)) return expr.trim();
+    }
+    return "";
+  })();
+  const pose = (() => {
+    let p = hasStagingPosture && /\b(?:seat|seated|sit|sitting|reclin|lying|kneel|couch|sofa|chair|bed|bench|booth|stool)\b/i.test(stagingSummaryText)
+      ? basePose.replace(/\bstanding,?\s*/gi, "").trim()
+      : basePose;
+    // When a restrained poker-face/composed subtext micro-expression is active, strip contradictory broad grins/panicked stock expressions.
+    if (matchedMicroExpression && /\b(?:poker-face|frostbound|impassive|composed|controlled|vigilant)\b/i.test(matchedMicroExpression)) {
+      p = p.replace(/\b(?:smiling(?:\s+warmly|\s+brightly)?|grinning|laughing|panicked|crying|weeping),?\s*/gi, "").trim();
+    }
+    return p;
+  })();
   const environment = scene.environment;
   const relevantPersistentElements = selectRelevantPersistentElements(
     environment.description,
@@ -464,12 +481,12 @@ export function buildVisualBrief(
         : undefined;
       if (explicitDna) {
         memberDna = explicitDna;
-        dnaAppearance = formatCharacterDNAForImagePrompt(memberDna, { includeOutfit: false });
+        dnaAppearance = formatCharacterDNAForImagePrompt(memberDna, { includeOutfit: false, includeTransientConditions: includeTransient });
       } else {
         const matchId = findMatchingCharacterId(chars, member.name);
         if (matchId && chars[matchId]) {
           memberDna = chars[matchId];
-          dnaAppearance = formatCharacterDNAForImagePrompt(memberDna, { includeOutfit: false });
+          dnaAppearance = formatCharacterDNAForImagePrompt(memberDna, { includeOutfit: false, includeTransientConditions: includeTransient });
         }
       }
     }
@@ -551,11 +568,21 @@ export function buildVisualBrief(
         break;
       }
     }
+    const memberMicroExpr = (() => {
+      if (config.subtextDirectionEnabled === false || !scene.microExpressions) return "";
+      for (const [mName, expr] of Object.entries(scene.microExpressions)) {
+        if (matchesMember(mName)) return expr.trim();
+      }
+      return "";
+    })();
+    const appearanceWithSubtext = memberMicroExpr && resolvedAppearance && !resolvedAppearance.toLowerCase().includes(memberMicroExpr.toLowerCase())
+      ? `${resolvedAppearance}, ${memberMicroExpr}`
+      : resolvedAppearance;
     const slotId = member.slotId || (memberDna?.id ? `roster:${memberDna.id}` : `slot-${candidateIndex}`);
     const rosterId = member.rosterId ?? memberDna?.id;
     return [{
       name: member.name,
-      appearance: resolvedAppearance,
+      appearance: appearanceWithSubtext,
       ...(memberAttire ? { attire: memberAttire } : {}),
       ...(member.persona !== undefined ? { persona: member.persona } : {}),
       slotId,
@@ -612,10 +639,36 @@ export function buildVisualBrief(
   const ensemblePreparation = boundedPairs.map(pair => pair.prep);
   const group = boundedPairs.map(pair => pair.finalWording).join("\n");
   const rawLocDNA = storyDNASet?.locations ? findMatchingLocation(storyDNASet.locations, environment.location) : undefined;
-  const locDNA = rawLocDNA && (!rawLocDNA.autoDiscovered || rawLocDNA.locked || Boolean(rawLocDNA.architecture?.trim()))
+  const locDNA = rawLocDNA && (!rawLocDNA.autoDiscovered || rawLocDNA.locked || (config.atlasMiniMapEnabled !== false && Boolean(rawLocDNA.architecture?.trim())))
     ? rawLocDNA
     : undefined;
   const locClause = locDNA ? formatLocationDNAForImagePrompt(locDNA, { includeLighting: !environment.lighting, includePersistentElements: true }) : undefined;
+  const atlasGeometryClause = (() => {
+    if (config.atlasMiniMapEnabled === false || locDNA?.architecture || !storyDNASet?.atlasMaps) return undefined;
+    const locLow = (environment.location ?? "").trim().toLowerCase();
+    if (!locLow) return undefined;
+    const tail = locLow.split(/\s*(?:[-–—]|→|->)\s*/).pop()?.trim() ?? locLow;
+    for (const map of Object.values(storyDNASet.atlasMaps)) {
+      const room = map.rooms.find((r) => r.name.toLowerCase() === tail || r.name.toLowerCase() === locLow || (map.activeRoomId && r.id === map.activeRoomId && locLow.includes(r.name.toLowerCase())));
+      if (room?.dim) {
+        const doors = room.exits.slice(0, 3).map((e) => `${e.direction} doorway`).join(", ");
+        return `consistent room proportions (${room.dim}${doors ? `, ${doors}` : ""})`;
+      }
+    }
+    return undefined;
+  })();
+  const chekhovBackgroundClause = (() => {
+    if (config.chekhovPropsEnabled === false || !scene.chekhovProps?.length) return undefined;
+    const existingSceneLow = `${environment.description ?? ""} ${cleanedVisualDescription} ${relevantPersistentElements.join(" ")}`.toLowerCase();
+    const unseen = scene.chekhovProps
+      .map((p) => p.trim())
+      .filter((p) => p && !existingSceneLow.includes(p.toLowerCase()))
+      .slice(0, 2);
+    return unseen.length > 0 ? `subtle background detail: ${unseen.join(", ")}` : undefined;
+  })();
+  const relationshipSpacingClause = config.liveRelationshipMatrixEnabled !== false && ensemble && members.length >= 2 && scene.relationshipSpacingHint
+    ? scene.relationshipSpacingHint
+    : "";
 
   const activeItemClauses: string[] = [];
   if (storyDNASet?.items) {
@@ -645,7 +698,7 @@ export function buildVisualBrief(
     scene: (() => {
       const indoorClosed = isEnclosedInterior(environment.location, environment.description)
         && !/\b(?:window|windowsill|skylight|glass|pane|balcony|open roof|collapsed roof|archway|doorway)\b/i.test(`${environment.description ?? ""} ${cleanedVisualDescription}`);
-      return text([environment.location, locClause, environment.description, ...relevantPersistentElements, environment.timeOfDay, indoorClosed ? null : environment.weather]);
+      return text([environment.location, locClause, atlasGeometryClause, environment.description, ...relevantPersistentElements, chekhovBackgroundClause, environment.timeOfDay, indoorClosed ? null : environment.weather]);
     })(),
     subjects: noPeople ? "" : ensemble ? group : text([subjectLabel, appearance, template.category === "portrait" ? pose : ""]),
     action: (() => {
@@ -674,9 +727,9 @@ export function buildVisualBrief(
         }
         return parts.join(", ");
       })();
-      return text([cleanedVisualDescription, stagingPosture, ...activeItemClauses, compileActionProp(cue.action), template.category === "portrait" ? "" : pose]);
+      return text([cleanedVisualDescription, matchedMicroExpression, stagingPosture, ...activeItemClauses, compileActionProp(cue.action), template.category === "portrait" ? "" : pose]);
     })(),
-    composition: `${cue.shotHint?.preferredShotSize ?? template.framing}; ${cue.shotHint?.preferredAngle ? `${cue.shotHint.preferredAngle} perspective` : template.cameraPolicy === "fixed" ? "eye-level view" : "dynamic narrative perspective"}; ${noPeople ? "no people" : ensemble ? (cue.shotHint?.spatialRelationships?.length ? `${members.length} visible characters staged naturally in the scene (${cue.shotHint.spatialRelationships.slice(0, 4).join("; ")})${cue.shotHint.sceneStagingNote ? `; ${cue.shotHint.sceneStagingNote}` : ""}` : `${members.length} visible characters staged naturally across room depths in active posture, including every listed subject; distinct faces and silhouettes`) : "one visible character"}; keep the lower quarter clear for dialogue`,
+    composition: `${cue.shotHint?.preferredShotSize ?? template.framing}; ${cue.shotHint?.preferredAngle ? `${cue.shotHint.preferredAngle} perspective` : template.cameraPolicy === "fixed" ? "eye-level view" : "dynamic narrative perspective"}; ${noPeople ? "no people" : ensemble ? (cue.shotHint?.spatialRelationships?.length ? `${members.length} visible characters staged naturally in the scene (${cue.shotHint.spatialRelationships.slice(0, 4).join("; ")})${cue.shotHint.sceneStagingNote ? `; ${cue.shotHint.sceneStagingNote}` : ""}${relationshipSpacingClause ? `; ${relationshipSpacingClause}` : ""}` : `${members.length} visible characters staged naturally across room depths in active posture, including every listed subject${relationshipSpacingClause ? `; ${relationshipSpacingClause}` : ""}; distinct faces and silhouettes`) : "one visible character"}; keep the lower quarter clear for dialogue`,
     lighting: deriveColorScriptKeyframe({
       baseLighting: text([environment.lighting, locDNA?.lighting], 1000),
       location: environment.location,

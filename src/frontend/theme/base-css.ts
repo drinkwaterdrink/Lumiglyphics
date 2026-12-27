@@ -2712,6 +2712,248 @@ ${VN_TEXT_EFFECTS_CSS}
   text-decoration: underline dotted color-mix(in srgb, var(--vn-shell-accent, #86dbb2) 75%, transparent);
   text-underline-offset: 3px;
 }
+[data-vn-caption-scene][data-vn-blueprint-trigger="true"] {
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 1px 6px;
+  margin: -1px -4px;
+  text-decoration: underline dotted color-mix(in srgb, var(--vn-shell-accent, #86dbb2) 65%, transparent);
+  text-underline-offset: 3px;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+[data-vn-caption-scene][data-vn-blueprint-trigger="true"]:hover {
+  background: color-mix(in srgb, var(--vn-shell-accent, #86dbb2) 16%, transparent);
+}
+[data-vn-caption-scene][data-vn-blueprint-trigger="true"]:focus-visible {
+  outline: 2px solid var(--vn-shell-accent, #86dbb2);
+  outline-offset: 2px;
+}
+.vn-blueprint-backdrop,
+.vn-meanwhile-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 250;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  background: rgba(6, 10, 18, 0.72);
+  backdrop-filter: blur(6px);
+}
+.vn-blueprint-panel,
+.vn-meanwhile-sheet {
+  width: min(520px, 100%);
+  max-height: min(82vh, 660px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.16));
+  background: var(--vn-shell-panel, rgba(13, 19, 30, 0.96));
+  color: var(--vn-shell-text, #f4f7ee);
+  overflow-y: auto;
+}
+.vn-blueprint-head,
+.vn-meanwhile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.vn-blueprint-title-wrap,
+.vn-meanwhile-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.vn-blueprint-icon,
+.vn-meanwhile-icon {
+  display: inline-flex;
+  color: var(--vn-shell-accent, #86dbb2);
+  flex-shrink: 0;
+}
+.vn-blueprint-title,
+.vn-meanwhile-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vn-blueprint-close,
+.vn-meanwhile-close {
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.14));
+  background: transparent;
+  color: var(--vn-shell-text, #f4f7ee);
+  border-radius: 8px;
+  min-width: 32px;
+  min-height: 32px;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.vn-blueprint-floors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.vn-blueprint-floor-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.16));
+  background: transparent;
+  color: var(--vn-shell-text, #f4f7ee);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.vn-blueprint-floor-pill.is-active {
+  border-color: var(--vn-shell-accent, #86dbb2);
+  background: color-mix(in srgb, var(--vn-shell-accent, #86dbb2) 18%, transparent);
+}
+.vn-blueprint-canvas {
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--vn-shell-accent, #86dbb2) 26%, rgba(255, 255, 255, 0.08));
+  background:
+    linear-gradient(to right, rgba(134, 219, 178, 0.06) 1px, transparent 1px) 0 0 / 18px 18px,
+    linear-gradient(to bottom, rgba(134, 219, 178, 0.06) 1px, transparent 1px) 0 0 / 18px 18px,
+    rgba(8, 13, 22, 0.92);
+  padding: 8px;
+}
+.vn-blueprint-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 250px;
+}
+.vn-bp-corridor-link {
+  stroke: rgba(148, 163, 184, 0.35);
+  stroke-width: 0.45;
+  stroke-dasharray: 1 1;
+}
+.vn-bp-room {
+  cursor: pointer;
+}
+.vn-bp-room-rect {
+  fill: rgba(20, 30, 48, 0.85);
+  stroke: rgba(148, 163, 184, 0.55);
+  stroke-width: 0.45;
+  transition: fill 0.14s ease, stroke 0.14s ease;
+}
+.vn-bp-room.is-current .vn-bp-room-rect {
+  fill: color-mix(in srgb, var(--vn-shell-accent, #86dbb2) 18%, rgba(16, 28, 44, 0.92));
+  stroke: var(--vn-shell-accent, #86dbb2);
+  stroke-width: 0.7;
+}
+.vn-bp-room.is-selected .vn-bp-room-rect {
+  stroke: #fbbf24;
+  stroke-width: 0.75;
+}
+.vn-bp-door {
+  fill: #0b111d;
+  stroke: #fbbf24;
+  stroke-width: 0.35;
+}
+.vn-bp-room-label {
+  fill: #e2e8f0;
+  font-size: 2px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.vn-bp-user-dot {
+  fill: #38bdf8;
+  stroke: #ffffff;
+  stroke-width: 0.35;
+}
+.vn-bp-npc-dot {
+  fill: #f472b6;
+  stroke: #0f172a;
+  stroke-width: 0.25;
+}
+.vn-blueprint-inspector {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.12));
+  background: rgba(15, 23, 38, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.vn-blueprint-insp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+.vn-blueprint-dim {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.78;
+}
+.vn-blueprint-meta {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  opacity: 0.9;
+}
+.vn-blueprint-actions {
+  margin-top: 4px;
+  display: flex;
+  justify-content: flex-end;
+}
+.vn-blueprint-lens-btn {
+  padding: 6px 12px;
+  min-height: 32px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--vn-shell-accent, #86dbb2) 55%, transparent);
+  background: color-mix(in srgb, var(--vn-shell-accent, #86dbb2) 16%, transparent);
+  color: var(--vn-shell-text, #f4f7ee);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.vn-beat-meanwhile-pill {
+  border-color: color-mix(in srgb, #c084fc 52%, transparent);
+  background: color-mix(in srgb, #c084fc 14%, var(--vn-shell-panel, rgba(16, 22, 32, 0.85)));
+}
+.vn-meanwhile-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.vn-meanwhile-postcard {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.14));
+  background: rgba(18, 25, 40, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.vn-meanwhile-post-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.vn-meanwhile-kind {
+  font-size: 11px;
+  opacity: 0.76;
+}
+.vn-meanwhile-post-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.48;
+  opacity: 0.94;
+}
 `;
 
 export const VN_BASE_CSS = LEGACY_BASE_CSS + READER_STAGE_CSS + APERTURE_STAGE_CSS;
