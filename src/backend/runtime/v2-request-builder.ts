@@ -138,9 +138,10 @@ export function buildV2ImageRequest(input:V2ImageRequestInput):{request:ImageGen
   if (brief.ensembleCast) request.ensembleCast = structuredClone(brief.ensembleCast);
   const compiled=compileModelPrompt({brief,shotSpec,styleDNA:effectiveStyleDNA,profile,outputPlan,referencePlan,detailLevel:rebuild?.fitToModel?'compact':config.imagePromptDetail,promptExpansionEnabled:profile.promptExpansion?.enabled,userBudgetOverride:rebuild?.fitToModel?Math.min(profile.softBudgets.standard[0],profile.hardMaxCharacters):config.imagePromptBudgetOverride?config.imagePromptBudget:null,cue:brief.ensembleCast ? {...cue,ensembleSubjects:brief.ensembleCast} : cue,template:directedTemplate,modelId:request.model,denoiseStrength:typeof request.parameters?.strength==='number'?request.parameters.strength:typeof request.parameters?.denoise==='number'?request.parameters.denoise:undefined,originalReference:config.originalReference,originalCreationName:config.originalCreationName,contentFidelityMode:config.contentFidelityMode});
   request.prompt=compiled.prompt;
-  if(compiled.negativePrompt!==undefined){
+  const isPositiveOnly = profile.negativePolicy==='positive-only'||profile.dialect==='ideogram-v4'||profile.dialect==='flux3-klein'||profile.dialect==='muse';
+  if(compiled.negativePrompt!==undefined && !isPositiveOnly){
     request.negativePrompt=compiled.negativePrompt;
-  }else if(profile.negativePolicy==='positive-only'||profile.dialect==='ideogram-v4'||profile.dialect==='flux3-klein'){
+  }else if(isPositiveOnly){
     delete request.negativePrompt;
     if(request.parameters){
       delete request.parameters.negativePrompt;
@@ -161,6 +162,44 @@ export function buildV2ImageRequest(input:V2ImageRequestInput):{request:ImageGen
    metadata.shadowPrompt={v1Prompt:input.shadow.prompt,...(input.shadow.negativePrompt!==undefined?{v1NegativePrompt:input.shadow.negativePrompt}:{}),v2Prompt:compiled.prompt,...(compiled.negativePrompt!==undefined?{v2NegativePrompt:compiled.negativePrompt}:{})};
   }
  }
+ if(profile.negativePolicy==='positive-only'||profile.dialect==='ideogram-v4'||profile.dialect==='flux3-klein'||profile.dialect==='muse'){
+  delete request.negativePrompt;
+  if(request.parameters){
+   delete request.parameters.negativePrompt;
+   delete request.parameters.negative_prompt;
+   delete request.parameters.negative;
+  }
+ }
+ // Apply configured model generation controls without clobbering explicit per-picture overrides.
+ const params = { ...(request.parameters ?? {}) };
+ const modelId = request.model ?? "";
+ const isFlux = profile.dialect === "flux3-klein" || profile.dialect === "flux3" || profile.dialect === "generic-prose" && /\bflux\b/i.test(modelId);
+ if (isFlux) {
+  if (!("enable_safety_checker" in params)) params.enable_safety_checker = config.imageSafetyChecker;
+  if (!("enable_prompt_expansion" in params)) params.enable_prompt_expansion = config.imagePromptExpansion;
+  if (!("loras" in params) && config.imageLoras.length > 0) {
+   params.loras = config.imageLoras.map((l) => ({ path: l.path, scale: l.scale }));
+  }
+ } else if (profile.dialect === "seedream-5" || /seedream/i.test(modelId)) {
+  if (!("enable_safety_checker" in params)) params.enable_safety_checker = config.imageSafetyChecker;
+ } else if (profile.dialect === "ideogram-v4") {
+  if (!("magic_prompt_option" in params) && config.ideogramMagicPrompt !== "AUTO") {
+   params.magic_prompt_option = config.ideogramMagicPrompt;
+  }
+  if (!("style_type" in params) && config.ideogramStyleType !== "AUTO") {
+   params.style_type = config.ideogramStyleType;
+  }
+ } else if (profile.dialect === "muse") {
+  if (!("thinking_level" in params)) params.thinking_level = config.museThinkingLevel;
+ } else if (profile.dialect === "recraft-v4" || /recraft/i.test(modelId)) {
+  if (!("style" in params) && config.recraftStyle.trim()) {
+   params.style = config.recraftStyle.trim();
+  }
+ }
+ if (!("seed" in params) && typeof config.imageSeed === "number") {
+  params.seed = config.imageSeed;
+ }
+ request.parameters = params;
  if(metadata){metadata.promptEngineVersion=2;metadata.promptDialect=profile.dialect;metadata.serializerRevision=profile.serializerRevision;metadata.outputPlan=outputPlan;metadata.shotSpec=shotSpec;metadata.styleSnapshot=styleSnapshot.styleDNA;}
  return {request,metadata,...(builtReferencePlan?{referencePlan:builtReferencePlan}:{})};
 }

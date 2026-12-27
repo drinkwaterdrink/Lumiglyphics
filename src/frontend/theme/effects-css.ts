@@ -758,6 +758,7 @@ export const VN_EFFECTS_CSS = `
   pointer-events: none;
   overflow: hidden;
   container-type: size;
+  contain: layout paint;
 }
 
 [data-vn-ambient] svg {
@@ -998,6 +999,7 @@ export const VN_EFFECTS_CSS = `
   transform: skewX(calc(var(--tilt) * -1));
   transform-origin: 0 0;
   pointer-events: none;
+  contain: layout paint;
 }
 
 [data-vn-ambient] .vn-rain-layer > i {
@@ -1026,7 +1028,6 @@ export const VN_EFFECTS_CSS = `
   margin-left: calc(var(--sz) / -2);
   border-radius: 50%;
   border: 1px solid rgba(214, 230, 252, 0.7);
-  box-shadow: 0 0 5px rgba(196, 220, 255, 0.3);
   opacity: 0;
   animation: vn-rain-splash var(--dur) ease-out var(--dl) infinite;
 }

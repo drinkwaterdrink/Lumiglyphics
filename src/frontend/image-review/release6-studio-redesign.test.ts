@@ -51,7 +51,7 @@ describe("Release 6: Artwork Studio & Fullscreen Lightbox Redesign", () => {
     expect(root.querySelector("[data-template]")).toBeTruthy();
     expect(root.querySelector("[data-artwork-connection]")).toBeTruthy();
     expect(root.querySelector("[data-quick-shape]")).toBeTruthy();
-    expect(root.querySelector("[data-quick-ai-rewrite]")).toBeTruthy();
+    expect(root.querySelector("[data-enrich-submit]")).toBeTruthy();
     expect(root.querySelector("[data-live-prompt-strip]")).toBeTruthy();
     expect(root.querySelector("[data-scene-model-select]")).toBeTruthy();
     expect(root.querySelector("[data-studio-scene-grid]")).toBeTruthy();

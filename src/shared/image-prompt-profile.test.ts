@@ -61,5 +61,5 @@ test('user-requested image models resolve optimal budgets, families, and V2 dial
  expect(resolveImagePromptProfileV2('nanogpt','ideogram/v4/fast')).toMatchObject({dialect:'ideogram-v4',hardMaxCharacters:10000,negativePolicy:'positive-only'});
  expect(resolveImagePromptProfileV2('nanogpt','xai/grok-imagine-image/v2.0/text-to-image')).toMatchObject({dialect:'grok-imagine-2',hardMaxCharacters:8000,negativePolicy:'positive-only'});
  expect(resolveImagePromptProfileV2('nanogpt','qwen-image-3')).toMatchObject({dialect:'qwen-image-3',hardMaxCharacters:800,negativePolicy:'native'});
- expect(resolveImagePromptProfileV2('nanogpt','blackforestlabs/flux-3/klein/text-to-image')).toMatchObject({dialect:'flux3-klein',hardMaxCharacters:10000,negativePolicy:'positive-only'});
+ expect(resolveImagePromptProfileV2('nanogpt','blackforestlabs/flux-3/klein/text-to-image')).toMatchObject({dialect:'flux3-klein',hardMaxCharacters:20000,negativePolicy:'positive-only'});
 });

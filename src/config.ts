@@ -181,6 +181,15 @@ export type VisualNovelConfig = {
   imageConnectionId: string | null;
   imageModel: string;
   imageParameters: Record<string, unknown>;
+  /** Model-level generation controls (forwarded in image parameters when supported). */
+  imageSafetyChecker: boolean;
+  imagePromptExpansion: boolean;
+  imageSeed: number | null;
+  imageLoras: Array<{ path: string; scale: number }>;
+  ideogramMagicPrompt: "AUTO" | "ON" | "OFF";
+  ideogramStyleType: "AUTO" | "GENERAL" | "REALISTIC" | "DESIGN";
+  museThinkingLevel: "high" | "low";
+  recraftStyle: string;
   maxImagesPerTurn: number;
   imageConcurrency: number;
   includeRecentMessages: number;
@@ -320,6 +329,14 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   imageConnectionId: null,
   imageModel: "",
   imageParameters: {},
+  imageSafetyChecker: false,
+  imagePromptExpansion: false,
+  imageSeed: null,
+  imageLoras: [],
+  ideogramMagicPrompt: "OFF",
+  ideogramStyleType: "AUTO",
+  museThinkingLevel: "high",
+  recraftStyle: "",
   maxImagesPerTurn: 4,
   imageConcurrency: 2,
   includeRecentMessages: 8,
@@ -613,6 +630,25 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     imageConnectionId: nullableString(input.imageConnectionId),
     imageModel: stringValue(input.imageModel, DEFAULT_CONFIG.imageModel),
     imageParameters: record(input.imageParameters),
+    imageSafetyChecker: bool(input.imageSafetyChecker, DEFAULT_CONFIG.imageSafetyChecker),
+    imagePromptExpansion: bool(input.imagePromptExpansion, DEFAULT_CONFIG.imagePromptExpansion),
+    imageSeed: typeof input.imageSeed === "number" && Number.isFinite(input.imageSeed) && input.imageSeed >= 0
+      ? Math.floor(input.imageSeed)
+      : null,
+    imageLoras: Array.isArray(input.imageLoras)
+      ? input.imageLoras
+          .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === "object" && !Array.isArray(entry)))
+          .map((entry) => ({
+            path: typeof entry.path === "string" ? entry.path.trim().slice(0, 512) : "",
+            scale: typeof entry.scale === "number" && Number.isFinite(entry.scale) ? Math.min(4, Math.max(0, Math.round(entry.scale * 100) / 100)) : 1,
+          }))
+          .filter((entry) => entry.path.length > 0)
+          .slice(0, 3)
+      : DEFAULT_CONFIG.imageLoras,
+    ideogramMagicPrompt: input.ideogramMagicPrompt === "ON" || input.ideogramMagicPrompt === "AUTO" ? input.ideogramMagicPrompt : (input.ideogramMagicPrompt === "OFF" ? "OFF" : DEFAULT_CONFIG.ideogramMagicPrompt),
+    ideogramStyleType: input.ideogramStyleType === "GENERAL" || input.ideogramStyleType === "REALISTIC" || input.ideogramStyleType === "DESIGN" ? input.ideogramStyleType : "AUTO",
+    museThinkingLevel: input.museThinkingLevel === "low" ? "low" : "high",
+    recraftStyle: stringValue(input.recraftStyle, DEFAULT_CONFIG.recraftStyle).trim().slice(0, 80),
     maxImagesPerTurn: integer(input.maxImagesPerTurn, 0, 12, DEFAULT_CONFIG.maxImagesPerTurn),
     imageConcurrency: integer(input.imageConcurrency, 1, 6, DEFAULT_CONFIG.imageConcurrency),
     includeRecentMessages: integer(input.includeRecentMessages, 0, 30, DEFAULT_CONFIG.includeRecentMessages),

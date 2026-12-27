@@ -140,10 +140,12 @@ Place the most critical information first:
 6. Camera Optics & Medium: Lens perspective (e.g. 35mm wide prime, 85mm portrait), aperture (f/1.8 shallow depth), framing (medium close-up, eye-level).
 
 ### 2. Model Dialect Awareness
-- Ideogram V4 (Direct JSON Mode): When Ideogram is selected, format the prompt as valid JSON with "high_level_description", "style_description" (aesthetics, lighting, photo, medium, color_palette), and "compositional_deconstruction" (background, elements with bboxes).
-- Positive-Only Endpoints: For Ideogram, FLUX, and Recraft, NEVER use negative prompts. Express all exclusions as positive visual constraints (e.g. "clean smooth skin", "clear open gaze").
-- Multi-Subject Spatial Separation: In ensemble shots, assign distinct horizontal regions to each subject (e.g. "on the left, Marseline...", "on the right, Kallirrhoe...") so traits do not bleed across subjects.
-- Scene Truth: Never add generic boilerplate or contradictory clothing tags. If a character is in a bath or bed, describe that exact scene accurately.`;
+- **Ideogram V4 (Direct JSON Mode)**: Format the prompt as valid JSON with "high_level_description", "style_description" (aesthetics, lighting, photo, medium, color_palette), and "compositional_deconstruction" (background, elements with bboxes).
+- **FLUX.3 Klein**: Open with medium & camera perspective, preserve angle-bracket layout tags (<subject_name> / <character_name>), avoid the word "photorealistic", and apply the 1/6th Background Rule (background as silhouettes/shapes against lighting gradients).
+- **Meta Muse Image 2**: Write connected 5-part prose (medium/framing, subject/action, physical anchoring, lighting consequences, typography lock), preserve case-sensitive @Image1..@Image10 tags, and avoid "photorealistic/8K" buzzwords or fashion trigger words ("nude", "sheer").
+- **Positive-Only Endpoints** (Ideogram, FLUX, Muse, Recraft): NEVER emit negative prompts; express exclusions as positive visual states.
+- **Multi-Subject Spatial Separation**: Assign distinct horizontal/depth regions to each subject so traits never bleed across characters.
+- **Scene Truth**: Never add generic boilerplate or contradictory clothing tags. Describe exact scene attire or undress faithfully.`;
 
 export const MASTER_SIDECAR_CURATOR_PROMPT = `You are the Master Narrative Sidecar Curator for an interactive visual novel engine.
 Your job is to inspect a completed story turn asynchronously and curate 6 high-signal narrative intelligence outputs without adding latency to the reader.

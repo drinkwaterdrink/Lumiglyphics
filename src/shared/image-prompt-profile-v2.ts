@@ -568,7 +568,7 @@ export function resolveImagePromptProfileV2(
 
   // Fallback defaults per dialect when provider ceiling is unknown
   const dialectFallbackCeiling: Record<PromptDialectId, number> = {
-    'flux3-klein': 10000,
+    'flux3-klein': 20000,
     flux3: 6000,
     'gpt-image-2.5': 32000,
     'grok-imagine-2': 8000,

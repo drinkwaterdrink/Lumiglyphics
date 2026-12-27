@@ -601,6 +601,21 @@ button[data-vn-badge]:active {
   display: none !important;
 }
 
+/* Mobile Chromium/WebView stutters and flickers when live backdrop-filter blurs
+   fast-scrolling skewed rain SVG tiles every frame; switch to a crisp translucent fill. */
+[data-vn-scene].vn-ambient-rain [data-vn-dialogue],
+[data-vn-scene].vn-ambient-heavy_rain [data-vn-dialogue],
+[data-vn-scene][data-vn-scene-ambient="rain"] [data-vn-dialogue],
+[data-vn-scene][data-vn-scene-ambient="heavy_rain"] [data-vn-dialogue],
+[data-vn-scene].vn-ambient-rain [data-vn-speaker],
+[data-vn-scene].vn-ambient-heavy_rain [data-vn-speaker],
+[data-vn-scene][data-vn-scene-ambient="rain"] [data-vn-speaker],
+[data-vn-scene][data-vn-scene-ambient="heavy_rain"] [data-vn-speaker] {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: color-mix(in srgb, var(--vn-dialogue-bg) 94%, transparent);
+}
+
 /* Speaking paragraph only: no word wrappers, text mutation or animated tracking. */
 [data-vn-dialogue-text][data-vn-speech-speaking="true"] {
   outline:2px solid var(--vn-accent,#dcebad);

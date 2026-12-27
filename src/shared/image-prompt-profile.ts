@@ -72,7 +72,7 @@ export function resolveImagePromptProfile(provider:string|null|undefined,model:s
   :f==='muse'?10000
   :f==='grok'?8000
   :f==='minimax'?6000
-  :f==='flux'&&/klein/i.test(lowerId)?(/flux[-_./]?3/.test(lowerId)?10000:6000)
+  :f==='flux'&&/klein/i.test(lowerId)?(/flux[-_./]?3/.test(lowerId)?20000:6000)
   :f==='seedream'?(/lite/i.test(lowerId)?3000:5000)
   :f==='krea'?5000
   :f==='z-image'?1200

@@ -1065,6 +1065,61 @@ export class VisualNovelSettingsPanel {
                 </select>
                 <small>Writes connected 5-part paragraphs (shot/medium, subject &amp; action, physical anchoring, lighting consequences, typography lock) with case-sensitive @Image1–@Image10 references and positive-only framing.</small>
               </label>
+              <details data-group="model-generation-controls" ${find('Model generation controls','safety checker prompt expansion seed lora loras ideogram magic prompt style type muse thinking recraft')}>
+                <summary>Model generation controls (Safety, Expansion, Seed, LoRAs)</summary>
+                <div style="display:flex;flex-direction:column;gap:10px;margin-top:8px;">
+                  <label data-check ${find('Safety checker','safety checker enable_safety_checker nsfw filter flux seedream')}>
+                    <input name="imageSafetyChecker" type="checkbox">
+                    <span>Enable provider safety checker<small>Off by default for FLUX &amp; Seedream. Providers or gateways with platform-level moderation may still filter outputs.</small></span>
+                  </label>
+                  <label data-check ${find('Prompt expansion','prompt expansion upsampler enable_prompt_expansion flux klein')}>
+                    <input name="imagePromptExpansion" type="checkbox">
+                    <span>Enable model prompt expansion<small>Off by default so FLUX.3 Klein uses Lumiglyphics' full prompt directly instead of rewriting it on the server.</small></span>
+                  </label>
+                  <label data-field ${find('Default seed','default seed imageSeed random')}>
+                    <span>Default seed (blank = random)</span>
+                    <input name="imageSeed" type="number" min="0" step="1" inputmode="numeric" placeholder="Random">
+                  </label>
+                  <div style="display:flex;flex-direction:column;gap:6px;" data-lora-editor>
+                    <span style="font-size:12px;font-weight:600;">FLUX.3 Klein LoRAs (up to 3 .safetensors URLs)</span>
+                    <div data-lora-list style="display:flex;flex-direction:column;gap:6px;"></div>
+                    <button type="button" data-lora-add style="align-self:flex-start;">+ Add LoRA</button>
+                  </div>
+                  <label data-field ${find('Ideogram magic prompt','ideogram magic_prompt_option auto on off')}>
+                    <span>Ideogram Magic Prompt</span>
+                    <select name="ideogramMagicPrompt">
+                      <option value="OFF">Off (Use Lumiglyphics prompt verbatim)</option>
+                      <option value="AUTO">Auto</option>
+                      <option value="ON">On</option>
+                    </select>
+                  </label>
+                  <label data-field ${find('Ideogram style type','ideogram style_type auto general realistic design')}>
+                    <span>Ideogram Style Type</span>
+                    <select name="ideogramStyleType">
+                      <option value="AUTO">Auto</option>
+                      <option value="GENERAL">General</option>
+                      <option value="REALISTIC">Realistic</option>
+                      <option value="DESIGN">Design</option>
+                    </select>
+                  </label>
+                  <label data-field ${find('Muse thinking level','muse thinking_level high low')}>
+                    <span>Muse Image 2 Thinking Level</span>
+                    <select name="museThinkingLevel">
+                      <option value="high">High / Best (Recommended for layouts &amp; references)</option>
+                      <option value="low">Low / Quick</option>
+                    </select>
+                  </label>
+                  <label data-field ${find('Recraft style','recraft style realistic_image digital_illustration vector_illustration')}>
+                    <span>Recraft Style</span>
+                    <select name="recraftStyle">
+                      <option value="">Auto (Follow scene / shared style)</option>
+                      <option value="realistic_image">Realistic Image</option>
+                      <option value="digital_illustration">Digital Illustration</option>
+                      <option value="vector_illustration">Vector Illustration</option>
+                    </select>
+                  </label>
+                </div>
+              </details>
               <label data-field ${find('Content & intimate fidelity','content fidelity nsfw edge safe unfiltered clothing undress boudoir editorial')}>
                 <span>Content &amp; attire fidelity</span>
                 <select name="contentFidelityMode">
@@ -1847,6 +1902,12 @@ export class VisualNovelSettingsPanel {
       seed.value = "";
       this.handleLiveChange(seed);
     });
+    this.root.querySelector<HTMLButtonElement>("[data-lora-add]")?.addEventListener("click", () => {
+      const current = [...(this.config.imageLoras ?? [])];
+      if (current.length >= 3) return;
+      current.push({ path: "", scale: 1 });
+      this.renderSettingsLoras(current);
+    });
     // Setup-card copies of shared choices live outside the form.
     this.root.querySelector("[data-setup]")!.addEventListener("change", (event) => {
       const target = event.target;
@@ -2343,6 +2404,20 @@ export class VisualNovelSettingsPanel {
       case "ideogramPromptMode": return { ideogramPromptMode: target.value as any };
       case "flux3KleinPromptMode": return { flux3KleinPromptMode: target.value as any };
       case "musePromptMode": return { musePromptMode: target.value as any };
+      case "imageSafetyChecker": return { imageSafetyChecker: checked };
+      case "imagePromptExpansion": return { imagePromptExpansion: checked };
+      case "imageSeed": {
+        const raw = target.value.trim();
+        if (!raw) { target.removeAttribute("aria-invalid"); return { imageSeed: null }; }
+        const val = Number(raw);
+        if (!Number.isInteger(val) || val < 0) { target.setAttribute("aria-invalid", "true"); return null; }
+        target.removeAttribute("aria-invalid");
+        return { imageSeed: val };
+      }
+      case "ideogramMagicPrompt": return { ideogramMagicPrompt: target.value === "ON" || target.value === "AUTO" ? target.value : "OFF" };
+      case "ideogramStyleType": return { ideogramStyleType: target.value === "GENERAL" || target.value === "REALISTIC" || target.value === "DESIGN" ? target.value : "AUTO" };
+      case "museThinkingLevel": return { museThinkingLevel: target.value === "low" ? "low" : "high" };
+      case "recraftStyle": return { recraftStyle: target.value.trim() };
       case "contentFidelityMode": return { contentFidelityMode: target.value === "edge-safe" || target.value === "unfiltered" ? target.value : "standard" };
       case "automaticImagePromptSettings": return {automaticImagePromptSettings:checked};
       case "spatialFrustumEnabled": return { spatialFrustumEnabled: checked };
@@ -3037,6 +3112,14 @@ export class VisualNovelSettingsPanel {
     this.control<HTMLSelectElement>("ideogramPromptMode").value = config.ideogramPromptMode ?? "auto";
     this.control<HTMLSelectElement>("flux3KleinPromptMode").value = config.flux3KleinPromptMode ?? "auto";
     this.control<HTMLSelectElement>("musePromptMode").value = config.musePromptMode ?? "auto";
+    this.control<HTMLInputElement>("imageSafetyChecker").checked = config.imageSafetyChecker === true;
+    this.control<HTMLInputElement>("imagePromptExpansion").checked = config.imagePromptExpansion === true;
+    this.control<HTMLInputElement>("imageSeed").value = typeof config.imageSeed === "number" ? String(config.imageSeed) : "";
+    this.control<HTMLSelectElement>("ideogramMagicPrompt").value = config.ideogramMagicPrompt ?? "OFF";
+    this.control<HTMLSelectElement>("ideogramStyleType").value = config.ideogramStyleType ?? "AUTO";
+    this.control<HTMLSelectElement>("museThinkingLevel").value = config.museThinkingLevel ?? "high";
+    this.control<HTMLSelectElement>("recraftStyle").value = config.recraftStyle ?? "";
+    this.renderSettingsLoras(config.imageLoras ?? []);
     this.control<HTMLSelectElement>("contentFidelityMode").value = config.contentFidelityMode ?? "standard";
     this.syncResolutionPreferenceForModel(config);
     this.control<HTMLSelectElement>("dialogueSafeArea").value = config.dialogueSafeArea ?? "auto";
@@ -3750,6 +3833,57 @@ export class VisualNovelSettingsPanel {
     this.root.querySelectorAll<HTMLButtonElement>("[data-typography-card]").forEach((card) => {
       card.setAttribute("aria-pressed", String(card.dataset.typographyCard === activeId));
     });
+  }
+
+  private renderSettingsLoras(loras: Array<{ path: string; scale: number }>): void {
+    const list = this.root.querySelector<HTMLElement>("[data-lora-list]");
+    const addBtn = this.root.querySelector<HTMLButtonElement>("[data-lora-add]");
+    if (!list) return;
+    list.replaceChildren();
+    const rows = loras.slice(0, 3);
+    const commit = () => {
+      const next: Array<{ path: string; scale: number }> = [];
+      for (const row of list.querySelectorAll<HTMLElement>("[data-lora-row]")) {
+        const path = row.querySelector<HTMLInputElement>("[data-lora-path]")?.value.trim() ?? "";
+        const rawScale = Number(row.querySelector<HTMLInputElement>("[data-lora-scale]")?.value ?? 1);
+        const scale = Number.isFinite(rawScale) ? Math.min(4, Math.max(0, Math.round(rawScale * 100) / 100)) : 1;
+        if (path) next.push({ path, scale });
+      }
+      this.config = { ...this.config, imageLoras: next };
+      this.save({ imageLoras: next });
+      if (addBtn) addBtn.disabled = list.querySelectorAll("[data-lora-row]").length >= 3;
+    };
+    rows.forEach((entry, idx) => {
+      const row = document.createElement("div");
+      row.dataset.loraRow = String(idx);
+      row.style.cssText = "display:grid;grid-template-columns:1fr 78px auto;gap:6px;align-items:center;";
+      const pathInput = document.createElement("input");
+      pathInput.type = "url";
+      pathInput.dataset.loraPath = "";
+      pathInput.placeholder = "https://...safetensors";
+      pathInput.value = entry.path;
+      pathInput.setAttribute("aria-label", `LoRA ${idx + 1} URL`);
+      pathInput.onchange = commit;
+      const scaleInput = document.createElement("input");
+      scaleInput.type = "number";
+      scaleInput.dataset.loraScale = "";
+      scaleInput.min = "0";
+      scaleInput.max = "4";
+      scaleInput.step = "0.05";
+      scaleInput.value = String(entry.scale);
+      scaleInput.setAttribute("aria-label", `LoRA ${idx + 1} strength`);
+      scaleInput.onchange = commit;
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.textContent = "Remove";
+      removeBtn.onclick = () => {
+        row.remove();
+        commit();
+      };
+      row.append(pathInput, scaleInput, removeBtn);
+      list.append(row);
+    });
+    if (addBtn) addBtn.disabled = rows.length >= 3;
   }
 
   destroy(): void {

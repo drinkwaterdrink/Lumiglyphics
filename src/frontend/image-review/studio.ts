@@ -102,6 +102,7 @@ export class ImageStudio {
   private review = true;
   private templates: ImageTemplate[] = [];
   private templateRequest = "";
+  private activeAiFocus: '' | 'char' | 'loc' | 'cam' | 'action' = '';
   private pendingStyle: { key: string; id: string } | null = null;
   private styleSelectionKey(): string { const record = this.record(); return record ? this.draftKey(record) : `job:${this.selectedJob}`; }
   private defaultTemplate = "portrait";
@@ -767,17 +768,6 @@ export class ImageStudio {
       const active = !curtain.hidden;
       safeMaskBtn.setAttribute('aria-pressed', String(active));
     };
-    const compareHeroBtn = document.createElement('button');
-    compareHeroBtn.type = 'button';
-    compareHeroBtn.className = 'chip-btn';
-    compareHeroBtn.dataset.hubCompareBtn = '';
-    compareHeroBtn.hidden = true;
-    compareHeroBtn.textContent = 'Compare versions';
-    compareHeroBtn.onclick = () => {
-      this.switchTab('advanced');
-      this.comparison.element.open = true;
-      this.comparison.element.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
-    };
     const versionsContainer = document.createElement('div');
     versionsContainer.dataset.previousVersionsContainer = '';
     versionsContainer.hidden = true;
@@ -850,27 +840,25 @@ export class ImageStudio {
     editor.append(dialectPreview);
     const enrichSection = document.createElement('div');
     enrichSection.dataset.enrichSection = '';
-    enrichSection.style.cssText = 'margin:12px 0 8px;padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid var(--edge);display:flex;flex-direction:column;gap:8px;';
+    enrichSection.style.cssText = 'margin:8px 0;padding:10px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid var(--edge);display:flex;flex-direction:column;gap:8px;';
     enrichSection.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-        <strong style="font-size:12px;color:var(--accent);display:inline-flex;align-items:center;gap:5px">✨ Guided Prompt Enricher</strong>
-        <small style="opacity:0.75;font-size:10px">Cinematic detail &amp; lighting</small>
+        <strong style="font-size:12px;color:var(--accent);display:inline-flex;align-items:center;gap:5px">✨ AI Prompt Editor</strong>
+        <small data-ai-focus-hint style="opacity:0.78;font-size:11px">Pick a focus chip above or type any edit</small>
       </div>
-      <div style="display:flex;gap:6px">
-        <input type="text" data-enrich-guidance placeholder="Optional direction (e.g. 'longer hair, golden hour rim lighting, bokeh')..." maxlength="400" style="flex:1;min-height:44px;padding:6px 10px;border-radius:8px;border:1px solid var(--edge);background:var(--vn-shell-field,#101119);color:inherit;font-size:16px" />
-        <button type="button" data-enrich-submit style="flex:none;min-height:44px;min-width:44px;padding:6px 14px;border-radius:8px;background:color-mix(in srgb,var(--accent) 22%,var(--vn-shell-button,#252632));border:1px solid var(--accent);color:#fff;font-weight:650;font-size:12px;cursor:pointer;white-space:nowrap">✨ Enrich</button>
+      <div data-enrich-row style="display:flex;gap:6px;flex-wrap:wrap">
+        <input type="text" data-enrich-guidance placeholder="Tell AI what to change (e.g. 'change outfit to rain-soaked coat', 'dramatic rim light')..." maxlength="400" style="flex:1 1 200px;min-height:44px;padding:6px 10px;border-radius:8px;border:1px solid var(--edge);background:var(--vn-shell-field,#101119);color:inherit;font-size:16px" />
+        <button type="button" data-enrich-submit class="chip-btn" style="flex:none;min-height:44px;padding:6px 14px;border-color:var(--accent);font-weight:650">✨ Apply with AI</button>
       </div>
     `;
-
-    editor.append(enrichSection);
     const validation=document.createElement('small');validation.dataset.validation='';validation.role='alert';validation.hidden=true;editor.append(validation);
     const changed=document.createElement('div');changed.dataset.rewriteChanged='';changed.hidden=true;
     changed.innerHTML='<p>Rewrite ready. Review the wording before generating.</p><p data-revision-count></p><small data-revision-fields></small><p data-revision-scene hidden></p><details><summary>Compare previous wording</summary><p>The draft captured when you requested this rewrite. Your current wording is in the editors above. Counts do not verify that every detail was preserved.</p><ul data-previous-scene hidden></ul><label>Previous positive prompt<textarea readonly data-previous-positive></textarea></label><label>Previous negative prompt<textarea readonly data-previous-negative></textarea></label></details><button type="button" data-restore-wording>Restore previous wording</button>';editor.append(changed);
-    const actions=document.createElement('details');actions.dataset.promptActions='';actions.innerHTML='<summary>Customize</summary><div class="row" data-secondary-actions></div><small>Rewrite and enrich wording use your story-reader model and text tokens. Retry picture starts an image request immediately using the saved scene. Reframe changes camera composition while preserving scene facts. Fit to model trims lower-priority adjectives to fit tight model limits.</small>';
-    for(const selector of ['[data-regenerate-prompt]','[data-reset]','[data-copy]','[data-skip]'])actions.querySelector('[data-secondary-actions]')!.append(this.el(selector));
+    const hiddenActions=document.createElement('div');hiddenActions.hidden=true;hiddenActions.dataset.secondaryActions='';
+    for(const selector of ['[data-regenerate-prompt]','[data-reset]','[data-copy]','[data-skip]'])hiddenActions.append(this.el(selector));
     const reframe=document.createElement('button');reframe.type='button';reframe.dataset.reframe='';reframe.textContent='Reframe shot';
     const fitModel=document.createElement('button');fitModel.type='button';fitModel.dataset.fitModel='';fitModel.textContent='Fit to model';
-    actions.querySelector('[data-secondary-actions]')!.append(reframe,fitModel);editor.append(actions);
+    hiddenActions.append(reframe,fitModel);editor.append(hiddenActions);
     const tools=document.createElement('div');tools.dataset.pictureTools='';
     const template=document.createElement('details');template.dataset.templateTools='';template.innerHTML='<summary>Template and framing</summary>';
     for(const selector of ['[data-template]','[data-use-template]','[data-template-confirm]']){const element=this.el(selector);template.append(element.tagName?.toUpperCase()==='SELECT'?element.closest('label')!:element);}tools.append(template);
@@ -1290,14 +1278,20 @@ export class ImageStudio {
     templateApplyRow.append(useTemplateBtn, applyStyleBtn);
 
     const cameraStyleWrap = document.createElement('div');
-    cameraStyleWrap.innerHTML = `<div class="field-label" style="margin-bottom:6px">Camera &amp; Style</div><div class="chip-row" data-quick-mod-row><button type="button" class="chip-btn" data-quick-mod="camera" data-mod-val="close-up portrait" aria-pressed="false">Close-up</button><button type="button" class="chip-btn" data-quick-mod="camera" data-mod-val="wide establishing shot" aria-pressed="false">Wide</button><button type="button" class="chip-btn" data-quick-mod="style" data-mod-val="warm golden hour sunlight" aria-pressed="false">Golden Hour</button><button type="button" class="chip-btn" data-quick-mod="style" data-mod-val="high-contrast noir chiaroscuro" aria-pressed="false">Noir</button><button type="button" class="chip-btn" data-quick-ai-rewrite aria-expanded="false"><svg class="ico" aria-hidden="true" style="width:14px;height:14px" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg><span>AI Rewrite</span></button></div>`;
-    const quickRewriteBar = document.createElement('div');
-    quickRewriteBar.dataset.quickRewriteBar = '';
-    quickRewriteBar.hidden = true;
     const enrichInput = enrichSection.querySelector<HTMLInputElement>('[data-enrich-guidance]')!;
     const enrichSubmit = enrichSection.querySelector<HTMLButtonElement>('[data-enrich-submit]')!;
-    enrichSubmit.className = 'chip-btn';
-    enrichSubmit.onclick = () => this.enrichPrompt(enrichInput.value.trim());
+    const focusPrefixMap: Record<string, string> = {
+      char: '[Character & Outfit] ',
+      loc: '[Scene & Light] ',
+      cam: '[Camera & Framing] ',
+      action: '[Action Beat] ',
+    };
+    enrichSubmit.onclick = () => {
+      const raw = enrichInput.value.trim();
+      const prefix = this.activeAiFocus ? focusPrefixMap[this.activeAiFocus] ?? '' : '';
+      const combined = raw && prefix && !raw.startsWith('[') ? `${prefix}${raw}` : raw;
+      this.enrichPrompt(combined);
+    };
     enrichInput.onkeydown = event => {
       if (event.key !== 'Enter' || event.isComposing || event.repeat) return;
       event.preventDefault();
@@ -1308,7 +1302,8 @@ export class ImageStudio {
     quickAutoRewrite.type = 'button';
     quickAutoRewrite.className = 'chip-btn';
     quickAutoRewrite.dataset.quickRewriteAuto = '';
-    quickAutoRewrite.textContent = 'Auto Rewrite';
+    quickAutoRewrite.textContent = '✨ Auto Polish';
+    quickAutoRewrite.title = 'Automatically polish wording, lighting, and flow without changing facts';
     quickAutoRewrite.onclick = () => this.enrichPrompt();
     const cancel=document.createElement("button");
     cancel.type="button";
@@ -1323,56 +1318,21 @@ export class ImageStudio {
         jobId:this.selectedJob,...(record.state==="review"?{reviewId:record.requestId}:{})});
       this.setNotice("Cancellation requested. Your wording is kept.");
     };
-    quickRewriteBar.append(enrichInput, enrichSubmit, quickAutoRewrite);
-    cameraStyleWrap.append(cancel);
-    cameraStyleWrap.append(quickRewriteBar);
-
-    // Replace only choices this surface inserted. A manually edited clause
-    // or an identical phrase in the selected style belongs to the user.
-    const changeDirection=(group?:string,phrase?:string)=>{
-      const field=this.el<HTMLTextAreaElement>('[data-positive]');
-      const record=this.record();
-      if(field.readOnly||!record)return;
-      const key=this.draftKey(record);
-      const compose=(d:{base:string;choices:Map<string,string>})=>[d.base,...d.choices.values()].filter(Boolean).join(", ");
-      let draft=this.directorDrafts.get(key);
-      if(!draft||compose(draft)!==field.value)draft={base:field.value,choices:new Map()};
-      if(!group||!phrase)draft.choices.clear();
-      else if(draft.choices.get(group)===phrase)draft.choices.delete(group);
-      else draft.choices.set(group,phrase);
-      this.directorDrafts.set(key,draft);
-      const next=compose(draft);
-      if(next===field.value)return;
-      field.value=next;
-      field.dispatchEvent(new Event('input',{bubbles:true}));
-    };
-    for(const button of cameraStyleWrap.querySelectorAll<HTMLButtonElement>('[data-quick-mod]')){
-      button.onclick=()=>changeDirection(button.dataset.quickMod,button.dataset.modVal);
-    }
+    enrichSection.querySelector('[data-enrich-row]')!.append(quickAutoRewrite, cancel);
     const reset=document.createElement("button");
     reset.type="button";
     reset.className="chip-btn";
     reset.dataset.resetDirector="";
-    reset.textContent="Reset to Director";
+    reset.textContent="Reset camera";
     reset.onclick=()=>{
-      changeDirection();
       this.draftFocalPoint={x:50,y:36};
       const auto=this.el<HTMLInputElement>('[data-auto-director]');
       auto.checked=true;
       for(const field of this.root.querySelectorAll<HTMLSelectElement>('[data-manual-camera-controls] select'))field.selectedIndex=0;
       auto.dispatchEvent(new Event("change",{bubbles:true}));
-      this.setNotice("Camera and quick choices reset for this draft. Apply camera to prepare a new preview.");
+      this.setNotice("Camera overrides reset to Auto Director.");
     };
-    cameraStyleWrap.querySelector('[data-quick-mod-row]')!.append(reset);
-    const aiRewriteBtn = cameraStyleWrap.querySelector<HTMLButtonElement>('[data-quick-ai-rewrite]')!;
-    aiRewriteBtn.onclick = () => {
-      quickRewriteBar.hidden = !quickRewriteBar.hidden;
-      aiRewriteBtn.setAttribute('aria-expanded', String(!quickRewriteBar.hidden));
-      if (!quickRewriteBar.hidden) {
-        enrichInput.focus({ preventScroll: true });
-        quickRewriteBar.scrollIntoView?.({ block: 'center' });
-      }
-    };
+    cameraStyleWrap.append(reset);
 
     controlsSection.append(threeSelects, templateApplyRow, template.querySelector('[data-template-confirm]')!, cameraStyleWrap);
 
@@ -1388,7 +1348,7 @@ export class ImageStudio {
 
     const viewfinder = this.createDirectorViewfinder();
     cameraTools.querySelector('div')?.prepend(viewfinder);
-    this.mountPromptEditorEnhancements(editor);
+    this.mountPromptEditorEnhancements(editor, enrichSection);
     const editTools=document.createElement('div');editTools.className='chip-row';editTools.dataset.promptEditTools='';editTools.hidden=true;editTools.style.display='none';editTools.innerHTML='<button type="button" class="chip-btn" data-prompt-undo aria-label="Undo prompt edit">Undo</button><button type="button" class="chip-btn" data-prompt-redo aria-label="Redo prompt edit">Redo</button>';
     const editorWrap = document.createElement('div');
     editorWrap.dataset.liveEditorWrap = '';
@@ -1475,45 +1435,89 @@ export class ImageStudio {
       d.append(s, wrap);
       return d;
     };
-    const briefCard = advCard('Model Capabilities, Brief & Budget', [detail, meta, model, budgetBreakdown, hubDialectTip, this.brief.element, explanation]);
-    const recoveryCard = advCard('Subject & Cast Repair', [fixEnsembleBtn, corrections, this.el('[data-recovery]').closest('details')!]);
-    const compareSelect=document.createElement('select');
-    compareSelect.dataset.compareOther='';
-    compareSelect.setAttribute('aria-label','Compare current picture with');
-    const differences=document.createElement('div');
-    differences.dataset.pictureDifferences='';
-    const comparison=advCard('Compare two pictures',[compareSelect,differences]);
-    comparison.dataset.pictureComparison='';
-    comparison.ontoggle=()=>this.renderComparison();
-    compareSelect.onchange=()=>this.renderComparison();
-    const historyCard = advCard('Previous Versions & Request History', [versionsContainer, history]);
+    const genControlsBody = document.createElement('div');
+    genControlsBody.dataset.studioGenControls = '';
+    genControlsBody.style.cssText = 'display:flex;flex-direction:column;gap:10px;';
+    genControlsBody.innerHTML = `
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;">
+        <label class="toggle" style="margin:0"><input type="checkbox" data-gen-safety>Safety checker</label>
+        <label class="toggle" style="margin:0"><input type="checkbox" data-gen-expansion>Prompt expansion</label>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;">
+        <label class="field-label">Seed (blank = random)<input type="number" min="0" step="1" data-gen-seed placeholder="Random" class="select-input"></label>
+        <button type="button" class="chip-btn" data-gen-seed-clear style="min-height:44px">Randomize</button>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;">
+        <label class="field-label">Ideogram Magic Prompt
+          <select class="select-input" data-gen-ideogram-magic>
+            <option value="">Default</option><option value="OFF">Off</option><option value="AUTO">Auto</option><option value="ON">On</option>
+          </select>
+        </label>
+        <label class="field-label">Ideogram Style Type
+          <select class="select-input" data-gen-ideogram-style>
+            <option value="">Default</option><option value="AUTO">Auto</option><option value="GENERAL">General</option><option value="REALISTIC">Realistic</option><option value="DESIGN">Design</option>
+          </select>
+        </label>
+        <label class="field-label">Muse Thinking
+          <select class="select-input" data-gen-muse-thinking>
+            <option value="">Default</option><option value="high">High / Best</option><option value="low">Low / Quick</option>
+          </select>
+        </label>
+        <label class="field-label">Recraft Style
+          <select class="select-input" data-gen-recraft-style>
+            <option value="">Default</option><option value="realistic_image">Realistic</option><option value="digital_illustration">Digital Illustration</option><option value="vector_illustration">Vector</option>
+          </select>
+        </label>
+      </div>
+      <div data-gen-loras-wrap style="display:flex;flex-direction:column;gap:6px;">
+        <span class="field-label">Picture LoRAs (up to 3 .safetensors URLs)</span>
+        <div data-gen-loras-list style="display:flex;flex-direction:column;gap:6px;"></div>
+        <button type="button" class="chip-btn" data-gen-lora-add style="align-self:flex-start">+ Add LoRA</button>
+      </div>
+    `;
+    const generationCard = advCard('Generation Controls (Resolution, Safety, Seed, LoRAs)', [
+      output,
+      genControlsBody,
+      this.el('[data-parameters]').closest('details')!,
+    ], false);
+    const historyCard = advCard('Previous Versions & History', [versionsContainer, history]);
+    const inspectorCard = advCard('Prompt Inspector & Diagnostics', [
+      detail,
+      meta,
+      model,
+      budgetBreakdown,
+      hubDialectTip,
+      this.brief.element,
+      explanation,
+      this.el('[data-diagnostics]').closest('details')!,
+      this.el('[data-provenance]').closest('details')!,
+    ]);
+    // Keep legacy hidden controls mounted so scene-wide actions and existing handlers stay intact.
+    const legacyHidden = document.createElement('div');
+    legacyHidden.hidden = true;
+    legacyHidden.append(styleTools, modelTools, fixEnsembleBtn, corrections, this.el('[data-recovery]').closest('details')!, outputOptions);
 
     const panelAdvanced = document.createElement('div');
     panelAdvanced.className = 'studio-tab-panel';
     panelAdvanced.dataset.tabPanel = 'advanced';
     panelAdvanced.hidden = true;
     panelAdvanced.append(
-      briefCard,
-      comparison,
+      generationCard,
       cameraTools,
-      styleTools,
-      modelTools,
-      recoveryCard,
       historyCard,
-      outputOptions,
-      this.el('[data-diagnostics]').closest('details')!,
-      this.el('[data-provenance]').closest('details')!,
-      this.el('[data-parameters]').closest('details')!,
+      inspectorCard,
       settings,
+      legacyHidden,
     );
     for (const det of panelAdvanced.querySelectorAll('details')) det.classList.add('adv-box');
     const cardRoleEl = settings.querySelector<HTMLDetailsElement>('[data-card-role]');
     cardRoleEl?.classList.add('adv-box');
     const camQuickRow = document.createElement('div');
     camQuickRow.className = 'chip-row';
-    camQuickRow.append(safeMaskBtn, compareHeroBtn);
+    camQuickRow.append(safeMaskBtn);
     cameraTools.querySelector('div')?.append(camQuickRow);
     navigation.remove();
+    this.wireGenerationControls(genControlsBody);
 
     this.el<HTMLButtonElement>('[data-header-prev]').onclick = () => stepHeroAsset(-1);
     this.el<HTMLButtonElement>('[data-header-next]').onclick = () => stepHeroAsset(1);
@@ -1698,7 +1702,7 @@ export class ImageStudio {
       .map((c) => c.text.trim().slice(0, 300))
       .slice(0, 8);
   }
-  private mountPromptEditorEnhancements(editor: HTMLElement): void {
+  private mountPromptEditorEnhancements(editor: HTMLElement, enrichSection?: HTMLElement): void {
     const posLabel = editor.querySelector<HTMLElement>('[data-positive]')?.closest('label') ?? null;
     const clauseBar = document.createElement('div');
     clauseBar.dataset.promptClauseBar = '';
@@ -1792,9 +1796,20 @@ export class ImageStudio {
         quickExpand.textContent = '⤡ Compact';
       }
     };
-    quickBar.append(quickUndo, quickRedo, quickCopy, quickFit, quickReframe, quickExpand);
+    const quickReset = document.createElement('button');
+    quickReset.type = 'button';
+    quickReset.dataset.quickReset = '';
+    quickReset.textContent = '↺ Reset';
+    quickReset.onclick = () => this.el<HTMLButtonElement>('[data-reset]')?.click();
+    const quickSkip = document.createElement('button');
+    quickSkip.type = 'button';
+    quickSkip.dataset.quickSkip = '';
+    quickSkip.textContent = '⏭ Skip';
+    quickSkip.onclick = () => this.el<HTMLButtonElement>('[data-skip]')?.click();
+    quickBar.append(quickUndo, quickRedo, quickCopy, quickFit, quickReframe, quickExpand, quickReset, quickSkip);
 
     editor.insertBefore(clauseBar, posLabel);
+    if (enrichSection) editor.insertBefore(enrichSection, posLabel);
     editor.insertBefore(inspector, posLabel);
     editor.insertBefore(quickBar, posLabel);
   }
@@ -1893,6 +1908,19 @@ export class ImageStudio {
     bar.hidden = clauses.length === 0;
     if (!clauses.some(c => c.key === this.activeClauseKey)) this.activeClauseKey = '';
 
+    const focusPlaceholders: Record<string, string> = {
+      char: "Describe character, outfit, pose, or expression change...",
+      loc: "Describe lighting, weather, mood, or setting change...",
+      cam: "Describe camera angle, distance, or framing change...",
+      action: "Describe what the characters are doing in this moment...",
+    };
+    const focusHints: Record<string, string> = {
+      char: "Editing: Character & Outfit",
+      loc: "Editing: Scene & Light",
+      cam: "Editing: Camera & Framing",
+      action: "Editing: Action Beat",
+    };
+
     for (const clause of clauses) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -1900,16 +1928,42 @@ export class ImageStudio {
       btn.dataset.tone = clause.tone;
       const isMuted = this.mutedClauses.has(clause.key);
       const isPinned = this.pinnedClauses.has(clause.key);
+      const isFocused = this.activeAiFocus === clause.key;
       btn.dataset.muted = String(isMuted);
       btn.dataset.pinned = String(isPinned);
-      if (isMuted) btn.style.cssText = 'opacity:0.45;text-decoration:line-through;';
+      if (isFocused) btn.style.cssText = 'border-color:var(--accent);background:color-mix(in srgb,var(--accent) 22%,transparent);';
+      else if (isMuted) btn.style.cssText = 'opacity:0.45;text-decoration:line-through;';
       btn.textContent = isMuted ? `🔇 ${clause.label}` : isPinned ? `📌 ${clause.label}` : clause.label;
-      btn.setAttribute('aria-expanded', String(this.activeClauseKey === clause.key));
+      btn.setAttribute('aria-pressed', String(isFocused));
       btn.onclick = () => {
-        this.activeClauseKey = this.activeClauseKey === clause.key ? '' : clause.key;
+        if (clause.key === 'char' || clause.key === 'loc' || clause.key === 'cam' || clause.key === 'action') {
+          this.activeAiFocus = this.activeAiFocus === clause.key ? '' : clause.key;
+          const hintEl = this.root.querySelector<HTMLElement>('[data-ai-focus-hint]');
+          const inputEl = this.root.querySelector<HTMLInputElement>('[data-enrich-guidance]');
+          if (hintEl) hintEl.textContent = this.activeAiFocus ? (focusHints[this.activeAiFocus] ?? '') : 'Pick a focus chip above or type any edit';
+          if (inputEl) {
+            inputEl.placeholder = this.activeAiFocus
+              ? (focusPlaceholders[this.activeAiFocus] ?? '')
+              : "Tell AI what to change (e.g. 'change outfit to rain-soaked coat', 'dramatic rim light')...";
+            if (this.activeAiFocus) inputEl.focus({ preventScroll: true });
+          }
+        } else {
+          this.activeClauseKey = this.activeClauseKey === clause.key ? '' : clause.key;
+        }
         this.syncPromptClausePills();
       };
       bar.append(btn);
+    }
+    if (clauses.length > 0) {
+      const inspectToggle = document.createElement('button');
+      inspectToggle.type = 'button';
+      inspectToggle.className = 'studio-clause-pill';
+      inspectToggle.textContent = this.activeClauseKey ? 'Hide source' : 'Inspect source';
+      inspectToggle.onclick = () => {
+        this.activeClauseKey = this.activeClauseKey ? '' : (this.activeAiFocus || clauses[0]!.key);
+        this.syncPromptClausePills();
+      };
+      bar.append(inspectToggle);
     }
 
     const active = clauses.find(c => c.key === this.activeClauseKey);
@@ -3335,6 +3389,12 @@ export class ImageStudio {
     this.renderRecoveryMode();
     this.el<HTMLButtonElement>("[data-copy]").disabled = !record;
     this.historyFor()?.checkpoint(this.editSnapshot());this.updateHistoryButtons();this.scheduleLint();
+    const isPosOnlyModel = record?.promptProfile?.negativeMode === 'positive-only'
+      || record?.promptProfileV2?.negativePolicy === 'positive-only'
+      || Boolean(record?.model && /ideogram|flux.*klein|muse/i.test(record.model));
+    const negLabel = this.el<HTMLTextAreaElement>('[data-negative]').closest('label');
+    if (negLabel) negLabel.hidden = isPosOnlyModel;
+    this.syncGenerationControls(record);
     this.renderInspector();
     this.syncActivityStatus();
     this.renderConnectionDropdown();
@@ -3735,11 +3795,6 @@ export class ImageStudio {
     sec.dataset.layoutMode = this.studioLayoutMode;
     sec.dataset.activeTab = this.activeTab;
     const versions = asset?.previousVersions ?? [];
-    const compareHeroBtn = this.root.querySelector<HTMLButtonElement>('[data-hub-compare-btn]');
-    if (compareHeroBtn) {
-      compareHeroBtn.hidden = versions.length === 0 || planning;
-      compareHeroBtn.textContent = versions.length > 0 ? `⇔ Compare (${versions.length})` : '⇔ Compare';
-    }
     const styleHubSub = this.root.querySelector<HTMLElement>('[data-hub-sub="style"]');
     const activeStyleText = this.root.querySelector<HTMLElement>('[data-active-style-name]')?.textContent?.trim();
     if (styleHubSub) styleHubSub.textContent = activeStyleText || 'Neutral / scene';
@@ -3796,6 +3851,10 @@ export class ImageStudio {
     const qRef=this.root.querySelector<HTMLButtonElement>('[data-quick-reframe]');
     if(qFit)qFit.disabled=this.el<HTMLButtonElement>('[data-fit-model]').disabled;
     if(qRef)qRef.disabled=this.el<HTMLButtonElement>('[data-reframe]').disabled;
+    const qReset=this.root.querySelector<HTMLButtonElement>('[data-quick-reset]');
+    const qSkip=this.root.querySelector<HTMLButtonElement>('[data-quick-skip]');
+    if(qReset){const r=this.el<HTMLButtonElement>('[data-reset]');qReset.disabled=r.disabled;qReset.hidden=r.hidden;}
+    if(qSkip){const s=this.el<HTMLButtonElement>('[data-skip]');qSkip.disabled=s.disabled;qSkip.hidden=s.hidden;}
     this.el('[data-request-history]').hidden=this.records().length<2;
     const previous=this.previousWording.get(this.selectedJob);
     this.el('[data-rewrite-changed]').hidden=record?.state!=='review'||!previous||previous.requestId===record.requestId||pending;
@@ -4183,6 +4242,144 @@ export class ImageStudio {
       }
     }
     this.render();
+  }
+
+  private wireGenerationControls(container: HTMLElement): void {
+    const patchParams = (mutate: (p: Record<string, unknown>) => void) => {
+      try {
+        const paramsEl = this.el<HTMLTextAreaElement>('[data-parameters]');
+        const parsed = JSON.parse(paramsEl.value || '{}');
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+        mutate(parsed as Record<string, unknown>);
+        paramsEl.value = JSON.stringify(parsed, null, 2);
+        paramsEl.dispatchEvent(new Event('input', { bubbles: true }));
+      } catch (err) {
+        this.showError(err instanceof Error ? err.message : String(err));
+      }
+    };
+    const safety = container.querySelector<HTMLInputElement>('[data-gen-safety]')!;
+    const expansion = container.querySelector<HTMLInputElement>('[data-gen-expansion]')!;
+    const seed = container.querySelector<HTMLInputElement>('[data-gen-seed]')!;
+    const seedClear = container.querySelector<HTMLButtonElement>('[data-gen-seed-clear]')!;
+    const ideoMagic = container.querySelector<HTMLSelectElement>('[data-gen-ideogram-magic]')!;
+    const ideoStyle = container.querySelector<HTMLSelectElement>('[data-gen-ideogram-style]')!;
+    const museThink = container.querySelector<HTMLSelectElement>('[data-gen-muse-thinking]')!;
+    const recraftStyle = container.querySelector<HTMLSelectElement>('[data-gen-recraft-style]')!;
+    const loraAdd = container.querySelector<HTMLButtonElement>('[data-gen-lora-add]')!;
+    safety.onchange = () => patchParams(p => { p.enable_safety_checker = safety.checked; });
+    expansion.onchange = () => patchParams(p => { p.enable_prompt_expansion = expansion.checked; });
+    seed.onchange = () => patchParams(p => {
+      const raw = seed.value.trim();
+      if (!raw) delete p.seed;
+      else {
+        const v = Number(raw);
+        if (Number.isInteger(v) && v >= 0) p.seed = v;
+      }
+    });
+    seedClear.onclick = () => { seed.value = ''; patchParams(p => { delete p.seed; }); };
+    ideoMagic.onchange = () => patchParams(p => { if (!ideoMagic.value) delete p.magic_prompt_option; else p.magic_prompt_option = ideoMagic.value; });
+    ideoStyle.onchange = () => patchParams(p => { if (!ideoStyle.value) delete p.style_type; else p.style_type = ideoStyle.value; });
+    museThink.onchange = () => patchParams(p => { if (!museThink.value) delete p.thinking_level; else p.thinking_level = museThink.value; });
+    recraftStyle.onchange = () => patchParams(p => { if (!recraftStyle.value) delete p.style; else p.style = recraftStyle.value; });
+    loraAdd.onclick = () => {
+      const list = container.querySelector<HTMLElement>('[data-gen-loras-list]');
+      if (!list || list.querySelectorAll('[data-gen-lora-row]').length >= 3) return;
+      this.appendGenLoraRow(list, { path: '', scale: 1 }, patchParams, loraAdd);
+    };
+  }
+
+  private appendGenLoraRow(
+    list: HTMLElement,
+    entry: { path: string; scale: number },
+    patchParams: (mutate: (p: Record<string, unknown>) => void) => void,
+    addBtn: HTMLButtonElement
+  ): void {
+    const row = document.createElement('div');
+    row.dataset.genLoraRow = '';
+    row.style.cssText = 'display:grid;grid-template-columns:1fr 74px auto;gap:6px;align-items:center;';
+    const commit = () => patchParams(p => {
+      const next: Array<{ path: string; scale: number }> = [];
+      for (const r of list.querySelectorAll<HTMLElement>('[data-gen-lora-row]')) {
+        const path = r.querySelector<HTMLInputElement>('[data-gen-lora-path]')?.value.trim() ?? '';
+        const rawScale = Number(r.querySelector<HTMLInputElement>('[data-gen-lora-scale]')?.value ?? 1);
+        const scale = Number.isFinite(rawScale) ? Math.min(4, Math.max(0, Math.round(rawScale * 100) / 100)) : 1;
+        if (path) next.push({ path, scale });
+      }
+      if (next.length) p.loras = next;
+      else delete p.loras;
+      addBtn.disabled = list.querySelectorAll('[data-gen-lora-row]').length >= 3;
+    });
+    const pathEl = document.createElement('input');
+    pathEl.type = 'url';
+    pathEl.className = 'select-input';
+    pathEl.dataset.genLoraPath = '';
+    pathEl.placeholder = 'https://...safetensors';
+    pathEl.value = entry.path;
+    pathEl.onchange = commit;
+    const scaleEl = document.createElement('input');
+    scaleEl.type = 'number';
+    scaleEl.className = 'select-input';
+    scaleEl.dataset.genLoraScale = '';
+    scaleEl.min = '0'; scaleEl.max = '4'; scaleEl.step = '0.05';
+    scaleEl.value = String(entry.scale);
+    scaleEl.onchange = commit;
+    const rmBtn = document.createElement('button');
+    rmBtn.type = 'button';
+    rmBtn.className = 'chip-btn';
+    rmBtn.textContent = '×';
+    rmBtn.onclick = () => { row.remove(); commit(); };
+    row.append(pathEl, scaleEl, rmBtn);
+    list.append(row);
+    addBtn.disabled = list.querySelectorAll('[data-gen-lora-row]').length >= 3;
+  }
+
+  private syncGenerationControls(record?: ImageRequestRecord): void {
+    const container = this.root.querySelector<HTMLElement>('[data-studio-gen-controls]');
+    if (!container) return;
+    let params: Record<string, unknown> = {};
+    try {
+      const parsed = JSON.parse(this.el<HTMLTextAreaElement>('[data-parameters]').value || '{}');
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) params = parsed as Record<string, unknown>;
+    } catch { params = (record?.parameters ?? {}) as Record<string, unknown>; }
+    const editable = record?.state === 'review' && !this.rebuilding.has(record.requestId) && !this.submitted.has(record.requestId) && !this.rerolling.has(record.requestId);
+    const safety = container.querySelector<HTMLInputElement>('[data-gen-safety]');
+    const expansion = container.querySelector<HTMLInputElement>('[data-gen-expansion]');
+    const seed = container.querySelector<HTMLInputElement>('[data-gen-seed]');
+    const seedClear = container.querySelector<HTMLButtonElement>('[data-gen-seed-clear]');
+    const ideoMagic = container.querySelector<HTMLSelectElement>('[data-gen-ideogram-magic]');
+    const ideoStyle = container.querySelector<HTMLSelectElement>('[data-gen-ideogram-style]');
+    const museThink = container.querySelector<HTMLSelectElement>('[data-gen-muse-thinking]');
+    const recraftStyle = container.querySelector<HTMLSelectElement>('[data-gen-recraft-style]');
+    const loraAdd = container.querySelector<HTMLButtonElement>('[data-gen-lora-add]');
+    const list = container.querySelector<HTMLElement>('[data-gen-loras-list]');
+    if (safety) { safety.checked = params.enable_safety_checker === true; safety.disabled = !editable; }
+    if (expansion) { expansion.checked = params.enable_prompt_expansion === true; expansion.disabled = !editable; }
+    if (seed) { seed.value = typeof params.seed === 'number' ? String(params.seed) : ''; seed.disabled = !editable; }
+    if (seedClear) seedClear.disabled = !editable;
+    if (ideoMagic) { ideoMagic.value = typeof params.magic_prompt_option === 'string' ? params.magic_prompt_option : ''; ideoMagic.disabled = !editable; }
+    if (ideoStyle) { ideoStyle.value = typeof params.style_type === 'string' ? params.style_type : ''; ideoStyle.disabled = !editable; }
+    if (museThink) { museThink.value = typeof params.thinking_level === 'string' ? params.thinking_level : ''; museThink.disabled = !editable; }
+    if (recraftStyle) { recraftStyle.value = typeof params.style === 'string' ? params.style : ''; recraftStyle.disabled = !editable; }
+    if (list && loraAdd) {
+      const loras = Array.isArray(params.loras) ? params.loras : [];
+      list.replaceChildren();
+      for (const item of loras.slice(0, 3)) {
+        if (item && typeof item === 'object' && typeof (item as any).path === 'string') {
+          this.appendGenLoraRow(list, { path: (item as any).path, scale: typeof (item as any).scale === 'number' ? (item as any).scale : 1 }, (mutate) => {
+            try {
+              const pEl = this.el<HTMLTextAreaElement>('[data-parameters]');
+              const p = JSON.parse(pEl.value || '{}');
+              if (p && typeof p === 'object' && !Array.isArray(p)) {
+                mutate(p as Record<string, unknown>);
+                pEl.value = JSON.stringify(p, null, 2);
+                pEl.dispatchEvent(new Event('input', { bubbles: true }));
+              }
+            } catch {}
+          }, loraAdd);
+        }
+      }
+      loraAdd.disabled = !editable || list.querySelectorAll('[data-gen-lora-row]').length >= 3;
+    }
   }
 
   setPresentationRules(chat:string,id:string,catalog:PresentationRuleCatalog){return this.preferences.receive(chat,id,catalog);}

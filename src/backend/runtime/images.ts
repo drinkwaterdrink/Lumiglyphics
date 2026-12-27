@@ -1930,7 +1930,7 @@ export async function generateAssets(
           } : input;
           if (cue.imageTemplate) {
             frozen = applyImageEdits({...frozen,prompt,negativePrompt,ensembleCast:initialCompiled?.brief.ensembleCast}, {});
-            frozen.parameters = { ...frozen.parameters, negativePrompt };
+            if (negativePrompt) frozen.parameters = { ...frozen.parameters, negativePrompt };
           }
           if (!cueUsesCharacterReference(cue)) frozen = { ...frozen, parameters: withoutImageReferences(frozen.parameters ?? {}) };
           const metadataFor = (selectedCue: VisualCue, targetScene: SceneState = scene, briefOverride?: ReturnType<typeof compileTemplateCue>["brief"]): ImagePromptMetadata | undefined => selectedCue.imageTemplate ? {

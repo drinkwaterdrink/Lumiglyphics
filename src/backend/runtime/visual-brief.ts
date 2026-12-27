@@ -459,7 +459,7 @@ export function buildVisualBrief(
           continue;
         }
       }
-      const concise = boundAppearanceByPriority(optimizeAppearanceTextForImagePrompt(rawAppearance), 140);
+      const concise = boundAppearanceByPriority(optimizeAppearanceTextForImagePrompt(rawAppearance), 350);
       if (concise && isUsableIdentity(displayName, concise.split(/[,;\n]/))) {
         cleanedVisualDescription = cleanedVisualDescription.replace(matchedRe, (matched) => `${matched} (${concise})`);
       }
@@ -648,8 +648,8 @@ export function buildVisualBrief(
   const nameBudget = members.reduce((total, member) => total + member.name.length + 4, 0);
   if (ensemble && nameBudget > 4000) throw new Error("The ensemble names exceed the prompt preview limit. Shorten cast display names before preparing this picture.");
   const isHighCap = Boolean(config.imageModel && /ideogram|recraft|grok|flux|nano-banana|seedream|midjourney|gpt-image/i.test(config.imageModel)) || Boolean(config.imagePromptBudgetOverride);
-  const baseBudget = isHighCap ? (config.imagePromptBudgetOverride ? config.imagePromptBudget : 4000) : 1800;
-  const descriptionBudget = Math.max(0, Math.floor((Math.max(Math.min(baseBudget,4000), nameBudget) - nameBudget) / Math.max(1, members.length)));
+  const baseBudget = isHighCap ? (config.imagePromptBudgetOverride ? config.imagePromptBudget : 10000) : 1800;
+  const descriptionBudget = Math.max(0, Math.floor((Math.max(Math.min(baseBudget, 12000), nameBudget) - nameBudget) / Math.max(1, members.length)));
   const boundClause = (value:string, limit:number, byPriority = false): string => {
     if (value.length <= limit) return value;
     if (byPriority) return boundAppearanceByPriority(value, limit);
