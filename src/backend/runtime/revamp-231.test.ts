@@ -156,3 +156,27 @@ it("removes SVG feGaussianBlur from rain tiles and disables dialogue backdrop-fi
   expect(VN_BASE_CSS).toContain(".vn-ambient-rain [data-vn-dialogue]");
   expect(VN_BASE_CSS).toContain("backdrop-filter: none;");
 });
+
+it("all master system prompts enforce untrusted-data boundaries and required contracts", async () => {
+  const prompts = await import("../../shared/master-system-prompts.js");
+  for (const key of [
+    "MASTER_SCENE_PLANNER_PROMPT",
+    "MASTER_LORE_REFERENCE_PROMPT",
+    "MASTER_CHARACTER_DNA_PROMPT",
+    "MASTER_PROMPT_ENGINEER_PROMPT",
+    "MASTER_FRAMING_DIRECTOR_PROMPT",
+  ] as const) {
+    const p = prompts[key];
+    expect(p).toContain("<untrusted_data_policy>");
+    expect(p).toContain("<rules>");
+  }
+  for (const key of [
+    "MASTER_SIDECAR_CURATOR_PROMPT",
+    "MASTER_SIDECAR_LORE_PROMPT",
+    "MASTER_SIDECAR_MIND_PROMPT",
+    "MASTER_SIDECAR_PERFORMANCE_PROMPT",
+  ] as const) {
+    expect(prompts[key].toLowerCase()).toContain("untrusted data");
+  }
+  expect(prompts.MASTER_CHARACTER_DNA_PROMPT).toContain('"source:0"');
+});

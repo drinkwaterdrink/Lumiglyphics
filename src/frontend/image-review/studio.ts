@@ -1439,37 +1439,38 @@ export class ImageStudio {
     genControlsBody.dataset.studioGenControls = '';
     genControlsBody.style.cssText = 'display:flex;flex-direction:column;gap:10px;';
     genControlsBody.innerHTML = `
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;">
-        <label class="toggle" style="margin:0"><input type="checkbox" data-gen-safety>Safety checker</label>
-        <label class="toggle" style="margin:0"><input type="checkbox" data-gen-expansion>Prompt expansion</label>
+      <small data-gen-model-caption style="opacity:0.78;font-size:11px"></small>
+      <div data-gen-group="safety-expansion" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;">
+        <label class="toggle" data-gen-safety-wrap style="margin:0"><input type="checkbox" data-gen-safety>Safety checker</label>
+        <label class="toggle" data-gen-expansion-wrap style="margin:0"><input type="checkbox" data-gen-expansion>Prompt expansion</label>
       </div>
-      <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;">
+      <div data-gen-group="seed" style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;">
         <label class="field-label">Seed (blank = random)<input type="number" min="0" step="1" data-gen-seed placeholder="Random" class="select-input"></label>
         <button type="button" class="chip-btn" data-gen-seed-clear style="min-height:44px">Randomize</button>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;">
-        <label class="field-label">Ideogram Magic Prompt
+      <div data-gen-group="model-extras" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;">
+        <label class="field-label" data-gen-ideogram-wrap>Ideogram Magic Prompt
           <select class="select-input" data-gen-ideogram-magic>
             <option value="">Default</option><option value="OFF">Off</option><option value="AUTO">Auto</option><option value="ON">On</option>
           </select>
         </label>
-        <label class="field-label">Ideogram Style Type
+        <label class="field-label" data-gen-ideogram-style-wrap>Ideogram Style Type
           <select class="select-input" data-gen-ideogram-style>
             <option value="">Default</option><option value="AUTO">Auto</option><option value="GENERAL">General</option><option value="REALISTIC">Realistic</option><option value="DESIGN">Design</option>
           </select>
         </label>
-        <label class="field-label">Muse Thinking
+        <label class="field-label" data-gen-muse-wrap>Muse Thinking
           <select class="select-input" data-gen-muse-thinking>
             <option value="">Default</option><option value="high">High / Best</option><option value="low">Low / Quick</option>
           </select>
         </label>
-        <label class="field-label">Recraft Style
+        <label class="field-label" data-gen-recraft-wrap>Recraft Style
           <select class="select-input" data-gen-recraft-style>
             <option value="">Default</option><option value="realistic_image">Realistic</option><option value="digital_illustration">Digital Illustration</option><option value="vector_illustration">Vector</option>
           </select>
         </label>
       </div>
-      <div data-gen-loras-wrap style="display:flex;flex-direction:column;gap:6px;">
+      <div data-gen-group="loras" data-gen-loras-wrap style="display:flex;flex-direction:column;gap:6px;">
         <span class="field-label">Picture LoRAs (up to 3 .safetensors URLs)</span>
         <div data-gen-loras-list style="display:flex;flex-direction:column;gap:6px;"></div>
         <button type="button" class="chip-btn" data-gen-lora-add style="align-self:flex-start">+ Add LoRA</button>
@@ -4360,6 +4361,34 @@ export class ImageStudio {
     if (ideoStyle) { ideoStyle.value = typeof params.style_type === 'string' ? params.style_type : ''; ideoStyle.disabled = !editable; }
     if (museThink) { museThink.value = typeof params.thinking_level === 'string' ? params.thinking_level : ''; museThink.disabled = !editable; }
     if (recraftStyle) { recraftStyle.value = typeof params.style === 'string' ? params.style : ''; recraftStyle.disabled = !editable; }
+
+    // Show only controls relevant to the active image model.
+    const dialect = record?.promptProfileV2?.dialect ?? '';
+    const modelName = record?.model ?? this.config?.imageModel ?? '';
+    const isFlux = dialect === 'flux3-klein' || dialect === 'flux3' || /\bflux\b/i.test(modelName);
+    const isSeedream = dialect === 'seedream-5' || /seedream/i.test(modelName);
+    const isIdeogram = dialect === 'ideogram-v4' || /ideogram/i.test(modelName);
+    const isMuse = dialect === 'muse' || /\bmuse\b/i.test(modelName);
+    const isRecraft = dialect === 'recraft-v4' || /recraft/i.test(modelName);
+    const showSafety = isFlux || isSeedream;
+    const showExpansion = isFlux;
+    const showLoras = isFlux;
+    const setHidden = (sel: string, hide: boolean) => { const el = container.querySelector<HTMLElement>(sel); if (el) el.hidden = hide; };
+    setHidden('[data-gen-safety-wrap]', !showSafety);
+    setHidden('[data-gen-expansion-wrap]', !showExpansion);
+    setHidden('[data-gen-group="safety-expansion"]', !showSafety && !showExpansion);
+    setHidden('[data-gen-loras-wrap]', !showLoras);
+    setHidden('[data-gen-ideogram-wrap]', !isIdeogram);
+    setHidden('[data-gen-ideogram-style-wrap]', !isIdeogram);
+    setHidden('[data-gen-muse-wrap]', !isMuse);
+    setHidden('[data-gen-recraft-wrap]', !isRecraft);
+    setHidden('[data-gen-group="model-extras"]', !isIdeogram && !isMuse && !isRecraft);
+    const caption = container.querySelector<HTMLElement>('[data-gen-model-caption]');
+    if (caption) {
+      caption.textContent = modelName
+        ? `Showing controls for ${modelName.split('/').at(-1) || modelName}`
+        : 'Showing model generation controls';
+    }
     if (list && loraAdd) {
       const loras = Array.isArray(params.loras) ? params.loras : [];
       list.replaceChildren();
