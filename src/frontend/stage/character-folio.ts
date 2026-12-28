@@ -1048,15 +1048,14 @@ export class CharacterFolio implements WorkspaceSurface {
 
     // 5. Mark active user persona as In Scene when referenced by name, first name, alias, or 2nd-person ("you"/"your")
     const userSpeaker = turn?.userSpeaker?.trim();
-    if (userSpeaker && userSpeaker !== 'You' && cursor >= 0) {
-      const personaId = findMatchingCharacterId(this.library, userSpeaker);
-      const personaChar = personaId ? this.library[personaId] : undefined;
-      if (personaChar) {
-        const personaTerms = [personaChar.name, ...personaChar.aliases, ...(personaChar.name.trim().split(/\s+/).length >= 2 ? [personaChar.name.trim().split(/\s+/)[0]!] : [])].filter(Boolean);
-        if (personaTerms.some((t) => mentioned(t)) || /\b(?:you|your|yours|yourself)\b/i.test(visibleText)) {
-          const pKey = personaChar.name.toLowerCase();
-          this.loreMap[pKey] = { ...(this.loreMap[pKey] || {}), inScene: true };
-        }
+    const markedUserChar = Object.values(this.library).find(c => c.isUserPersona === true);
+    const personaId = !markedUserChar && userSpeaker && userSpeaker !== 'You' ? findMatchingCharacterId(this.library, userSpeaker) : undefined;
+    const personaChar = markedUserChar ?? (personaId ? this.library[personaId] : undefined);
+    if (personaChar && cursor >= 0) {
+      const personaTerms = [personaChar.name, ...personaChar.aliases, ...(personaChar.name.trim().split(/\s+/).length >= 2 ? [personaChar.name.trim().split(/\s+/)[0]!] : [])].filter(Boolean);
+      if (personaTerms.some((t) => mentioned(t)) || /\b(?:you|your|yours|yourself)\b/i.test(visibleText)) {
+        const pKey = personaChar.name.toLowerCase();
+        this.loreMap[pKey] = { ...(this.loreMap[pKey] || {}), inScene: true };
       }
     }
 
@@ -1488,6 +1487,14 @@ export class CharacterFolio implements WorkspaceSurface {
       metaTags.append(lockTag);
     }
 
+    if (char.isUserPersona) {
+      const userTag = document.createElement('span');
+      userTag.className = 'folio-tag folio-user-persona-badge';
+      userTag.style.cssText = 'background:rgba(56,189,248,0.18);color:#bae6fd;border:1px solid rgba(56,189,248,0.4);font-size:10px;font-weight:700;padding:2px 6px;border-radius:4px;';
+      userTag.textContent = '👤 {{user}}';
+      metaTags.append(userTag);
+    }
+
     if (lore.inScene) {
       const sceneTag = document.createElement('span');
       sceneTag.className = 'folio-tag tag-scene';
@@ -1561,6 +1568,32 @@ export class CharacterFolio implements WorkspaceSurface {
       this.renderDetail();
     };
 
+    const userPersonaToggleBtn = document.createElement('button');
+    userPersonaToggleBtn.type = 'button';
+    userPersonaToggleBtn.setAttribute('data-user-persona-toggle', '');
+    userPersonaToggleBtn.setAttribute('aria-pressed', char.isUserPersona ? 'true' : 'false');
+    userPersonaToggleBtn.title = 'Link this Character DNA to {{user}} / Player so your appearance & aliases are always recognized in scenes and image prompts.';
+    userPersonaToggleBtn.className = char.isUserPersona ? 'folio-action-btn btn-accent' : 'folio-action-btn';
+    userPersonaToggleBtn.innerHTML = char.isUserPersona ? `👤 <span>Player ({{user}})</span>` : `👤 <span>Mark as {{user}}</span>`;
+    userPersonaToggleBtn.onclick = () => {
+      this.cancelProposal();
+      const nextValue = !char.isUserPersona;
+      if (nextValue) {
+        for (const other of Object.values(this.library)) {
+          if (other.id !== char.id && other.isUserPersona) {
+            other.isUserPersona = false;
+          }
+        }
+      }
+      char.isUserPersona = nextValue;
+      char.autoDiscovered = false;
+      char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
+      this.dirty.add(char.id);
+      this.handlers.onSaveDNA?.(structuredClone(char), this.revision);
+      this.renderRoster();
+      this.renderDetail();
+    };
+
     const copyPromptBtn = document.createElement('button');
     copyPromptBtn.type = 'button';copyPromptBtn.setAttribute('aria-label','Copy Prompt');
     copyPromptBtn.className = 'folio-action-btn';
@@ -1572,7 +1605,7 @@ export class CharacterFolio implements WorkspaceSurface {
     const deleteButton=document.createElement('button');deleteButton.type='button';deleteButton.className='folio-action-btn';deleteButton.textContent='Delete character';deleteButton.onclick=()=>{this.cancelProposal();this.deleteConfirm=true;this.renderDetail();};
 
     const saveButton=document.createElement('button');saveButton.type='button';saveButton.className='folio-action-btn btn-accent';saveButton.textContent='Save changes';saveButton.setAttribute('data-dna-save','');saveButton.disabled=!this.dirty.has(char.id)||this.saving.has(char.id);saveButton.onclick=()=>{this.cancelProposal();char.autoDiscovered=false;this.saving.add(char.id);saveButton.disabled=true;this.handlers.onSaveDNA?.(structuredClone(char),this.revision);};
-    heroActions.append(autoFillAllBtn, fillSelectedBtn, clearSelectedBtn, lockToggleBtn, copyPromptBtn,deleteButton,saveButton);
+    heroActions.append(autoFillAllBtn, fillSelectedBtn, clearSelectedBtn, lockToggleBtn, userPersonaToggleBtn, copyPromptBtn,deleteButton,saveButton);
     const heroAliases = document.createElement('div');
     heroAliases.className = 'folio-hero-aliases';
     heroAliases.style.cssText = 'margin:10px 0 6px;padding:8px 12px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.14);border-radius:8px;display:flex;flex-direction:column;gap:4px;';

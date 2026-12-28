@@ -111,7 +111,7 @@ import { PlannerEnvironmentChangesSchema, PlannerEnvironmentInputSchema, type Pl
 import { loadStoryDNASet } from "./story-dna-store.js";
 import { filterStoryDnaForActiveBranch } from "./story-dna-projection.js";
 import { inferredSceneOutfits } from "../../shared/story-dna.js";
-import { findCharacterDNA } from "../../shared/character-dna.js";
+import { findCharacterDNA, findUserPersonaDNA, formatCharacterDNAForImagePrompt, type CharacterDNALibrary } from "../../shared/character-dna.js";
 import { loadCharacterDNALibrary } from "./character-dna-store.js";
 import type { StoryDNASet } from "../../shared/story-dna.js";
 export { PlannerEnvironmentChangesSchema, PlannerEnvironmentInputSchema, type PlannerEnvironmentChanges, type PlannerEnvironmentInput, type PlannerEnvironmentProposal, gameHintsForTurn };
@@ -2263,6 +2263,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
   }
 
   let loadedStoryDnaSet: StoryDNASet | null = null;
+  let loadedCharacterDnaLibrary: CharacterDNALibrary | null = await loadCharacterDNALibrary(spindle, input.chatId, input.userId).catch(() => null);
   try {
     const storyDNASet = storyDNAResult
       ? filterStoryDnaForActiveBranch(storyDNAResult, input.loreBranch ?? new Set())
@@ -2271,7 +2272,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
       loadedStoryDnaSet = storyDNASet;
       const inferredOutfits = inferredSceneOutfits(storyDNASet);
       if (inferredOutfits.size) {
-        const library = await loadCharacterDNALibrary(spindle, input.chatId, input.userId).catch(() => null);
+        const library = loadedCharacterDnaLibrary;
         const outfitHints = library ? [...inferredOutfits].filter(([name]) => {
           const dna = findCharacterDNA(library.characters, name);
           return !dna?.lockActiveWardrobe;
@@ -2331,7 +2332,14 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
       previousScene:input.previousScene && isWrapper(input.previousScene.character)?{...input.previousScene,character:null,identityPrompt:'',cast:input.previousScene.cast.filter(name=>!isWrapper(name))}:input.previousScene};
     visualContext.plannerContext+='\nCard role: scenario/world/narrator. The card title is a wrapper, not a drawable person or dialogue speaker. Select actual described on-screen people, or an environment template for scenery. Narration uses Narrator.';
   }
-  const personaName = visualContext.personaIdentity?.name;
+  const userPersonaDna = loadedCharacterDnaLibrary ? findUserPersonaDNA(loadedCharacterDnaLibrary.characters) : undefined;
+  const personaName = userPersonaDna?.name || visualContext.personaIdentity?.name;
+  const personaAliases = [...new Set([
+    ...(userPersonaDna?.aliases ?? []),
+    ...(visualContext.personaIdentity?.name && userPersonaDna && !areNamesEquivalent(visualContext.personaIdentity.name, userPersonaDna.name)
+      ? [visualContext.personaIdentity.name]
+      : []),
+  ].map((a) => a.trim()).filter(Boolean))];
   const personaFirstToken = (() => {
     const parts = (personaName ?? "").trim().split(/\s+/).filter(Boolean);
     return parts.length >= 2 && parts[0]!.length >= 3 ? parts[0]!.toLowerCase() : "";
@@ -2340,6 +2348,7 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
     if (!name) return false;
     const n = name.trim().toLowerCase();
     if (n === "user" || n === "player" || n === "persona" || n === "{{user}}") return true;
+    if (personaAliases.some((alias) => n === alias.toLowerCase() || areNamesEquivalent(name, alias))) return true;
     if (!personaName) return false;
     if (n === personaName.trim().toLowerCase() || areNamesEquivalent(name, personaName)) return true;
     if (personaFirstToken && n === personaFirstToken) return true;
@@ -2785,7 +2794,17 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
     }
   }
   const rollingTemplates = extractRecentTemplateIds(input.recentShots);
-  const castRoster = [...Object.values(registry), ...(personaName ? [{ name: personaName, aliases: ["User", "Player", "Persona"] }] : [])];
+  const registryNames = new Set(Object.values(registry).map((entry) => characterAppearanceKey(entry.name)));
+  const dnaRosterExtras = loadedCharacterDnaLibrary
+    ? Object.values(loadedCharacterDnaLibrary.characters)
+        .filter((dna) => dna.name?.trim() && !registryNames.has(characterAppearanceKey(dna.name)) && !isPersona(dna.name))
+        .map((dna) => ({ name: dna.name, aliases: dna.aliases ?? [] }))
+    : [];
+  const castRoster = [
+    ...Object.values(registry),
+    ...dnaRosterExtras,
+    ...(personaName ? [{ name: personaName, aliases: [...new Set(["User", "Player", "Persona", "{{user}}", ...personaAliases])] }] : []),
+  ];
   const materializeCue = (cue: typeof distinctCues[number], index: number) => {
       const scene = sceneForParagraph(scenes, cue.paragraphIndex);
       const paragraph = promptParagraphs.find((candidate) => candidate.index === cue.paragraphIndex);
@@ -2933,13 +2952,18 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
         ? cue.visibleCharacters || stagedCast.length ? stagedCast : scene.cast
         : cue.visibleCharacters ?? [...scene.cast, ...(personaName ? [personaName] : [])];
       const cueFramingText = [cue.visualDescription ?? "", ...(cue.shotHint?.spatialRelationships ?? [])].join(" ");
+      const personaMatchTerms = [...new Set([
+        ...(personaName ? [personaName.trim()] : []),
+        ...(personaFirstToken ? [personaFirstToken] : []),
+        ...personaAliases,
+      ].filter(Boolean))];
+      const escapePersonaTerm = (term: string) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const personaExplicitlyInFrame = Boolean(
         personaName &&
         !baseVisible.some((n) => isPersona(n)) &&
         (
-          new RegExp(`\\b${personaName.trim().replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}\\b`, "i").test(cueFramingText) ||
-          (personaFirstToken ? new RegExp(`\\b${personaFirstToken.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}\\b`, "i").test(cueFramingText) : false) ||
-          /\b(?:over\s+your\s+shoulder|past\s+your\s+shoulder|past\s+you|beside\s+you|across\s+from\s+you|facing\s+you)\b/i.test(cueFramingText)
+          personaMatchTerms.some((term) => new RegExp(`\\b${escapePersonaTerm(term)}\\b`, "i").test(cueFramingText)) ||
+          /\b(?:over\s+your\s+shoulder|past\s+your\s+shoulder|past\s+you|beside\s+you|next\s+to\s+you|across\s+from\s+you|facing\s+you|in\s+front\s+of\s+you|behind\s+you|holds?\s+your|grabs?\s+your|touches?\s+your|hands?\s+you|leans?\s+against\s+you|your\s+(?:hand|shoulder|arm|face|waist))\b/i.test(cueFramingText)
         )
       );
       const visible = personaExplicitlyInFrame && personaName ? [...baseVisible, personaName] : baseVisible;
@@ -2951,11 +2975,12 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
       for (const name of visible) {
         const person = resolveCharacterReference(registry, { name });
         const persona = isPersona(name);
-        const canonical = persona ? personaName : (person?.name ?? normalizeCharacterName(name));
+        const canonical = persona ? (userPersonaDna?.name ?? personaName) : (person?.name ?? normalizeCharacterName(name));
         if (!canonical || ensembleSubjects.some(item => characterAppearanceKey(item.name) === characterAppearanceKey(canonical))) continue;
         const savedKey = appearanceMapKeyFor(turnAppearances, canonical);
         const saved = savedKey ? turnAppearances[savedKey] : "";
-        const description = saved || (persona ? distillVisualTags(visualContext.personaIdentity?.description ?? "").join(", ") : person?.tags ?? "");
+        const userPersonaDnaText = persona && userPersonaDna ? formatCharacterDNAForImagePrompt(userPersonaDna, { includeOutfit: false }) : "";
+        const description = saved || userPersonaDnaText || (persona ? distillVisualTags(visualContext.personaIdentity?.description ?? "").join(", ") : person?.tags ?? "");
         const outfit = timeline.attireAt(canonical, cue.paragraphIndex);
         const moment=momentFor(canonical);
         ensembleSubjects.push({ name: canonical, ...(moment?{moment}:{}), appearance: description.slice(0,1200), ...(outfit != null ? {attire:outfit.slice(0,600)} : {}), ...(persona ? {persona:true} : {}) });

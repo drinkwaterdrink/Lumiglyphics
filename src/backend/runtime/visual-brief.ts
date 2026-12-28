@@ -391,16 +391,18 @@ export function buildVisualBrief(
   const deletedLibrary = (characterDNALibrary && 'deleted' in characterDNALibrary ? characterDNALibrary.deleted : undefined) as Record<string, CharacterDNA> | undefined;
   const isMemberExcluded = (n: string) => isScenarioTitle(n) || Boolean(deletedLibrary && (findCharacterDNA(deletedLibrary, n) || findMatchingCharacterId(deletedLibrary, n)));
 
+  const OFF_SCREEN_MENTION_BEFORE_RE = /\b(?:from|about|of|for|remembering|recalling|mentioning|thinking of|dreaming of|missing|letter from|note from|message from|owned by|belonged to|talking about|speaking of|heard from|name of|portrait of|photo of|picture of)\s+$/i;
   // Ground secondary named cast members in solo descriptions so bare real-world/celebrity names
   // (e.g. "Aleister Crowley") never reach image models without their story visual DNA.
-  if (!noPeople && !ensemble && cleanedVisualDescription) {
+  if (!noPeople && !ensemble && cleanedVisualDescription && cue.ensembleSubjects?.length !== 0) {
     const appearanceEntries = Object.entries(appearances ?? {});
     const candidateMap = new Map<string, { displayName: string; aliases: string[]; rawAppearance: string }>();
 
     for (const dna of Object.values(chars ?? {})) {
       if (!dna?.name || isMemberExcluded(dna.name) || areNamesEquivalent(dna.name, name)) continue;
       const formatted = formatCharacterDNAForImagePrompt(dna, { includeOutfit: false, includeTransientConditions: includeTransient });
-      if (formatted) candidateMap.set(characterAppearanceKey(dna.name), { displayName: dna.name, aliases: [...(dna.aliases ?? [])], rawAppearance: formatted });
+      const personaAliases = dna.isUserPersona ? ['{{user}}', 'User', 'Player'] : [];
+      if (formatted) candidateMap.set(characterAppearanceKey(dna.name), { displayName: dna.name, aliases: [...(dna.aliases ?? []), ...personaAliases], rawAppearance: formatted });
     }
     for (const [appName, appText] of appearanceEntries) {
       if (!appName || !appText?.trim() || isMemberExcluded(appName) || areNamesEquivalent(appName, name)) continue;
@@ -427,10 +429,6 @@ export function buildVisualBrief(
       }
     }
 
-    const rawVisible = cue.ensembleSubjects?.map(member => member.name) ?? (cue as { visibleCharacters?: readonly string[] }).visibleCharacters;
-    const allowedVisible = rawVisible
-      ? rawVisible.map((v: string) => v.trim()).filter(Boolean)
-      : null;
     for (const { displayName, aliases, rawAppearance } of candidateMap.values()) {
       const firstPart = displayName.trim().split(/\s+/);
       const uniqueFirst = firstPart.length >= 2 && firstPart[0]!.length >= 3 && firstPart[0]!.toLowerCase() !== primaryFirst && firstTokenCounts.get(firstPart[0]!.toLowerCase()) === 1
@@ -438,7 +436,6 @@ export function buildVisualBrief(
         : [];
       const surfaceTerms = [...new Set([displayName, ...aliases, ...uniqueFirst].map(t => t.trim()).filter(Boolean))]
         .sort((a, b) => b.length - a.length);
-      if (allowedVisible && !allowedVisible.some((v: string) => surfaceTerms.some((t) => areNamesEquivalent(v, t)))) continue;
       let matchedRe: RegExp | null = null;
       let match: RegExpExecArray | null = null;
       for (const term of surfaceTerms) {
@@ -455,7 +452,7 @@ export function buildVisualBrief(
       if (!match || !matchedRe) continue;
       {
         const before = cleanedVisualDescription.slice(Math.max(0, match.index - 40), match.index);
-        if (/\b(?:from|about|of|for|remembering|recalling|mentioning|thinking of|dreaming of|missing|letter from|note from|message from|owned by|belonged to)\s+$/i.test(before)) {
+        if (OFF_SCREEN_MENTION_BEFORE_RE.test(before)) {
           continue;
         }
       }
@@ -520,6 +517,54 @@ export function buildVisualBrief(
     const visibleNames = plannedMembers.map(member => member.name);
     const staged = recoverStagedCast(visibleNames, cue.shotHint.spatialRelationships, [...folio, ...otherRoster]);
     candidates.push(...staged.slice(visibleNames.length).map(name => ({name,appearance:""})));
+  }
+  // Safety net for ensemble/two-shot cues: promote any physically depicted Character DNA member
+  // mentioned in visualDescription who was omitted from visibleCharacters so bare names never leak.
+  if (ensemble && cue.ensembleSubjects?.length !== 0 && !cue.visualSources?.includes("manual visible cast") && cleanedVisualDescription && chars) {
+    const existingKeys = new Set(candidates.map(c => characterAppearanceKey(c.name)));
+    const firstTokenCounts = new Map<string, number>();
+    for (const dna of Object.values(chars)) {
+      if (!dna?.name || isMemberExcluded(dna.name)) continue;
+      const parts = dna.name.trim().split(/\s+/);
+      if (parts.length >= 2 && parts[0]!.length >= 3) {
+        const first = parts[0]!.toLowerCase();
+        firstTokenCounts.set(first, (firstTokenCounts.get(first) ?? 0) + 1);
+      }
+    }
+    for (const dna of Object.values(chars)) {
+      if (!dna?.name || isMemberExcluded(dna.name)) continue;
+      const dnaKey = characterAppearanceKey(dna.name);
+      if (existingKeys.has(dnaKey) || candidates.some(c => c.rosterId === dna.id || areNamesEquivalent(c.name, dna.name))) continue;
+      const formatted = formatCharacterDNAForImagePrompt(dna, { includeOutfit: false, includeTransientConditions: includeTransient });
+      if (!formatted || !isUsableIdentity(dna.name, formatted.split(/[,;\n]/))) continue;
+      const parts = dna.name.trim().split(/\s+/);
+      const uniqueFirst = parts.length >= 2 && parts[0]!.length >= 3 && firstTokenCounts.get(parts[0]!.toLowerCase()) === 1 ? [parts[0]!] : [];
+      const personaAliases = dna.isUserPersona ? ['{{user}}', 'User', 'Player'] : [];
+      const terms = [...new Set([dna.name, ...(dna.aliases ?? []), ...uniqueFirst, ...personaAliases].map(t => t.trim()).filter(Boolean))]
+        .sort((a, b) => b.length - a.length);
+      let matched = false;
+      for (const term of terms) {
+        const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        if (!escaped) continue;
+        const m = new RegExp(`\\b${escaped}\\b`, "i").exec(cleanedVisualDescription);
+        if (m) {
+          const before = cleanedVisualDescription.slice(Math.max(0, m.index - 40), m.index);
+          if (!OFF_SCREEN_MENTION_BEFORE_RE.test(before)) {
+            matched = true;
+            break;
+          }
+        }
+      }
+      if (matched) {
+        existingKeys.add(dnaKey);
+        candidates.push({
+          name: dna.name,
+          appearance: "",
+          rosterId: dna.id,
+          ...(dna.isUserPersona ? { persona: true } : {}),
+        });
+      }
+    }
   }
   const seen = new Set<string>();
   const members: ResolvedEnsembleMember[] = candidates.filter(member => !isMemberExcluded(member.name)).flatMap((member, candidateIndex): ResolvedEnsembleMember[] => {

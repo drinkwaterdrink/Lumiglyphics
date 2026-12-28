@@ -89,6 +89,7 @@ export const CharacterDNASchema = z.object({
   compiledPrompt: z.string().trim().max(1500).optional(),
   lockCompiledPrompt: z.boolean().optional(),
   locked: z.boolean().default(false),
+  isUserPersona: z.boolean().optional(),
   sourceSummary: z.string().trim().max(500).optional(),
   notes: z.string().trim().max(1000).optional(),
   avatarUrl: z.string().trim().max(5000000).optional(),
@@ -128,6 +129,10 @@ export function findCharacterDNA(records:Record<string,CharacterDNA>,identity:st
   if(aliases.length===1)return aliases[0];
   const nickMatches=all.filter(c=>areNamesEquivalent(c.name,identity)||c.aliases.some(a=>areNamesEquivalent(a,identity)));
   return nickMatches.length===1?nickMatches[0]:undefined;
+}
+
+export function findUserPersonaDNA(records:Record<string,CharacterDNA>):CharacterDNA|undefined{
+  return Object.values(records).find(c=>c.isUserPersona===true);
 }
 
 export function createEmptyCharacterDNA(name: string, id?: string): CharacterDNA {

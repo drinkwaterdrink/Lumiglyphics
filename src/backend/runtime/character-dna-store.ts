@@ -51,6 +51,11 @@ export async function saveCharacterDNA(spindle:SpindleAPI,chatId:string,dna:Char
   }
   parsed.fieldSources={...existing?.fieldSources,...parsed.fieldSources};
   for(const path of DNA_FIELDS)if(JSON.stringify(existing&&dnaFieldValue(existing,path))!==JSON.stringify(dnaFieldValue(parsed,path)))parsed.fieldSources[path]={classification:'manual',sources:[]};
+  if(parsed.isUserPersona===true){
+   for(const [otherId,other] of Object.entries(l.characters)){
+    if(otherId!==id&&other.isUserPersona)l.characters[otherId]={...other,isUserPersona:false};
+   }
+  }
   l.characters[id]={...parsed,id,...(existing?.autoDiscovered||parsed.autoDiscovered?{autoDiscovered:false}:{})};
  });
 }
