@@ -2,7 +2,7 @@ import { expect, it } from "bun:test";
 import { normalizeConfig } from "../../config.js";
 import { resolveImagePromptProfileV2 } from "../../shared/image-prompt-profile-v2.js";
 import { buildV2ImageRequest } from "./v2-request-builder.js";
-import { enrichImagePrompt } from "./prompt-rewrite.js";
+import { enrichImagePrompt, rewriteImagePrompt } from "./prompt-rewrite.js";
 import { generateAmbientMarkup } from "../../frontend/stage/procedural-particles.js";
 import { VN_BASE_CSS } from "../../frontend/theme/base-css.js";
 import { buildVisualBrief } from "./visual-brief.js";
@@ -179,4 +179,55 @@ it("all master system prompts enforce untrusted-data boundaries and required con
     expect(prompts[key].toLowerCase()).toContain("untrusted data");
   }
   expect(prompts.MASTER_CHARACTER_DNA_PROMPT).toContain('"source:0"');
+});
+
+it("enrichImagePrompt retries with expanded max_tokens after <think>-only output", async () => {
+  const maxTokensSeen: number[] = [];
+  const spindle: any = {
+    connections: { list: async () => [{ id: "p", provider: "openai", model: "gpt-5", is_default: true }] },
+    generate: {
+      raw: async (req: any) => {
+        maxTokensSeen.push(req.parameters?.max_tokens ?? 0);
+        if (maxTokensSeen.length === 1) {
+          return { content: "<think>considering composition...</think>" };
+        }
+        return { content: JSON.stringify({ prompt: "A medium shot photograph in a quiet candlelit hall.", negativePrompt: "blur" }) };
+      },
+    },
+  };
+  const result = await enrichImagePrompt(
+    spindle,
+    { prompt: "A quiet hall.", negativePrompt: "old blur", model: "blackforestlabs/flux-3/klein/text-to-image", parameters: {} },
+    undefined,
+    normalizeConfig({ plannerConnectionId: "p" }),
+    "u1",
+    new AbortController().signal,
+    "[Scene & Light] candlelight"
+  );
+  expect(maxTokensSeen.length).toBe(2);
+  expect(maxTokensSeen[1]!).toBeGreaterThan(maxTokensSeen[0]!);
+  expect(result.negativePrompt).toBe("");
+  expect(result.prompt).toContain("candlelit hall");
+});
+
+it("rewriteImagePrompt fit strips negativePrompt on positive-only models even when draft had one", async () => {
+  const spindle: any = {
+    connections: { list: async () => [{ id: "p", provider: "openai", model: "gpt-5", is_default: true }] },
+    generate: {
+      raw: async () => ({
+        content: JSON.stringify({ prompt: "A candid medium shot photograph of a rainy courtyard.", negativePrompt: "watermark, blurry" }),
+      }),
+    },
+  };
+  const result = await rewriteImagePrompt(
+    spindle,
+    { prompt: "A rainy courtyard.", negativePrompt: "legacy blur, bad hands", model: "meta/muse-image-2/text-to-image", parameters: {} },
+    undefined,
+    normalizeConfig({ plannerConnectionId: "p" }),
+    "u1",
+    new AbortController().signal,
+    "fit"
+  );
+  expect(result.negativePrompt).toBe("");
+  expect(result.prompt).toContain("rainy courtyard");
 });

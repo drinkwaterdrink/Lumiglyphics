@@ -25,6 +25,7 @@ import {PresentationRulesPanel} from '../settings/presentation-rules.js';
 import type {PresentationRuleCatalog} from '../../shared/presentation-rules.js';
 import { modelOutputHelp } from '../../shared/image-model-output.js';
 import { LUMIGLYPHICS_VERSION } from '../../shared/build-info.js';
+import { isPositiveOnlyModel } from '../../shared/image-payload-sanitizer.js';
 import { IMAGE_PROMPT_MAX_CHARS, assertPromptLengths, fitPromptToBudget } from '../../shared/prompt-length.js';
 import type { VisualNovelConfig } from "../../config.js";
 import type { ImageTemplate } from "../../shared/image-templates.js";
@@ -155,6 +156,25 @@ export class ImageStudio {
     batchApprove.onclick=()=>this.approveUnedited();
     this.el<HTMLSelectElement>('[data-artwork-connection]').onchange = () => {
       this.updateCostEstimate();
+      this.syncGlobalDefaultModelButton();
+    };
+    this.el<HTMLButtonElement>('[data-set-global-model]').onclick = () => {
+      const selectedId = this.el<HTMLSelectElement>('[data-artwork-connection]')?.value || '';
+      const conn = this.imageConnections.find(c => c.id === selectedId);
+      if (!conn) {
+        this.showModelStatus('Select a specific connection profile first to set it as the global default.', 'error');
+        return;
+      }
+      this.send({
+        type: 'vn_set_config',
+        patch: { imageConnectionId: conn.id, imageModel: conn.model || '' },
+        chatId: this.turn?.chatId ?? '',
+      });
+      if (this.config) {
+        this.config = { ...this.config, imageConnectionId: conn.id, imageModel: conn.model || '' };
+      }
+      this.syncGlobalDefaultModelButton();
+      this.showModelStatus(`Global default image model set to ${conn.name}.`, 'success');
     };
     const queue=document.createElement('div');queue.dataset.retryQueue='';queue.innerHTML='<div class="row"><button type="button" data-queue-unfinished>Retry unfinished</button><button type="button" data-clear-retries>Clear queued retries</button></div><small data-queue-status role="status" aria-live="polite"></small>';
     const origin = document.createElement('small');
@@ -605,13 +625,14 @@ export class ImageStudio {
       try {
         const record=this.record();const draft=record ? this.drafts.get(this.draftKey(record)) : this.drafts.get(`job:${this.selectedJob}`);
         const parameters=draft ? JSON.parse(draft.parameters) : undefined;
-        if(draft) {assertPromptLengths(draft.prompt,draft.negative,record?.promptProfile);if(!parameters || typeof parameters!=='object' || Array.isArray(parameters)) throw new Error('Parameters must be a JSON object.');}
+        const effectiveDraftNegative = draft && this.isPositiveOnlyRecord(record) ? '' : (draft?.negative ?? '');
+        if(draft) {assertPromptLengths(draft.prompt,effectiveDraftNegative,record?.promptProfile);if(!parameters || typeof parameters!=='object' || Array.isArray(parameters)) throw new Error('Parameters must be a JSON object.');}
         const selectedConnId = this.root.querySelector<HTMLSelectElement>('[data-artwork-connection]')?.value || undefined;
         const selectedConn = selectedConnId ? this.imageConnections.find(c => c.id === selectedConnId) : undefined;
         const request:FrontendRequest={ type:'vn_prepare_image',chatId:this.turn.chatId,messageId:this.turn.messageId,sourceFingerprint:this.turn.sourceFingerprint,jobId:this.selectedJob,
           ...(this.el<HTMLSelectElement>('[data-template]').value ? {templateId:this.el<HTMLSelectElement>('[data-template]').value} : {}),
           ...(selectedConnId && selectedConnId !== record?.connectionId ? { connectionId: selectedConnId, ...(selectedConn?.model ? { model: selectedConn.model } : {}) } : {}),
-          ...(draft ? {edits:{prompt:draft.prompt,negativePrompt:draft.negative,parameters}} : {})};
+          ...(draft ? {edits:{prompt:draft.prompt,negativePrompt:effectiveDraftNegative,parameters}} : {})};
         this.beginPreparation(this.selectedJob);this.render();this.send(request);
       } catch(error) {this.showError(error instanceof Error ? error.message : String(error));}
     };
@@ -974,6 +995,7 @@ export class ImageStudio {
         <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
           <button type="button" data-regenerate-model-single style="font-size:12px;padding:6px 12px">Regenerate with selected profile</button>
           <button type="button" data-regenerate-model-all style="font-size:12px;padding:6px 12px">Regenerate all in scene</button>
+          <button type="button" data-set-global-model style="font-size:12px;padding:6px 12px">Set as global default</button>
         </div>
       </div>`;
 
@@ -2206,7 +2228,9 @@ export class ImageStudio {
     }
     const record=this.record(),profile=record?.promptProfile,profileV2=record?.promptProfileV2,isIdeogram=Boolean(record?.model&&/ideogram/i.test(record.model)),maximum=profileV2?.hardMaxCharacters??profile?.maxCharacters??(isIdeogram?10000:IMAGE_PROMPT_MAX_CHARS);
     let error='';
-    try{assertPromptLengths(this.el<HTMLTextAreaElement>('[data-positive]').value,this.el<HTMLTextAreaElement>('[data-negative]').value,profile);}catch(cause){error=cause instanceof Error?cause.message:String(cause);}
+    const posOnly = this.isPositiveOnlyRecord(record);
+    const effectiveNeg = posOnly ? '' : this.el<HTMLTextAreaElement>('[data-negative]').value;
+    try{assertPromptLengths(this.el<HTMLTextAreaElement>('[data-positive]').value,effectiveNeg,profile);}catch(cause){error=cause instanceof Error?cause.message:String(cause);}
     this.el<HTMLElement>('[data-combined-count]').textContent=`${total.toLocaleString()} / ${maximum.toLocaleString()} combined characters${error?' — blocked draft; repair required':''}`;
     this.renderDialectPreview();
     const promptHubSub = this.root.querySelector<HTMLElement>('[data-hub-sub="prompt"]');
@@ -3390,12 +3414,22 @@ export class ImageStudio {
     this.renderRecoveryMode();
     this.el<HTMLButtonElement>("[data-copy]").disabled = !record;
     this.historyFor()?.checkpoint(this.editSnapshot());this.updateHistoryButtons();this.scheduleLint();
-    const isPosOnlyModel = record?.promptProfile?.negativeMode === 'positive-only'
-      || record?.promptProfileV2?.negativePolicy === 'positive-only'
-      || Boolean(record?.model && /ideogram|flux.*klein|muse/i.test(record.model));
-    const negLabel = this.el<HTMLTextAreaElement>('[data-negative]').closest('label');
+    const isPosOnlyModel = this.isPositiveOnlyRecord(record);
+    const negField = this.el<HTMLTextAreaElement>('[data-negative]');
+    const negLabel = negField.closest('label');
     if (negLabel) negLabel.hidden = isPosOnlyModel;
+    if (isPosOnlyModel) {
+      if (negField.value) negField.value = '';
+      if (record) {
+        const dk = this.draftKey(record);
+        const existingDraft = this.drafts.get(dk);
+        if (existingDraft && existingDraft.negative) {
+          this.drafts.set(dk, { ...existingDraft, negative: '' });
+        }
+      }
+    }
     this.syncGenerationControls(record);
+    this.syncGlobalDefaultModelButton();
     this.renderInspector();
     this.syncActivityStatus();
     this.renderConnectionDropdown();
@@ -4015,9 +4049,10 @@ export class ImageStudio {
       const parameters: unknown = action === "generate" ? JSON.parse(this.el<HTMLTextAreaElement>("[data-parameters]").value) : {};
       if (action === "generate" && (!parameters || typeof parameters !== "object" || Array.isArray(parameters))) throw new Error("Parameters must be a JSON object.");
       const prompt = this.el<HTMLTextAreaElement>("[data-positive]").value;
-      if (action === "generate") assertPromptLengths(prompt,this.el<HTMLTextAreaElement>("[data-negative]").value,record.promptProfile);
+      const effectiveNeg = this.isPositiveOnlyRecord(record) ? "" : this.el<HTMLTextAreaElement>("[data-negative]").value;
+      if (action === "generate") assertPromptLengths(prompt,effectiveNeg,record.promptProfile);
       if (action === "generate" && !prompt.trim()) throw new Error("Enter a positive prompt first.");
-      const request: FrontendRequest = { type: "vn_image_review", chatId: this.turn.chatId, messageId: this.turn.messageId, swipeId: this.turn.swipeId, sourceFingerprint: this.turn.sourceFingerprint, jobId: record.jobId, requestId: record.requestId, action, ...(action === "generate" ? { edits: { prompt, negativePrompt: this.el<HTMLTextAreaElement>("[data-negative]").value, parameters: parameters as Record<string, unknown> } } : {}) };
+      const request: FrontendRequest = { type: "vn_image_review", chatId: this.turn.chatId, messageId: this.turn.messageId, swipeId: this.turn.swipeId, sourceFingerprint: this.turn.sourceFingerprint, jobId: record.jobId, requestId: record.requestId, action, ...(action === "generate" ? { edits: { prompt, negativePrompt: effectiveNeg, parameters: parameters as Record<string, unknown> } } : {}) };
       this.submitted.add(record.requestId); this.render(); this.send(request);
     } catch (error) { this.showError(error instanceof Error ? error.message : String(error)); }
   }
@@ -4195,7 +4230,7 @@ export class ImageStudio {
       if (!uneditedIds.has(record.requestId) || this.submitted.has(record.requestId)) continue;
       try {
         if (action === 'generate') {
-          assertPromptLengths(record.prompt, record.negativePrompt, record.promptProfile);
+          assertPromptLengths(record.prompt, this.isPositiveOnlyRecord(record) ? '' : record.negativePrompt, record.promptProfile);
           if (!record.prompt.trim()) continue;
         }
         this.submitted.add(record.requestId);
@@ -4223,7 +4258,7 @@ export class ImageStudio {
     if (!turn || this.planningChat || turn.status === 'planning') return;
     for (const record of this.uneditedReviewRecords(this.quickRecords())) {
       try {
-        assertPromptLengths(record.prompt, record.negativePrompt, record.promptProfile);
+        assertPromptLengths(record.prompt, this.isPositiveOnlyRecord(record) ? '' : record.negativePrompt, record.promptProfile);
         if (!record.prompt.trim()) continue;
         this.submitted.add(record.requestId);
         this.selectedBatchJobs.delete(record.jobId);
@@ -4409,6 +4444,22 @@ export class ImageStudio {
       }
       loraAdd.disabled = !editable || list.querySelectorAll('[data-gen-lora-row]').length >= 3;
     }
+  }
+
+  private isPositiveOnlyRecord(record?: ImageRequestRecord | null): boolean {
+    if (record?.promptProfile?.negativeMode === 'positive-only') return true;
+    if (record?.promptProfileV2?.negativePolicy === 'positive-only') return true;
+    return isPositiveOnlyModel(record?.model ?? this.config?.imageModel);
+  }
+
+  private syncGlobalDefaultModelButton(): void {
+    const btn = this.root.querySelector<HTMLButtonElement>('[data-set-global-model]');
+    const select = this.root.querySelector<HTMLSelectElement>('[data-artwork-connection]');
+    if (!btn || !select) return;
+    const selectedId = select.value || '';
+    const isCurrentDefault = Boolean(selectedId && this.config?.imageConnectionId === selectedId);
+    btn.disabled = !selectedId || isCurrentDefault;
+    btn.textContent = isCurrentDefault ? 'Global default ★' : 'Set as global default';
   }
 
   setPresentationRules(chat:string,id:string,catalog:PresentationRuleCatalog){return this.preferences.receive(chat,id,catalog);}

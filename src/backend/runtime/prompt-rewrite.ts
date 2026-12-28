@@ -72,13 +72,16 @@ function cancelled():Error{const error=new Error('Prompt regeneration cancelled.
 function content(value:unknown):string{
  if(typeof value==='string')return value;
  const r=value as any;
- const body=r?.content??r?.text??r?.message?.content??r?.choices?.[0]?.message?.content??r?.choices?.[0]?.text??'';
- return typeof body==='string'?body:Array.isArray(body)?body.filter(part=>part?.type==='text'&&typeof part.text==='string').map(part=>part.text).join('\n'):'';
+ const body=r?.content??r?.text??r?.output_text??r?.message?.content??r?.choices?.[0]?.message?.content??r?.choices?.[0]?.text??r?.candidates?.[0]?.content?.parts??'';
+ if(typeof body==='string')return body;
+ if(Array.isArray(body))return body.filter(part=>part&&typeof part.text==='string'&&(!part.type||part.type==='text')).map(part=>part.text).join('\n');
+ return '';
 }
 /** Accept a single complete JSON object, including common fenced/prose wrappers.
  * Braces inside quoted prompt strings do not delimit the object. */
 function promptObject(text:string):unknown{
  const clean=text.trim().replace(/^<think>[\s\S]*?<\/think>\s*/i,'');
+ if(!clean)throw new Error('The text model spent its token budget on reasoning and returned no prompt text. Try again or disable reasoning on your story-reader connection.');
  try{return JSON.parse(clean);}catch{}
  const start=clean.indexOf('{');if(start<0)throw new Error('The writer returned no complete prompt JSON.');
  let depth=0,quoted=false,escape=false;
@@ -311,14 +314,14 @@ export async function rewriteImagePrompt(spindle:SpindleAPI,request:ImageGenerat
   const isPositiveOnlyRewrite = (request.promptProfileV2 ? profileV2.negativePolicy==='positive-only' : profile.negativeMode==='positive-only')||isIdeogram||isFluxKlein;
   const maxNewPositiveChars=Math.max(0,priorityBudget.positiveBeyondIdentityCharacters);
   const maxNegativeChars=isPositiveOnlyRewrite?0:priorityBudget.negativeTargetCharacters;
-  const rewriteMaxTokens=Math.min(4096,Math.max(1200,Math.ceil(targetHighVar*0.45)));
+  const rewriteMaxTokens=Math.min(6144,Math.max(attempt===0?2048:4096,Math.ceil(targetHighVar*0.55)));
   const response=await bounded(spindle.generate.raw({type:'raw',...{connection_id:connection.id,provider:connection.provider,model:connection.model},messages:[{role:'system',content:system},{role:'user',content:JSON.stringify({...context,...(previousCandidate?{previousCandidate}:{}),...(feedback?{previousAttemptFeedback:feedback}:{}),targetCombinedCharacters:priorityBudget.targetCombinedCharacters,maxNewPositiveChars,maxNegativeChars,priorityBudget})}],parameters:structuredJsonParametersFor(connection,rewriteMaxTokens,config.parserParameters,'off'),reasoning:{source:'off'},...(userId?{userId}:{})}),signal);
   if(signal.aborted)throw cancelled();
   try{
-   const text=content(response);if(typeof text!=='string'||text.length>150000)throw new Error('No usable prompt text was returned.');
+   const text=content(response);if(typeof text!=='string'||!text.trim()||text.length>150000)throw new Error('No usable prompt text was returned.');
    const parsed=output.parse(promptWriterFields(promptObject(text),isPositiveOnlyRewrite?'':request.negativePrompt??''));
    previousCandidate=parsed;
-   parsed.negativePrompt=compactNegativePrompt(parsed.negativePrompt);
+   parsed.negativePrompt=isPositiveOnlyRewrite?'':compactNegativePrompt(parsed.negativePrompt);
    const expanded=expandPromptAnchors(parsed.prompt,anchors,parsed.negativePrompt);
    parsed.prompt=expanded.prompt;
    if(isIdeogram&&!parsed.prompt.trim().startsWith('{')){
@@ -326,6 +329,8 @@ export async function rewriteImagePrompt(spindle:SpindleAPI,request:ImageGenerat
     parsed.negativePrompt='';
    }else if(isFluxKlein){
     parsed.prompt=ensureFluxKleinTags(parsed.prompt,metadata?.brief);
+    parsed.negativePrompt='';
+   }else if(isPositiveOnlyRewrite){
     parsed.negativePrompt='';
    }
    const total=parsed.prompt.length+parsed.negativePrompt.length;
@@ -446,7 +451,7 @@ export async function enrichImagePrompt(
 
   const context = {
     currentPrompt: anchors.maskedPrompt,
-    currentNegativePrompt: request.negativePrompt ?? '',
+    currentNegativePrompt: isPositiveOnlyModel ? '' : (request.negativePrompt ?? ''),
     userGuidance: guidance?.trim() || 'Enhance detail, lighting, depth, and cinematic quality naturally.',
     sceneContext: retainedSceneEvidence(request.prompt, metadata?.brief),
     ...(previousScenePrompt?.trim() ? { previousScenePrompt: previousScenePrompt.trim().slice(0, 600) } : {}),
@@ -458,7 +463,7 @@ export async function enrichImagePrompt(
   let previousCandidate: { prompt: string; negativePrompt: string } | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
     if (signal.aborted) throw cancelled();
-    const enrichMaxTokens = Math.min(4096, Math.max(1200, Math.ceil(targetHigh * 0.45)));
+    const enrichMaxTokens = Math.min(6144, Math.max(attempt === 0 ? 2048 : 4096, Math.ceil(targetHigh * 0.55)));
     const isPositiveOnlyEnrich = isPositiveOnlyModel;
     const response = await bounded(spindle.generate.raw({
       type: 'raw',
@@ -475,10 +480,10 @@ export async function enrichImagePrompt(
 
     try {
       const text = content(response);
-      if (!text) throw new Error('No prompt text returned');
+      if (!text.trim()) throw new Error('No prompt text returned');
       const parsed = output.parse(promptWriterFields(promptObject(text), isPositiveOnlyEnrich ? '' : request.negativePrompt ?? ''));
       previousCandidate = parsed;
-      parsed.negativePrompt = compactNegativePrompt(parsed.negativePrompt);
+      parsed.negativePrompt = isPositiveOnlyEnrich ? '' : compactNegativePrompt(parsed.negativePrompt);
       const expanded = expandPromptAnchors(parsed.prompt, anchors, parsed.negativePrompt);
       parsed.prompt = expanded.prompt;
       if (isIdeogram && !parsed.prompt.trim().startsWith('{')) {
@@ -486,6 +491,8 @@ export async function enrichImagePrompt(
         parsed.negativePrompt = '';
       } else if (isFluxKlein) {
         parsed.prompt = ensureFluxKleinTags(parsed.prompt, metadata?.brief);
+        parsed.negativePrompt = '';
+      } else if (isPositiveOnlyEnrich) {
         parsed.negativePrompt = '';
       }
       const total = parsed.prompt.length + parsed.negativePrompt.length;
