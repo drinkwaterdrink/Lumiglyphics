@@ -28,6 +28,7 @@ import {
 import { resolvePlannerConnection, resolveSidecarConnection } from './connections.js';
 import { swipeTurnTag } from '../../shared/character-dna.js';
 import { loadConfig } from './storage.js';
+import { resolveAiTokenBudget } from '../../config.js';
 import { loadCharacterDNALibrary } from './character-dna-store.js';
 import { activeBranchSwipeTags, activeMessageSwipeMap } from './character-dna-workflow.js';
 import { generateItemPropArtwork } from './document-art.js';
@@ -195,7 +196,7 @@ export async function handleStoryDnaRequest(
         ...(connection ? { connection_id: connection.id, provider: connection.provider, model: connection.model } : {}),
         ...(userId ? { userId } : {}),
         reasoning: { source: 'off' },
-        parameters: { temperature: 0.7, max_tokens: 550 },
+        parameters: { temperature: 0.7, max_tokens: resolveAiTokenBudget(config) },
         messages: [
           {
             role: 'system',

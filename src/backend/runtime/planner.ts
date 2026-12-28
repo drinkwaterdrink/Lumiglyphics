@@ -32,6 +32,7 @@ import { type CardRole, isLikelyScenarioCard, isScenarioTitle, sanitizeDisplayCh
 import type { ChatMessageDTO, SpindleAPI } from "lumiverse-spindle-types";
 import { z } from "zod";
 import type { VisualNovelConfig } from "../../config.js";
+import { resolveAiTokenBudget } from "../../config.js";
 import {
   AmbientEffectSchema,
   AudioCueSchema,
@@ -1100,8 +1101,8 @@ async function requestPlannerOutput(
 ): Promise<z.infer<typeof PlannerOutputSchema>> {
   const promptProfile=await plannerImagePromptProfile(spindle,input.config,input.userId);
   const scaledMaxTokens = paragraphCount <= 12
-    ? 16000
-    : Math.min(32000, 16000 + (paragraphCount - 12) * 800);
+    ? resolveAiTokenBudget(input.config, 16000)
+    : Math.min(Math.max(32000, resolveAiTokenBudget(input.config)), resolveAiTokenBudget(input.config, 16000) + (paragraphCount - 12) * 800);
   const parameters = structuredJsonParametersFor(connection, scaledMaxTokens, input.config.parserParameters, input.config.plannerReasoning ?? "off");
 
   const activeCast = [input.previousScene?.character, ...(input.previousScene?.cast ?? [])].filter((c): c is string => Boolean(c));
@@ -3670,7 +3671,7 @@ export async function extractTurnLoreAsync(
 
   const systemPrompt = buildSidecarSystemPrompt(selected, params.config.referencePromptOverride, params.specialistRole);
 
-  const maxTokens = Math.min(12000, 4000 + params.paragraphs.length * 300);
+  const maxTokens = resolveAiTokenBudget(params.config, Math.min(12000, 4000 + params.paragraphs.length * 300));
   const parameters = structuredJsonParametersFor(connection, maxTokens, params.config.parserParameters);
 
   let rawContent: unknown;

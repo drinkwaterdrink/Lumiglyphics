@@ -9,6 +9,7 @@ import type {StyleDNA} from '../../shared/style-dna.js';
 import type {SpindleAPI} from 'lumiverse-spindle-types';
 import {z} from 'zod';
 import type {VisualNovelConfig} from '../../config.js';
+import {resolveAiTokenBudget} from '../../config.js';
 import type {ImagePromptMetadata, VisualBrief} from '../../shared/image-templates.js';
 import {assertPromptLengths,compactNegativePrompt} from '../../shared/prompt-length.js';
 import {applyImageEdits,type ImageGenerationRequest} from './image-review.js';
@@ -314,7 +315,7 @@ export async function rewriteImagePrompt(spindle:SpindleAPI,request:ImageGenerat
   const isPositiveOnlyRewrite = (request.promptProfileV2 ? profileV2.negativePolicy==='positive-only' : profile.negativeMode==='positive-only')||isIdeogram||isFluxKlein;
   const maxNewPositiveChars=Math.max(0,priorityBudget.positiveBeyondIdentityCharacters);
   const maxNegativeChars=isPositiveOnlyRewrite?0:priorityBudget.negativeTargetCharacters;
-  const rewriteMaxTokens=Math.min(6144,Math.max(attempt===0?2048:4096,Math.ceil(targetHighVar*0.55)));
+  const rewriteMaxTokens=attempt===0?resolveAiTokenBudget(config):Math.min(65536,resolveAiTokenBudget(config)+4000);
   const response=await bounded(spindle.generate.raw({type:'raw',...{connection_id:connection.id,provider:connection.provider,model:connection.model},messages:[{role:'system',content:system},{role:'user',content:JSON.stringify({...context,...(previousCandidate?{previousCandidate}:{}),...(feedback?{previousAttemptFeedback:feedback}:{}),targetCombinedCharacters:priorityBudget.targetCombinedCharacters,maxNewPositiveChars,maxNegativeChars,priorityBudget})}],parameters:structuredJsonParametersFor(connection,rewriteMaxTokens,config.parserParameters,'off'),reasoning:{source:'off'},...(userId?{userId}:{})}),signal);
   if(signal.aborted)throw cancelled();
   try{
@@ -463,7 +464,7 @@ export async function enrichImagePrompt(
   let previousCandidate: { prompt: string; negativePrompt: string } | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
     if (signal.aborted) throw cancelled();
-    const enrichMaxTokens = Math.min(6144, Math.max(attempt === 0 ? 2048 : 4096, Math.ceil(targetHigh * 0.55)));
+    const enrichMaxTokens = attempt === 0 ? resolveAiTokenBudget(config) : Math.min(65536, resolveAiTokenBudget(config) + 4000);
     const isPositiveOnlyEnrich = isPositiveOnlyModel;
     const response = await bounded(spindle.generate.raw({
       type: 'raw',

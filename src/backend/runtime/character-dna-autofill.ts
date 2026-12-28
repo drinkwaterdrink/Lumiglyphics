@@ -3,6 +3,7 @@ import {jsonObject} from './planner/json-repair.js';
 import {generateBackendUuid} from '../core/uuid.js';
 import type {SpindleAPI} from 'lumiverse-spindle-types';
 import type {VisualNovelConfig} from '../../config.js';
+import {resolveAiTokenBudget} from '../../config.js';
 import {z} from 'zod';
 import {dnaNameKey,isGenericAttire,type CharacterDNA} from '../../shared/character-dna.js';
 import {areNamesEquivalent} from '../../shared/nicknames.js';
@@ -297,7 +298,7 @@ export async function proposeCharacterDna(spindle:SpindleAPI,input:Input&{revisi
  const batches=partitionDnaFields(fields);
  const DNA_IMMUTABLE_CONTRACT = '\n\n<immutable_output_contract>\nReturn ONLY valid JSON: {"changes":[{"path":"build.gender","value":"woman","classification":"evidence"|"inferred"|"generated","sourceRefs":["source:0"]}]}.\n- Paths MUST be from the supplied fields array.\n- classification MUST be "evidence", "inferred", or "generated".\n- sourceRefs MUST use exact evidence IDs from the evidence array (e.g. "source:0") for "evidence"/"inferred", or [] for "generated". Never put literal prose quotes in sourceRefs.\n- Values are strings except distinguishingFeatures and colorPalette (string arrays).\n- Omit unresolved conflicts rather than returning empty text.\n</immutable_output_contract>';
  const rolePrompt = input.config.characterDnaPromptOverride?.trim() || MASTER_CHARACTER_DNA_PROMPT;
- const maxTokensPerBatch = fields.length <= 6 ? 2000 : 1800;
+ const maxTokensPerBatch = resolveAiTokenBudget(input.config);
  const collectedChanges: NormalizedDnaChange[] = [];
  const seenPaths = new Set<DnaField>();
  const batchErrors: string[] = [];
@@ -429,7 +430,7 @@ export async function compileCharacterDnaPromptWithAi(
   let lastReasoning = '';
   for (let attempt = 0; attempt < 2; attempt++) {
     aborted(input.signal);
-    const maxTokens = attempt === 0 ? 1200 : 2048;
+    const maxTokens = attempt === 0 ? resolveAiTokenBudget(input.config) : Math.min(65536, resolveAiTokenBudget(input.config) + 4000);
     progress?.({
       stage: attempt === 0 ? 'Polishing appearance prompt…' : 'Retrying polish with larger token budget…',
       detail: `Model: ${connection.model || connection.provider} (max ${maxTokens} tokens)`,

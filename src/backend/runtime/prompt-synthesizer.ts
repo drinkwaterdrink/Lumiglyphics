@@ -1,6 +1,7 @@
 import type { SpindleAPI } from "lumiverse-spindle-types";
 import { z } from "zod";
 import type { VisualNovelConfig } from "../../config.js";
+import { resolveAiTokenBudget } from "../../config.js";
 import type { ImagePromptMetadata } from "../../shared/image-templates.js";
 import type { ImagePromptProfileV2 } from "../../shared/image-prompt-profile-v2.js";
 import type { ReferencePlan } from "../../shared/reference-plan.js";
@@ -226,7 +227,7 @@ async function runSynthesizerCall(
     };
   });
 
-  const maxTokens = Math.min(6000, Math.max(1800, items.length * 1400));
+  const maxTokens = resolveAiTokenBudget(config, Math.min(6000, items.length * 1400));
   const localAbort = new AbortController();
   const onAbort = () => localAbort.abort(signal.reason);
   signal.addEventListener("abort", onAbort, { once: true });

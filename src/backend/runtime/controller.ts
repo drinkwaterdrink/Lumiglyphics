@@ -45,6 +45,7 @@ import {manageLocationArt} from './location-art.js';
 import type { ContextProposal } from '../../shared/context-sources.js';
 import { ContextSourceSession } from './context-providers/session.js';
 import type { VisualNovelConfig } from '../../config.js';
+import { resolveAiTokenBudget } from '../../config.js';
 import { ContextSourcesRequestSchema, GenerateDocumentImageRequestSchema } from '../../protocol.js';
 import { generateDocumentPropArtwork, listTurnDocumentAssets } from './document-art.js';
 const contextSourceSession = new ContextSourceSession();
@@ -3821,7 +3822,7 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
               ...{ connection_id: connection.id, provider: connection.provider, model: connection.model },
               userId,
               reasoning: { source: 'off' },
-              parameters: structuredJsonParametersFor(connection, 900),
+              parameters: structuredJsonParametersFor(connection, resolveAiTokenBudget(config)),
               signal: filterTimeout.signal,
               messages: [
                 {

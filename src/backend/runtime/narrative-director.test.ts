@@ -30,7 +30,7 @@ test("Wave 1B AI-03: polishDirectorBriefWithAi uses 5,000 token cap and suppress
   expect(outcome.usedAi).toBe(true);
   expect(outcome.note).toContain("hearth");
   const params = (capturedCall as any)?.parameters;
-  expect(params?.max_tokens).toBe(5000);
+  expect(params?.max_tokens).toBe(12000);
   expect(params?.thinkingConfig).toEqual({ thinkingBudget: 0 });
 });
 

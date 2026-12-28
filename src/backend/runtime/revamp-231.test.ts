@@ -147,7 +147,21 @@ it("enrichImagePrompt fast-fails on timeout without a second 60s retry and caps 
     )
   ).rejects.toThrow("timed out");
   expect(calls).toBe(1);
-  expect(capturedMaxTokens).toBeLessThanOrEqual(4096);
+  expect(capturedMaxTokens).toBe(12000);
+});
+
+it("aiTokenBudget defaults to 12000, clamps to 1024-65536 and propagates into enrichImagePrompt", async () => {
+  expect(normalizeConfig({}).aiTokenBudget).toBe(12000);
+  expect(normalizeConfig({ aiTokenBudget: 10 }).aiTokenBudget).toBe(1024);
+  expect(normalizeConfig({ aiTokenBudget: 999999 }).aiTokenBudget).toBe(65536);
+  let seen = 0;
+  const spindle: any = {
+    connections: { list: async () => [{ id: "p", provider: "openai", model: "gpt-5", is_default: true }] },
+    generate: { raw: async (req: any) => { seen = req.parameters?.max_tokens ?? 0; throw new Error("Prompt regeneration timed out."); } },
+  };
+  await expect(enrichImagePrompt(spindle, { prompt: "A hall.", model: "blackforestlabs/flux-3/klein/text-to-image", parameters: {} }, undefined,
+    normalizeConfig({ plannerConnectionId: "p", aiTokenBudget: 20000 }), "u1", new AbortController().signal)).rejects.toThrow("timed out");
+  expect(seen).toBe(20000);
 });
 
 it("removes SVG feGaussianBlur from rain tiles and disables dialogue backdrop-filter during rain", () => {

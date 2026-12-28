@@ -6,6 +6,7 @@ import type {
   SpindleAPI,
 } from "lumiverse-spindle-types";
 import type { VisualNovelConfig } from "../../config.js";
+import { resolveAiTokenBudget } from "../../config.js";
 import type { DirectorStickyNoteView } from "../../protocol.js";
 import type { SceneState } from "../../shared/contracts.js";
 import type { RpgState } from "../../shared/rpg-state.js";
@@ -299,7 +300,7 @@ export async function polishDirectorBriefWithAi(
       ...(connection
         ? { provider: connection.provider, model: connection.model, connection_id: connection.id }
         : {}),
-      parameters: nonReasoningParametersFor(connection, 5000),
+      parameters: nonReasoningParametersFor(connection, resolveAiTokenBudget(params.config)),
       reasoning: { source: "off" as const },
       signal: controller.signal,
       ...(params.userId ? { userId: params.userId } : {}),

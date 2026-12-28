@@ -702,6 +702,16 @@ export class VisualNovelSettingsPanel {
                 </div>
               </div>
               
+              <div style="margin-bottom:0.8rem;background:rgba(0,0,0,0.15);padding:8px 12px;border-radius:8px;border:1px solid var(--set-border);">
+                <label data-field ${find("AI token limit", "ai token limit max tokens budget output headroom director rewrite enrich synthesizer")}><span>AI feature token limit (max output tokens)</span>
+                  <div style="display:flex;gap:10px;align-items:center;">
+                    <input type="range" data-ai-token-budget-slider min="2000" max="32000" step="1000" value="12000" aria-label="AI feature token limit slider" style="flex:1;min-width:140px;" />
+                    <input type="number" name="aiTokenBudget" min="1024" max="65536" step="256" inputmode="numeric" aria-label="AI feature token limit" style="width:96px;" />
+                  </div>
+                  <small>Ceiling for every Director and AI helper call (rewrite, enrich, synthesizer, framing, narrative director, DNA tools, documents). Models stop when finished, so a high value only adds headroom for reasoning models. Default 12,000; range 1,024–65,536.</small>
+                </label>
+              </div>
+
               <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);margin-bottom:0.5rem;">
                 <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">🎬 Scene Planner & Narrative Director Brain</summary>
                 <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
@@ -1955,6 +1965,14 @@ export class VisualNovelSettingsPanel {
       seed.value = "";
       this.handleLiveChange(seed);
     });
+    this.root.querySelector<HTMLInputElement>("[data-ai-token-budget-slider]")?.addEventListener("input", (event) => {
+      const slider = event.currentTarget as HTMLInputElement;
+      const numeric = this.control<HTMLInputElement>("aiTokenBudget");
+      numeric.value = slider.value;
+    });
+    this.root.querySelector<HTMLInputElement>("[data-ai-token-budget-slider]")?.addEventListener("change", () => {
+      this.handleLiveChange(this.control<HTMLInputElement>("aiTokenBudget"));
+    });
     this.root.querySelector<HTMLButtonElement>("[data-lora-add]")?.addEventListener("click", () => {
       const current = [...(this.config.imageLoras ?? [])];
       if (current.length >= 3) return;
@@ -2524,6 +2542,13 @@ export class VisualNovelSettingsPanel {
       }
       case "imagePromptSynthesizerMode": return { imagePromptSynthesizerMode: target.value === "batched" || target.value === "per-picture" ? target.value : "off" };
       case "imagePromptBudgetOverride": return {imagePromptBudgetOverride:checked};
+      case "aiTokenBudget": {
+        const value=Number(target.value);
+        if(!target.value.trim()||!Number.isInteger(value)||value<1024||value>65536){target.setAttribute('aria-invalid','true');this.status.textContent='Enter a whole token limit from 1,024 to 65,536.';return null;}
+        target.removeAttribute('aria-invalid');
+        const slider=this.root.querySelector<HTMLInputElement>('[data-ai-token-budget-slider]');if(slider)slider.value=String(Math.min(32000,Math.max(2000,value)));
+        return {aiTokenBudget:value};
+      }
       case "imagePromptBudget": {
         const value=Number(target.value);
         if(!target.value.trim()||!Number.isInteger(value)||value<256||value>50000){target.setAttribute('aria-invalid','true');this.status.textContent='Enter a whole character budget from 256 to 50,000.';return null;}
@@ -3234,6 +3259,9 @@ export class VisualNovelSettingsPanel {
     const directorModeSelect = this.control<HTMLSelectElement>("narrativeDirectorMode");
     directorModeSelect.value = config.narrativeDirectorMode === "ai-assisted" ? "ai-assisted" : "deterministic";
     directorModeSelect.disabled = config.narrativeDirectorEnabled !== true;
+    this.control<HTMLInputElement>("aiTokenBudget").value=String(config.aiTokenBudget);
+    const aiSlider=this.root.querySelector<HTMLInputElement>('[data-ai-token-budget-slider]');
+    if(aiSlider)aiSlider.value=String(Math.min(32000,Math.max(2000,config.aiTokenBudget)));
     this.control<HTMLInputElement>("imagePromptBudgetOverride").checked=config.imagePromptBudgetOverride;
     this.control<HTMLInputElement>("imagePromptBudget").value=String(config.imagePromptBudget);
     this.control<HTMLInputElement>("imagePromptBudget").disabled=!config.imagePromptBudgetOverride;

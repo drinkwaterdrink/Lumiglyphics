@@ -149,6 +149,8 @@ export type VisualNovelConfig = {
   automaticImagePromptSettings: boolean;
   imagePromptBudgetOverride: boolean;
   imagePromptBudget: number;
+  /** Maximum output tokens for every Director / AI helper text call. */
+  aiTokenBudget: number;
   imageOutputAspectRatio: ImageOutputRatio;
   imageResolutionPreference?: "standard" | "high" | "ultra";
   collectEntityReferences: boolean;
@@ -311,6 +313,7 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   automaticImagePromptSettings: true,
   imagePromptBudgetOverride: false,
   imagePromptBudget: 3000,
+  aiTokenBudget: 12000,
   imageOutputAspectRatio: "default",
   imageResolutionPreference: "standard",
   collectEntityReferences: false,
@@ -533,6 +536,16 @@ function hash53(source: string): string {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
 }
 
+export const DEFAULT_AI_TOKEN_BUDGET = 12000;
+
+/** Output-token ceiling for AI helper calls; `minimum` keeps feature-specific floors. */
+export function resolveAiTokenBudget(config?: { aiTokenBudget?: number } | null, minimum = 0): number {
+  const configured = typeof config?.aiTokenBudget === "number" && Number.isFinite(config.aiTokenBudget)
+    ? Math.max(1024, Math.min(65536, Math.round(config.aiTokenBudget)))
+    : DEFAULT_AI_TOKEN_BUDGET;
+  return Math.max(configured, minimum);
+}
+
 export function normalizeConfig(value: unknown): VisualNovelConfig {
   const input = record(value);
   let signature: string | null = null;
@@ -617,6 +630,7 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     imagePromptFormat: input.imagePromptFormat === "tags" ? "tags" : "description",
     automaticImagePromptSettings: bool(input.automaticImagePromptSettings, true),
     imagePromptBudgetOverride: input.imagePromptBudgetOverride === true,
+    aiTokenBudget: typeof input.aiTokenBudget === "number" && Number.isFinite(input.aiTokenBudget) ? Math.min(65536, Math.max(1024, Math.round(input.aiTokenBudget))) : 12000,
     imagePromptBudget: typeof input.imagePromptBudget === "number" && Number.isFinite(input.imagePromptBudget) ? Math.min(50000, Math.max(256, Math.trunc(input.imagePromptBudget))) : 3000,
     imageOutputAspectRatio: normalizeImageOutputRatio(input.imageOutputAspectRatio),
     imageResolutionPreference: input.imageResolutionPreference === "high" || input.imageResolutionPreference === "ultra" ? input.imageResolutionPreference : "standard",

@@ -1,6 +1,7 @@
 import type { SpindleAPI } from "lumiverse-spindle-types";
 import { z } from "zod";
 import type { VisualNovelConfig } from "../../config.js";
+import { resolveAiTokenBudget } from "../../config.js";
 import { PlannerShotHintSchema, type PlannerShotHint, type SceneState } from "../../shared/contracts.js";
 import { MASTER_FRAMING_DIRECTOR_PROMPT } from "../../shared/master-system-prompts.js";
 import { resolvePlannerConnection, resolveSidecarConnection, type ResolvedPlannerConnection } from "./connections.js";
@@ -339,7 +340,7 @@ export async function directTurnFramingAsync(
           },
           { role: "user", content: userContent },
         ],
-        parameters: structuredJsonParametersFor(connection, 2400, params.config.parserParameters, "off"),
+        parameters: structuredJsonParametersFor(connection, resolveAiTokenBudget(params.config), params.config.parserParameters, "off"),
         reasoning: { source: "off" },
         signal,
         ...(params.userId ? { userId: params.userId } : {}),

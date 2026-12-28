@@ -26,6 +26,7 @@ import { targetDnaPassages } from './character-dna-autofill.js';
 import { MASTER_LOCATION_DNA_PROMPT, MASTER_ITEM_DNA_PROMPT } from '../../shared/master-system-prompts.js';
 import { resolvePlannerConnection, resolveSidecarConnection } from './connections.js';
 import { structuredJsonParametersFor } from './planner.js';
+import { resolveAiTokenBudget } from '../../config.js';
 import { jsonObject } from './planner/json-repair.js';
 import { loadVisualContext } from './context.js';
 
@@ -871,7 +872,7 @@ export async function autofillLocationDNA(
           ...{ connection_id: connection.id, provider: connection.provider, model: connection.model },
           userId: params.userId,
           reasoning: { source: 'off' },
-          parameters: structuredJsonParametersFor(connection, 1500),
+          parameters: structuredJsonParametersFor(connection, resolveAiTokenBudget(config)),
           messages: [
             {
               role: 'system',
@@ -1004,7 +1005,7 @@ export async function autofillItemDNA(
           ...{ connection_id: connection.id, provider: connection.provider, model: connection.model },
           userId: params.userId,
           reasoning: { source: 'off' },
-          parameters: structuredJsonParametersFor(connection, 1200),
+          parameters: structuredJsonParametersFor(connection, resolveAiTokenBudget(config)),
           messages: [
             {
               role: 'system',
