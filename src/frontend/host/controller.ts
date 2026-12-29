@@ -17,6 +17,7 @@ import {referenceHistoryFor} from '../../shared/reference-history.js';
 import { samePresentationTurn } from "../../shared/presentation-entities.js";
 import type { SpindleFrontendContext } from "lumiverse-spindle-types";
 import { restoreReadingPosition, LoadedReadingCursor } from "./reading-position.js";
+import { ResumeRecoveryController } from "./resume-recovery.js";
 import type { ReadingPosition } from "../../shared/reading-position.js";
 import type { VisualNovelConfig, VisualNovelEffectIntensity, VisualNovelTextEffectMode } from "../../config.js";
 import { REFERENCE_IMAGE_MAX_BYTES, REFERENCE_IMAGE_MIMES } from "../../protocol.js";
@@ -712,6 +713,22 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     if (speech) speech.setVisible(!document.hidden);
   };
   document.addEventListener("visibilitychange", onVisibilityChanged);
+  const resumeRecovery = new ResumeRecoveryController({
+    shouldRecover: () => {
+      if (destroyed || !(active || imageStudioOpen) || !chatId()) return false;
+      if (!turn) return true;
+      if (turn.status === "planning") return true;
+      if (turn.assets.some((a) => a.status === "queued" || a.status === "generating")) return true;
+      return Boolean(turn.imageRequests?.some((r) => r.state === "approved" || r.state === "prepared"));
+    },
+    sendSync: (requestId) => {
+      const current = chatId();
+      if (!current) return;
+      stateRequestId = requestId;
+      ctx.sendToBackend({ type: "vn_get_state", chatId: current, viewOpen: active, requestId, prepare: false });
+    },
+    createRequestId: createUiId,
+  });
 
   let currentBgm: string | null = null;
   let turnOpeningBgm: string | null = null;
@@ -2012,6 +2029,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     }
     if (type === "vn_state" && message.type === "vn_state") {
       if (message.chatId !== chatId() || (message.requestId !== undefined && message.requestId !== stateRequestId)) return;
+      resumeRecovery.acknowledge(message.requestId);
       configRef.current = message.config;
       syncQuickDirectorNote();
       try {
@@ -2475,6 +2493,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     headerLauncher.destroy();
     action.destroy();
     document.removeEventListener("visibilitychange", onVisibilityChanged);
+    resumeRecovery.destroy();
     speech.dispose();
     speechDock.destroy();
     quickTuner?.destroy();
