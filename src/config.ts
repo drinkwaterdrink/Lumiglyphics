@@ -91,6 +91,7 @@ export type VisualNovelPromptPreset = {
 
 export type VisualNovelConfig = {
   themePreset: VisualNovelThemePreset;
+  fallbackScenery: "auto" | "none" | "celestial" | "botanical" | "deco" | "halftone" | "manuscript" | "ink";
   enabled: boolean;
   autoEnter: boolean;
   mode: VisualNovelMode;
@@ -265,6 +266,7 @@ export type VisualNovelConfig = {
 
 export const DEFAULT_CONFIG: VisualNovelConfig = {
   themePreset: "lumiverse",
+  fallbackScenery: "auto",
   enabled: true,
   autoEnter: false,
   mode: "standard",
@@ -577,6 +579,9 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     : "lumiverse";
   return {
     themePreset,
+    fallbackScenery: typeof input.fallbackScenery === "string" && ["auto", "none", "celestial", "botanical", "deco", "halftone", "manuscript", "ink"].includes(input.fallbackScenery)
+      ? input.fallbackScenery as VisualNovelConfig["fallbackScenery"]
+      : "auto",
     enabled: bool(input.enabled, DEFAULT_CONFIG.enabled),
     autoEnter: bool(input.autoEnter, DEFAULT_CONFIG.autoEnter),
     mode: input.mode === "cyoa" ? "cyoa" : "standard",

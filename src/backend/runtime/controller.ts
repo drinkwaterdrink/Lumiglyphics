@@ -1391,7 +1391,8 @@ export async function sendState(
   rememberDebugFlag(userId, config);
   imageRuntime(spindle).policy.observe(userId,config);
   if (!chatId) {
-    spindle.sendToFrontend({ type: "vn_state", chatId: "", config, turn: null, requestId: options.requestId }, userId);
+    const updateNotice = await spindle.userStorage?.getJson<{ lastSeenVersion?: string } | null>("update-notice.json", { fallback: null, ...(userId ? { userId } : {}) }).catch(() => null);
+    spindle.sendToFrontend({ type: "vn_state", chatId: "", config, turn: null, requestId: options.requestId, lastSeenReleaseVersion: typeof updateNotice?.lastSeenVersion === "string" ? updateNotice.lastSeenVersion : "" }, userId);
     return;
   }
   // Only an explicit flag changes the view state. A state request that says
@@ -1499,6 +1500,7 @@ export async function sendState(
       if(chat?.character_id) record={...record,cardId:chat.character_id,cardRole:await loadCardRole(spindle,chatId,chat.character_id,userId)};
     } catch(error) {spindle.log.warn(`Card role unavailable: ${errorText(error)}`);}
   }
+  const updateNotice = await spindle.userStorage?.getJson<{ lastSeenVersion?: string } | null>("update-notice.json", { fallback: null, ...(userId ? { userId } : {}) }).catch(() => null);
   spindle.sendToFrontend({
     type: "vn_state",
     requestId: options.requestId,
@@ -1506,7 +1508,8 @@ export async function sendState(
     config,
     turn: record && !stale ? await turnViewWithAudio(spindle, record,userId) : null,
     imageActivity:imageRuntime(spindle).ledger.snapshot(userId,chatId),
-    readingPosition: await loadReadingPosition(spindle, chatId, userId)
+    readingPosition: await loadReadingPosition(spindle, chatId, userId),
+    lastSeenReleaseVersion: typeof updateNotice?.lastSeenVersion === "string" ? updateNotice.lastSeenVersion : "",
   }, userId);
   const cachedDirectorNote = getLatestDirectorNote(userId, chatId);
   if (spindle.userStorage) {
@@ -4226,6 +4229,12 @@ async function handleFrontendMessage(spindle: SpindleAPI, request: FrontendReque
       await handleCharacterDnaRequest(spindle,request,userId);
       if (request.action !== "list" && request.action !== "propose" && request.action !== "cancel") {
         releaseSceneCacheScope(spindle, userId, request.chatId, "scope_cleared");
+      }
+      return;
+    }
+    case "vn_ack_update_notice": {
+      if (spindle.userStorage) {
+        await spindle.userStorage.setJson("update-notice.json", { lastSeenVersion: request.version }, { userId }).catch(() => {});
       }
       return;
     }

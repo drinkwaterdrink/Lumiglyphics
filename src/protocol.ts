@@ -163,6 +163,7 @@ export type FrontendRequest =
   | { type: "vn_get_system_one_key_status" }
   | { type: "vn_set_system_one_key"; key: string }
   | { type: "vn_clear_system_one_key" }
+  | { type: "vn_ack_update_notice"; version: string }
   | { type: "vn_set_config"; patch: Partial<VisualNovelConfig>; chatId?: string; requestId?: string }
   | { type: "vn_submit"; chatId: string; content: string; requestId: string; choiceScope?: { key: TurnKey; choiceId: string; paragraphIndex: number } }
   | { type: "vn_asset_ready"; chatId: string; messageId: string; jobId: string; sourceFingerprint: string; swipeId?: number; revision?: number; imageId?: string; imageUrl?: string }
@@ -331,7 +332,7 @@ export type BackendResponse =
   | { type: "vn_external_image"; result: CueImageResult }
   | { type: "vn_external_image_review"; chatId: string; requestId: string; characterName: string; record: ImageRequestRecord }
   | { type: "vn_panel_template"; requestId: string; chatId: string; template?: string; error?: string }
-  | { type: "vn_state"; chatId: string; config: VisualNovelConfig; turn: TurnView | null; readingPosition?: ReadingPosition | null; imageActivity?:ImageActivity; requestId?: string }
+  | { type: "vn_state"; chatId: string; config: VisualNovelConfig; turn: TurnView | null; readingPosition?: ReadingPosition | null; imageActivity?:ImageActivity; requestId?: string; lastSeenReleaseVersion?: string }
   | { type: "vn_config"; config: VisualNovelConfig; requestId?: string }
   | { type: "vn_system_one_key_status"; saved: boolean }
   | {
@@ -444,6 +445,7 @@ export function isFrontendRequest(value: unknown): value is FrontendRequest {
   if ((value as { type?: unknown }).type === "vn_get_system_one_key_status") return z.object({ type: z.literal("vn_get_system_one_key_status") }).strict().safeParse(value).success;
   if ((value as { type?: unknown }).type === "vn_set_system_one_key") return z.object({ type: z.literal("vn_set_system_one_key"), key: z.string().trim().min(1).max(2048) }).strict().safeParse(value).success;
   if ((value as { type?: unknown }).type === "vn_clear_system_one_key") return z.object({ type: z.literal("vn_clear_system_one_key") }).strict().safeParse(value).success;
+  if ((value as { type?: unknown }).type === "vn_ack_update_notice") return z.object({ type: z.literal("vn_ack_update_notice"), version: z.string().min(1).max(64) }).strict().safeParse(value).success;
   if ((value as { type?: unknown }).type === "vn_set_config") return z.object({ type: z.literal("vn_set_config"), patch: z.record(z.string(), z.unknown()), chatId: z.string().max(256).optional(), requestId: z.string().max(160).optional() }).strict().safeParse(value).success;
   if ((value as { type?: unknown }).type === "vn_submit") return z.object({ type: z.literal("vn_submit"), chatId: z.string().min(1).max(256), content: z.string().min(1).max(20000), requestId: z.string().min(1).max(160) }).strict().safeParse(value).success;
   if ((value as { type?: unknown }).type === "vn_asset_ready") return z.object({ type: z.literal("vn_asset_ready"), chatId: z.string().min(1).max(256), messageId: z.string().min(1).max(256), jobId: z.string().min(1).max(256), sourceFingerprint: z.string().min(1).max(256), swipeId: z.number().int().nonnegative().optional(), revision: z.number().int().nonnegative().optional(), imageId: z.string().max(256).optional(), imageUrl: z.string().max(4096).optional() }).strict().safeParse(value).success;

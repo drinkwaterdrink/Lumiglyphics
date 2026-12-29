@@ -127,6 +127,23 @@ textarea {
   object-position: center calc(50% - var(--vn-dialogue-occupied-ratio, 0) * 18%);
 }
 
+[data-vn-fallback-scenery] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: 0.42;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+
+[data-vn-fallback-scenery][data-vn-hidden="true"] {
+  opacity: 0;
+}
+
 [data-vn-scene-backdrop] {
   position: absolute;
   inset: -32px;

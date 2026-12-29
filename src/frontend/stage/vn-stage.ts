@@ -100,6 +100,9 @@ import {
   THEME_STYLE_LAYER_ORDER,
   type ThemeStyleLayer,
 } from "../theme";
+import { THEME_PALETTE_SPECS } from "../theme/palette-tokens.js";
+import { computeChromeContrastVars, extractHexFromCssValue } from "../theme/chrome-contrast.js";
+import { fallbackSceneryDataUrl, type FallbackSceneryId } from "./fallback-scenery.js";
 import {
   loadVnImageCandidates,
   type VnImageFactory,
@@ -380,6 +383,9 @@ export class VnStage {
   private phaseStartedAt: number | null = null;
   private phaseTimer: ReturnType<typeof setInterval> | null = null;
   private sceneBackdropEl: HTMLImageElement | null = null;
+  private fallbackSceneryEl: HTMLElement | null = null;
+  private fallbackSceneryMode: FallbackSceneryId = "auto";
+  private currentPreset: VisualNovelThemePreset = "lumiverse";
   private readonly readParagraphIds = new Set<string>();
   /** Reading-session history. Capped so long mobile sessions cannot retain
    *  formatted HTML for every paragraph indefinitely (oldest entries drop). */
@@ -502,6 +508,8 @@ export class VnStage {
     this.rpgHud.mount(this.root, this.root);
     this.sceneImages = Array.from(this.themeRoot.querySelectorAll<HTMLImageElement>("[data-vn-scene-image]"));
     this.sceneBackdropEl = this.themeRoot.querySelector<HTMLImageElement>("[data-vn-scene-backdrop]");
+    this.fallbackSceneryEl = this.themeRoot.querySelector<HTMLElement>("[data-vn-fallback-scenery]");
+    this.syncFallbackScenery();
     this.activeImageEl = queryRequired(this.themeRoot, "[data-vn-scene-image][data-vn-layer='active']");
     this.incomingImageEl = queryRequired(this.themeRoot, "[data-vn-scene-image][data-vn-layer='incoming']");
     this.sceneImage = this.activeImageEl;
@@ -1659,7 +1667,32 @@ export class VnStage {
     this.applyThemePreset(preset);
   }
 
+  setFallbackScenery(mode: FallbackSceneryId): void {
+    this.fallbackSceneryMode = mode;
+    this.syncFallbackScenery();
+  }
+
+  private syncFallbackScenery(): void {
+    if (!this.fallbackSceneryEl) return;
+    const hasArt = Boolean(this.currentDisplayedUrl);
+    if (hasArt || this.fallbackSceneryMode === "none") {
+      this.fallbackSceneryEl.dataset.vnHidden = "true";
+      if (this.fallbackSceneryMode === "none") {
+        this.fallbackSceneryEl.style.backgroundImage = "";
+      }
+      return;
+    }
+    const spec = THEME_PALETTE_SPECS[this.currentPreset];
+    const tint = extractHexFromCssValue(spec?.accent) ?? "#a8c7b8";
+    const bgUrl = fallbackSceneryDataUrl(this.fallbackSceneryMode, tint, this.currentPreset);
+    if (this.fallbackSceneryEl.style.backgroundImage !== bgUrl) {
+      this.fallbackSceneryEl.style.backgroundImage = bgUrl;
+    }
+    this.fallbackSceneryEl.dataset.vnHidden = "false";
+  }
+
   private applyThemePreset(preset: VisualNovelThemePreset): void {
+    this.currentPreset = preset;
     const presetCss = (THEME_PRESET_CSS[preset] ?? "") + "\n" + APERTURE_STAGE_PRESET_PALETTES;
     if (this.baseSheet) {
       this.presetSheet = sharedStyleSheet(`preset:${preset}`, presetCss);
@@ -1672,6 +1705,18 @@ export class VnStage {
     // Mirror the preset on the outer shell and every mounted tool/panel host so
     // menus, settings, studio, library, dossiers, and dock stay visually cohesive.
     this.panelMount.dataset.vnPreset = preset;
+    const spec = THEME_PALETTE_SPECS[preset];
+    if (spec) {
+      const bg = extractHexFromCssValue(spec.panel) ?? extractHexFromCssValue(spec.dialogueBg) ?? "#111a1e";
+      const text = extractHexFromCssValue(spec.text) ?? "#eff4e9";
+      const accent = extractHexFromCssValue(spec.accent) ?? "#dcebad";
+      const muted = extractHexFromCssValue(spec.muted) ?? "#9cb5a8";
+      const contrastVars = computeChromeContrastVars(bg, text, accent, muted);
+      for (const [k, v] of Object.entries(contrastVars)) {
+        this.root.style.setProperty(k, v);
+      }
+    }
+    this.syncFallbackScenery();
     delete this.root.dataset.apertureMode;
     delete this.panelMount.dataset.apertureMode;
     for (const child of this.panelMount.querySelectorAll?.<HTMLElement>(
@@ -3130,6 +3175,7 @@ export class VnStage {
       this.sceneBackdropEl.dataset.vnEmpty = "true";
     }
     this.currentDisplayedUrl = null;
+    this.syncFallbackScenery();
     this.setPagePresentation(null);
   }
 
@@ -3182,6 +3228,7 @@ export class VnStage {
       }
       this.sceneBackdropEl.dataset.vnEmpty = "false";
     }
+    this.fallbackSceneryEl && (this.fallbackSceneryEl.dataset.vnHidden = "true");
     if (this.currentDisplayedUrl === displayedImage.url) {
       const activeShowing = this.activeImageEl.dataset.vnEmpty !== "true" && this.activeImageEl.getAttribute("src") === displayedImage.url;
       const incomingShowing = this.crossfadeTimer !== null && this.incomingImageEl.dataset.vnEmpty !== "true" && this.incomingImageEl.getAttribute("src") === displayedImage.url;

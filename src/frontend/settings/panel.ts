@@ -1,4 +1,6 @@
 import { normalizeSidecarCollection, SIDECAR_COLLECTION_LABELS, SIDECAR_OUTPUTS } from "../../shared/sidecar-collection.js";
+import { FALLBACK_SCENERY_OPTIONS, normalizeFallbackScenery } from "../stage/fallback-scenery.js";
+import { CURRENT_RELEASE_HIGHLIGHTS } from "../../shared/release-notes.js";
 import {
   MASTER_SCENE_PLANNER_PROMPT,
   MASTER_LORE_REFERENCE_PROMPT,
@@ -890,6 +892,15 @@ export class VisualNovelSettingsPanel {
               </div>
             </div>
             <label data-check><input type="checkbox" name="enabled"><span>Enable Lumiglyphics<small>All chats</small></span></label>
+            <div data-update-notice hidden style="margin:10px 0 14px;padding:12px 14px;background:color-mix(in srgb, var(--set-accent) 10%, var(--set-field));border:1px solid var(--set-accent);border-radius:10px;display:grid;gap:6px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <b style="font-size:0.9rem;" data-update-notice-title>${esc(CURRENT_RELEASE_HIGHLIGHTS.title)}</b>
+                <button type="button" data-update-notice-dismiss style="min-height:32px;padding:4px 10px;font-size:0.78rem;border-radius:6px;cursor:pointer;">Dismiss</button>
+              </div>
+              <ul style="margin:0;padding-left:18px;font-size:0.8rem;line-height:1.45;opacity:0.9;">
+                ${CURRENT_RELEASE_HIGHLIGHTS.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}
+              </ul>
+            </div>
             <div data-rpg-home-banner hidden style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;margin:12px 0 16px;background:var(--set-field,rgba(255,255,255,0.05));border:1px solid var(--set-border,rgba(255,255,255,0.12));border-radius:10px;">
               <div>
                 <div style="font-weight:650;font-size:0.95rem;display:flex;align-items:center;gap:6px;"><span>🎲</span> <b>Adventure Time RPG Mode</b></div>
@@ -1049,6 +1060,13 @@ export class VisualNovelSettingsPanel {
                 <legend>Picture fit</legend>
                 ${optionList("sceneImageFit", SCENE_IMAGE_FIT_OPTIONS)}
               </fieldset>
+              <label data-field ${find("Fallback stage pattern", "fallback scenery pattern svg background empty generating data saver")}>
+                <span>Fallback stage pattern (when no picture)</span>
+                <select name="fallbackScenery" aria-label="Fallback stage pattern">
+                  ${FALLBACK_SCENERY_OPTIONS.map((opt) => `<option value="${opt.id}">${esc(opt.label)}</option>`).join("")}
+                </select>
+                <small>Subtle theme-tinted procedural SVG shown only behind empty, generating, or Data-Saver stage slots.</small>
+              </label>
             `)}
             ${group("Text effect tags", `
               <div data-actions><button type="button" data-copy-guide>Copy guide for your chat model</button><small>Paste it into a character card, lorebook entry or preset so the model uses the tags.</small></div>
@@ -2592,6 +2610,7 @@ export class VisualNovelSettingsPanel {
       case "castAbsenceDisplay":return {castAbsenceDisplay:target.value==="dim"?"dim":"hide"};
       case "musicTransitionPolicy":return {musicTransitionPolicy:target.value==="location"?"location":"cue"};
       case "sceneImageFit": return { sceneImageFit: normalizeSceneImageFit(target.value) };
+      case "fallbackScenery": return { fallbackScenery: normalizeFallbackScenery(target.value) };
       case "effectIntensity": return { effectIntensity: normalizeEffectIntensity(target.value) };
       case "filmGrain": return { filmGrain: checked };
       case "sceneEffectToggle": {
@@ -3309,6 +3328,7 @@ export class VisualNovelSettingsPanel {
     this.setRadio("themePreset", config.themePreset);
     this.setRadio("setupThemePreset", config.themePreset);
     this.setRadio("sceneImageFit", config.sceneImageFit);
+    this.control<HTMLSelectElement>("fallbackScenery").value = config.fallbackScenery ?? "auto";
     this.control<HTMLInputElement>("castMode").checked = config.castMode;
     this.control<HTMLInputElement>("dataSaverMode").checked=config.dataSaverMode;
     this.control<HTMLInputElement>("relationshipTrackerEnabled").checked=config.relationshipTrackerEnabled;
@@ -3930,6 +3950,19 @@ export class VisualNovelSettingsPanel {
     if(description)description.textContent=BUILTIN_SHARED_STYLES.find(p=>p.id===select.value)?.description??(chosen?'Your saved style. Edit the fields, then Apply.':'Custom wording. Edit the fields, then Apply.');
   }
 
+  setUpdateNotice(lastSeenVersion: string, onAck: (version: string) => void): void {
+    const banner = this.root.querySelector<HTMLElement>("[data-update-notice]");
+    if (!banner) return;
+    const isNew = lastSeenVersion !== CURRENT_RELEASE_HIGHLIGHTS.version;
+    banner.hidden = !isNew;
+    const btn = banner.querySelector<HTMLButtonElement>("[data-update-notice-dismiss]");
+    if (btn) {
+      btn.onclick = () => {
+        banner.hidden = true;
+        onAck(CURRENT_RELEASE_HIGHLIGHTS.version);
+      };
+    }
+  }
   setCastContext(chatId:string,requestId:string,scan:CastContextScan):boolean{return this.castArtPanel.receiveScan(chatId,requestId,scan);}
   setCastArt(chatId:string,requestId:string,library:CastArtLibrary):boolean{return this.castArtPanel.receive(chatId,requestId,library);}
   setCastGallery(chatId:string,requestId:string,gallery:CastGallery):void{this.castArtPanel.receiveGallery(chatId,requestId,gallery);}

@@ -444,6 +444,7 @@ export type VisualStageThemeTarget = Pick<
   /** Dialogue text size multiplier (stage sets `--vn-text-scale`). */
   setTextScale?: (scale: number) => void;
   setCastMode?: (enabled:boolean) => void;
+  setFallbackScenery?: (mode: VisualNovelConfig["fallbackScenery"]) => void;
   setRpgMode?: (mode: VisualNovelConfig["rpgMode"]) => void;
   setChoiceMode?: (mode: VisualNovelConfig["mode"], generateChoices: boolean) => void;
   setCastAbsenceDisplay?: (value:"hide"|"dim") => void;
@@ -492,6 +493,7 @@ export function applyVisualConfigToStage(
 ): void {
   stage.setThemePreset(config.themePreset);
   stage.setSceneImageFit(config.sceneImageFit);
+  stage.setFallbackScenery?.(config.fallbackScenery ?? "auto");
   stage.setCastMode?.(config.castMode);
   stage.setRpgMode?.(config.rpgMode);
   stage.setChoiceMode?.(config.mode, config.generateChoices);
@@ -2063,6 +2065,11 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       syncSpeechDockSetup();
       speechSettings?.setConfig(configRef.current.speech);
       settingsPanel?.setConfig(configRef.current);
+      if (message.lastSeenReleaseVersion !== undefined) {
+        settingsPanel?.setUpdateNotice(message.lastSeenReleaseVersion, (version) => {
+          ctx.sendToBackend({ type: "vn_ack_update_notice", version });
+        });
+      }
       quickTuner?.setConfig(configRef.current);
       quickDirector?.setPreset(configRef.current.themePreset);
       syncQuickDirectorNote();
