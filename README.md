@@ -2,7 +2,7 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
-## Testing release 0.2.82-beta.238
+## Testing release 0.2.82-beta.239
 
 Added **5 toggleable Vexa-inspired reader & director systems** (working across Vexa v1.5, Deus Ex v5, and regular presets):
 - **Interactive Blueprint Mini-Map & Spatial Room Consistency (`atlasMiniMapEnabled`)**: Parses Vexa `[[state:locations]]` floorplans (with topological graph fallback from `StoryDNASet.locations` on other presets), turns the reader `[data-vn-caption-scene]` location pin into an interactive multi-floor SVG Blueprint Mini-Map drawer showing rooms, doorways, landmarks, occupants, and `YOU [X,Y]`, and feeds saved room dimensions & exits into `visual-brief.ts` for consistent architecture across shots.

@@ -33,6 +33,13 @@ import { BUILTIN_SHARED_STYLES } from "../../shared/image-styles.js";
 import type { ConnectionCatalogOption, FrontendRequest, TurnView } from "../../protocol.js";
 import type { ImageRequestRecord,ImageRequestEdits } from "../../shared/image-review.js";
 import {isMobileWidth,trapFocusWithin} from './focus-trap.js';
+import {
+  extractLumiverseImageId,
+  fetchImageBlobById,
+  linkImageToLumiverseGallery,
+  openSquareAvatarCropDialog,
+  uploadLumiverseAvatar,
+} from '../host/native-gallery.js';
 import { FullscreenLightbox } from "../stage/fullscreen-lightbox.js";
 import { STUDIO_REDESIGN_CSS } from "./studio-styles.js";
 
@@ -121,6 +128,8 @@ export class ImageStudio {
   private directionJob="";
   private rerolling = new Set<string>();
   private characterDnaLibrary: Record<string, CharacterDNA> | null = null;
+  private hostCharacterIdProvider: (() => string | null) | null = null;
+  private hostExportBusy = false;
   private cursor = 0;
   private readonly activity=new ImageActivityPanel(record=>{if(!this.turn)return;this.submitted.add(record.requestId);this.send({type:'vn_image_review',chatId:this.turn.chatId,messageId:this.turn.messageId,sourceFingerprint:this.turn.sourceFingerprint,swipeId:this.turn.swipeId,requestId:record.requestId,...(record.jobId?{jobId:record.jobId}:{}),action:'generate'});});
   private recoveryJob = "";
@@ -1212,10 +1221,32 @@ export class ImageStudio {
       rec.scrollIntoView?.({ block: 'nearest' });
     };
 
+    const hostExportRow = document.createElement('div');
+    hostExportRow.dataset.hostExportRow = '';
+    hostExportRow.className = 'chip-row';
+    hostExportRow.hidden = true;
+    hostExportRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;';
+    const hostAvatarBtn = document.createElement('button');
+    hostAvatarBtn.type = 'button';
+    hostAvatarBtn.className = 'chip-btn';
+    hostAvatarBtn.dataset.setHostAvatar = '';
+    hostAvatarBtn.textContent = 'Set as character avatar';
+    hostAvatarBtn.title = 'Open a 1:1 square cropper and upload this picture as the active Lumiverse character avatar.';
+    hostAvatarBtn.onclick = () => { void this.handleSetHostAvatar(); };
+    const hostGalleryBtn = document.createElement('button');
+    hostGalleryBtn.type = 'button';
+    hostGalleryBtn.className = 'chip-btn';
+    hostGalleryBtn.dataset.linkHostGallery = '';
+    hostGalleryBtn.textContent = 'Save to Lumiverse gallery';
+    hostGalleryBtn.title = 'Link this saved picture to the active Lumiverse character gallery.';
+    hostGalleryBtn.onclick = () => { void this.handleLinkHostGallery(); };
+    hostExportRow.append(hostAvatarBtn, hostGalleryBtn);
+
     const leftCol = document.createElement('div');
     leftCol.className = 'picture-left-col';
     leftCol.append(
       context,
+      hostExportRow,
       captionRow,
       this.el('[data-scene]'),
       navigation.querySelector('[data-picture-strip]')!,
@@ -2411,6 +2442,85 @@ export class ImageStudio {
   setCharacterDnaLibrary(characters: Record<string, CharacterDNA> | null): void {
     this.characterDnaLibrary = characters ? structuredClone(characters) : null;
     if (this.turn) this.render();
+  }
+
+  /** Supplies the active Lumiverse character card ID for native avatar/gallery exports. */
+  setHostCharacterIdProvider(provider: (() => string | null) | null): void {
+    this.hostCharacterIdProvider = provider;
+    if (this.turn) this.render();
+  }
+
+  private activeSavedImageId(): string | null {
+    const asset = this.turn?.assets.find((entry) => entry.jobId === this.selectedJob);
+    if (!asset) return null;
+    const direct = typeof asset.imageId === 'string' && asset.imageId.trim() ? asset.imageId.trim() : null;
+    if (direct) return direct;
+    return extractLumiverseImageId(asset.imageUrl);
+  }
+
+  private syncHostExportRow(planning: boolean): void {
+    const row = this.root.querySelector<HTMLElement>('[data-host-export-row]');
+    if (!row) return;
+    const imageId = this.activeSavedImageId();
+    const characterId = this.hostCharacterIdProvider?.()?.trim() || '';
+    const visible = !planning && Boolean(imageId && characterId);
+    row.hidden = !visible;
+    const avatarBtn = row.querySelector<HTMLButtonElement>('[data-set-host-avatar]');
+    const galleryBtn = row.querySelector<HTMLButtonElement>('[data-link-host-gallery]');
+    if (avatarBtn) avatarBtn.disabled = !visible || this.hostExportBusy;
+    if (galleryBtn) galleryBtn.disabled = !visible || this.hostExportBusy;
+  }
+
+  private async handleSetHostAvatar(): Promise<void> {
+    if (this.hostExportBusy) return;
+    const characterId = this.hostCharacterIdProvider?.()?.trim() || '';
+    const imageId = this.activeSavedImageId();
+    if (!characterId || !imageId) {
+      this.setNotice('No active Lumiverse character or saved image is available.');
+      return;
+    }
+    this.hostExportBusy = true;
+    this.syncHostExportRow(false);
+    try {
+      const original = await fetchImageBlobById(imageId);
+      const crop = await openSquareAvatarCropDialog(this.root, original, {
+        kind: 'character',
+        title: 'Set Lumiverse character avatar',
+      });
+      if (!crop) return;
+      await uploadLumiverseAvatar('character', characterId, crop, original);
+      this.setNotice('Updated the active Lumiverse character avatar.');
+    } catch (error) {
+      this.setNotice(error instanceof Error ? error.message : 'Could not update the character avatar.');
+    } finally {
+      this.hostExportBusy = false;
+      this.syncHostExportRow(false);
+    }
+  }
+
+  private async handleLinkHostGallery(): Promise<void> {
+    if (this.hostExportBusy) return;
+    const characterId = this.hostCharacterIdProvider?.()?.trim() || '';
+    const imageId = this.activeSavedImageId();
+    if (!characterId || !imageId) {
+      this.setNotice('No active Lumiverse character or saved image is available.');
+      return;
+    }
+    this.hostExportBusy = true;
+    this.syncHostExportRow(false);
+    try {
+      const result = await linkImageToLumiverseGallery(characterId, imageId);
+      this.setNotice(
+        result.alreadyPresent
+          ? 'This picture is already saved in the Lumiverse character gallery.'
+          : 'Saved this picture to the Lumiverse character gallery.',
+      );
+    } catch (error) {
+      this.setNotice(error instanceof Error ? error.message : 'Could not save this picture to the Lumiverse gallery.');
+    } finally {
+      this.hostExportBusy = false;
+      this.syncHostExportRow(false);
+    }
   }
 
   private activeSubjectCandidates(): NonNullable<TurnView["subjectCandidates"]> {
@@ -3879,6 +3989,7 @@ export class ImageStudio {
       }
     }
     this.renderPictureStripAndTriage();
+    this.syncHostExportRow(planning);
     this.el('[data-picture]').closest('label')!.hidden=(this.turn?.assets.length??0)>=2;
     this.syncDirectorViewfinder();
     this.syncPromptClausePills();

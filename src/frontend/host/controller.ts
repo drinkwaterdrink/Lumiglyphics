@@ -1237,6 +1237,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     imageLibrary.showStatus("This picture's live job is no longer active on the current reply. Saved details remain readable here.");
   });
   imageStudio.setLibraryOpener(()=>imageLibrary.open('images'));
+  imageStudio.setHostCharacterIdProvider(()=>ctx.getActiveChat().characterId??null);
   imageLibrary.setCastMaintenanceOpener(()=>{stage.workspace.open('settings');settingsPanel.openPage('characters',{focus:true});});
   const dnaRequests=new Map<string,{chatId:string;action:DnaRequest['action'];turnToken:string;saved?:{id:string;updatedAt:number}}>();
   let dnaTurnToken='',dnaChangedThisTurn=false,dnaRevision=0;
@@ -1330,6 +1331,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     onClose:()=>stage.workspace.close()
   });
   stage.workspace.register('character', characterFolio);
+  characterFolio.setHostCharacterIdProvider(()=>ctx.getActiveChat().characterId??null);
   stage.setNpcActionToolsHandler((tools, charName) => {
     characterFolio.setSceneActionTools(tools, charName);
   });

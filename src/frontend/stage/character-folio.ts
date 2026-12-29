@@ -13,6 +13,13 @@ import {
 import { APERTURE_ICONS } from '../theme/aperture-theme.js';
 import { FullscreenLightbox } from './fullscreen-lightbox.js';
 import { openReferenceCropperModal } from './reference-cropper.js';
+import {
+  extractLumiverseImageId,
+  fetchImageBlobById,
+  linkImageToLumiverseGallery,
+  openSquareAvatarCropDialog,
+  uploadLumiverseAvatar,
+} from '../host/native-gallery.js';
 import { InteractionTray } from './interaction-tray.js';
 import type { DraftMergeMode, InteractionDraft } from '../../shared/scene-interactions.js';
 import type { WorkspaceSurface } from './reader-workspace.js';
@@ -94,6 +101,10 @@ export class CharacterFolio implements WorkspaceSurface {
   private reasoningOpen=false;
   private accumulatedCgs = new Map<string, Array<{ imageUrl: string; caption?: string }>>();
   private persistentGalleries: Record<string, Array<{ imageUrl: string; imageId?: string; caption?: string; messageId?: string }>> = Object.create(null);
+  private hostCharacterIdProvider: (() => string | null) | null = null;
+  setHostCharacterIdProvider(provider: (() => string | null) | null): void {
+    this.hostCharacterIdProvider = provider;
+  }
 
   setSceneActionTools(tools: CharacterSceneActionTools | null, forCharacterName?: string): void {
     this.sceneActionTools = tools;
@@ -3275,7 +3286,61 @@ export class CharacterFolio implements WorkspaceSurface {
           });
         };
 
-        btnRow.append(primaryBtn, secondaryBtn, cropBtn, cropOutfitBtn, avatarBtn, deleteBtn);
+        btnRow.append(primaryBtn, secondaryBtn, cropBtn, cropOutfitBtn, avatarBtn);
+        const hostCharacterId = this.hostCharacterIdProvider?.()?.trim() || '';
+        const hostImageId = extractLumiverseImageId(cg.imageUrl);
+        if (hostCharacterId && hostImageId) {
+          const hostAvatarBtn = document.createElement('button');
+          hostAvatarBtn.type = 'button';
+          hostAvatarBtn.className = 'folio-action-btn';
+          hostAvatarBtn.dataset.folioSetHostAvatar = '';
+          hostAvatarBtn.style.cssText = 'font-size:11px;padding:4px 8px;';
+          hostAvatarBtn.textContent = 'Lumiverse avatar';
+          hostAvatarBtn.title = 'Crop and upload this portrait as the active Lumiverse character avatar.';
+          hostAvatarBtn.onclick = async () => {
+            hostAvatarBtn.disabled = true;
+            try {
+              const original = await fetchImageBlobById(hostImageId);
+              const crop = await openSquareAvatarCropDialog(this.element, original, {
+                kind: 'character',
+                title: `Set Lumiverse avatar for ${char.name}`,
+              });
+              if (!crop) return;
+              await uploadLumiverseAvatar('character', hostCharacterId, crop, original);
+              this.notice = 'Updated the active Lumiverse character avatar.';
+              this.renderDetail();
+            } catch (error) {
+              this.showError(error instanceof Error ? error.message : 'Could not update the Lumiverse avatar.');
+            } finally {
+              hostAvatarBtn.disabled = false;
+            }
+          };
+
+          const hostGalleryBtn = document.createElement('button');
+          hostGalleryBtn.type = 'button';
+          hostGalleryBtn.className = 'folio-action-btn';
+          hostGalleryBtn.dataset.folioLinkHostGallery = '';
+          hostGalleryBtn.style.cssText = 'font-size:11px;padding:4px 8px;';
+          hostGalleryBtn.textContent = 'Save to gallery';
+          hostGalleryBtn.title = 'Link this portrait to the active Lumiverse character gallery.';
+          hostGalleryBtn.onclick = async () => {
+            hostGalleryBtn.disabled = true;
+            try {
+              const result = await linkImageToLumiverseGallery(hostCharacterId, hostImageId);
+              this.notice = result.alreadyPresent
+                ? 'Already linked in the Lumiverse character gallery.'
+                : 'Saved to the Lumiverse character gallery.';
+              hostGalleryBtn.textContent = '✓ In gallery';
+              this.renderDetail();
+            } catch (error) {
+              this.showError(error instanceof Error ? error.message : 'Could not save to the Lumiverse gallery.');
+              hostGalleryBtn.disabled = false;
+            }
+          };
+
+          btnRow.append(hostAvatarBtn, hostGalleryBtn);
+        }
+        btnRow.append(deleteBtn);
         footer.append(cap, btnRow);
         card.append(badges, openPicture, footer);
         grid.append(card);
