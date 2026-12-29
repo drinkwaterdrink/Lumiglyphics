@@ -1,4 +1,5 @@
 import { reviewStoryAutofill, type ReadAutofillScope } from "./story-dna-autofill-review.js";
+import { readChatMessages } from "./chat-messages.js";
 import { MASTER_DOCUMENT_COMPOSER_PROMPT } from "../../shared/master-system-prompts.js";
 import type { SpindleAPI } from 'lumiverse-spindle-types';
 import {
@@ -51,7 +52,7 @@ export async function handleStoryDnaRequest(
   const request = StoryDnaRequestSchema.parse(rawRequest);
   const reply = async (storyDna: StoryDNASet) => {
     const msgs = typeof spindle.chat?.getMessages === 'function'
-      ? await spindle.chat.getMessages(request.chatId).catch(() => [])
+      ? await readChatMessages(spindle, request.chatId, { light: false }).catch(() => [])
       : [];
     const position = request.action === 'list' && request.readingPosition
       ? request.readingPosition : await loadReadingPosition(spindle, request.chatId, userId);
@@ -173,7 +174,7 @@ export async function handleStoryDnaRequest(
         loadConfig(spindle, userId),
         loadStoryDNASet(spindle, request.chatId, userId),
         loadCharacterDNALibrary(spindle, request.chatId, userId).catch(() => ({ version: 1 as const, characters: {} })),
-        typeof spindle.chat?.getMessages === 'function' ? spindle.chat.getMessages(request.chatId).catch(() => []) : Promise.resolve([]),
+        typeof spindle.chat?.getMessages === 'function' ? readChatMessages(spindle, request.chatId, { light: false }).catch(() => []) : Promise.resolve([]),
       ]);
       const connection = (await resolveSidecarConnection(spindle, config, userId).catch(() => null))
         ?? (await resolvePlannerConnection(spindle, config, userId).catch(() => null));
@@ -287,7 +288,7 @@ export async function handleStoryDnaRequest(
     }
 
     if (request.action === 'scrub_swipes') {
-      const msgs = ((await spindle.chat?.getMessages?.(request.chatId)) ?? []) as Parameters<typeof activeBranchSwipeTags>[0];
+      const msgs = (await readChatMessages(spindle, request.chatId, { light: false })) as Parameters<typeof activeBranchSwipeTags>[0];
       const activeMap = activeMessageSwipeMap(activeBranchSwipeTags(msgs), request.activeSwipeId);
       const updated = Object.keys(activeMap).length > 0
         ? await mutateStoryDNASet(spindle, request.chatId, userId, undefined, (set) => {

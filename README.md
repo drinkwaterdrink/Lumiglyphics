@@ -2,7 +2,15 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
-## Testing release 0.2.82-beta.239
+## Testing release 0.2.82-beta.240
+
+Completed the **LumiSwarm-inspired reliability, accessibility, export, and scalability upgrades** (`beta.237` → `beta.240`):
+- **Mobile Foreground / Tab-Wake Recovery (`beta.237`)**: Read-only `vn_get_state` (`prepare: false`) recovery controller syncs in-flight generation state cleanly after locking a phone screen, switching apps, or returning online.
+- **WCAG >= 4.5:1 Chrome Contrast Guard, Procedural SVG Fallback Backdrops & What's New Notice (`beta.238`)**: Guarantees readable reader chrome across custom/built-in themes, adds zero-network theme-matched SVG stage backdrops when artwork is empty or paused, and shows a dismissible per-user update notice in Settings.
+- **Lumiverse Square Avatar Cropper & Native Gallery Export (`beta.239`)**: One-click `Set as character avatar` (with 512×512 1:1 drag/zoom crop dialog uploading both cropped and original image) and idempotent `Save to Lumiverse gallery` actions in Artwork Studio and Character Folio.
+- **Optional WebP Storage Optimization & Lean Chat Reads (`beta.240`)**: Opt-in PNG-to-WebP conversion (`optimizeSavedImagesWebp`, off by default, quality `70–100`) and feature-detected paginated `chat-lean-messages-v1` reads across Character DNA and Story DNA workflows.
+
+## Testing release 0.2.82-beta.228
 
 Added **5 toggleable Vexa-inspired reader & director systems** (working across Vexa v1.5, Deus Ex v5, and regular presets):
 - **Interactive Blueprint Mini-Map & Spatial Room Consistency (`atlasMiniMapEnabled`)**: Parses Vexa `[[state:locations]]` floorplans (with topological graph fallback from `StoryDNASet.locations` on other presets), turns the reader `[data-vn-caption-scene]` location pin into an interactive multi-floor SVG Blueprint Mini-Map drawer showing rooms, doorways, landmarks, occupants, and `YOU [X,Y]`, and feeds saved room dimensions & exits into `visual-brief.ts` for consistent architecture across shots.

@@ -1,4 +1,5 @@
 import { isGenericLocation } from "./location-name.js";
+import { maybeOptimizeSavedImageWebp } from "./image-webp.js";
 import { isFlux3KleinSquareModel, isFluxKleinModel } from '../../shared/image-model-output.js';
 import { generateBackendUuid } from '../core/uuid.js';
 import {buildV2ImageRequest} from './v2-request-builder.js';
@@ -2454,13 +2455,14 @@ export async function generateAssets(
           if (signal.aborted) throw abortError(signal);
           if (jobSignal.aborted) throw abortError(jobSignal);
           if (!result.imageId) throw new Error("The image provider completed without a persisted image ID.");
+          const savedImageId = await maybeOptimizeSavedImageWebp(spindle, result.imageId, config, { signal: jobSignal });
 
           if (wantsCapture) {
             const parsed = parseDataUrl(result.imageDataUrl);
             if (parsed) {
               const stored: StoredPortrait = {
                 name: captureCharacterName,
-                imageId: result.imageId,
+                imageId: savedImageId,
                 data: parsed.data,
                 mimeType: parsed.mimeType,
                 createdAt: new Date().toISOString(),
@@ -2484,13 +2486,13 @@ export async function generateAssets(
           // Always store the same-origin persisted-image route, the form the artwork
           // library, cast art and the reader all use. The host's `imageUrl` is not
           // verified from the browser and was not reliably loadable in the reader.
-          const imageUrl = `/api/v1/images/${encodeURIComponent(result.imageId)}`;
+          const imageUrl = `/api/v1/images/${encodeURIComponent(savedImageId)}`;
           // Store only completed requests matching the compiler preparation. Edited
           // requests remain independent; they cannot poison automatic compatibility.
           const placeIdentity=!promptWasRewritten&&profileCacheIdentity(selected)===profile.cacheProfile&&JSON.stringify(approved)===JSON.stringify(frozen)?locationArtIdentityFor(config,scene,cue,characterAppearance,provider,profile.cacheProfile,characterDNALibrary,storyDNASet):null;
           if(placeIdentity){
             try{
-              if(await saveLocationArt(spindle,plan.key.chatId,{...placeIdentity,imageId:result.imageId},userId,{token:placeToken,signal:jobSignal}))void resolveCandidatesNow();
+              if(await saveLocationArt(spindle,plan.key.chatId,{...placeIdentity,imageId:savedImageId},userId,{token:placeToken,signal:jobSignal}))void resolveCandidatesNow();
             }catch(error){
               spindle.sendToFrontend({type:'vn_location_art_notice',chatId:plan.key.chatId,error:error instanceof Error?error.message:String(error)},userId);
             }
@@ -2499,7 +2501,7 @@ export async function generateAssets(
           const castIdentity=!promptWasRewritten&&profileCacheIdentity(selected)===profile.cacheProfile&&JSON.stringify(approved)===JSON.stringify(frozen)?castArtIdentityFor(config,scene,cue,characterAppearance,provider,profile.cacheProfile,characterDNALibrary,storyDNASet):null;
           if(castIdentity){
             try{
-              if(await saveCastArt(spindle,plan.key.chatId,{...castIdentity,imageId:result.imageId},userId,{token:castToken,signal:jobSignal}))void resolveCandidatesNow();
+              if(await saveCastArt(spindle,plan.key.chatId,{...castIdentity,imageId:savedImageId},userId,{token:castToken,signal:jobSignal}))void resolveCandidatesNow();
             }catch(error){
               spindle.sendToFrontend({type:'vn_cast_art_notice',chatId:plan.key.chatId,error:error instanceof Error?error.message:String(error)},userId);
             }
@@ -2512,7 +2514,7 @@ export async function generateAssets(
                 backdropDigest: "bg2:" + backdropDigestOf(backdropIdentity),
                 beatDigest: beatDigestOf(backdropIdentity),
                 location: scene.environment.location,
-                imageId: result.imageId,
+                imageId: savedImageId,
               }, userId);
             } catch {
               // Non-fatal: backdrop indexing is opportunistic.
@@ -2520,25 +2522,25 @@ export async function generateAssets(
           }
           if (cache && admission && cacheKey) {
             const stored = cache.store(scope, cacheKey, {
-              imageId: result.imageId,
+              imageId: savedImageId,
               imageUrl,
               episode,
               identityDigest: cacheDigest,
               provenance: provenanceFor(scheduledJob.jobId, scheduledJob.promptFingerprint)
             }, admission, signal);
             if (stored.stored) {
-              cacheLog(`scene-cache p${cue.paragraphIndex} store key=${shortSceneKey(cacheKey)} image=${result.imageId}${stored.replaced ? " (replaced)" : ""} entries=${cache.size} bytes=${cache.bytes}`);
+              cacheLog(`scene-cache p${cue.paragraphIndex} store key=${shortSceneKey(cacheKey)} image=${savedImageId}${stored.replaced ? " (replaced)" : ""} entries=${cache.size} bytes=${cache.bytes}`);
               generationSettled = true;
               settle?.({ kind: "entry", entry: stored.entry });
               // A budgeted image just landed: reuse-only candidates may hit now.
               void resolveCandidatesNow();
             } else {
-              cacheLog(`scene-cache p${cue.paragraphIndex} reject reason=${stored.reason} image=${result.imageId} (late or superseded result not cached)`);
+              cacheLog(`scene-cache p${cue.paragraphIndex} reject reason=${stored.reason} image=${savedImageId} (late or superseded result not cached)`);
               generationSettled = true;
               settle?.({ kind: "released" });
             }
           }
-          return { imageId: result.imageId, imageUrl };
+          return { imageId: savedImageId, imageUrl };
         } catch (error) {
           if (settle && !generationSettled) {
             generationSettled = true;

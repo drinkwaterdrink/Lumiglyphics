@@ -1,4 +1,5 @@
 import {isScenarioTitle} from '../../shared/card-role.js';
+import {readChatMessages} from './chat-messages.js';
 import {scanTrackerCastHistory,type TrackerCharacter} from './simtracker.js';
 import type {SpindleAPI} from 'lumiverse-spindle-types';
 import {createEmptyCharacterDNA,findCharacterDNA,extractDNAPartsFromText,isCharacterActiveOnBranch,scrubCharacterDNASwipes,swipeTurnTag,type CharacterDNA,type CharacterDNALibrary} from '../../shared/character-dna.js';
@@ -103,7 +104,7 @@ export function upsertTrackerRelationship(
 export async function handleCharacterDnaRequest(spindle:SpindleAPI,request:DnaRequest,userId:string):Promise<void>{
  let map=sessions.get(spindle);if(!map){map=new Map();sessions.set(spindle,map);}const scope=JSON.stringify([userId,request.chatId]);for(const[key,state]of map)if(Date.now()-(state.created??0)>300000){state.abort?.abort();map.delete(key);}if(map.size>=64&&!map.has(scope)){const oldest=map.keys().next().value!;map.get(oldest)?.abort?.abort();map.delete(oldest);}const previous=map.get(scope);
  const reply=async(extra?: { proposal?: DnaProposal; compiledPrompt?: string; compiledForId?: string })=>{
-  const msgs = typeof spindle.chat?.getMessages === 'function' ? await spindle.chat.getMessages(request.chatId).catch(() => []) : [];
+  const msgs = typeof spindle.chat?.getMessages === 'function' ? await readChatMessages(spindle, request.chatId, { light: false }).catch(() => []) : [];
   const tags = activeBranchSwipeTags(msgs);
   const rawLib = await loadCharacterDNALibrary(spindle,request.chatId,userId);
   const characterGalleries = await collectActiveCharacterGalleries(spindle, request.chatId, userId, msgs).catch(() => ({}));
@@ -114,7 +115,7 @@ export async function handleCharacterDnaRequest(spindle:SpindleAPI,request:DnaRe
     try {
       const config = await loadConfig(spindle, userId);
       if (config.includeSimTrackerContext) {
-        const messages = await spindle.chat?.getMessages?.(request.chatId).catch(() => []);
+        const messages = typeof spindle.chat?.getMessages === 'function' ? await readChatMessages(spindle, request.chatId, { light: false }).catch(() => []) : [];
         if (messages && messages.length > 0) {
           const tracker = scanTrackerCastHistory(messages, undefined, config.simTrackerMappings);
           if (tracker && tracker.length > 0) {

@@ -11,8 +11,8 @@ export const CURRENT_RELEASE_HIGHLIGHTS: ReleaseHighlight = {
   title: `What's New in v${LUMIGLYPHICS_VERSION}`,
   bullets: [
     "Mobile tab-wake recovery syncs in-flight generation state automatically after app switching or screen lock.",
-    "Algorithmic WCAG >= 4.5:1 chrome contrast guard keeps reader buttons & text crisp across all themes.",
-    "Procedural SVG fallback backdrops give empty or Data-Saver stage slots subtle illustrated atmosphere.",
-    "Configurable AI feature token limit (default 12,000), {{user}} Character DNA toggle, and one-tap Set as global default image model.",
+    "Algorithmic WCAG >= 4.5:1 chrome contrast guard and procedural SVG fallback backdrops improve readability and empty-stage polish.",
+    "One-click Lumiverse character avatar export (with 1:1 square cropper) and idempotent native gallery saving in Artwork Studio & Character Folio.",
+    "Optional opt-in PNG-to-WebP storage optimization (Settings → Images → Advanced generation) and lean paginated chat reads on supported hosts.",
   ],
 };

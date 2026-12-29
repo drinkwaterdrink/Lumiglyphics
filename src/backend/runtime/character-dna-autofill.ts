@@ -1,4 +1,5 @@
 import {fingerprintForMessage,structuredJsonParametersFor} from './planner.js';
+import {readChatMessages} from './chat-messages.js';
 import {jsonObject} from './planner/json-repair.js';
 import {generateBackendUuid} from '../core/uuid.js';
 import type {SpindleAPI} from 'lumiverse-spindle-types';
@@ -55,7 +56,7 @@ export async function collectCharacterDnaEvidence(spindle:SpindleAPI,input:Input
   if(text.trim()&&evidence.length<40&&limit>0){const excerpt=text.slice(0,limit);evidence.push({id:`source:${evidence.length}`,source,text:excerpt,kind});remaining-=excerpt.length;}
  };
  const [messagesResult,position]=await Promise.all([
-  bounded(spindle.chat.getMessages(chatId),signal).then(
+  bounded(readChatMessages(spindle, chatId, { light: false }),signal).then(
    m=>({ok:true as const,messages:m}),
    ()=>{aborted(signal);return{ok:false as const,messages:[] as Awaited<ReturnType<SpindleAPI['chat']['getMessages']>>};},
   ),

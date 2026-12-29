@@ -1253,6 +1253,8 @@ export class VisualNovelSettingsPanel {
                 <summary style="cursor:pointer;font-weight:600;padding:6px 0;">Advanced generation</summary>
                 <label data-check ${find("3+N spatial frustum & OTS framing", "spatial frustum layout boxes over the shoulder dorsal ots ensemble") }><input name="spatialFrustumEnabled" type="checkbox" /><span>3+N spatial frustum &amp; OTS framing<small>Bound 1–3 primary subjects in 2D layout boxes, group extras into background silhouettes, and enforce dorsal over-the-shoulder framing</small></span></label>
                 <label data-check ${find("Chromatic lighting LUT & affirmative rewriter", "chromatic lighting lut color temperature affirmative anti drift negation") }><input name="chromaticLutEnabled" type="checkbox" /><span>Chromatic lighting LUT &amp; affirmative rewriter<small>Inject cinematic color-temperature tokens per atmosphere and rewrite literary negations into affirmative visual phrasing</small></span></label>
+                <label data-check ${find("Optimize saved PNGs as WebP", "webp optimize storage compression png quality") }><input name="optimizeSavedImagesWebp" type="checkbox" /><span>Optimize saved PNGs as WebP (opt-in)<small>Replaces newly generated PNGs only when WebP is strictly smaller and the host runtime supports binary image upload &amp; WebP encoding.</small></span></label>
+                <label data-field ${find("WebP quality", "webp quality compression 70 100") }><span>WebP quality (70–100)</span><input name="webpQuality" type="number" min="70" max="100" step="1" inputmode="numeric" /></label>
               </details>
               <label data-check><input name="imagePromptBudgetOverride" type="checkbox"><span>Set a manual prompt budget<small>Combined positive + negative characters. Verified provider ceilings still apply.</small></span></label>
               <label data-field data-prompt-budget-field><span>Character budget</span><input name="imagePromptBudget" type="number" min="256" max="50000" step="1" inputmode="numeric"><small>256–50,000. A ceiling, not a minimum; useful detail matters more than filling it.</small></label>
@@ -2541,6 +2543,17 @@ export class VisualNovelSettingsPanel {
       case "automaticImagePromptSettings": return {automaticImagePromptSettings:checked};
       case "spatialFrustumEnabled": return { spatialFrustumEnabled: checked };
       case "chromaticLutEnabled": return { chromaticLutEnabled: checked };
+      case "optimizeSavedImagesWebp": return { optimizeSavedImagesWebp: checked };
+      case "webpQuality": {
+        const value = Number(target.value);
+        if (!target.value.trim() || !Number.isInteger(value) || value < 70 || value > 100) {
+          target.setAttribute("aria-invalid", "true");
+          this.status.textContent = "Enter a whole WebP quality from 70 to 100.";
+          return null;
+        }
+        target.removeAttribute("aria-invalid");
+        return { webpQuality: value };
+      }
       case "mindLedgerEnabled": return { mindLedgerEnabled: checked };
       case "chapterCodexEnabled": return { chapterCodexEnabled: checked };
       case "atlasMiniMapEnabled": return { atlasMiniMapEnabled: checked };
@@ -3266,6 +3279,10 @@ export class VisualNovelSettingsPanel {
     this.control<HTMLInputElement>("automaticImagePromptSettings").checked=config.automaticImagePromptSettings;
     this.control<HTMLInputElement>("spatialFrustumEnabled").checked = config.spatialFrustumEnabled !== false;
     this.control<HTMLInputElement>("chromaticLutEnabled").checked = config.chromaticLutEnabled !== false;
+    this.control<HTMLInputElement>("optimizeSavedImagesWebp").checked = config.optimizeSavedImagesWebp === true;
+    const webpQualityInput = this.control<HTMLInputElement>("webpQuality");
+    webpQualityInput.value = String(config.webpQuality ?? 92);
+    webpQualityInput.disabled = config.optimizeSavedImagesWebp !== true;
     this.control<HTMLInputElement>("mindLedgerEnabled").checked = config.mindLedgerEnabled !== false;
     this.control<HTMLInputElement>("chapterCodexEnabled").checked = config.chapterCodexEnabled !== false;
     this.control<HTMLInputElement>("atlasMiniMapEnabled").checked = config.atlasMiniMapEnabled !== false;

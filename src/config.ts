@@ -150,6 +150,10 @@ export type VisualNovelConfig = {
   automaticImagePromptSettings: boolean;
   imagePromptBudgetOverride: boolean;
   imagePromptBudget: number;
+  /** Optional opt-in PNG -> WebP conversion after saving generated images. */
+  optimizeSavedImagesWebp: boolean;
+  /** WebP encoder quality (70–100) when optimizeSavedImagesWebp is enabled. */
+  webpQuality: number;
   /** Maximum output tokens for every Director / AI helper text call. */
   aiTokenBudget: number;
   imageOutputAspectRatio: ImageOutputRatio;
@@ -315,6 +319,8 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   automaticImagePromptSettings: true,
   imagePromptBudgetOverride: false,
   imagePromptBudget: 3000,
+  optimizeSavedImagesWebp: false,
+  webpQuality: 92,
   aiTokenBudget: 12000,
   imageOutputAspectRatio: "default",
   imageResolutionPreference: "standard",
@@ -635,6 +641,10 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     imagePromptFormat: input.imagePromptFormat === "tags" ? "tags" : "description",
     automaticImagePromptSettings: bool(input.automaticImagePromptSettings, true),
     imagePromptBudgetOverride: input.imagePromptBudgetOverride === true,
+    optimizeSavedImagesWebp: bool(input.optimizeSavedImagesWebp, false),
+    webpQuality: typeof input.webpQuality === "number" && Number.isFinite(input.webpQuality)
+      ? Math.min(100, Math.max(70, Math.round(input.webpQuality)))
+      : 92,
     aiTokenBudget: typeof input.aiTokenBudget === "number" && Number.isFinite(input.aiTokenBudget) ? Math.min(65536, Math.max(1024, Math.round(input.aiTokenBudget))) : 12000,
     imagePromptBudget: typeof input.imagePromptBudget === "number" && Number.isFinite(input.imagePromptBudget) ? Math.min(50000, Math.max(256, Math.trunc(input.imagePromptBudget))) : 3000,
     imageOutputAspectRatio: normalizeImageOutputRatio(input.imageOutputAspectRatio),
