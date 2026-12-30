@@ -2231,11 +2231,13 @@ export const VN_EFFECTS_CSS = `
   box-shadow: 0 0 24px rgba(186, 230, 253, 0.45);
   animation: vn-iris-ring-pulse 720ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
-[data-vn-root]:not([data-vn-effect-intensity="off"]) [data-vn-scene-image] {
-  transform: translate3d(var(--vn-px, 0px), var(--vn-py, 0px), 0) scale(1.02);
+/* Parallax lives on the scene container so scene-image opacity crossfades & zoom_in keep working cleanly. */
+[data-vn-root]:not([data-vn-effect-intensity="off"]) [data-vn-scene] {
+  transform: translate3d(var(--vn-px, 0px), var(--vn-py, 0px), 0) scale(1.015);
   transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 @media (prefers-reduced-motion: reduce) {
+  [data-vn-scene],
   [data-vn-scene-image] {
     transform: none !important;
     transition: none !important;

@@ -2,7 +2,7 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
-## Testing release 0.2.82-beta.240
+## Testing release 0.2.82-beta.241
 
 Completed the **LumiSwarm-inspired reliability, accessibility, export, and scalability upgrades** (`beta.237` → `beta.240`):
 - **Mobile Foreground / Tab-Wake Recovery (`beta.237`)**: Read-only `vn_get_state` (`prepare: false`) recovery controller syncs in-flight generation state cleanly after locking a phone screen, switching apps, or returning online.

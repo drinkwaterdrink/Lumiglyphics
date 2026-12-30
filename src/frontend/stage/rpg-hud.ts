@@ -572,9 +572,12 @@ export class RpgStageController {
     this.settleTimer = setTimeout(() => {
       if (this.theatreEl) this.theatreEl.dataset.rollPhase = "settled";
     }, 450);
-    this.theatreTimer = setTimeout(() => {
-      this.dismissTheatre();
-    }, 4200);
+    // Keep interactive Push Effort / Keep Result choices open until the user decides (WCAG 2.2.1).
+    if (!canPushEffort) {
+      this.theatreTimer = setTimeout(() => {
+        this.dismissTheatre();
+      }, 4200);
+    }
   }
 
   private renderBar(): void {

@@ -152,12 +152,18 @@ textarea {
   object-fit: cover;
   filter: blur(28px) saturate(1.15) brightness(0.35);
   opacity: 0;
+  display: none;
   pointer-events: none;
   z-index: 0;
   transition: opacity var(--vn-transition-duration, 280ms) ease;
 }
 
-[data-vn-scene-backdrop][data-vn-empty="false"] {
+/* Only rasterize the blurred backdrop when letterboxing is actually visible. */
+[data-vn-scene]:has([data-vn-scene-image][data-vn-scene-image-fit="contain"]) [data-vn-scene-backdrop][data-vn-empty="false"],
+[data-vn-scene]:has([data-vn-scene-image][data-vn-scene-image-fit="scale-down"]) [data-vn-scene-backdrop][data-vn-empty="false"],
+[data-vn-scene]:has([data-vn-scene-image][data-vn-scene-image-fit="none"]) [data-vn-scene-backdrop][data-vn-empty="false"],
+[data-vn-scene]:has([data-vn-scene-image][data-vn-page="true"]) [data-vn-scene-backdrop][data-vn-empty="false"] {
+  display: block;
   opacity: 1;
 }
 

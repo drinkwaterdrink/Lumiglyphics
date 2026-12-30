@@ -266,12 +266,6 @@ aside[data-vn-workspace]:before,
   display: none !important;
 }
 
-/* Hide duplicate settings header when inside workspace */
-[data-workspace-content] [data-workspace-header],
-[data-vn-settings] [data-workspace-header] {
-  display: none !important;
-}
-
 /* Hide floating scene hud / location pin on reader */
 [data-vn-scene-hud] {
   display: none !important;

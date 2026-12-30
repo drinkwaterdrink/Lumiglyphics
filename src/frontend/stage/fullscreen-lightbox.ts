@@ -26,7 +26,7 @@ export interface LightboxOptions extends LightboxGalleryItem {
 }
 
 const LIGHTBOX_CSS = `
-${VN_SHELL_PRESET_TOKENS_CSS.replaceAll(":host(", ".vn-lightbox-backdrop")}
+${VN_SHELL_PRESET_TOKENS_CSS.replace(/:host\(([^)]+)\)/g, ".vn-lightbox-backdrop$1")}
 .vn-lightbox-backdrop {
   position: fixed;
   inset: 0;
@@ -157,6 +157,12 @@ ${VN_SHELL_PRESET_TOKENS_CSS.replaceAll(":host(", ".vn-lightbox-backdrop")}
   background: rgba(255, 80, 80, 0.75);
   border-color: rgba(255, 80, 80, 0.9);
 }
+.vn-lightbox-btn:focus-visible,
+.vn-lightbox-close:focus-visible,
+.vn-lightbox-rail-item:focus-visible {
+  outline: 2px solid var(--vn-shell-accent, #9ec6f0);
+  outline-offset: 2px;
+}
 .vn-lightbox-viewport {
   flex: 1 1 auto;
   min-height: 0;
@@ -165,7 +171,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS.replaceAll(":host(", ".vn-lightbox-backdrop")}
   justify-content: center;
   overflow: hidden;
   overscroll-behavior: contain;
-  padding: 68px 16px 24px;
+  padding: 16px;
   cursor: zoom-in;
   touch-action: none;
 }
@@ -229,12 +235,12 @@ ${VN_SHELL_PRESET_TOKENS_CSS.replaceAll(":host(", ".vn-lightbox-backdrop")}
 }
 .vn-lightbox-info-drawer {
   position: absolute;
-  bottom: 0;
+  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
   left: 0;
   right: 0;
   max-height: 40dvh;
   overflow-y: auto;
-  padding: 16px 20px max(16px, env(safe-area-inset-bottom));
+  padding: 14px 20px 16px;
   background: var(--vn-shell-panel, #0a1018);
   border-top: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.14));
   color: var(--vn-shell-text, #e0e5ed);
@@ -243,6 +249,28 @@ ${VN_SHELL_PRESET_TOKENS_CSS.replaceAll(":host(", ".vn-lightbox-backdrop")}
   backdrop-filter: blur(20px);
   z-index: 25;
   animation: vn-lightbox-slide-up 180ms ease;
+}
+.vn-lightbox-info-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.vn-lightbox-info-close {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.22));
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.vn-lightbox-info-close:focus-visible {
+  outline: 2px solid var(--vn-shell-accent, #9ec6f0);
+  outline-offset: 2px;
 }
 @keyframes vn-lightbox-slide-up {
   from { transform: translateY(100%); }
@@ -287,6 +315,7 @@ export class FullscreenLightbox {
   private pinchStartDist = 0;
   private pinchStartZoom = 1;
   private previousFocus: (Element & Pick<HTMLElement, "focus">) | null = null;
+  private windowListenersAbort = new AbortController();
 
   constructor() {
     this.backdrop = document.createElement("div");
@@ -322,7 +351,7 @@ export class FullscreenLightbox {
         <button type="button" class="vn-lightbox-btn" data-action="face-ref" hidden title="Set as face reference">Face Ref</button>
         <button type="button" class="vn-lightbox-btn" data-action="outfit-ref" hidden title="Set as outfit reference">Outfit Ref</button>
         <button type="button" class="vn-lightbox-btn" data-action="keepsake" title="Save keepsake card">Keepsake</button>
-        <button type="button" class="vn-lightbox-btn" data-action="zoom-toggle" title="Toggle zoom">100%</button>
+        <button type="button" class="vn-lightbox-btn" data-action="zoom-toggle" title="Toggle zoom">Fit</button>
         <button type="button" class="vn-lightbox-btn" data-action="info-toggle" aria-expanded="false" title="Prompt details">Info</button>
         <button type="button" class="vn-lightbox-btn" data-action="delete" hidden title="Delete image">Delete</button>
       </div>
@@ -535,10 +564,10 @@ export class FullscreenLightbox {
       this.panX = this.panStartX + dx;
       this.panY = this.panStartY + dy;
       this.applyTransform();
-    });
+    }, { signal: this.windowListenersAbort.signal });
     window.addEventListener("mouseup", () => {
       mousePanning = false;
-    });
+    }, { signal: this.windowListenersAbort.signal });
     viewport.addEventListener("wheel", (e) => {
       e.preventDefault();
       const delta = e.deltaY < 0 ? 0.35 : -0.35;
@@ -673,7 +702,12 @@ export class FullscreenLightbox {
     if (item.negativePrompt) {
       infoHtml += `<div style="margin-top:10px"><strong>Negative Prompt:</strong><pre>${escapeHtml(item.negativePrompt)}</pre></div>`;
     }
-    this.infoDrawer.innerHTML = infoHtml || "<p style='margin:0;opacity:0.7'>No recorded prompt metadata.</p>";
+    const drawerHead = `<div class="vn-lightbox-info-head"><strong>Prompt details</strong><button type="button" class="vn-lightbox-info-close" data-action="info-close" aria-label="Close prompt details">&#215;</button></div>`;
+    this.infoDrawer.innerHTML = drawerHead + (infoHtml || "<p style='margin:0;opacity:0.7'>No recorded prompt metadata.</p>");
+    this.infoDrawer.querySelector<HTMLButtonElement>('[data-action="info-close"]')?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (this.infoOpen) this.toggleInfo();
+    });
 
     const infoBtn = this.backdrop.querySelector('[data-action="info-toggle"]') as HTMLButtonElement;
     infoBtn.classList.remove("active");
@@ -736,6 +770,7 @@ export class FullscreenLightbox {
   }
 
   public destroy(): void {
+    this.windowListenersAbort.abort();
     this.close();
     this.backdrop.remove();
     if (FullscreenLightbox.instance === this) {

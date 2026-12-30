@@ -46,8 +46,8 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
 [data-vn-reader-header].reader-topbar {
   position: absolute !important;
   top: calc(8px + env(safe-area-inset-top, 0px)) !important;
-  left: 10px !important;
-  right: 10px !important;
+  left: max(10px, env(safe-area-inset-left, 0px)) !important;
+  right: max(10px, env(safe-area-inset-right, 0px)) !important;
   height: auto !important;
   min-height: 38px !important;
   display: flex !important;
@@ -256,7 +256,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
   margin-right: 0 !important;
   display: flex !important;
   align-items: center !important;
-  gap: 4px !important;
+  gap: 8px !important;
   margin-left: auto !important;
   flex-shrink: 0 !important;
 }
@@ -366,8 +366,10 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
 [data-vn-root][data-vn-adjustable-sheet="true"][data-vn-reader-layout] [data-vn-dialogue]:not([hidden]):not([data-hidden="true"]) {
   position: absolute !important;
   z-index: 30 !important;
-  left: 10px !important;
-  right: 10px !important;
+  left: max(10px, env(safe-area-inset-left, 0px)) !important;
+  right: max(10px, env(safe-area-inset-right, 0px)) !important;
+  max-width: min(760px, calc(100% - 20px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))) !important;
+  margin-inline: auto !important;
   top: auto !important;
   bottom: calc(58px + env(safe-area-inset-bottom, 0px) + var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px))) !important;
   height: var(--caption-height, 184px);
@@ -425,6 +427,9 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
   border-bottom: 1px solid color-mix(in srgb, var(--aperture-accent, #dcebad) 20%, transparent) !important;
   padding-bottom: 3px !important;
   margin-bottom: 2px !important;
+}
+[data-vn-sheet-header]:not(:has(.caption-tool)) {
+  min-height: 28px !important;
 }
 
 .speaker {
@@ -520,11 +525,12 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
   min-height: 0;
   max-height: none;
   margin: 0;
-  font-size: var(--reader-font, 15px) !important;
-  line-height: 1.42;
+  font-size: calc(var(--reader-font, 15px) * var(--vn-text-scale, 1)) !important;
+  line-height: 1.5;
   letter-spacing: 0;
   word-spacing: normal;
   font-kerning: normal;
+  font-feature-settings: "kern" 1, "liga" 1;
   text-align: left;
   user-select: text !important;
   overflow-wrap: break-word !important;
@@ -662,7 +668,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
 [data-vn-reader-header] .round-ghost::after {
   content: "";
   position: absolute;
-  inset: calc((var(--vn-header-control-height, 32px) - 44px) / 2) -6px;
+  inset: calc((var(--vn-header-control-height, 32px) - 44px) / 2) -4px;
 }
 
 [data-vn-reader-header] .round-ghost svg {
@@ -735,9 +741,9 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
 .reader-actions,
 [data-vn-root] .reader-actions {
   position: absolute !important;
-  inset: auto 10px calc(8px + env(safe-area-inset-bottom, 0px) + var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px))) 10px !important;
-  left: 10px !important;
-  right: 10px !important;
+  inset: auto max(10px, env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px) + var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px))) max(10px, env(safe-area-inset-left, 0px)) !important;
+  left: max(10px, env(safe-area-inset-left, 0px)) !important;
+  right: max(10px, env(safe-area-inset-right, 0px)) !important;
   height: 44px !important;
   z-index: 40 !important;
   display: flex !important;
