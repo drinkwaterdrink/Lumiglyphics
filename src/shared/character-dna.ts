@@ -2,27 +2,27 @@ import { z } from 'zod';
 import { areNamesEquivalent } from './nicknames.js';
 
 export const CharacterHairDNASchema = z.object({
-  color: z.string().trim().max(100).optional(),
-  length: z.string().trim().max(100).optional(),
-  style: z.string().trim().max(100).optional()
+  color: z.string().trim().max(300).optional(),
+  length: z.string().trim().max(300).optional(),
+  style: z.string().trim().max(300).optional()
 }).strict();
 export type CharacterHairDNA = z.infer<typeof CharacterHairDNASchema>;
 
 export const CharacterEyesDNASchema = z.object({
-  color: z.string().trim().max(100).optional(),
-  shape: z.string().trim().max(100).optional()
+  color: z.string().trim().max(300).optional(),
+  shape: z.string().trim().max(300).optional()
 }).strict();
 export type CharacterEyesDNA = z.infer<typeof CharacterEyesDNASchema>;
 
 export const CharacterBuildDNASchema = z.object({
-  height: z.string().trim().max(100).optional(),
-  bodyType: z.string().trim().max(100).optional(),
-  bust: z.string().trim().max(100).optional(),
-  hipsGlutes: z.string().trim().max(100).optional(),
-  skinTone: z.string().trim().max(100).optional(),
-  gender: z.string().trim().max(100).optional(),
-  species: z.string().trim().max(100).optional(),
-  age: z.string().trim().max(100).optional()
+  height: z.string().trim().max(300).optional(),
+  bodyType: z.string().trim().max(300).optional(),
+  bust: z.string().trim().max(300).optional(),
+  hipsGlutes: z.string().trim().max(300).optional(),
+  skinTone: z.string().trim().max(300).optional(),
+  gender: z.string().trim().max(300).optional(),
+  species: z.string().trim().max(300).optional(),
+  age: z.string().trim().max(300).optional()
 }).strict();
 export type CharacterBuildDNA = z.infer<typeof CharacterBuildDNASchema>;
 
@@ -71,8 +71,8 @@ export const CharacterDNASchema = z.object({
   hair: CharacterHairDNASchema.default({}),
   eyes: CharacterEyesDNASchema.default({}),
   build: CharacterBuildDNASchema.default({}),
-  faceFeatures: z.string().trim().max(200).optional(),
-  demeanor: z.string().trim().max(200).optional(),
+  faceFeatures: z.string().trim().max(400).optional(),
+  demeanor: z.string().trim().max(400).optional(),
   signatureOutfit: z.string().trim().max(1000).default(''),
   activeOutfit: z.string().trim().max(1000).optional(),
   wardrobeStates: z.record(z.string().trim().max(60), z.string().trim().max(1000)).optional(),

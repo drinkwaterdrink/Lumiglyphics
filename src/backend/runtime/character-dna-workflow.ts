@@ -304,5 +304,11 @@ export async function handleCharacterDnaRequest(spindle:SpindleAPI,request:DnaRe
    }
    await reply();
   }
- }catch(error){spindle.sendToFrontend({type:'vn_error',operation:'vn_character_dna',chatId:request.chatId,requestId:request.requestId,error:error instanceof Error?error.message:'Character DNA could not be updated. Your saved profile is unchanged.'},userId);}
+ }catch(error){
+  const issues = (error as { issues?: ReadonlyArray<{ path?: ReadonlyArray<string | number>; message?: string }> } | null)?.issues;
+  const formatted = Array.isArray(issues) && issues.length > 0
+   ? `Could not save Character DNA: ${issues.slice(0, 4).map(i => `${i.path?.join('.') || 'field'}: ${i.message || 'invalid value'}`).join('; ')}. Your saved profile is unchanged.`
+   : error instanceof Error ? error.message : 'Character DNA could not be updated. Your saved profile is unchanged.';
+  spindle.sendToFrontend({type:'vn_error',operation:'vn_character_dna',chatId:request.chatId,requestId:request.requestId,error:formatted},userId);
+ }
 }

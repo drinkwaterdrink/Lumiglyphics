@@ -2,6 +2,13 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.245
+
+Fixed Character Folio **Auto-Fill All** failing with a raw `ZodError` (`too_big` > 100 characters on `build.bodyType` / `build.age`):
+- Raised `CharacterBuildDNASchema`, `CharacterHairDNASchema`, and `CharacterEyesDNASchema` field ceilings from `100` to `300` characters (`faceFeatures` and `demeanor` from `200` to `400`).
+- Added boundary-aware clamping (`DNA_FIELD_MAX_LENGTH` + `clampAtBoundary`) in `character-dna-autofill.ts` before validation so verbose model descriptions never abort an entire proposal.
+- Formatted `ZodError` messages in `character-dna-workflow.ts` into readable `field: message` feedback instead of raw JSON arrays.
+
 ## Testing release 0.2.82-beta.244
 
 Completed **4 waves of UI/UX, accessibility, performance, and visual-effects polish** (`beta.241` → `beta.244`):

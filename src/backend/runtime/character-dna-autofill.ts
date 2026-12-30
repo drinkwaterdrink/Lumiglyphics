@@ -192,7 +192,40 @@ function normalizeRawDnaChanges(
   if (key && !evidenceBySource.has(key)) evidenceBySource.set(key, ev.id);
  }
 
- const normalized: NormalizedDnaChange[] = [];
+ const DNA_FIELD_MAX_LENGTH: Record<DnaField, number> = {
+ 'build.age': 300,
+ 'build.gender': 300,
+ 'build.species': 300,
+ 'build.height': 300,
+ 'build.bodyType': 300,
+ 'build.bust': 300,
+ 'build.hipsGlutes': 300,
+ 'build.skinTone': 300,
+ 'hair.color': 300,
+ 'hair.length': 300,
+ 'hair.style': 300,
+ 'eyes.color': 300,
+ 'eyes.shape': 300,
+ faceFeatures: 400,
+ demeanor: 400,
+ signatureOutfit: 1000,
+ activeOutfit: 1000,
+ distinguishingFeatures: 200,
+ colorPalette: 60,
+};
+
+function clampAtBoundary(text: string, max: number): string {
+ const trimmed = text.trim();
+ if (trimmed.length <= max) return trimmed;
+ const slice = trimmed.slice(0, max);
+ const punct = Math.max(slice.lastIndexOf(';'), slice.lastIndexOf(','), slice.lastIndexOf('.'));
+ if (punct >= Math.floor(max * 0.65)) return slice.slice(0, punct).trim();
+ const space = slice.lastIndexOf(' ');
+ if (space >= Math.floor(max * 0.65)) return slice.slice(0, space).trim();
+ return slice.trim();
+}
+
+const normalized: NormalizedDnaChange[] = [];
  const seen = new Set<DnaField>();
 
  for (const item of rawList) {
@@ -209,7 +242,9 @@ function normalizeRawDnaChanges(
     : typeof rawVal === 'string'
      ? rawVal.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean)
      : [];
-   const cleaned = parts.map((s) => s.slice(0, 200)).slice(0, 24);
+   const itemMax = DNA_FIELD_MAX_LENGTH[path] ?? 200;
+   const maxItems = path === 'colorPalette' ? 12 : 24;
+   const cleaned = parts.map((s) => clampAtBoundary(s, itemMax)).filter(Boolean).slice(0, maxItems);
    if (!cleaned.length) continue;
    value = cleaned;
   } else {
@@ -218,7 +253,7 @@ function normalizeRawDnaChanges(
    else if (typeof rawVal === 'number' && Number.isFinite(rawVal)) str = String(rawVal);
    else if (Array.isArray(rawVal)) str = rawVal.map((v) => String(v ?? '').trim()).filter(Boolean).join(', ');
    if (!str) continue;
-   str = str.slice(0, 1000);
+   str = clampAtBoundary(str, DNA_FIELD_MAX_LENGTH[path] ?? 300);
    if ((path === 'signatureOutfit' || path === 'activeOutfit') && isGenericAttire(str)) {
     str = '';
    } else if (path === 'build.gender') {
