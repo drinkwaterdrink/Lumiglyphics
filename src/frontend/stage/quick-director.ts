@@ -197,7 +197,7 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 36px;
+  min-height: 44px;
   cursor: pointer;
   font-size: 12px;
   font-weight: 700;
@@ -244,11 +244,20 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   flex-wrap: wrap;
   gap: 6px;
 }
+.dir-close:focus-visible,
+.sheet-tab:focus-visible,
+.dir-pill:focus-visible,
+.dir-note-summary:focus-visible,
+.dir-sheet button:focus-visible,
+.dir-sheet input:focus-visible,
+.dir-sheet textarea:focus-visible {
+  outline: 2px solid var(--vn-shell-accent, #dcebad);
+  outline-offset: 2px;
+}
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+  .dir-sheet, .dir-pill, .sheet-tab {
+    animation: none !important;
+    transition: none !important;
   }
 }
 `;

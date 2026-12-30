@@ -1439,7 +1439,7 @@ export const VN_EFFECTS_CSS = `
     animation: none !important;
   }
 
-  [data-vn-ambient] .vn-pt {
+  [data-vn-ambient] .vn-pt[style*="--y"] {
     top: var(--y, 50%) !important;
   }
   [data-vn-ambient] *,

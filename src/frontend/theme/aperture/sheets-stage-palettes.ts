@@ -1559,11 +1559,29 @@ export const APERTURE_CSS_SHEETS_STAGE_PALETTES = APERTURE_CSS_SHEETS_STAGE_PALE
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
 }
 
+/* Respect rain-mode stutter mitigation even on alternate dialogue styles */
+[data-vn-scene].vn-ambient-rain [data-vn-dialogue],
+[data-vn-scene].vn-ambient-heavy_rain [data-vn-dialogue],
+[data-vn-scene][data-vn-scene-ambient="rain"] [data-vn-dialogue],
+[data-vn-scene][data-vn-scene-ambient="heavy_rain"] [data-vn-dialogue],
+[data-vn-scene].vn-ambient-rain .reader-topbar,
+[data-vn-scene].vn-ambient-heavy_rain .reader-topbar,
+[data-vn-scene][data-vn-scene-ambient="rain"] .reader-topbar,
+[data-vn-scene][data-vn-scene-ambient="heavy_rain"] .reader-topbar,
+[data-vn-scene].vn-ambient-rain .reader-actions,
+[data-vn-scene].vn-ambient-heavy_rain .reader-actions,
+[data-vn-scene][data-vn-scene-ambient="rain"] .reader-actions,
+[data-vn-scene][data-vn-scene-ambient="heavy_rain"] .reader-actions {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  *:not([data-vn-text-fx-ch]):not([data-vn-text-fx-word]):not([data-vn-burst] *), *::before, *::after {
-    animation-duration: 0.01ms !important;
+  *:not([data-vn-text-fx-ch]):not([data-vn-text-fx-word]):not(.vn-burst):not(.vn-burst *):not([data-vn-badge-icon="spinner"]),
+  *:not(.vn-burst *)::before,
+  *:not(.vn-burst *)::after {
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 120ms !important;
   }
 }
 

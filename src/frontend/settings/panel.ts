@@ -895,7 +895,7 @@ export class VisualNovelSettingsPanel {
             <div data-update-notice hidden style="margin:10px 0 14px;padding:12px 14px;background:color-mix(in srgb, var(--set-accent) 10%, var(--set-field));border:1px solid var(--set-accent);border-radius:10px;display:grid;gap:6px;">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
                 <b style="font-size:0.9rem;" data-update-notice-title>${esc(CURRENT_RELEASE_HIGHLIGHTS.title)}</b>
-                <button type="button" data-update-notice-dismiss style="min-height:32px;padding:4px 10px;font-size:0.78rem;border-radius:6px;cursor:pointer;">Dismiss</button>
+                <button type="button" data-update-notice-dismiss style="min-height:44px;padding:4px 12px;font-size:0.78rem;border-radius:8px;cursor:pointer;">Dismiss</button>
               </div>
               <ul style="margin:0;padding-left:18px;font-size:0.8rem;line-height:1.45;opacity:0.9;">
                 ${CURRENT_RELEASE_HIGHLIGHTS.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}

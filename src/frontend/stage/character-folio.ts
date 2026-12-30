@@ -566,6 +566,16 @@ export class CharacterFolio implements WorkspaceSurface {
         .subtab-btn:hover {
           color: var(--vn-shell-text, #fff);
         }
+        .subtab-btn svg.icon {
+          width: 15px;
+          height: 15px;
+          fill: none;
+          stroke: currentColor;
+          stroke-width: 1.8;
+          stroke-linecap: round;
+          stroke-linejoin: round;
+          flex: none;
+        }
         .subtab-btn.active {
           background: color-mix(in srgb, var(--vn-shell-accent, #6ee7b7) 20%, transparent);
           color: var(--vn-shell-accent, #6ee7b7);
@@ -632,8 +642,20 @@ export class CharacterFolio implements WorkspaceSurface {
         }
         .folio-input-wrap input:focus,
         .folio-input-wrap textarea:focus {
-          outline: none;
+          outline: 2px solid var(--vn-shell-accent, #6ee7b7);
+          outline-offset: 1px;
           border-color: var(--vn-shell-accent, #6ee7b7);
+        }
+        .folio-roster-item:focus-visible,
+        .subtab-btn:focus-visible,
+        .btn-set-avatar:focus-visible,
+        .folio-action-btn:focus-visible,
+        .btn-field-autofill:focus-visible {
+          outline: 2px solid var(--vn-shell-accent, #6ee7b7);
+          outline-offset: 2px;
+        }
+        .folio-input-wrap input {
+          padding-right: 48px !important;
         }
         .btn-field-autofill {
           position: absolute;
@@ -1670,51 +1692,51 @@ export class CharacterFolio implements WorkspaceSurface {
     // 2. STICKY SUB-TABS SELECTOR
     const subtabs = document.createElement('div');
     subtabs.className = 'folio-subtabs';
-
-    const dnaTabBtn = document.createElement('button');
-    dnaTabBtn.type = 'button';
-    dnaTabBtn.setAttribute('data-subtab', 'dna');
-    dnaTabBtn.className = `subtab-btn${this.activeSubTab === 'dna' ? ' active' : ''}`;
-    dnaTabBtn.innerHTML = `✨ Visual DNA`;
-    dnaTabBtn.onclick = () => {
-      this.activeSubTab = 'dna';
-      this.renderDetail();
-    };
+    subtabs.setAttribute('role', 'tablist');
+    subtabs.setAttribute('aria-label', 'Character sections');
 
     const effectiveBondData = this.collectEffectiveBonds(char, lore);
     const bondCount = effectiveBondData.bonds.length;
-    const relTabBtn = document.createElement('button');
-    relTabBtn.type = 'button';
-    relTabBtn.setAttribute('data-subtab', 'relationships');
-    relTabBtn.className = `subtab-btn${this.activeSubTab === 'relationships' ? ' active' : ''}`;
-    relTabBtn.textContent = bondCount > 0 ? `🤝 Relationships (${bondCount})` : '🤝 Relationships';
-    relTabBtn.onclick = () => {
-      this.activeSubTab = 'relationships';
-      this.renderDetail();
-    };
-
-    const loreTabBtn = document.createElement('button');
-    loreTabBtn.type = 'button';
-    loreTabBtn.setAttribute('data-subtab', 'lore');
-    loreTabBtn.className = `subtab-btn${this.activeSubTab === 'lore' ? ' active' : ''}`;
-    loreTabBtn.innerHTML = `📖 Story Lore`;
-    loreTabBtn.onclick = () => {
-      this.activeSubTab = 'lore';
-      this.renderDetail();
-    };
-
     const cgsCount = this.collectCharacterCgs(char).length;
-    const cgsTabBtn = document.createElement('button');
-    cgsTabBtn.type = 'button';
-    cgsTabBtn.setAttribute('data-subtab', 'cgs');
-    cgsTabBtn.className = `subtab-btn${this.activeSubTab === 'cgs' ? ' active' : ''}`;
-    cgsTabBtn.textContent = `🖼️ Gallery & References (${cgsCount})`;
-    cgsTabBtn.onclick = () => {
-      this.activeSubTab = 'cgs';
-      this.renderDetail();
+
+    const makeTab = (id: 'dna' | 'relationships' | 'lore' | 'cgs', iconSvg: string, label: string) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('data-subtab', id);
+      const isActive = this.activeSubTab === id;
+      btn.setAttribute('aria-selected', String(isActive));
+      btn.tabIndex = isActive ? 0 : -1;
+      btn.className = `subtab-btn${isActive ? ' active' : ''}`;
+      btn.innerHTML = `${iconSvg}<span>${this.escapeSvgText(label)}</span>`;
+      btn.onclick = () => {
+        this.activeSubTab = id;
+        this.renderDetail();
+      };
+      return btn;
     };
 
-    subtabs.append(dnaTabBtn, relTabBtn, loreTabBtn, cgsTabBtn);
+    const tabOrder: Array<HTMLButtonElement> = [
+      makeTab('dna', APERTURE_ICONS.spark, 'Visual DNA'),
+      makeTab('relationships', APERTURE_ICONS.cast, bondCount > 0 ? `Relationships (${bondCount})` : 'Relationships'),
+      makeTab('lore', APERTURE_ICONS.book, 'Story Lore'),
+      makeTab('cgs', APERTURE_ICONS.image, `Gallery & References (${cgsCount})`),
+    ];
+    tabOrder.forEach((btn, idx) => {
+      btn.addEventListener('keydown', (event) => {
+        if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+        event.preventDefault();
+        const nextIdx = event.key === 'ArrowRight'
+          ? (idx + 1) % tabOrder.length
+          : (idx - 1 + tabOrder.length) % tabOrder.length;
+        const nextBtn = tabOrder[nextIdx];
+        if (!nextBtn) return;
+        nextBtn.focus();
+        nextBtn.click();
+      });
+    });
+
+    subtabs.append(...tabOrder);
     this.detailContainer.append(subtabs);
 
     // 3. TAB CONTENT
@@ -2361,11 +2383,11 @@ export class CharacterFolio implements WorkspaceSurface {
         );
 
         svgNodes.push(
-          `<g class="rel-web-node" data-constellation-node="${this.escapeSvgText(bond.targetName)}" style="cursor:pointer;">`,
-          `<circle cx="${nx}" cy="${ny}" r="18" fill="rgba(15,23,42,0.94)" stroke="${strokeColor}" stroke-width="2" />`,
-          `<text x="${nx}" y="${ny + 3.5}" text-anchor="middle" fill="#f8fafc" font-size="9.5" font-weight="700">${this.escapeSvgText((bond.targetName[0] || '?').toUpperCase())}</text>`,
-          `<text x="${nx}" y="${ny + 30}" text-anchor="middle" fill="#e2e8f0" font-size="9.5" font-weight="600">${this.escapeSvgText(shortTarget)}</text>`,
-          `<text x="${nx}" y="${ny + 41}" text-anchor="middle" fill="#94a3b8" font-size="8">${this.escapeSvgText(shortDyn)}</text>`,
+          `<g class="rel-web-node" role="button" tabindex="0" aria-label="${this.escapeSvgText(bond.targetName)}" data-constellation-node="${this.escapeSvgText(bond.targetName)}" style="cursor:pointer;">`,
+          `<circle cx="${nx}" cy="${ny}" r="18" fill="var(--vn-shell-panel,rgba(15,23,42,0.94))" stroke="${strokeColor}" stroke-width="2" />`,
+          `<text x="${nx}" y="${ny + 3.5}" text-anchor="middle" fill="var(--vn-shell-text,#f8fafc)" font-size="9.5" font-weight="700">${this.escapeSvgText((bond.targetName[0] || '?').toUpperCase())}</text>`,
+          `<text x="${nx}" y="${ny + 30}" text-anchor="middle" fill="var(--vn-shell-text,#e2e8f0)" font-size="9.5" font-weight="600">${this.escapeSvgText(shortTarget)}</text>`,
+          `<text x="${nx}" y="${ny + 41}" text-anchor="middle" fill="var(--vn-shell-muted,#94a3b8)" font-size="8">${this.escapeSvgText(shortDyn)}</text>`,
           `</g>`
         );
       });
@@ -2382,7 +2404,7 @@ export class CharacterFolio implements WorkspaceSurface {
     confidantInspector.style.cssText = 'margin-top:8px;padding:10px 12px;border-radius:8px;border:1px solid rgba(110,231,183,0.3);background:rgba(15,23,42,0.88);display:flex;flex-direction:column;gap:6px;';
 
     for (const nodeEl of webBox.querySelectorAll('[data-constellation-node]')) {
-      (nodeEl as unknown as HTMLElement).addEventListener('click', () => {
+      const activate = () => {
         const target = nodeEl.getAttribute('data-constellation-node') || '';
         const bond = bonds.find(b => b.targetName === target);
         if (bond) {
@@ -2391,7 +2413,7 @@ export class CharacterFolio implements WorkspaceSurface {
           const inspHead = document.createElement('div');
           inspHead.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;';
           const inspTitle = document.createElement('strong');
-          inspTitle.style.cssText = 'font-size:12.5px;color:#f8fafc;';
+          inspTitle.style.cssText = 'font-size:12.5px;color:var(--vn-shell-text,#f8fafc);';
           inspTitle.textContent = `${bond.targetName} (${bond.affinity >= 0 ? `+${bond.affinity}` : bond.affinity} affinity · Trust ${bond.trust})`;
           const inspClose = document.createElement('button');
           inspClose.type = 'button';
@@ -2401,7 +2423,7 @@ export class CharacterFolio implements WorkspaceSurface {
           inspClose.onclick = () => { confidantInspector.hidden = true; };
           inspHead.append(inspTitle, inspClose);
           const inspMeta = document.createElement('div');
-          inspMeta.style.cssText = 'font-size:11.5px;color:#cbd5e1;';
+          inspMeta.style.cssText = 'font-size:11.5px;color:var(--vn-shell-muted,#cbd5e1);';
           inspMeta.textContent = [bond.dynamicLabel, bond.status].filter(Boolean).join(' — ') || 'No bond notes recorded yet.';
           const inspActions = document.createElement('div');
           inspActions.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;';
@@ -2463,6 +2485,13 @@ export class CharacterFolio implements WorkspaceSurface {
             const dynInput = c.querySelector<HTMLInputElement>('[data-bond-dynamic]');
             dynInput?.focus?.();
           }
+        }
+      };
+      (nodeEl as unknown as HTMLElement).addEventListener('click', activate);
+      (nodeEl as unknown as HTMLElement).addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          activate();
         }
       });
     }

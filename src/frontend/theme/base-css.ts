@@ -2775,7 +2775,7 @@ ${VN_TEXT_EFFECTS_CSS}
   align-items: center;
   justify-content: center;
   padding: 14px;
-  background: rgba(6, 10, 18, 0.72);
+  background: var(--vn-shell-scrim, rgba(6, 10, 18, 0.72));
   backdrop-filter: blur(6px);
 }
 .vn-blueprint-panel,
@@ -2828,8 +2828,8 @@ ${VN_TEXT_EFFECTS_CSS}
   background: transparent;
   color: var(--vn-shell-text, #f4f7ee);
   border-radius: 8px;
-  min-width: 32px;
-  min-height: 32px;
+  min-width: 44px;
+  min-height: 44px;
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
@@ -2917,7 +2917,7 @@ ${VN_TEXT_EFFECTS_CSS}
   padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.12));
-  background: rgba(15, 23, 38, 0.65);
+  background: var(--vn-shell-field, rgba(15, 23, 38, 0.65));
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -2947,7 +2947,7 @@ ${VN_TEXT_EFFECTS_CSS}
 }
 .vn-blueprint-lens-btn {
   padding: 6px 12px;
-  min-height: 32px;
+  min-height: 44px;
   border-radius: 8px;
   border: 1px solid color-mix(in srgb, var(--vn-shell-accent, #86dbb2) 55%, transparent);
   background: color-mix(in srgb, var(--vn-shell-accent, #86dbb2) 16%, transparent);
@@ -2970,7 +2970,7 @@ ${VN_TEXT_EFFECTS_CSS}
   padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.14));
-  background: rgba(18, 25, 40, 0.72);
+  background: var(--vn-shell-field, rgba(18, 25, 40, 0.72));
   display: flex;
   flex-direction: column;
   gap: 4px;
