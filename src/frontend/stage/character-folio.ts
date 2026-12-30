@@ -1556,10 +1556,11 @@ export class CharacterFolio implements WorkspaceSurface {
     const heroActions = document.createElement('div');
     heroActions.className = 'folio-hero-actions';
 
+    const isDirty = this.dirty.has(char.id);
     const autoFillAllBtn = document.createElement('button');
     autoFillAllBtn.type = 'button';autoFillAllBtn.setAttribute('aria-label','Auto-Fill All');
-    autoFillAllBtn.className = 'folio-action-btn btn-accent';
-    autoFillAllBtn.innerHTML = `✨ <span>Auto-Fill All</span>`;
+    autoFillAllBtn.className = isDirty ? 'folio-action-btn' : 'folio-action-btn btn-accent';
+    autoFillAllBtn.innerHTML = `<span>Auto-Fill All</span>`;
     autoFillAllBtn.disabled=char.locked||this.pending;
     autoFillAllBtn.onclick = () => {
       this.autoFillAllFields(char);
@@ -1567,7 +1568,7 @@ export class CharacterFolio implements WorkspaceSurface {
 
     const fillSelectedBtn = document.createElement('button');
     fillSelectedBtn.type = 'button';
-    fillSelectedBtn.className = 'folio-action-btn btn-accent';
+    fillSelectedBtn.className = 'folio-action-btn';
     fillSelectedBtn.setAttribute('data-dna-fill-selected', '');
     fillSelectedBtn.disabled = char.locked || this.pending || this.selectedFillFields.size === 0;
     fillSelectedBtn.hidden = this.selectedFillFields.size === 0;
@@ -1606,8 +1607,8 @@ export class CharacterFolio implements WorkspaceSurface {
     userPersonaToggleBtn.setAttribute('data-user-persona-toggle', '');
     userPersonaToggleBtn.setAttribute('aria-pressed', char.isUserPersona ? 'true' : 'false');
     userPersonaToggleBtn.title = 'Link this Character DNA to {{user}} / Player so your appearance & aliases are always recognized in scenes and image prompts.';
-    userPersonaToggleBtn.className = char.isUserPersona ? 'folio-action-btn btn-accent' : 'folio-action-btn';
-    userPersonaToggleBtn.innerHTML = char.isUserPersona ? `👤 <span>Player ({{user}})</span>` : `👤 <span>Mark as {{user}}</span>`;
+    userPersonaToggleBtn.className = char.isUserPersona ? 'folio-action-btn btn-active' : 'folio-action-btn';
+    userPersonaToggleBtn.innerHTML = char.isUserPersona ? `<span>Player ({{user}})</span>` : `<span>Mark as {{user}}</span>`;
     userPersonaToggleBtn.onclick = () => {
       this.cancelProposal();
       const nextValue = !char.isUserPersona;
@@ -1637,7 +1638,7 @@ export class CharacterFolio implements WorkspaceSurface {
     };
     const deleteButton=document.createElement('button');deleteButton.type='button';deleteButton.className='folio-action-btn';deleteButton.textContent='Delete character';deleteButton.onclick=()=>{this.cancelProposal();this.deleteConfirm=true;this.renderDetail();};
 
-    const saveButton=document.createElement('button');saveButton.type='button';saveButton.className='folio-action-btn btn-accent';saveButton.textContent='Save changes';saveButton.setAttribute('data-dna-save','');saveButton.disabled=!this.dirty.has(char.id)||this.saving.has(char.id);saveButton.onclick=()=>{this.cancelProposal();char.autoDiscovered=false;this.saving.add(char.id);saveButton.disabled=true;this.handlers.onSaveDNA?.(structuredClone(char),this.revision);};
+    const saveButton=document.createElement('button');saveButton.type='button';saveButton.className=isDirty?'folio-action-btn btn-accent':'folio-action-btn';saveButton.textContent='Save changes';saveButton.setAttribute('data-dna-save','');saveButton.disabled=!this.dirty.has(char.id)||this.saving.has(char.id);saveButton.onclick=()=>{this.cancelProposal();char.autoDiscovered=false;this.saving.add(char.id);saveButton.disabled=true;this.handlers.onSaveDNA?.(structuredClone(char),this.revision);};
     heroActions.append(autoFillAllBtn, fillSelectedBtn, clearSelectedBtn, lockToggleBtn, userPersonaToggleBtn, copyPromptBtn,deleteButton,saveButton);
     const heroAliases = document.createElement('div');
     heroAliases.className = 'folio-hero-aliases';
@@ -3315,7 +3316,16 @@ export class CharacterFolio implements WorkspaceSurface {
           });
         };
 
-        btnRow.append(primaryBtn, secondaryBtn, cropBtn, cropOutfitBtn, avatarBtn);
+        const moreDetails = document.createElement('details');
+        moreDetails.className = 'folio-cg-more';
+        moreDetails.style.cssText = 'flex:1 1 100%;margin-top:2px;';
+        const moreSummary = document.createElement('summary');
+        moreSummary.className = 'folio-action-btn';
+        moreSummary.style.cssText = 'list-style:none;font-size:11px;padding:4px 8px;min-height:36px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;';
+        moreSummary.textContent = 'More actions ▾';
+        const moreBody = document.createElement('div');
+        moreBody.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;';
+        moreBody.append(secondaryBtn, cropBtn, cropOutfitBtn, avatarBtn);
         const hostCharacterId = this.hostCharacterIdProvider?.()?.trim() || '';
         const hostImageId = extractLumiverseImageId(cg.imageUrl);
         if (hostCharacterId && hostImageId) {
@@ -3367,9 +3377,11 @@ export class CharacterFolio implements WorkspaceSurface {
             }
           };
 
-          btnRow.append(hostAvatarBtn, hostGalleryBtn);
+          moreBody.append(hostAvatarBtn, hostGalleryBtn);
         }
-        btnRow.append(deleteBtn);
+        moreBody.append(deleteBtn);
+        moreDetails.append(moreSummary, moreBody);
+        btnRow.append(primaryBtn, moreDetails);
         footer.append(cap, btnRow);
         card.append(badges, openPicture, footer);
         grid.append(card);

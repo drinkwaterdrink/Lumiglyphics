@@ -292,9 +292,7 @@ export function createDocumentReader(
     emptyText.dataset.documentEmptyText = '';
     emptyText.textContent = documentRecord.kind === 'map'
       ? 'Use the map generator above to visualize this map from the story context.'
-      : hasVisualSummary
-        ? 'No verbatim text written in the story yet.'
-        : 'No verbatim text written in the story yet.';
+      : 'No verbatim text written in the story yet.';
     transcript.append(emptyText);
     if (documentRecord.kind !== 'map' && options.onCompose) {
       const composeBox = document.createElement('div');
@@ -476,7 +474,7 @@ export function createDocumentReader(
     inspect.onclick = () => {
       if (!options.onInspectHandwriting?.()) status.textContent = "Cannot add this letter to the current draft.";
     };
-    scrollWrap.append(inspect);
+    footer.append(inspect);
   }
 
   if (options.onExamineCloser) {

@@ -1442,12 +1442,7 @@ export class ImageStudio {
     sceneRegenAllBtn.dataset.sceneRegenAll = '';
     sceneRegenAllBtn.textContent = 'Regenerate all';
     sceneRegenAllBtn.onclick = () => this.el<HTMLButtonElement>('[data-regenerate-model-all]').click();
-    const sceneReplanBtn = document.createElement('button');
-    sceneReplanBtn.type = 'button';
-    sceneReplanBtn.className = 'chip-btn';
-    sceneReplanBtn.textContent = 'Replan';
-    sceneReplanBtn.onclick = () => this.el<HTMLButtonElement>('[data-replan]').click();
-    sceneHeadActions.append(hubBatchBar, sceneRegenAllBtn, sceneReplanBtn);
+    sceneHeadActions.append(hubBatchBar, sceneRegenAllBtn);
     sceneHead.append(sceneTitleWrap, sceneHeadActions);
 
     const sceneModelLabel = document.createElement('label');
@@ -1582,7 +1577,7 @@ export class ImageStudio {
     this.el('[data-studio-footer]').append(notice);
     for(const field of ['positive','negative','parameters']){const note=document.createElement('small');note.dataset.promptLint=field;note.setAttribute('role','status');this.el(`[data-${field}]`).after(note);}
     const actionHelp=document.createElement('small');actionHelp.dataset.actionHelp='';this.el('[data-studio-footer]').append(actionHelp);
-    const style=document.createElement('style');style.textContent=STUDIO_REDESIGN_CSS+PREPARED_BRIEF_CSS;this.root.append(style);
+    const style=document.createElement('style');style.textContent=PREPARED_BRIEF_CSS;this.root.append(style);
   }
   private createDirectorViewfinder(): HTMLElement {
     const box = document.createElement('div');

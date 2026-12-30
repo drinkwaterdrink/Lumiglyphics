@@ -174,6 +174,18 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   border-radius: 8px;
 }
 .dir-controls { display: grid; gap: 10px; }
+.dir-footer {
+  position: sticky;
+  bottom: -16px;
+  display: grid;
+  gap: 6px;
+  margin: 4px -16px -16px;
+  padding: 10px 16px 14px;
+  background: color-mix(in srgb, var(--vn-shell-panel, #0e141a) 94%, transparent);
+  border-top: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.14));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
 .dir-sheet [hidden] { display: none; }
 .dir-pill:disabled { cursor: default; opacity: 0.6; }
 .dir-empty {
@@ -441,7 +453,10 @@ export class QuickDirectorPopover {
       this.close();
       this.options.onDirect(command);
     });
-    this.controls.append(regenRow, shotGroup, relightGroup, outfitWrap, this.direction, this.prepareBtn);
+    const dirFooter = document.createElement("div");
+    dirFooter.className = "dir-footer";
+    dirFooter.append(this.direction, this.prepareBtn);
+    this.controls.append(regenRow, shotGroup, relightGroup, outfitWrap, dirFooter);
     sheet.append(head, tabs, target, this.controls, this.openArtworkBtn);
     if (options.onRescanLore || options.onReplanTurn) {
       const utilityRow = document.createElement("div");
