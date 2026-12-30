@@ -401,8 +401,8 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
   height: 1px;
   transform: scaleY(0.65);
   transform-origin: top;
-  background: linear-gradient(90deg, transparent, var(--vn-edge-glow, var(--aperture-accent, rgba(224, 238, 177, 0.48))), transparent);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--vn-edge-glow, var(--aperture-accent, #dcebad)) 55%, transparent);
+  background: linear-gradient(90deg, transparent, var(--vn-scene-rim-tint, var(--vn-edge-glow, var(--aperture-accent, rgba(224, 238, 177, 0.48)))), transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--vn-scene-rim-tint, var(--vn-edge-glow, var(--aperture-accent, #dcebad))) 55%, transparent);
   pointer-events: none;
 }
 
@@ -536,7 +536,20 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
   overflow-wrap: break-word !important;
 }
 
-/* Dialogue Footer */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes vn-beat-enter {
+    from { opacity: 0.72; transform: translate3d(0, 4px, 0); }
+    to { opacity: 1; transform: translate3d(0, 0, 0); }
+  }
+  [data-vn-dialogue-text] {
+    animation: vn-beat-enter 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .reader-action-row > .action:active,
+  [data-vn-choices] button:active,
+  [data-vn-reader-header] .round-ghost:active {
+    transform: scale(0.96);
+  }
+}
 [data-vn-dialogue-footer],
 .caption-foot {
   display: none !important;

@@ -2,7 +2,15 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
-## Testing release 0.2.82-beta.243
+## Testing release 0.2.82-beta.244
+
+Completed **4 waves of UI/UX, accessibility, performance, and visual-effects polish** (`beta.241` → `beta.244`):
+- **Wave 1 (`beta.241`) — Foundation, Crossfades, Lightbox & Reader Ergonomics**: Moved parallax onto `[data-vn-scene]` to restore smooth opacity crossfades & `.vn-zoom-in`; gated `blur(28px)` backdrop to letterboxed modes; fixed Lightbox preset token regex, viewport padding, Info Drawer overlap, initial zoom label, and `window` listener leak; disabled auto-dismiss on interactive RPG `Push Effort` rolls; capped desktop dialogue measure to `760px`, collapsed empty sheet headers to `28px`, reconnected `--vn-text-scale` + `line-height: 1.5`, added landscape safe-area insets, fixed topbar hitbox overlap, and eliminated the docked Settings double header.
+- **Wave 2 (`beta.242`) — Tokens, Light-Theme Parity, Accessibility & Icons**: Added semantic `--vn-shell-good/warn/danger/scrim` tokens for light & dark presets; themed `<select> option` & `::selection`; fixed rain-mode `backdrop-filter` bypass on alternate dialogue styles; replaced nuclear reduced-motion overrides and fixed inline-`top` particle collapse; added `:focus-visible` across Quick Director, RPG HUD, Aperture nav, Library, and Folio; wired SVG icons + `role="tablist"` Arrow-key navigation on Folio tabs and keyboard support on Constellation SVG nodes; fixed `.btn-field-autofill` input overlap.
+- **Wave 3 (`beta.243`) — De-Cluttering & Hierarchy**: Single primary accent CTA in Character Folio hero; compact `Face Ref` + `More actions ▾` disclosure on gallery cards; removed duplicate Studio CSS injection & Scene `Replan` button; pinned Quick Director's live status + `Prepare revised prompt` in a sticky footer; moved `Inspect handwriting` to Document Reader footer; grouped Reading's 13 checkboxes into 3 disclosures; indexed all `SETTINGS_FIELD_PAGES` keys in the `/` Command Palette.
+- **Wave 4 (`beta.244`) — Signature Visual Effects & Motion**: Gentle compositor-only Ken Burns drift (auto-paused in menus & reduced motion), `--vn-scene-rim-tint` dialogue edge hairline, 4-stop theme-tinted `[data-vn-scrim]`, GPU opacity-only `vapor-glow`/`neon-pulse`/`voice-pulse`, soft radial-gradient particles (zero per-particle `box-shadow`), and crisp `160ms` beat-advance + tactile `:active` micro-interactions.
+
+## Testing release 0.2.82-beta.240
 
 Completed the **LumiSwarm-inspired reliability, accessibility, export, and scalability upgrades** (`beta.237` → `beta.240`):
 - **Mobile Foreground / Tab-Wake Recovery (`beta.237`)**: Read-only `vn_get_state` (`prepare: false`) recovery controller syncs in-flight generation state cleanly after locking a phone screen, switching apps, or returning online.

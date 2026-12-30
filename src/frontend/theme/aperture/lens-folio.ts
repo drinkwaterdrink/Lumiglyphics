@@ -331,6 +331,19 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   }
 }
 
+.resize-grip:focus-visible,
+[data-vn-sheet-handle]:focus-visible {
+  outline: none !important;
+}
+.resize-grip:focus-visible span,
+[data-vn-sheet-handle]:focus-visible span {
+  width: 56px !important;
+  height: 4px !important;
+  background: var(--vn-shell-accent, var(--aperture-accent, #dcebad)) !important;
+  outline: 2px solid var(--vn-shell-accent, var(--aperture-accent, #dcebad));
+  outline-offset: 3px;
+}
+
 .resize-grip span {
   display: block !important;
   width: 32px !important;

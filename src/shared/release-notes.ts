@@ -10,9 +10,9 @@ export const CURRENT_RELEASE_HIGHLIGHTS: ReleaseHighlight = {
   version: LUMIGLYPHICS_VERSION,
   title: `What's New in v${LUMIGLYPHICS_VERSION}`,
   bullets: [
-    "Mobile tab-wake recovery syncs in-flight generation state automatically after app switching or screen lock.",
-    "Algorithmic WCAG >= 4.5:1 chrome contrast guard and procedural SVG fallback backdrops improve readability and empty-stage polish.",
-    "One-click Lumiverse character avatar export (with 1:1 square cropper) and idempotent native gallery saving in Artwork Studio & Character Folio.",
-    "Optional opt-in PNG-to-WebP storage optimization (Settings → Images → Advanced generation) and lean paginated chat reads on supported hosts.",
+    "Restored smooth scene crossfades & zoom-in transitions, added gentle compositor-only Ken Burns drift, and gated heavy backdrop blur to letterboxed images only.",
+    "Fixed Fullscreen Lightbox preset theming, Info Drawer overlap, and listener cleanup; paused RPG Roll Theatre auto-dismiss when Push Effort is available.",
+    "Unified semantic light/dark status tokens, fixed rain-mode blur stutter & reduced-motion behavior, added keyboard focus rings & 44px touch targets, and replaced Folio tab emojis with SVG icons.",
+    "Decluttered Character Folio hero & gallery cards, removed duplicate Studio CSS/buttons, pinned Quick Director's action footer, grouped Settings Reading toggles, and indexed all setting fields in the '/' Command Palette.",
   ],
 };

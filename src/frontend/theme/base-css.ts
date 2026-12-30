@@ -220,8 +220,14 @@ textarea {
   z-index: 3;
   pointer-events: none;
   background:
-    linear-gradient(180deg, rgba(0, 0, 0, 0.2), transparent 30%),
-    linear-gradient(0deg, rgba(0, 0, 0, 0.72), transparent 45%);
+    linear-gradient(180deg, rgba(4, 7, 14, 0.24) 0%, transparent 28%),
+    linear-gradient(
+      0deg,
+      rgba(4, 7, 14, 0.72) 0%,
+      rgba(4, 7, 14, 0.4) 18%,
+      rgba(4, 7, 14, 0.12) 34%,
+      transparent 48%
+    );
 }
 
 [data-vn-root][data-vn-scrim-enabled="false"] [data-vn-scrim] {
