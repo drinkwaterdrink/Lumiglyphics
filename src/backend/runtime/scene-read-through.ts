@@ -1,0 +1,34 @@
+import type { SpindleAPI } from "lumiverse-spindle-types";
+import { sameTurn, type SceneAudience } from "../../shared/scene-intelligence/schema.js";
+import type { TurnKey } from "../../shared/turn-key.js";
+import { readPublishedScene } from "./scene-storage.js";
+import { loadTurnRecord, turnPath } from "./storage.js";
+
+/** Gate experimental evidence against the same saved turn the reader loaded.
+ * There is no automatic invocation or output wiring. The caller owns the view
+ * or intake guard and must keep the legacy presentation on a miss.
+ */
+export async function readSavedSceneProjection(
+  spindle: SpindleAPI,
+  storage: Parameters<typeof readPublishedScene>[0],
+  userId: string | undefined,
+  turn: TurnKey,
+  ancestryId: string,
+  paragraphIndex: number,
+  audience: SceneAudience,
+  isCurrent: () => boolean,
+): ReturnType<typeof readPublishedScene> {
+  if (!isCurrent() || !Number.isSafeInteger(paragraphIndex) || paragraphIndex < 0) return null;
+
+  let saved: Awaited<ReturnType<typeof loadTurnRecord>>;
+  try {
+    saved = await loadTurnRecord(spindle, turnPath(turn.chatId, turn.assistantMessageId, turn.swipeId), userId, isCurrent);
+  } catch {
+    return null;
+  }
+  if (!isCurrent() || saved?.status !== "ready" || !sameTurn(saved.plan.key, turn)
+    || paragraphIndex >= saved.plan.paragraphs.length) return null;
+
+  return readPublishedScene(storage, { userId: userId ?? null, chatId: turn.chatId },
+    { turn, ancestryId, paragraphIndex, expectedParagraphCount: saved.plan.paragraphs.length }, audience, isCurrent);
+}

@@ -5,6 +5,7 @@ import { selectPresentationSnapshot } from "../../shared/presentation-selectors.
 import { libraryArrival } from "../core/fixtures/blueprint-library.js";
 import { projectTurnPresentation } from "./entity-projection.js";
 import { compareSavedReaderScene } from "./scene-shadow.js";
+import { readSavedSceneProjection } from "./scene-read-through.js";
 import { turnPath } from "./storage.js";
 
 const key = { chatId: "library", assistantMessageId: "arrival", swipeId: 0, sourceFingerprint: "library-arrival", revision: 0 };
@@ -114,4 +115,31 @@ test("compares supported saved version 1 snapshots without migrating them", asyn
   expect(await compareSavedReaderScene(spindle, "reader", key, 3, () => true))
     .toEqual({ status: "compared", location: "match", visibleCast: "match" });
   expect(saved.presentation).toEqual({ version: 1, snapshots });
+});
+
+test("published evidence reads through the ready saved turn and refuses revised or unready data", async () => {
+  const { spindle, saved } = fixture();
+  let reads = 0;
+  let paragraphCount = libraryArrival.length as number;
+  const storage = {
+    async readManifest() {
+      reads++;
+      return { version: 1, revision: 1, headId: "arrival" };
+    },
+    async readRecord() {
+      return { version: 1, parentId: null, id: "arrival", turn: key, paragraphCount, events: [] };
+    },
+  };
+  const read = () => readSavedSceneProjection(spindle, storage, "reader", key, "arrival", 1, "reader", () => true);
+  expect((await read())?.conditions.size).toBe(0);
+  expect(reads).toBe(2);
+  paragraphCount += 1;
+  expect(await read()).toBeNull();
+  expect(reads).toBe(3);
+  saved.plan.key = { ...saved.plan.key, revision: 1 };
+  expect(await read()).toBeNull();
+  saved.plan.key = key;
+  saved.status = "planning";
+  expect(await read()).toBeNull();
+  expect(reads).toBe(3);
 });

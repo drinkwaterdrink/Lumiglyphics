@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { SceneTurnSchema, type SceneTurn } from "../../shared/scene-intelligence/schema.js";
+import { SceneTurnSchema, sameTurn, type SceneAudience, type SceneTurn } from "../../shared/scene-intelligence/schema.js";
+import { projectScene } from "../../shared/scene-intelligence/replay.js";
 import { StorageMutex } from "./storage-mutex.js";
 
 const ManifestSchema = z.strictObject({
@@ -60,4 +61,47 @@ export async function publishSceneTurn(
     }
     return true;
   });
+}
+
+type SceneReader = Pick<SceneStorage, "readManifest" | "readRecord">;
+type SceneCursor = Parameters<typeof projectScene>[1] & { expectedParagraphCount?: number };
+
+/** Read the published chain without exposing a partially loaded or replaced
+ * branch. Callers retain the legacy view when there is no complete projection.
+ */
+export async function readPublishedScene(
+  storage: SceneReader,
+  scope: Scope,
+  cursor: SceneCursor,
+  audience: SceneAudience,
+  isCurrent: () => boolean,
+): Promise<ReturnType<typeof projectScene>> {
+  if (!isCurrent() || cursor.turn.chatId !== scope.chatId) return null;
+  try {
+    const start = ManifestSchema.safeParse(await storage.readManifest(scope));
+    if (!isCurrent() || !start.success || start.data.headId !== cursor.ancestryId) return null;
+
+    const records = new Map<string, SceneTurn>();
+    let id: string | null = start.data.headId;
+    while (id !== null) {
+      // Until checkpoint reads are available, long chains fall back to legacy.
+      if (records.size >= 256 || records.has(id)) return null;
+      const result = SceneTurnSchema.safeParse(await storage.readRecord(scope, id));
+      if (!isCurrent() || !result.success) return null;
+      const record: SceneTurn = result.data;
+      if (record.id !== id || record.turn.chatId !== scope.chatId) return null;
+      if (records.size === 0 && (!sameTurn(record.turn, cursor.turn)
+        || (cursor.expectedParagraphCount !== undefined && record.paragraphCount !== cursor.expectedParagraphCount))) return null;
+      records.set(id, record);
+      id = record.parentId;
+    }
+
+    const finish = ManifestSchema.safeParse(await storage.readManifest(scope));
+    if (!isCurrent() || !finish.success
+      || finish.data.headId !== start.data.headId || finish.data.revision !== start.data.revision) return null;
+
+    return projectScene(records, cursor, audience);
+  } catch {
+    return null;
+  }
 }

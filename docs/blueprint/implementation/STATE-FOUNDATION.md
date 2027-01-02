@@ -34,3 +34,13 @@ The [expanded specification](Lumiglyphics_Blueprint_v2.md) and [feature tracker]
 The synthetic library tests exercise the arrival, courtyard, rewind, visible cast versus an offstage speaker, missing and version 1/2 saved presentation, an unsupported future version, a stale swipe, an intake change during the read, and a cursor beyond the event cap. They inject location and cast mismatches without returning private names. Broader branch integration and the full ten-beat journey remain open.
 
 Final beta.254 bun run verify passed status, 2,827 tests across 306 files, typecheck, build and bundle validation.
+
+## Beta.255 saved-turn read-through
+
+The reader-side adapter starts with the existing ready saved turn. It checks the exact TurnKey, paragraph count and intake guard, then loads only the published scene head requested by the caller. It follows validated parents, refuses incomplete or cyclic chains, rechecks the published pointer after I/O, and projects only evidence allowed for the selected audience and paragraph. Broken or unsupported records, stale scopes and storage read errors return no experimental view. Chains over 256 records fall back until checkpoint reads are implemented.
+
+Fixture evidence covers a published sibling swipe, an old sibling request, a reader-only location suppressed from the visual projection, a revision change during the read even when the head ID is unchanged, a missing ancestor, a read error, and stale, unready or differently sized legacy turns. No saved-turn schema changed. This adapter is callable by offline and shadow code. Wiring a scoped host adapter, proving pointer replacement behavior, adding checkpoints and validating explicit provider and reader serializers remain open.
+
+The installed Spindle type declarations expose scoped getJson, setJson and move operations. They do not specify compare-and-swap or rollback semantics for a failed replacement. Validate that guarantee against the actual host before wiring publication.
+
+Final beta.255 bun run verify passed status, 2,830 tests across 306 files, typecheck, build and bundle validation.
