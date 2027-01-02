@@ -30,7 +30,7 @@ export const SETTINGS_PAGES = [
 export type SettingsPageId=typeof SETTINGS_PAGES[number]['id'];
 const aliases:Record<string,SettingsPageId>={look:'appearance',pictures:'images',sound:'music',voice:'speech',cast:'characters',gallery:'characters',prompts:'style',models:'parameters',maintenance:'reset',framing:'director','preset-synergy':'synergy'};
 export function settingsPage(value:unknown):typeof SETTINGS_PAGES[number]{
- const id=typeof value==='string'?(aliases[value]??value):'home';
+ const id=typeof value==='string'?(Object.hasOwn(aliases, value) ? aliases[value] : value):'home';
  return SETTINGS_PAGES.find(page=>page.id===id)??SETTINGS_PAGES[0];
 }
 export const SETTINGS_FIELD_PAGES={
@@ -79,8 +79,21 @@ export type SettingsDestination = {
 export function resolveSettingsDestination(destination: SettingsDestination): SettingsPageId {
  if (destination.field) {
   if (destination.field.startsWith('speech:')) return 'speech';
-  const mapped = SETTINGS_FIELD_PAGES[destination.field as keyof VisualNovelConfig];
+  const mapped = settingsFieldPage(destination.field);
   if (mapped) return mapped;
  }
  return settingsPage(destination.page ?? 'home').id;
+}
+
+/** Registered config fields are the schema keys, including legacy settings. */
+export function settingsFieldPage(field: string | null | undefined): SettingsPageId | undefined {
+ return field && Object.hasOwn(SETTINGS_FIELD_PAGES, field)
+  ? SETTINGS_FIELD_PAGES[field as keyof VisualNovelConfig]
+  : undefined;
+}
+
+export function settingsBreadcrumb(id: SettingsPageId): string {
+ const page = settingsPage(id);
+ if (!page.parent || page.parent === "home") return page.title;
+ return settingsBreadcrumb(page.parent) + " › " + page.title;
 }

@@ -29,6 +29,22 @@ try {
       assert.equal(await categories.isVisible(), false);
       assert.equal(await picker.evaluate(el => (el.getRootNode() as ShadowRoot).activeElement === el), true);
     }
+    await page.setViewportSize({ width: 740, height: 360 });
+    await settings.locator('[data-toggle-search]').click();
+    const search = settings.getByRole('searchbox', { name: 'Search Lumiglyphics' });
+    await search.fill('theme css');
+    await settings.locator('[data-search-result]').filter({ hasText: 'Theme CSS' }).click();
+    await settings.locator('[name="customCss"]').waitFor();
+    const handled = await page.evaluate(() => (window as any).settingsFixture.panel.backWithinWorkspace());
+    assert.equal(handled, true, 'workspace Back handles the settings search origin');
+    await page.waitForFunction(() => {
+      const root = document.querySelector('[data-vn-settings]')?.shadowRoot;
+      return root?.activeElement?.matches('[data-settings-search]') === true;
+    });
+    assert.equal(await search.inputValue(), 'theme css');
+    assert.equal(await page.evaluate(() => (window as any).settingsFixture.panel.getPage()), 'appearance');
+    await search.press('Escape');
+    await settings.locator('[data-toggle-search]').click();
     await page.evaluate(() => (window as any).settingsFixture.panel.openPage('reading'));
     await settings.getByText('Presentation presets', { exact: true }).click();
     const presets = settings.locator('[data-presentation-preset]');
@@ -71,6 +87,7 @@ try {
     assert.deepEqual(await page.evaluate(() => (window as any).settingsFixture.patches.at(-1)), {
       sidecarCollection: { profile: 'custom', selected: [] },
     });
+    await page.setViewportSize({ width: 1440, height: 900 });
     await settings.evaluate(el => el.removeAttribute('data-vn-workspace-tool'));
     assert.equal(await rail.isVisible(), true, 'standalone desktop keeps the section rail');
     console.log('Embedded Settings picker and focus restoration passed at 360×740, 768×1024, and 1440×900.');

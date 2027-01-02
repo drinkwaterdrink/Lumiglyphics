@@ -20,7 +20,8 @@ import {resolveImagePromptProfile,promptProfileSummary} from "../../shared/image
 import { compileDisplayRules } from '../../shared/display-rules.js';
 import { escapeHtml as esc } from '../../shared/html-escape.js';
 import { createUiId } from "../request-id.js";
-import {SETTINGS_PAGES,SETTINGS_HOME_GROUPS,SETTINGS_FIELD_PAGES,settingsPage,resolveSettingsDestination,type SettingsDestination,type SettingsPageId} from "./routes.js";
+import {SETTINGS_PAGES,SETTINGS_HOME_GROUPS,settingsBreadcrumb,settingsFieldPage,settingsPage,resolveSettingsDestination,type SettingsDestination,type SettingsPageId} from "./routes.js";
+import { SETTINGS_SEARCH_ACTIONS, searchPrerequisite } from './search-actions.js';
 import { SETTINGS_WORKSPACES } from './workspaces.js';
 import {WORKSPACE_CSS} from "./workspace-css.js";
 import { APERTURE_SETTINGS_CSS } from "../theme/aperture-theme.js";
@@ -1512,18 +1513,18 @@ export class VisualNovelSettingsPanel {
     this.deferredNavigation=null;this.afterSaveNavigation=null;
     for(const dialog of this.root.querySelectorAll<HTMLDialogElement>('dialog[open]'))dialog.close();
   }
-  private homeShortcut: { page: SettingsPageId; button: HTMLElement } | null = null;
+  private settingsReturn: { destination: SettingsPageId; origin: SettingsPageId; focus: HTMLElement } | null = null;
 
   backWithinWorkspace():boolean {
     if (this.enteredFromExternalTool) {
       this.enteredFromExternalTool = false;
       return false;
     }
-    if (this.homeShortcut?.page === this.page) {
-      const { button } = this.homeShortcut;
-      this.openPage("home", { after: () => {
-        this.homeShortcut = null;
-        button.focus({ preventScroll: true });
+    if (this.settingsReturn?.destination === this.page) {
+      const { origin, focus } = this.settingsReturn;
+      this.openPage(origin, { after: () => {
+        this.settingsReturn = null;
+        focus.focus({ preventScroll: true });
       } });
       return true;
     }
@@ -1598,11 +1599,11 @@ export class VisualNovelSettingsPanel {
     const next=settingsPage(id),owner=this.scrollOwner();
     this.pageScroll.set(this.page,owner.scrollTop);
     this.page=next.id;this.section=next.section;
-    if (id !== this.homeShortcut?.page) this.homeShortcut = null;
+    if (id !== this.settingsReturn?.destination) this.settingsReturn = null;
     this.renderSetupVisibility();
     this.root.querySelector<HTMLElement>('[data-page-label]')!.textContent=next.title;
     this.root.querySelector<HTMLElement>('[data-all-settings]')!.hidden=next.id==='home';
-    const back=this.root.querySelector<HTMLElement>('[data-all-settings]')!,backTitle=next.id==='speech'&&this.voiceReturn?'Character':settingsPage(this.homeShortcut?.page === id ? 'home' : next.parent??'home').title;
+    const back=this.root.querySelector<HTMLElement>('[data-all-settings]')!,backTitle=next.id==='speech'&&this.voiceReturn?'Character':settingsPage(this.settingsReturn?.destination === id ? this.settingsReturn.origin : next.parent??'home').title;
     back.querySelector('span')!.textContent=backTitle;back.setAttribute('aria-label',`Back to ${backTitle}`);
     const category=next.section==='characters'?'advanced':next.section==='voice'?'sound':next.section;
     for(const tab of this.root.querySelectorAll<HTMLButtonElement>('[data-tab]')){
@@ -1677,7 +1678,7 @@ export class VisualNovelSettingsPanel {
       categories.close();
       if (element.hasAttribute("data-workspace-shortcut")) {
         const page = settingsPage(element.dataset.pageLink).id;
-        this.homeShortcut = { page, button: element };
+        if (page !== this.page) this.settingsReturn = { destination: page, origin: this.page, focus: element };
         this.openDestination({ page, ...(element.dataset.gotoTarget ? { field: element.dataset.gotoTarget } : {}) });
         return;
       }
@@ -1738,7 +1739,7 @@ export class VisualNovelSettingsPanel {
   private reveal(element:HTMLElement,options:{flash?:boolean;focus?:boolean}={}):void {
     const pane=element.closest<HTMLElement>('[data-pane]');
     const name=element.matches('[name]')?element.getAttribute('name'):element.querySelector('[name]')?.getAttribute('name');
-    const destination=element.closest<HTMLElement>('[data-workspace-page]')?.dataset.workspacePage ?? (name&&SETTINGS_FIELD_PAGES[name as keyof VisualNovelConfig]) ?? pane?.dataset.pane ?? 'home';
+    const destination=element.closest<HTMLElement>('[data-workspace-page]')?.dataset.workspacePage ?? settingsFieldPage(name) ?? pane?.dataset.pane ?? 'home';
     this.openPage(destination,{after:()=>this.revealTargetOnCurrentPage(element,options)});
   }
 
@@ -1746,7 +1747,7 @@ export class VisualNovelSettingsPanel {
   /* Search                                                                  */
   /* ---------------------------------------------------------------------- */
 
-  private searchTargets = new Map<string, HTMLElement>();
+  private searchTargets = new Map<string, { element: HTMLElement; page: SettingsPageId }>();
 
   private searchEntries(): SettingsSearchEntry[] {
     const entries: SettingsSearchEntry[] = [];
@@ -1755,15 +1756,16 @@ export class VisualNovelSettingsPanel {
     for (const element of this.root.querySelectorAll<HTMLElement>("[data-pane] [data-find-label]")) {
       const section = element.closest<HTMLElement>("[data-pane]")!.dataset.pane as SettingsSectionId;
       const id = `s${index++}`;
-      this.searchTargets.set(id, element);
+
       const name=element.matches('[name]')?element.getAttribute('name'):element.querySelector('[name]')?.getAttribute('name');
-      const page=settingsPage(element.closest<HTMLElement>('[data-workspace-page]')?.dataset.workspacePage ?? (name && SETTINGS_FIELD_PAGES[name as keyof VisualNovelConfig]) ?? section);
+      const page=settingsPage(element.closest<HTMLElement>('[data-workspace-page]')?.dataset.workspacePage ?? settingsFieldPage(name) ?? section);
+      this.searchTargets.set(id, { element, page: page.id });
       // Index visible copy, never control values (which may contain credentials or private context).
       const description=Array.from(element.querySelectorAll('small, [data-help]')).filter(node=>node.closest('[data-find-label]')===element).map(node=>node.textContent??'').join(' ').slice(0,2000);
-      entries.push({ id, label: element.dataset.findLabel!, section, description: `${description} ${page.title} ${page.description}`, keywords: element.dataset.find ?? "" });
+      entries.push({ id, label: element.dataset.findLabel!, section, breadcrumb: settingsBreadcrumb(page.id), description: `${description} ${page.title} ${page.description}`, keywords: element.dataset.find ?? "" });
     }
     for (const control of this.root.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input[name], select[name], textarea[name]')) {
-      const pageId=SETTINGS_FIELD_PAGES[control.name as keyof VisualNovelConfig];
+      const pageId=settingsFieldPage(control.name);
       if (!pageId) continue;
       const field=control.closest<HTMLElement>('[data-find-label]');
       if (field && new Set(Array.from(field.querySelectorAll('[name]')).map(node=>node.getAttribute('name'))).size===1) continue;
@@ -1773,12 +1775,25 @@ export class VisualNovelSettingsPanel {
       const humanLabel=control.getAttribute('aria-label') ?? labelCopy?.textContent;
       if (!humanLabel?.trim()) continue;
       const page=settingsPage(pageId),id=`s${index++}`;
-      this.searchTargets.set(id,control);
-      entries.push({id,label:humanLabel.trim().slice(0,160),section:page.section,description:`${label?.querySelector('small')?.textContent??''} ${page.title} ${page.description}`});
+      this.searchTargets.set(id, { element: control, page: page.id });
+      entries.push({id,label:humanLabel.trim().slice(0,160),section:page.section,breadcrumb:settingsBreadcrumb(page.id),description:`${label?.querySelector('small')?.textContent??''} ${page.title} ${page.description}`});
+    }
+    for (const action of SETTINGS_SEARCH_ACTIONS) {
+      const element = this.root.querySelector<HTMLElement>(action.selector);
+      if (!element) continue;
+      const id = `action:${action.id}`;
+      this.searchTargets.set(id, { element, page: action.page });
+      entries.push({
+        id,
+        label: action.label,
+        section: settingsPage(action.page).section,
+        breadcrumb: settingsBreadcrumb(action.page),
+        ...(action.aliases ? { keywords: action.aliases } : {}),
+      });
     }
     if (this.voiceMounted) {
       for (const entry of VOICE_SEARCH_ENTRIES) {
-        entries.push({ id: `speech:${entry.field}`, label: entry.label, section: "voice", keywords: entry.keywords });
+        entries.push({ id: `speech:${entry.field}`, label: entry.label, section: "voice", breadcrumb: settingsBreadcrumb("speech"), keywords: entry.keywords });
       }
     }
     return entries;
@@ -1789,11 +1804,17 @@ export class VisualNovelSettingsPanel {
     const results = this.root.querySelector<HTMLElement>("[data-search-results]")!;
     const announcement = this.root.querySelector<HTMLElement>("[data-search-announcement]")!;
     const close = () => { results.hidden = true; announcement.textContent = ""; };
+    const rememberSearch = (destination: SettingsPageId) => {
+      if (this.page !== destination) {
+        this.settingsReturn = { origin: this.page, destination, focus: input };
+      }
+    };
     const jump = (id: string | undefined) => {
       const voiceEntry=VOICE_SEARCH_ENTRIES.find(entry=>id===`speech:${entry.field}`);
       if (voiceEntry) {
         close();
         this.enteredFromExternalTool = false;
+        rememberSearch("speech");
         this.openDestination({ field: `speech:${voiceEntry.field}` });
         return;
       }
@@ -1801,7 +1822,14 @@ export class VisualNovelSettingsPanel {
       if (!target) return;
       close();
       this.enteredFromExternalTool = false;
-      this.reveal(target);
+      const prerequisite = searchPrerequisite(target.element);
+      if (prerequisite) {
+        rememberSearch(settingsFieldPage(prerequisite.field) ?? target.page);
+        this.openDestination({ field: prerequisite.field });
+        return;
+      }
+      rememberSearch(target.page);
+      this.openPage(target.page, { after: () => this.revealTargetOnCurrentPage(target.element) });
     };
     const render = () => {
       const query = input.value.trim();
@@ -1822,14 +1850,15 @@ export class VisualNovelSettingsPanel {
           const label = document.createElement("span");
           label.textContent = match.label;
           const where = document.createElement("span");
-          where.textContent = SETTINGS_SECTIONS.find((section) => section.id === match.section)?.label ?? "Audio";
+          where.textContent = match.breadcrumb ?? SETTINGS_SECTIONS.find((section) => section.id === match.section)?.label ?? "Audio";
           button.append(label, where);
-          const target = this.searchTargets.get(match.id);
+          const target = this.searchTargets.get(match.id)?.element;
           const pane = target?.closest("[data-pane]");
           const hiddenAncestor = target?.parentElement?.closest("[hidden]");
-          if (hiddenAncestor && hiddenAncestor !== pane) {
+          const prerequisite = searchPrerequisite(target);
+          if (prerequisite || target?.matches(":disabled") || (hiddenAncestor && hiddenAncestor !== pane && !hiddenAncestor.hasAttribute("data-pane"))) {
             const note = document.createElement("small");
-            note.textContent = "Not shown with your current choices";
+            note.textContent = prerequisite ? `Go to prerequisite: ${prerequisite.label}` : "Not shown with your current choices";
             button.append(note);
           }
           button.addEventListener("click", () => jump(match.id));
@@ -1843,9 +1872,9 @@ export class VisualNovelSettingsPanel {
     input.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
         event.preventDefault();
-        jump(results.querySelector<HTMLElement>("[data-search-result]")?.dataset.searchResult);
+        if (!results.hidden) jump(results.querySelector<HTMLElement>("[data-search-result]")?.dataset.searchResult);
       } else if (event.key === "Escape") {
-        if (input.value) { event.preventDefault(); input.value = ""; render(); }
+        if (input.value) { event.preventDefault(); event.stopPropagation(); input.value = ""; render(); }
       } else if (event.key === "ArrowDown") {
         const first = results.querySelector<HTMLElement>("[data-search-result]");
         if (first) { event.preventDefault(); first.focus(); }
@@ -1856,7 +1885,7 @@ export class VisualNovelSettingsPanel {
       const index = items.indexOf(this.root.activeElement as HTMLElement);
       if (event.key === "ArrowDown" && index >= 0) { event.preventDefault(); items[Math.min(items.length - 1, index + 1)]!.focus(); }
       else if (event.key === "ArrowUp" && index >= 0) { event.preventDefault(); if (index === 0) input.focus(); else items[index - 1]!.focus(); }
-      else if (event.key === "Escape") { event.preventDefault(); close(); input.focus(); }
+      else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); input.focus(); close(); }
     });
     this.root.addEventListener("focusin", (event) => {
       if (!(event.target instanceof Node) || !this.root.querySelector("[data-search]")!.contains(event.target)) close();
@@ -3058,7 +3087,7 @@ export class VisualNovelSettingsPanel {
     return result;
   }
 
-  private currentDraftKeys():AdvancedKey[]{return [...this.drafts].filter(key=>SETTINGS_FIELD_PAGES[key]===this.page);}
+  private currentDraftKeys():AdvancedKey[]{return [...this.drafts].filter(key=>settingsFieldPage(key)===this.page);}
 
   /** Last value written by a host sync, per Advanced control, in the control's own string form. */
   private readonly synced = new Map<AdvancedKey, string>();

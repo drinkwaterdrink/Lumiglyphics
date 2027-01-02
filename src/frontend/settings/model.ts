@@ -421,6 +421,7 @@ export type SettingsSearchEntry = {
   id: string;
   label: string;
   section: SettingsSectionId;
+  breadcrumb?: string;
   /** Extra words that should also find this setting. */
   keywords?: string;
   /** Visible explanatory copy only; never stored settings or secrets. */
@@ -443,7 +444,7 @@ export function searchSettings(entries: readonly SettingsSearchEntry[], query: s
   entries.forEach((entry, order) => {
     const labelWords = searchWords(entry.label);
     const sectionLabel = SETTINGS_SECTIONS.find((section) => section.id === entry.section)?.label ?? entry.section;
-    const keywordWords=searchWords(entry.keywords??""),otherWords=[...searchWords(entry.description??""),...searchWords(sectionLabel)];
+    const keywordWords=searchWords(entry.keywords??""),otherWords=[...searchWords(entry.description??""),...searchWords(sectionLabel),...searchWords(entry.breadcrumb ?? "")];
     let score = 0;
     for (const term of terms) {
       if (labelWords.some((word) => word.startsWith(term))) score += 3;
