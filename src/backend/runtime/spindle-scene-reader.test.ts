@@ -3,7 +3,7 @@ import type { SpindleAPI } from "lumiverse-spindle-types";
 import type { SceneTurn } from "../../shared/scene-intelligence/schema.js";
 import { TurnPlanSchema } from "../../shared/contracts.js";
 import { readPublishedScene } from "./scene-storage.js";
-import { readSavedSceneProjection } from "./scene-read-through.js";
+import { readSavedSceneProjection, readSavedVisualWardrobe } from "./scene-read-through.js";
 import { createSpindleSceneReader, sceneArchiveDirectory, sceneArchiveRecordPath } from "./spindle-scene-reader.js";
 import { turnPath } from "./storage.js";
 
@@ -70,6 +70,14 @@ test("scoped archive reads isolate users and chats through the saved reader path
       },
     }],
   };
+  const visualEvidence = {
+    at: { turn, ancestryId: "arrival", sceneId: "arrival", beatId: "start", paragraphIndex: 0 },
+    source: "prose" as const, certainty: "confirmed" as const, time: "present" as const, audience: ["visual" as const],
+  };
+  record.events.push(
+    { id: "actor", evidence: { ...visualEvidence, id: "actor-source" }, change: { op: "presence", actor: "Aleister", status: "visible" } },
+    { id: "shirt", evidence: { ...visualEvidence, id: "shirt-source" }, change: { op: "wear", actor: "Aleister", layer: "shirt", garment: "white shirt" } },
+  );
   saveFixture("reader-a", legacyPath, publicRecord);
   saveFixture("reader-a", archive + "/manifest.json", { version: 1, headId: "arrival", revision: 1 });
   saveFixture("reader-a", archiveRecord, record);
@@ -86,6 +94,9 @@ test("scoped archive reads isolate users and chats through the saved reader path
   expect(reads).toHaveLength(before);
   expect(reads.filter(({ path }) => path === archiveRecord)).toEqual([{ path: archiveRecord, user: "reader-a" }]);
   expect(reads.filter(({ user }) => user === "reader-b")).toHaveLength(2);
+  expect(await readSavedVisualWardrobe(spindle, "reader-a", turn, "arrival", 0, ["Aleister"], () => true))
+    .toEqual({ subjects: [{ slot: 1, wardrobe: [{ layer: "shirt", garment: "white shirt" }] }] });
+  expect(await readSavedVisualWardrobe(spindle, "reader-b", turn, "arrival", 0, ["Aleister"], () => true)).toBeNull();
 });
 
 test("missing and unsupported manifests never read an archive record", async () => {

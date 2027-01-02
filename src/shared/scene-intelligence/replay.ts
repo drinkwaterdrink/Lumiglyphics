@@ -1,7 +1,8 @@
 import { sameTurn, type BeatRef, type SceneAudience, type SceneEvent, type SceneTurn } from "./schema.js";
 
 type Cursor = Pick<BeatRef, "turn" | "ancestryId" | "paragraphIndex">;
-type SceneProjection = {
+export type SceneProjection = {
+  audience: SceneAudience;
   wardrobe: Map<string, Map<string, string>>;
   itemHolders: Map<string, string>;
   presence: Map<string, "visible" | "nearby" | "absent" | "unknown">;
@@ -78,7 +79,7 @@ export function projectScene(
   };
 
   const projection: SceneProjection = {
-    wardrobe: new Map(), itemHolders: new Map(), presence: new Map(),
+    audience, wardrobe: new Map(), itemHolders: new Map(), presence: new Map(),
     placements: new Map(), conditions: new Map(),
   };
   for (const record of chain.reverse()) {

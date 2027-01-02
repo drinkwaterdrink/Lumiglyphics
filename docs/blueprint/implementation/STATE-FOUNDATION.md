@@ -52,3 +52,11 @@ The existing saved-turn read-through now defaults to a Spindle reader for an iso
 The Spindle fixture checks separate users, legacy path aliases such as slash versus underscore-encoded names, absent or unsupported manifests, and a reader-only synthetic canary that appears after its beat and remains excluded from the visual view. The fixture exercises the installed SDK interface through a mock, while actual host path acceptance and atomic manifest publication still need host verification.
 
 Final beta.256 bun run verify passed status, 2,834 tests across 307 files, typecheck, build and bundle validation.
+
+## Beta.257 visual wardrobe payload
+
+The saved-turn adapter can now produce a bounded local visual wardrobe payload. It selects the visual audience at read time, requires explicit visible presence and an approved shot roster, and returns only wardrobe layers for eligible subjects. IDs, inventory, arbitrary conditions and source metadata stay outside the payload. The focused fixture exercises a reader-only locket, a future jacket, an offstage guard and a visible actor outside the approved shot. The mocked Spindle fixture exercises the explicit saved-turn entry and cross-user denial.
+
+This is a local serializer for F05, F06 and F20. Its ordinal slots describe the compact filtered list. A future provider integration must validate the mapping to trusted shot actors, sanitize wardrobe descriptions at the existing prompt boundary, apply final camera/occlusion eligibility, and test actual outbound payloads. There is no automatic invocation or provider dispatch.
+
+Final beta.257 bun run verify passed status, 2,835 tests across 308 files, typecheck, build and bundle validation.
