@@ -2278,8 +2278,10 @@ export class VnStage {
           btn.setAttribute("data-vn-thought-pill", key);
           btn.setAttribute("aria-expanded", "false");
           if (peek.color) btn.style.borderColor = peek.color;
-          btn.textContent = `💭 ${peek.character}`;
-          btn.title = `Peek at ${peek.character}'s private thought`;
+          btn.textContent = `${peek.icon || "💭"} ${peek.character}`;
+          btn.title = peek.icon === "🐻"
+            ? `${peek.character}'s commentary`
+            : `Peek at ${peek.character}'s private thought`;
           btn.onclick = (event) => {
             event.stopPropagation();
             this.toggleThoughtPopover(peek, key, btn);

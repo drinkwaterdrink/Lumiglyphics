@@ -399,6 +399,7 @@ export const ThoughtPeekSchema = z.object({
   paragraphIndex: z.number().int().min(0),
   character: z.string().trim().min(1).max(120),
   color: z.string().trim().max(32).optional(),
+  icon: z.string().trim().min(1).max(8).optional(),
   text: z.string().trim().min(1).max(2000),
 }).strict();
 export type ThoughtPeek = z.infer<typeof ThoughtPeekSchema>;

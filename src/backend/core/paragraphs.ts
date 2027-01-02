@@ -148,6 +148,11 @@ export const BUILTIN_HEURISTIC_TAGS: readonly string[] = [
   "story-so-far",
   "dem_warning",
   "format_check",
+  "scenecard",
+  "adventurecard",
+  "dndcard",
+  "loadoutcard",
+  "stellaooc",
 ];
 
 function cleanAttributeOrText(val: string | undefined): string | undefined {
@@ -261,7 +266,23 @@ export function extractDetectedSceneMetadata(content: string): DetectedSceneMeta
     if (parts[1] && !timeOfDay) timeOfDay = cleanAttributeOrText(parts[1]);
   }
 
-  // 4. Pipe-delimited HUD headers (`[🕰️ 5:15 PM | ...]` or `<tracker> 🕰️ 11:29 AM | ... </tracker>`)
+  // 4. ThreadBear <scenecard><sc-scene>...</sc-scene></scenecard> metadata
+  for (const match of content.matchAll(/<scenecard\b[^>]*>([\s\S]*?)<\/scenecard\s*>/gi)) {
+    const scScene = /<sc-scene\b[^>]*>([\s\S]*?)<\/sc-scene\s*>/i.exec(match[1] ?? "")?.[1];
+    if (!scScene) continue;
+    const scLoc = cleanAttributeOrText(/<location\b[^>]*>([\s\S]*?)<\/location\s*>/i.exec(scScene)?.[1]);
+    if (scLoc && !location) location = scLoc;
+    const scTime = cleanAttributeOrText(/<time\b[^>]*>([\s\S]*?)<\/time\s*>/i.exec(scScene)?.[1]);
+    if (scTime) {
+      const cMatch = scTime.match(CLOCK_VAL_RE);
+      if (cMatch && !time) time = cMatch[0];
+      if (!timeOfDay) timeOfDay = scTime;
+    }
+    const scMood = cleanAttributeOrText(/<mood\b[^>]*>([\s\S]*?)<\/mood\s*>/i.exec(scScene)?.[1]);
+    if (scMood && !atmosphere) atmosphere = scMood;
+  }
+
+  // 5. Pipe-delimited HUD headers (`[🕰️ 5:15 PM | ...]` or `<tracker> 🕰️ 11:29 AM | ... </tracker>`)
   const CALENDAR_DATE_SEGMENT_RE = /^(?:(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\s+)?(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:st|nd|rd|th)?(?:,\s*(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday))?(?:,\s*\d{4})?$/i;
   const parsePipeHudSegments = (rawHud: string, allowArrowOrUnmarkedLocation: boolean) => {
     const segments = rawHud.split("|").map((s) => s.trim()).filter(Boolean);
@@ -721,7 +742,7 @@ export function extractInlineCardImagesWithParagraphs(
 /** Tags the reader renders on purpose: basic formatting, image references and
  *  the closed text-effect catalogue (<shake>, <wave>, ...). Anything else that
  *  looks like a preset tag is removed from prose, keeping the text inside. */
-const PROSE_FORMATTING_TAGS = new Set(["b", "i", "em", "strong", "u", "s", "br", "small", "sub", "sup", "mark", "img", "pimg"]);
+const PROSE_FORMATTING_TAGS = new Set(["b", "i", "em", "strong", "u", "s", "br", "small", "sub", "sup", "mark", "font", "img", "pimg"]);
 const SAFE_COLOR_VALUE_RE = /^(?:#[\da-f]{3,8}|[a-z]{3,20}|(?:rgb|rgba|hsl|hsla)\(\s*[\d.,%\s/]+\s*\))$/i;
 
 export function stripUnknownInlineTags(text: string): string {
@@ -1148,6 +1169,22 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
         const definition = body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
         if (term && definition) addSageInsight("World", term, term, definition);
         return term || "";
+      },
+    );
+  }
+  if (/<gloss\b/i.test(content)) {
+    content = content.replace(
+      /<gloss\b[^>]*>([\s\S]*?)<\/gloss\s*>/gi,
+      (_full, body: string) => {
+        const pipeIdx = body.indexOf("|");
+        if (pipeIdx === -1) return body.replace(/<[^>]+>/g, "").trim();
+        const term = body.slice(0, pipeIdx).replace(/<[^>]+>/g, "").trim();
+        const definition = body.slice(pipeIdx + 1).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        if (term && definition) {
+          addSageInsight("World", term, term, definition);
+          return term;
+        }
+        return term || body.replace(/<[^>]+>/g, "").trim();
       },
     );
   }
@@ -1621,13 +1658,45 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
       if (cyoaChoices.length >= 8) break;
     }
   }
+  const threadBearChoices: RawChoice[] = [];
+  if (rawChoices.length === 0 && vexaChoices.length === 0 && /<(?:adventurecard|dndcard)\b/i.test(controls.publicSource)) {
+    const pickXml = (block: string, tag: string) =>
+      block.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}\\s*>`, "i"))?.[1]
+        ?.replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    for (const cardMatch of controls.publicSource.matchAll(/<(adventurecard|dndcard)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)) {
+      const cardBody = cardMatch[2] ?? "";
+      for (const optMatch of cardBody.matchAll(/<opt\b[^>]*>([\s\S]*?)<\/opt\s*>/gi)) {
+        if (threadBearChoices.length >= 8) break;
+        const opt = optMatch[1] ?? "";
+        const action = pickXml(opt, "action");
+        if (!action) continue;
+        const align = pickXml(opt, "align");
+        const stakes = pickXml(opt, "stakes");
+        const skill = pickXml(opt, "skill");
+        const difficulty = pickXml(opt, "difficulty");
+        const prefix = skill && difficulty
+          ? `[${skill} DC ${difficulty}] `
+          : align
+            ? `[${align.charAt(0).toUpperCase()}${align.slice(1).toLowerCase()}] `
+            : "";
+        const label = `${prefix}${action}`.slice(0, 160);
+        const submission = (stakes ? `${action} — ${stakes}` : action).slice(0, 1500);
+        threadBearChoices.push({ label, submission });
+      }
+      if (threadBearChoices.length >= 8) break;
+    }
+  }
   const selectedChoices = rawChoices.length
     ? rawChoices
     : vexaChoices.length
       ? vexaChoices
-      : cyoaChoices.length
-        ? cyoaChoices
-        : controls.oracle.flatMap(match => oracleChoices(match[1] ?? "")).slice(0, 8);
+      : threadBearChoices.length
+        ? threadBearChoices
+        : cyoaChoices.length
+          ? cyoaChoices
+          : controls.oracle.flatMap(match => oracleChoices(match[1] ?? "")).slice(0, 8);
   const choices = selectedChoices.map((choice, index): Choice => {
     const baseId = choice.id || stableChoiceId(choice.label, index);
     let id = baseId;
@@ -1720,6 +1789,34 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
         character,
         ...(color ? { color } : {}),
         text,
+      });
+    }
+  }
+  // Surface ThreadBear <sc-stella> and <stellaooc> commentary as a 🐻 Stella pill on the final beat.
+  if (thoughtPeeks.length < 32 && /<(?:sc-stella|stellaooc)\b/i.test(controls.publicSource)) {
+    const stellaNotes: string[] = [];
+    const pushStella = (raw: string | undefined) => {
+      if (!raw) return;
+      const cleaned = raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      if (!cleaned || /^(?:none|∅|n\/a|-)$/i.test(cleaned)) return;
+      if (!stellaNotes.some((n) => n.toLowerCase() === cleaned.toLowerCase())) {
+        stellaNotes.push(cleaned);
+      }
+    };
+    for (const scMatch of controls.publicSource.matchAll(/<sc-stella\b[^>]*>([\s\S]*?)<\/sc-stella\s*>/gi)) {
+      pushStella(scMatch[1]);
+    }
+    for (const oocMatch of controls.publicSource.matchAll(/<stellaooc\b[^>]*>([\s\S]*?)<\/stellaooc\s*>/gi)) {
+      pushStella(oocMatch[1]);
+    }
+    const stellaText = stellaNotes.join("\n\n").trim().slice(0, 2000);
+    if (stellaText) {
+      thoughtPeeks.push({
+        paragraphIndex: Math.max(0, paragraphs.length - 1),
+        character: "Stella",
+        color: "#FF69B4",
+        icon: "🐻",
+        text: stellaText,
       });
     }
   }

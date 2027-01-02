@@ -317,4 +317,100 @@ describe("Phase 2: Zero-Call Preset Telemetry Sync", () => {
     expect(telemetry!.newFaces[0]!.name).toBe("Mara");
     expect(JSON.stringify(telemetry!.newFaces)).not.toContain("Secret agent");
   });
+
+  test("supports ThreadBear v15.1 <gloss>, <font>, <scenecard>, <adventurecard>, <dndcard>, <loadoutcard>, and <stellaooc>", () => {
+    const sample = `
+<font color="#E8534A" style="font-weight:bold">"Pay the <gloss>Iron Tithe|Mandatory winter tribute paid in raw ore to the Crown.</gloss> or walk."</font>
+
+She checks the rusted latch along the cellar doorway.
+
+<scenecard>
+<sc-scene><time>11:45 PM</time><location>Ironworks Cellar</location><mood>tense and grimy</mood></sc-scene>
+<sc-user><attire>Oil-stained canvas coat over wool sweater</attire><place>leaning by stone doorway</place><doing>holding brass lantern</doing></sc-user>
+<sc-cast>
+<sc-char><name>Maren Vale</name><role>smelter foreman</role><mood>irritated</mood><attire>heavy leather apron over linen shirt</attire><goal>collect overdue ore</goal><place>seated across iron desk</place><doing>tapping cracked ledger</doing></sc-char>
+</sc-cast>
+<sc-stella>Oh, you two are definitely about to ruin this furnace room.</sc-stella>
+</scenecard>
+
+<adventurecard>
+<location>Ironworks Cellar</location>
+<moment>Late shift</moment>
+<title>The Tithe Demand</title>
+<prompt>How do you answer Maren?</prompt>
+<opt><align>flirty</align><action>Slide a silver coin across</action><stakes>Buys an hour, raises suspicion</stakes><heat>1</heat></opt>
+<opt><align>chaotic</align><action>Flip the ledger shut</action><stakes>Escalates fast</stakes><heat>3</heat></opt>
+</adventurecard>
+
+<loadoutcard>
+<destination>Smelter Yard</destination>
+<title>Gear Up</title>
+<brief>Grab what fits.</brief>
+<item><name>Crowbar</name><detail>Heavy, noisy</detail><cost>2</cost></item>
+</loadoutcard>
+
+<stellaooc>
+<font color="#FF69B4">Keep an eye on that lantern oil, babe.</font>
+</stellaooc>
+`;
+    const prepared = prepareNarrative(sample);
+    const fullProse = prepared.paragraphs.map((p) => p.text).join("\n");
+
+    // 1. <gloss> unwraps to surface term only, preserves <font>, adds clickable SageInsight
+    expect(fullProse).toContain('<font color="#E8534A" style="font-weight:bold">"Pay the Iron Tithe or walk."</font>');
+    expect(fullProse).not.toContain("|Mandatory");
+    expect(fullProse).not.toContain("<gloss");
+    expect(prepared.sageInsights).toEqual([
+      {
+        tag: "World",
+        phrase: "Iron Tithe",
+        title: "Iron Tithe",
+        insight: "Mandatory winter tribute paid in raw ore to the Crown.",
+      },
+    ]);
+
+    // 2. Utility cards are hidden from prose
+    expect(fullProse).not.toContain("Ironworks Cellar");
+    expect(fullProse).not.toContain("ruin this furnace room");
+    expect(fullProse).not.toContain("Flip the ledger shut");
+    expect(fullProse).not.toContain("Crowbar");
+    expect(fullProse).not.toContain("lantern oil");
+
+    // 3. <scenecard> feeds detectedSceneMetadata & presetTelemetry
+    expect(prepared.detectedSceneMetadata?.location).toBe("Ironworks Cellar");
+    expect(prepared.detectedSceneMetadata?.time).toBe("11:45 PM");
+    expect(prepared.detectedSceneMetadata?.atmosphere).toBe("tense and grimy");
+    const t = prepared.presetTelemetry;
+    expect(t).toBeDefined();
+    expect(t!.onSceneCharacters.map((c) => c.name)).toEqual(["Maren Vale"]);
+    expect(t!.attireStates["__user__"]?.summary).toContain("Oil-stained canvas coat");
+    expect(t!.attireStates["Maren Vale"]?.summary).toContain("heavy leather apron");
+    expect(t!.wardrobeDeltas.some((d) => d.character === "Maren Vale" && d.activeOutfit.includes("leather apron"))).toBe(true);
+    expect(t!.stagingHint?.postures?.["Maren Vale"]).toContain("tapping cracked ledger");
+    expect(t!.stagingHint?.postures?.["__user__"]).toContain("holding brass lantern");
+    expect(t!.stagingHint?.anchorFurniture?.toLowerCase()).toContain("doorway");
+
+    // 4. <adventurecard> maps into choices
+    expect(prepared.choices.map((c) => c.label)).toEqual([
+      "[Flirty] Slide a silver coin across",
+      "[Chaotic] Flip the ledger shut",
+    ]);
+    expect(prepared.choices[0]?.submission).toBe("Slide a silver coin across — Buys an hour, raises suspicion");
+
+    // 5. <sc-stella> + <stellaooc> combine into a single 🐻 Stella pill on the final beat
+    const stella = prepared.thoughtPeeks?.find((p) => p.character === "Stella");
+    expect(stella).toBeDefined();
+    expect(stella!.icon).toBe("🐻");
+    expect(stella!.color).toBe("#FF69B4");
+    expect(stella!.paragraphIndex).toBe(prepared.paragraphs.length - 1);
+    expect(stella!.text).toContain("ruin this furnace room");
+    expect(stella!.text).toContain("lantern oil");
+
+    // 6. <dndcard> maps skill + difficulty into choice labels
+    const dndSample = `You stand before the rusted grate.\n\n<dndcard><opt><align>neutral</align><action>Pry the iron bars</action><difficulty>16</difficulty><skill>Strength</skill><stakes>Loud screech echoes</stakes></opt></dndcard>`;
+    const dndPrepared = prepareNarrative(dndSample);
+    expect(dndPrepared.paragraphs.map((p) => p.text).join("\n")).not.toContain("Pry the iron bars");
+    expect(dndPrepared.choices[0]?.label).toBe("[Strength DC 16] Pry the iron bars");
+    expect(dndPrepared.choices[0]?.submission).toBe("Pry the iron bars — Loud screech echoes");
+  });
 });

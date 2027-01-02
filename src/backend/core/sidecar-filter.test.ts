@@ -58,7 +58,7 @@ describe("structured sidecar filter", () => {
     ].join("\n\n").replaceAll(" ", "\u2800");
     const prepared = prepareNarrative(reply);
     expect(prepared.paragraphs.map(p => p.text)).toEqual([
-      "Mira stepped through the gate.", '"Come through," the guard said.', "The guard shut the register.",
+      "Mira stepped through the gate.", '<font color="#80CBC4">"Come through,"</font> the guard said.', "The guard shut the register.",
     ]);
     expect(prepared.detectedSceneMetadata).toMatchObject({ date: "Monday, January 5, 2026", time: "8:18 AM" });
     expect(prepared.panels).toHaveLength(1);

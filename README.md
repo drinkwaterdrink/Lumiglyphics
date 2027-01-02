@@ -2,6 +2,15 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.248
+
+Added native **ThreadBear v15.1** XML support across the reader, telemetry, and choices pipeline:
+- **Inline `<font>` dialogue styling preserved**: Added `"font"` to `PROSE_FORMATTING_TAGS` so styled dialogue (`color`, `style`) survives backend filtering and reaches `rich-text.ts` sanitization.
+- **`<gloss>term|definition</gloss>` tooltips**: Unwraps cleanly to the visible surface term in prose and registers a clickable codex popover (`sageInsights`) instead of leaking raw `|definition` text.
+- **`<scenecard>` telemetry & scene HUD**: Hidden from VN prose while feeding `detectedSceneMetadata` (`location`, `time`, `atmosphere`) and `presetTelemetry` (on-scene cast, user/NPC attire, posture, anchor furniture).
+- **`<adventurecard>` / `<dndcard>` CYOA choices**: Hidden from VN prose and parsed into clickable Lumiglyphics choices (with `[Align]` or `[Skill DC X]` labels); `<loadoutcard>` is hidden cleanly.
+- **`🐻 Stella` commentary pill**: Surfaces `<sc-stella>` and `<stellaooc>` notes as an optional `🐻 Stella` pill on the final beat (`ThoughtPeek.icon`).
+
 ## Testing release 0.2.82-beta.245
 
 Fixed Character Folio **Auto-Fill All** failing with a raw `ZodError` (`too_big` > 100 characters on `build.bodyType` / `build.age`):

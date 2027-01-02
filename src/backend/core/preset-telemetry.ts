@@ -1475,6 +1475,98 @@ function parseInventorySnapshot(
   };
 }
 
+function parseThreadBearSceneCard(rawContent: string): {
+  onSceneCharacters: PresetStatusCharacter[];
+  attireStates: Record<string, CharacterAttireState>;
+  wardrobeDeltas: Array<{ character: string; activeOutfit: string }>;
+  postures: Record<string, string>;
+  anchorFurniture?: string;
+} {
+  const onSceneCharacters: PresetStatusCharacter[] = [];
+  const attireStates: Record<string, CharacterAttireState> = {};
+  const wardrobeDeltas: Array<{ character: string; activeOutfit: string }> = [];
+  const postures: Record<string, string> = {};
+  let anchorFurniture: string | undefined;
+
+  if (!/<scenecard\b/i.test(rawContent)) {
+    return { onSceneCharacters, attireStates, wardrobeDeltas, postures };
+  }
+
+  const pickTag = (block: string, tag: string): string | undefined => {
+    const m = block.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}\\s*>`, "i"));
+    return cleanValue(m?.[1]);
+  };
+
+  for (const cardMatch of rawContent.matchAll(/<scenecard\b[^>]*>([\s\S]*?)<\/scenecard\s*>/gi)) {
+    const cardBody = cardMatch[1] ?? "";
+
+    const scUser = /<sc-user\b[^>]*>([\s\S]*?)<\/sc-user\s*>/i.exec(cardBody)?.[1];
+    if (scUser) {
+      const attire = pickTag(scUser, "attire");
+      const place = pickTag(scUser, "place");
+      const doing = pickTag(scUser, "doing");
+      if (attire) {
+        attireStates["__user__"] = inferAttireStateFromNarrative(attire, attire) ?? {
+          mode: "dressed",
+          summary: attire.slice(0, 320),
+        };
+      }
+      const userPosture = [doing, place].filter(Boolean).join(" — ").trim();
+      if (userPosture) postures["__user__"] = userPosture.slice(0, 240);
+      if (place && !anchorFurniture) {
+        const anchorMatch = place.match(ANCHOR_FURNITURE_RE);
+        if (anchorMatch?.[0]) anchorFurniture = anchorMatch[0].trim().slice(0, 160);
+      }
+    }
+
+    const scCast = /<sc-cast\b[^>]*>([\s\S]*?)<\/sc-cast\s*>/i.exec(cardBody)?.[1];
+    if (scCast) {
+      for (const charMatch of scCast.matchAll(/<sc-char\b[^>]*>([\s\S]*?)<\/sc-char\s*>/gi)) {
+        const charBody = charMatch[1] ?? "";
+        const name = pickTag(charBody, "name");
+        if (!name || name.length < 2 || name.length > 100) continue;
+        const mood = pickTag(charBody, "mood");
+        const attire = pickTag(charBody, "attire");
+        const place = pickTag(charBody, "place");
+        const doing = pickTag(charBody, "doing");
+        const physical = [doing, place].filter(Boolean).join(" — ").trim() || undefined;
+
+        onSceneCharacters.push({
+          name,
+          ...(physical ? { physical } : {}),
+          ...(attire ? { clothes: attire } : {}),
+          ...(mood ? { mental: mood } : {}),
+          ...(place ? { location: place } : {}),
+          inventoryItems: [],
+        });
+
+        if (attire) {
+          attireStates[name] = inferAttireStateFromNarrative(attire, attire) ?? {
+            mode: "dressed",
+            summary: attire.slice(0, 320),
+          };
+          wardrobeDeltas.push({ character: name, activeOutfit: attire.slice(0, 320) });
+        }
+        if (physical) {
+          postures[name] = physical.slice(0, 240);
+        }
+        if (place && !anchorFurniture) {
+          const anchorMatch = place.match(ANCHOR_FURNITURE_RE);
+          if (anchorMatch?.[0]) anchorFurniture = anchorMatch[0].trim().slice(0, 160);
+        }
+      }
+    }
+  }
+
+  return {
+    onSceneCharacters,
+    attireStates,
+    wardrobeDeltas,
+    postures,
+    ...(anchorFurniture ? { anchorFurniture } : {}),
+  };
+}
+
 /**
  * Deterministically extracts structured continuity, attire, epistemic truths,
  * story threads, newcomer drafts, Atlas floorplans, subtext micro-expressions,
@@ -1488,9 +1580,10 @@ export function extractPresetTelemetry(rawContent: string, proseText?: string): 
   const threadUpdates = parseThreadBlocks(rawContent);
   const newFaces = parseNewFacesBlocks(rawContent, proseText);
   const vexa = parseVexaState(rawContent, proseText);
+  const threadBear = parseThreadBearSceneCard(rawContent);
 
   const onSceneCharacters = [...status.onSceneCharacters];
-  for (const c of vexa.onSceneCharacters) {
+  for (const c of [...vexa.onSceneCharacters, ...threadBear.onSceneCharacters]) {
     if (!onSceneCharacters.some((x) => x.name.toLowerCase() === c.name.toLowerCase())) {
       onSceneCharacters.push(c);
     }
@@ -1502,26 +1595,31 @@ export function extractPresetTelemetry(rawContent: string, proseText?: string): 
     }
   }
   const attireStates: Record<string, CharacterAttireState> = {
+    ...threadBear.attireStates,
     ...vexa.attireStates,
     ...status.attireStates,
   };
   const wardrobeDeltas = [...status.wardrobeDeltas];
-  for (const d of vexa.wardrobeDeltas) {
+  for (const d of [...vexa.wardrobeDeltas, ...threadBear.wardrobeDeltas]) {
     if (!wardrobeDeltas.some((x) => x.character.toLowerCase() === d.character.toLowerCase())) {
       wardrobeDeltas.push(d);
     }
   }
   const mergedPostures = {
+    ...threadBear.postures,
     ...vexa.postures,
     ...status.postures,
   };
-  const mergedStagingHint: SceneStagingState | undefined = (stagingHint || vexa.stagingHint)
-    ? {
-        ...(vexa.stagingHint ?? {}),
-        ...(stagingHint ?? {}),
-        ...(Object.keys(mergedPostures).length > 0 ? { postures: mergedPostures } : {}),
-      }
-    : undefined;
+  const threadBearAnchor = threadBear.anchorFurniture;
+  const mergedStagingHint: SceneStagingState | undefined =
+    (stagingHint || vexa.stagingHint || threadBearAnchor || Object.keys(mergedPostures).length > 0)
+      ? {
+          ...(threadBearAnchor ? { anchorFurniture: threadBearAnchor } : {}),
+          ...(vexa.stagingHint ?? {}),
+          ...(stagingHint ?? {}),
+          ...(Object.keys(mergedPostures).length > 0 ? { postures: mergedPostures } : {}),
+        }
+      : undefined;
   const mergedBeliefs = [...npcBeliefs, ...vexa.npcBeliefs];
   const mergedThreads = [...threadUpdates, ...vexa.threadUpdates];
   const mergedNewFaces = [...newFaces];

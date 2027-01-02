@@ -375,4 +375,30 @@ describe("Phase 3: Native VN Stage Preset Mechanics (Thought Peek, Fate Badge, S
       stage.destroy();
     }
   });
+
+  test("renders custom icon on ThoughtPeek pill (e.g. 🐻 Stella commentary)", () => {
+    const { stage } = createStage();
+    try {
+      stage.setCharacterThoughtsMode("peek");
+      stage.loadTurn({
+        mode: "standard",
+        paragraphs: [{ id: "p0", text: "She grins over the ledger.", speaker: "Maren" }],
+        choices: [],
+        initialParagraphIndex: 0,
+      });
+      stage.setTurnPanels([], "chat1:m5:0:fp5");
+      stage.setPresetMechanics({
+        thoughtPeeks: [
+          { paragraphIndex: 0, character: "Stella", color: "#FF69B4", icon: "🐻", text: "Hot mess express." },
+        ],
+      });
+
+      const root = (stage as unknown as { themeRoot: FakeNode }).themeRoot;
+      const pill = root.querySelector("[data-vn-thought-pill]") as FakeNode | null;
+      expect(pill).not.toBeNull();
+      expect(pill!.textContent).toBe("🐻 Stella");
+    } finally {
+      stage.destroy();
+    }
+  });
 });
