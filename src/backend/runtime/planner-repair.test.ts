@@ -217,7 +217,7 @@ Considering options...
       previousScene: null,
       previousContinuity: null,
       recentMessages: [],
-      config: { ...DEFAULT_CONFIG, maxImagesPerTurn: 1, parserConnectionId: "conn" },
+      config: { ...DEFAULT_CONFIG, imageFramingDirector: false, maxImagesPerTurn: 1, parserConnectionId: "conn" },
       singleCharacter: emptySingleCharacter(),
       characterAppearance: {}
     });
@@ -254,7 +254,7 @@ Considering options...
       previousScene: null,
       previousContinuity: null,
       recentMessages: [],
-      config: { ...DEFAULT_CONFIG, maxImagesPerTurn: 1, parserConnectionId: "conn" },
+      config: { ...DEFAULT_CONFIG, imageFramingDirector: false, maxImagesPerTurn: 1, parserConnectionId: "conn" },
       singleCharacter: emptySingleCharacter(),
       characterAppearance: {}
     });
@@ -374,7 +374,7 @@ test("planner tolerant parse recovers choices in alternate (choice/option/text) 
       previousScene: null,
       previousContinuity: null,
       recentMessages: [],
-      config: { ...DEFAULT_CONFIG, maxImagesPerTurn: 1, parserConnectionId: "conn" },
+      config: { ...DEFAULT_CONFIG, imageFramingDirector: false, maxImagesPerTurn: 1, parserConnectionId: "conn" },
       singleCharacter: emptySingleCharacter(),
       characterAppearance: {}
     });
@@ -391,7 +391,7 @@ test("planner tolerant parse recovers choices in alternate (choice/option/text) 
       previousScene: null,
       previousContinuity: null,
       recentMessages: [],
-      config: { ...DEFAULT_CONFIG, maxImagesPerTurn: 1, parserConnectionId: "conn" },
+      config: { ...DEFAULT_CONFIG, imageFramingDirector: false, maxImagesPerTurn: 1, parserConnectionId: "conn" },
       singleCharacter: emptySingleCharacter(),
       characterAppearance: {}
     });
@@ -409,7 +409,7 @@ test("planner tolerant parse recovers choices in alternate (choice/option/text) 
       previousScene: null,
       previousContinuity: null,
       recentMessages: [],
-      config: { ...DEFAULT_CONFIG, maxImagesPerTurn: 1, parserConnectionId: "conn" },
+      config: { ...DEFAULT_CONFIG, imageFramingDirector: false, maxImagesPerTurn: 1, parserConnectionId: "conn" },
       singleCharacter: emptySingleCharacter(),
       characterAppearance: {}
     });
@@ -443,7 +443,7 @@ test("planner tolerant parse recovers choices in alternate (choice/option/text) 
       previousScene: null,
       previousContinuity: null,
       recentMessages: [],
-      config: { ...DEFAULT_CONFIG, maxImagesPerTurn: 1, parserConnectionId: "conn" },
+      config: { ...DEFAULT_CONFIG, imageFramingDirector: false, maxImagesPerTurn: 1, parserConnectionId: "conn" },
       singleCharacter: emptySingleCharacter(),
       characterAppearance: {}
     });
@@ -461,7 +461,7 @@ test("planner tolerant parse recovers choices in alternate (choice/option/text) 
       previousScene: null,
       previousContinuity: null,
       recentMessages: [],
-      config: { ...DEFAULT_CONFIG, maxImagesPerTurn: 1, parserConnectionId: "conn" },
+      config: { ...DEFAULT_CONFIG, imageFramingDirector: false, maxImagesPerTurn: 1, parserConnectionId: "conn" },
       singleCharacter: emptySingleCharacter(),
       characterAppearance: {}
     });
@@ -498,7 +498,7 @@ test("planner tolerant parse recovers choices in alternate (choice/option/text) 
       previousScene: null,
       previousContinuity: null,
       recentMessages: [],
-      config: { ...DEFAULT_CONFIG, rpgMode: "full" as const, maxImagesPerTurn: 1, parserConnectionId: "conn", includeCharacterContext: false, includePersonaContext: false, includeLorebookContext: false, includeSimTrackerContext: false },
+      config: { ...DEFAULT_CONFIG, imageFramingDirector: false, rpgMode: "full" as const, maxImagesPerTurn: 1, parserConnectionId: "conn", includeCharacterContext: false, includePersonaContext: false, includeLorebookContext: false, includeSimTrackerContext: false },
       singleCharacter: emptySingleCharacter(),
       characterAppearance: {}
     };
@@ -551,7 +551,7 @@ test("planner tolerant parse recovers choices in alternate (choice/option/text) 
       previousScene,
       previousContinuity: null,
       recentMessages: [],
-      config: { ...DEFAULT_CONFIG, maxImagesPerTurn: 1, parserConnectionId: "conn", includeCharacterContext: false, includePersonaContext: false, includeLorebookContext: false, includeSimTrackerContext: false },
+      config: { ...DEFAULT_CONFIG, imageFramingDirector: false, maxImagesPerTurn: 1, parserConnectionId: "conn", includeCharacterContext: false, includePersonaContext: false, includeLorebookContext: false, includeSimTrackerContext: false },
       singleCharacter: emptySingleCharacter(),
       characterAppearance: {}
     });

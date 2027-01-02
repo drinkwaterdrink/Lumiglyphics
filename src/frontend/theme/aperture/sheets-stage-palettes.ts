@@ -266,12 +266,6 @@ aside[data-vn-workspace]:before,
   display: none !important;
 }
 
-/* Hide duplicate settings header when inside workspace */
-[data-workspace-content] [data-workspace-header],
-[data-vn-settings] [data-workspace-header] {
-  display: none !important;
-}
-
 /* Hide floating scene hud / location pin on reader */
 [data-vn-scene-hud] {
   display: none !important;
@@ -459,18 +453,26 @@ section[data-reference-observations] h3 {
   transform: translateY(0) scale(0.97) !important;
 }
 
-/* Speaking Voice Button Pulse Animation */
+/* Speaking Voice Button Pulse Animation — GPU opacity-only ring */
 @keyframes aperture-voice-pulse {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--vn-shell-accent, #86dbb2) 55%, transparent); }
-  70% { box-shadow: 0 0 0 8px transparent; }
-  100% { box-shadow: 0 0 0 0 transparent; }
+  0%, 100% { transform: scale(1); opacity: 0.72; }
+  50% { transform: scale(1.18); opacity: 0; }
 }
 
 [data-action="voice-toggle"].speaking {
+  position: relative !important;
   color: var(--vn-shell-accent, #86dbb2) !important;
   background: color-mix(in srgb, var(--vn-shell-accent, #86dbb2) 18%, transparent) !important;
   border-color: var(--vn-shell-accent, #86dbb2) !important;
-  animation: aperture-voice-pulse 1.8s infinite !important;
+}
+[data-action="voice-toggle"].speaking::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  border: 2px solid var(--vn-shell-accent, #86dbb2);
+  pointer-events: none;
+  animation: aperture-voice-pulse 1.6s ease-out infinite;
 }
 
 /* Theme contrast tokens are driven cleanly through --vn-shell-* variables per preset. */
@@ -1363,12 +1365,12 @@ export const APERTURE_STAGE_PRESET_PALETTES = `
   52%, 100% { opacity: 0.18; }
 }
 @keyframes vn-theme-vapor-glow {
-  0%, 100% { box-shadow: 4px 4px 0 rgba(34, 240, 255, 0.24), 0 18px 46px rgba(10, 2, 28, 0.72), inset 0 2px 0 rgba(255, 95, 210, 0.45); }
-  50% { box-shadow: 4px 4px 0 rgba(255, 95, 210, 0.34), 0 18px 46px rgba(10, 2, 28, 0.72), inset 0 2px 0 rgba(34, 240, 255, 0.62); }
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
 }
 @keyframes vn-theme-neon-pulse {
-  0%, 100% { border-color: rgba(45, 212, 191, 0.44); }
-  50% { border-color: rgba(244, 114, 182, 0.52); }
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 0.95; }
 }
 @keyframes vn-theme-footlight-breathe {
   0%, 100% { opacity: 0.62; }
@@ -1383,10 +1385,10 @@ export const APERTURE_STAGE_PRESET_PALETTES = `
   [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="boxed-console"] [data-vn-speaker]::after {
     animation: vn-theme-cursor-blink 1.15s steps(2, end) infinite;
   }
-  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="vaporwave-plaza"] [data-vn-dialogue] {
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="vaporwave-plaza"] [data-vn-dialogue]::before {
     animation: vn-theme-vapor-glow 5.2s ease-in-out infinite;
   }
-  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="neon-rain"] [data-vn-dialogue] {
+  [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="neon-rain"] [data-vn-dialogue]::before {
     animation: vn-theme-neon-pulse 6.5s ease-in-out infinite;
   }
   [data-vn-root]:not([data-vn-effect-intensity="off"])[data-vn-preset="velvet-opera"] [data-vn-dialogue]::before {
@@ -1565,11 +1567,29 @@ export const APERTURE_CSS_SHEETS_STAGE_PALETTES = APERTURE_CSS_SHEETS_STAGE_PALE
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
 }
 
+/* Respect rain-mode stutter mitigation even on alternate dialogue styles */
+[data-vn-scene].vn-ambient-rain [data-vn-dialogue],
+[data-vn-scene].vn-ambient-heavy_rain [data-vn-dialogue],
+[data-vn-scene][data-vn-scene-ambient="rain"] [data-vn-dialogue],
+[data-vn-scene][data-vn-scene-ambient="heavy_rain"] [data-vn-dialogue],
+[data-vn-scene].vn-ambient-rain .reader-topbar,
+[data-vn-scene].vn-ambient-heavy_rain .reader-topbar,
+[data-vn-scene][data-vn-scene-ambient="rain"] .reader-topbar,
+[data-vn-scene][data-vn-scene-ambient="heavy_rain"] .reader-topbar,
+[data-vn-scene].vn-ambient-rain .reader-actions,
+[data-vn-scene].vn-ambient-heavy_rain .reader-actions,
+[data-vn-scene][data-vn-scene-ambient="rain"] .reader-actions,
+[data-vn-scene][data-vn-scene-ambient="heavy_rain"] .reader-actions {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  *:not([data-vn-text-fx-ch]):not([data-vn-text-fx-word]):not([data-vn-burst] *), *::before, *::after {
-    animation-duration: 0.01ms !important;
+  *:not([data-vn-text-fx-ch]):not([data-vn-text-fx-word]):not(.vn-burst):not(.vn-burst *):not([data-vn-badge-icon="spinner"]),
+  *:not(.vn-burst *)::before,
+  *:not(.vn-burst *)::after {
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 120ms !important;
   }
 }
 

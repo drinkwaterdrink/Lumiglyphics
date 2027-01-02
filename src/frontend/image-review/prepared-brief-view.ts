@@ -119,34 +119,6 @@ export class PreparedBriefView{
         container.append(warnSection);
       }
 
-      if(summary.shadowPrompt){
-        const shadowDetails=document.createElement('details');
-        shadowDetails.dataset.shadowCompare='';
-        const shadowSummary=document.createElement('summary');
-        shadowSummary.textContent='Shadow comparison: V1 vs V2';
-        const shadowBox=document.createElement('div');
-        shadowBox.dataset.shadowBox='';
-        shadowBox.innerHTML=`
-          <small>V1 Template Prompt:</small>
-          <textarea readonly data-shadow-v1></textarea>
-          ${summary.shadowPrompt.v2Prompt ? '<small style="margin-top:8px;display:block">V2 Compiled Prompt:</small><textarea readonly data-shadow-v2></textarea>' : ''}
-          <div class="row" style="margin-top:6px">
-            <button type="button" data-copy-v1>Copy V1</button>
-            ${summary.shadowPrompt.v2Prompt ? '<button type="button" data-copy-v2>Copy V2</button>' : ''}
-          </div>
-        `;
-        const v1Area=shadowBox.querySelector<HTMLTextAreaElement>('[data-shadow-v1]')!;
-        v1Area.value=summary.shadowPrompt.v1Prompt;
-        shadowBox.querySelector<HTMLButtonElement>('[data-copy-v1]')!.onclick=()=>navigator.clipboard.writeText(summary.shadowPrompt!.v1Prompt);
-        if(summary.shadowPrompt.v2Prompt){
-          const v2Area=shadowBox.querySelector<HTMLTextAreaElement>('[data-shadow-v2]')!;
-          v2Area.value=summary.shadowPrompt.v2Prompt;
-          shadowBox.querySelector<HTMLButtonElement>('[data-copy-v2]')!.onclick=()=>navigator.clipboard.writeText(summary.shadowPrompt!.v2Prompt!);
-        }
-        shadowDetails.append(shadowSummary,shadowBox);
-        container.append(shadowDetails);
-      }
-
       this.engineContent.replaceChildren(container);
     }
   }

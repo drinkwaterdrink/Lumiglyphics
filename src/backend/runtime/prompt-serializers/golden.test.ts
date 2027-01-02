@@ -284,3 +284,54 @@ test('Wave 1A: built-in styles avoid double affix injection, Ideogram Mode B avo
   expect(compiled.prompt.match(/Editorial ink illustration/g)?.length ?? 0).toBe(1);
   expect(compiled.prompt.match(/Crisp crosshatching/g)?.length ?? 0).toBe(1);
 });
+
+test('AI-001: custom promptPrefix/promptSuffix emit once across Ideogram, NovelAI, Grok, and Klein while explicit medium still emits', async () => {
+  const { resolveStyleDNA } = await import('../../../shared/style-dna.js');
+  const { normalizeConfig } = await import('../../../config.js');
+  const resolved = resolveStyleDNA(normalizeConfig({
+    promptPrefix: 'Shot on iPhone 11.',
+    promptSuffix: 'Muted teal shadows.',
+    negativePrompt: '',
+  }));
+  expect(resolved.styleDNA.mediumDerivedFromPrefix).toBe(true);
+
+  const brief = {
+    scene: 'Quiet conservatory, rain on glass',
+    subjects: 'Valentina: dark hair; wearing burgundy coat\nAleister: pale hair; wearing navy jacket',
+    action: 'Valentina speaks with Aleister.',
+    composition: 'medium-wide shot',
+    lighting: 'cool overcast daylight',
+    subjectMode: 'ensemble' as const,
+    framing: 'upper body' as const,
+    referencePolicy: 'none' as const,
+    sources: [],
+    conflicts: [],
+  };
+  const outputPlan = resolveImageOutputPlan({ modelId: 'ideogram/v4/instant', requestedRatio: '16:9' });
+  const shotSpec = resolveShotSpec({ brief, outputPlan, dialogueSafeAreaSetting: 'off' });
+
+  for (const [provider, model, mode] of [
+    ['nanogpt', 'ideogram/v4/instant', 'json'],
+    ['nanogpt', 'ideogram/v4/instant', 'structured-prose'],
+    ['novelai', 'nai-diffusion-4-5-full', undefined],
+    ['nanogpt', 'grok-imagine-2', undefined],
+    ['nanogpt', 'blackforestlabs/flux-3/klein/text-to-image', undefined],
+  ] as const) {
+    const profile = resolveImagePromptProfileV2(provider, model, mode ? { ideogramPromptMode: mode } : {});
+    const compiled = compileModelPrompt({ brief, outputPlan, shotSpec, styleDNA: resolved.styleDNA, profile });
+    const openingCount = compiled.prompt.match(/shot on iphone 11/gi)?.length ?? 0;
+    const endingCount = compiled.prompt.match(/muted teal shadows/gi)?.length ?? 0;
+    expect(openingCount).toBe(1);
+    expect(endingCount).toBe(1);
+  }
+
+  // Independently configured medium (without mediumDerivedFromPrefix) still emits normally.
+  const explicitIdeogram = compileModelPrompt({
+    brief,
+    outputPlan,
+    shotSpec,
+    styleDNA: { prefix: 'Editorial ink illustration', medium: 'gouache painting', suffix: 'Muted teal shadows.' },
+    profile: resolveImagePromptProfileV2('nanogpt', 'ideogram/v4/instant', { ideogramPromptMode: 'json' }),
+  });
+  expect(explicitIdeogram.prompt).toContain('gouache painting');
+});

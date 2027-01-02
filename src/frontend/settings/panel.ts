@@ -1,9 +1,18 @@
 import { normalizeSidecarCollection, SIDECAR_COLLECTION_LABELS, SIDECAR_OUTPUTS } from "../../shared/sidecar-collection.js";
+import { FALLBACK_SCENERY_OPTIONS, normalizeFallbackScenery } from "../stage/fallback-scenery.js";
+import { CURRENT_RELEASE_HIGHLIGHTS } from "../../shared/release-notes.js";
 import {
   MASTER_SCENE_PLANNER_PROMPT,
   MASTER_LORE_REFERENCE_PROMPT,
   MASTER_CHARACTER_DNA_PROMPT,
-  MASTER_PROMPT_ENGINEER_PROMPT
+  MASTER_CHARACTER_DNA_POLISH_PROMPT,
+  MASTER_LOCATION_DNA_PROMPT,
+  MASTER_ITEM_DNA_PROMPT,
+  MASTER_DOCUMENT_COMPOSER_PROMPT,
+  MASTER_PROMPT_SYNTHESIZER_PROMPT,
+  MASTER_PROMPT_ENGINEER_PROMPT,
+  MASTER_NARRATIVE_DIRECTOR_PROMPT,
+  MASTER_FRAMING_DIRECTOR_PROMPT,
 } from '../../shared/master-system-prompts.js';
 import {renderAdvancedRoutes} from './advanced-routes.js';
 import { MAX_SETTINGS_IMPORT_BYTES, parseSettingsImport, prepareSettingsExport, type SettingsExportMode } from "./transfer.js";
@@ -23,7 +32,7 @@ import type {LocationArtLibrary,LocationArtAction} from '../../shared/stage-asse
 import { TooltipSettingsPanel } from "./tooltips.js";
 import { TrackerMappingsPanel } from "./tracker-mappings.js";
 import { IMAGE_OUTPUT_RATIOS, normalizeImageOutputRatio } from "../../shared/image-output.js";
-import { isFluxKleinModel } from "../../shared/image-model-output.js";
+import { isFlux3KleinSquareModel, isFluxKleinModel } from "../../shared/image-model-output.js";
 import { ContextSourcesPanel } from './context-sources.js';
 import type { ContextSourceReport } from '../../shared/context-sources.js';
 import { BUILTIN_SHARED_STYLES, STYLE_CATEGORY_TABS, applySharedStyle, restoredSharedStyleId } from "../../shared/image-styles.js";
@@ -103,6 +112,7 @@ import {
 } from "./model.js";
 import { SETTINGS_TOKENS_CSS } from "./controls-css.js";
 import { TEXT_EFFECT_AUTHOR_GUIDE, TEXT_EFFECT_CATALOGUE } from "../../shared/text-effects.js";
+import { PRESET_SYNERGY_AUTHOR_GUIDE } from "../../shared/preset-synergy-guide.js";
 import { formatDialogueText } from "../stage/rich-text.js";
 import { applyTextEffects } from "../stage/text-effects.js";
 import { VN_TEXT_EFFECTS_CSS } from "../theme/text-effects-css.js";
@@ -152,14 +162,14 @@ const ADVANCED_KEYS = [
   "novelAiQualityTags", "novelAiUseDefaultNegative",
   "imageModel", "imageConcurrency", "parserParameters", "imageParameters", "audioDirectory", "systemOneMode", "systemOneApiUrl", "systemOneModel",
   "includeRecentMessages", "includeCharacterContext", "includePersonaContext", "includeLorebookContext", "debugLogging",
-  "selectedSharedStyleId", "promptPrefix", "promptSuffix", "negativePrompt", "originalReference", "originalCreationName", "customPlannerInstructions", "referencePromptOverride", "characterDnaPromptOverride", "promptEngineerOverride", "activeSystemPromptProfileId",
+  "selectedSharedStyleId", "promptPrefix", "promptSuffix", "negativePrompt", "originalReference", "originalCreationName", "customPlannerInstructions", "referencePromptOverride", "characterDnaPromptOverride", "characterDnaPolishOverride", "locationDnaPromptOverride", "itemDnaPromptOverride", "documentComposerOverride", "promptSynthesizerOverride", "promptEngineerOverride", "narrativeDirectorPromptOverride", "framingDirectorPromptOverride", "activeSystemPromptProfileId",
   "ignoredTags", "displayRegexRules", "customCss",
 ] as const;
 type AdvancedKey = (typeof ADVANCED_KEYS)[number];
 const DRAFT_IMPACT = {
   "Reader display after saving": ["customCss", "displayRegexRules"],
-  "Future picture preparation and requests": ["novelAiQualityTags", "novelAiUseDefaultNegative", "imageModel", "imageConcurrency", "imageParameters", "selectedSharedStyleId", "promptPrefix", "promptSuffix", "negativePrompt", "originalReference", "originalCreationName", "promptEngineerOverride", "characterDnaPromptOverride"],
-  "The next reply the reader prepares": ["parserParameters", "systemOneMode", "systemOneApiUrl", "systemOneModel", "includeRecentMessages", "includeCharacterContext", "includePersonaContext", "includeLorebookContext", "customPlannerInstructions", "referencePromptOverride", "activeSystemPromptProfileId", "ignoredTags"],
+  "Future picture preparation and requests": ["novelAiQualityTags", "novelAiUseDefaultNegative", "imageModel", "imageConcurrency", "imageParameters", "selectedSharedStyleId", "promptPrefix", "promptSuffix", "negativePrompt", "originalReference", "originalCreationName", "promptSynthesizerOverride", "promptEngineerOverride", "characterDnaPromptOverride", "characterDnaPolishOverride", "locationDnaPromptOverride", "itemDnaPromptOverride"],
+  "The next reply the reader prepares": ["parserParameters", "systemOneMode", "systemOneApiUrl", "systemOneModel", "includeRecentMessages", "includeCharacterContext", "includePersonaContext", "includeLorebookContext", "customPlannerInstructions", "referencePromptOverride", "documentComposerOverride", "narrativeDirectorPromptOverride", "framingDirectorPromptOverride", "activeSystemPromptProfileId", "ignoredTags"],
   "Future audio lookups": ["audioDirectory"],
   "Diagnostics after saving": ["debugLogging"],
 } as const satisfies Record<string, readonly AdvancedKey[]>;
@@ -694,6 +704,16 @@ export class VisualNovelSettingsPanel {
                 </div>
               </div>
               
+              <div style="margin-bottom:0.8rem;background:rgba(0,0,0,0.15);padding:8px 12px;border-radius:8px;border:1px solid var(--set-border);">
+                <label data-field ${find("AI token limit", "ai token limit max tokens budget output headroom director rewrite enrich synthesizer")}><span>AI feature token limit (max output tokens)</span>
+                  <div style="display:flex;gap:10px;align-items:center;">
+                    <input type="range" data-ai-token-budget-slider min="2000" max="32000" step="1000" value="12000" aria-label="AI feature token limit slider" style="flex:1;min-width:140px;" />
+                    <input type="number" name="aiTokenBudget" min="1024" max="65536" step="256" inputmode="numeric" aria-label="AI feature token limit" style="width:96px;" />
+                  </div>
+                  <small>Ceiling for every Director and AI helper call (rewrite, enrich, synthesizer, framing, narrative director, DNA tools, documents). Models stop when finished, so a high value only adds headroom for reasoning models. Default 12,000; range 1,024–65,536.</small>
+                </label>
+              </div>
+
               <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);margin-bottom:0.5rem;">
                 <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">🎬 Scene Planner & Narrative Director Brain</summary>
                 <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
@@ -721,12 +741,75 @@ export class VisualNovelSettingsPanel {
                 </div>
               </details>
 
-              <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);">
+              <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);margin-bottom:0.5rem;">
                 <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">🎨 Visual Diffusion Prompt Engineer & Rewriter Brain</summary>
                 <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
                   <small style="color:var(--set-muted);">Diffusion prompt engineering instructions for prompt rewrites, Ideogram Direct JSON formatting, optics, textures, and positive-only constraints:</small>
                   <pre style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${esc(MASTER_PROMPT_ENGINEER_PROMPT)}</pre>
                   <label data-field ${find("Prompt engineer override", "prompt engineer override rewrite prompt system instructions")}><span>Custom prompt engineer override</span><textarea name="promptEngineerOverride" placeholder="Override or customize visual diffusion prompt engineering instructions..."></textarea></label>
+                </div>
+              </details>
+
+              <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);margin-bottom:0.5rem;">
+                <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">🧭 Pre-Turn Narrative Director Brain</summary>
+                <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
+                  <small style="color:var(--set-muted);">Continuity &amp; pacing system prompt used when Narrative Director runs in AI-Assisted mode before a story reply:</small>
+                  <pre style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${esc(MASTER_NARRATIVE_DIRECTOR_PROMPT)}</pre>
+                  <label data-field ${find("Narrative director prompt override", "narrative director story pacing prompt override")}><span>Custom narrative direction guidance</span><textarea name="narrativeDirectorPromptOverride" placeholder="Optional pacing, tone, or continuity emphasis for Pre-Turn Narrative Director..."></textarea></label>
+                </div>
+              </details>
+
+              <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);margin-bottom:0.5rem;">
+                <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">🎥 Specialist Picture Framing Director Brain</summary>
+                <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
+                  <small style="color:var(--set-muted);">Specialist cinematography &amp; template selection instructions used when Picture Direction runs in Enhanced AI Framing mode (templates are injected dynamically from your enabled catalog):</small>
+                  <pre style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${esc(MASTER_FRAMING_DIRECTOR_PROMPT)}</pre>
+                  <label data-field ${find("Framing director prompt override", "framing director camera cinematography prompt override")}><span>Custom framing direction guidance</span><textarea name="framingDirectorPromptOverride" placeholder="Optional camera, lens, or template-selection guidance for Picture Framing Director..."></textarea></label>
+                </div>
+              </details>
+
+              <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);margin-bottom:0.5rem;">
+                <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">✨ AI Image Prompt Synthesizer Brain</summary>
+                <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
+                  <small style="color:var(--set-muted);">Optional AI prompt composer weaving Framing Director shot specs, Character/Location DNA, active Style DNA, model dialect rules, and prior scene continuity into cohesive prompts:</small>
+                  <pre style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${esc(MASTER_PROMPT_SYNTHESIZER_PROMPT)}</pre>
+                  <label data-field ${find("AI Prompt Synthesizer override", "prompt synthesizer composer image prompt ai override")}><span>Custom AI Prompt Synthesizer guidance</span><textarea name="promptSynthesizerOverride" placeholder="Optional visual voice or composition guidance for AI Prompt Synthesizer..."></textarea></label>
+                </div>
+              </details>
+
+              <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);margin-bottom:0.5rem;">
+                <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">✨ Character DNA Appearance Polisher Brain</summary>
+                <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
+                  <small style="color:var(--set-muted);">Compiles structured Character DNA fields into one locked natural-language physical appearance prompt (excluding outfits):</small>
+                  <pre style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${esc(MASTER_CHARACTER_DNA_POLISH_PROMPT)}</pre>
+                  <label data-field ${find("Character DNA polish override", "character dna polish appearance prompt override")}><span>Custom Character DNA polisher guidance</span><textarea name="characterDnaPolishOverride" placeholder="Optional phrasing guidance for Character DNA AI Polish..."></textarea></label>
+                </div>
+              </details>
+
+              <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);margin-bottom:0.5rem;">
+                <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">🏛️ Location &amp; Scenery DNA Extractor Brain</summary>
+                <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
+                  <small style="color:var(--set-muted);">Extracts camera-visible architecture, lighting, atmosphere, and landmark props for Story World locations:</small>
+                  <pre style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${esc(MASTER_LOCATION_DNA_PROMPT)}</pre>
+                  <label data-field ${find("Location DNA prompt override", "location scenery dna extractor prompt override")}><span>Custom Location DNA guidance</span><textarea name="locationDnaPromptOverride" placeholder="Optional guidance for Location DNA Auto-Fill..."></textarea></label>
+                </div>
+              </details>
+
+              <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);margin-bottom:0.5rem;">
+                <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">🗝️ Item &amp; Prop DNA Extractor Brain</summary>
+                <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
+                  <small style="color:var(--set-muted);">Extracts concrete materials, craftsmanship, wear, and named colors for recurring story objects and artifacts:</small>
+                  <pre style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${esc(MASTER_ITEM_DNA_PROMPT)}</pre>
+                  <label data-field ${find("Item DNA prompt override", "item prop dna extractor prompt override")}><span>Custom Item DNA guidance</span><textarea name="itemDnaPromptOverride" placeholder="Optional guidance for Item DNA Auto-Fill..."></textarea></label>
+                </div>
+              </details>
+
+              <details style="border:1px solid var(--set-border);border-radius:6px;padding:0.6rem 0.8rem;background:var(--set-field);">
+                <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;">📜 In-Universe Document Composer Brain</summary>
+                <div style="margin-top:0.5rem;display:grid;gap:0.4rem;">
+                  <small style="color:var(--set-muted);">Writes authentic in-world text for inspectable letters, notices, dossiers, ledgers, and terminal logs grounded in story context and earlier documents:</small>
+                  <pre style="max-height:180px;overflow:auto;padding:8px;background:rgba(0,0,0,0.3);border-radius:4px;font-size:0.75rem;white-space:pre-wrap;user-select:all;">${esc(MASTER_DOCUMENT_COMPOSER_PROMPT)}</pre>
+                  <label data-field ${find("Document composer prompt override", "document composer prop letter writer prompt override")}><span>Custom Document Composer guidance</span><textarea name="documentComposerOverride" placeholder="Optional tone, era, or formatting guidance for composed story documents..."></textarea></label>
                 </div>
               </details>
             `, { id: "system-prompts", apply: true });
@@ -809,6 +892,15 @@ export class VisualNovelSettingsPanel {
               </div>
             </div>
             <label data-check><input type="checkbox" name="enabled"><span>Enable Lumiglyphics<small>All chats</small></span></label>
+            <div data-update-notice hidden style="margin:10px 0 14px;padding:12px 14px;background:color-mix(in srgb, var(--set-accent) 10%, var(--set-field));border:1px solid var(--set-accent);border-radius:10px;display:grid;gap:6px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <b style="font-size:0.9rem;" data-update-notice-title>${esc(CURRENT_RELEASE_HIGHLIGHTS.title)}</b>
+                <button type="button" data-update-notice-dismiss style="min-height:44px;padding:4px 12px;font-size:0.78rem;border-radius:8px;cursor:pointer;">Dismiss</button>
+              </div>
+              <ul style="margin:0;padding-left:18px;font-size:0.8rem;line-height:1.45;opacity:0.9;">
+                ${CURRENT_RELEASE_HIGHLIGHTS.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}
+              </ul>
+            </div>
             <div data-rpg-home-banner hidden style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;margin:12px 0 16px;background:var(--set-field,rgba(255,255,255,0.05));border:1px solid var(--set-border,rgba(255,255,255,0.12));border-radius:10px;">
               <div>
                 <div style="font-weight:650;font-size:0.95rem;display:flex;align-items:center;gap:6px;"><span>🎲</span> <b>Adventure Time RPG Mode</b></div>
@@ -817,6 +909,8 @@ export class VisualNovelSettingsPanel {
               <button type="button" data-goto="reading" data-goto-target="rpgMode" style="font-size:0.82rem;padding:6px 12px;border-radius:6px;cursor:pointer;font-weight:600;">Configure &rarr;</button>
             </div>
             <div data-home-shortcuts aria-label="Quick settings shortcuts">
+              <button type="button" data-page-link="director">🎬 Director</button>
+              <button type="button" data-page-link="synergy">🔗 Preset Synergy</button>
               <button type="button" data-page-link="style">✨ Styles</button>
               <button type="button" data-page-link="templates">🎭 Templates</button>
               <button type="button" data-page-link="speech">🔊 Voice &amp; Speech</button>
@@ -830,7 +924,8 @@ export class VisualNovelSettingsPanel {
             <div style="margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><button type="button" data-open-preview>Open reader</button></div><small data-cleanup-lore-status role="status" style="display:block;margin-top:6px;opacity:0.8"></small><small style="display:block;margin-top:4px;opacity:0.75">Opening the reader can prepare the current reply using your existing settings. Rescan prunes deleted-message or swiped-away NPCs and lore.</small>
           </section>
           ${pane("reading", `
-            <label data-check ${find('Relationship & presence history','relationships connections presence history evidence tracker')}><input name="relationshipTrackerEnabled" type="checkbox"><span>Relationship &amp; presence history<small>Off by default. Adds recorded relationship quotes and separate presence/location history to History. No scores, canon changes or extra generation.</small></span></label>
+            <div data-page-links>${this.pageLink('director')}</div>
+            <label data-check hidden><input name="relationshipTrackerEnabled" type="checkbox"><span>Relationship &amp; presence history<small>Off by default. Adds recorded relationship quotes and separate presence/location history to History. No scores, canon changes or extra generation.</small></span></label>
             ${group("Pace", `
               <fieldset ${find("Text speed", "typing typewriter letters milliseconds")}>
                 <legend>Text speed</legend>
@@ -862,16 +957,55 @@ export class VisualNovelSettingsPanel {
               <label data-check ${find("Confidant bond banners", "confidant bond banners resonance cut in relationship tier persona")}><input name="confidantCutInsEnabled" type="checkbox" /><span>Confidant bond banners<small>Show celebratory resonance banners on stage when a relationship tier levels up</small></span></label>
             `, { find: find("Cinematic presentation", "chapter cards title splash cinematic intro director ai") })}
             ${group("Smart AI reader & filtering", `
-              <label data-check ${find("Smart prose & metadata filter", "smart prose filter metadata cognition trace neural dock auto clean preset raw")}><input name="smartProseFilter" type="checkbox" /><span>Smart prose & metadata filter<small>Automatically detects and removes AI reasoning, cognition traces, simulation docks, and status headers from story text</small></span></label>
-              <label data-check ${find("Smart preset dialogue extraction", "smart dialogue extract tags eidos dialogue speech thought attribute speaker nameplate")}><input name="smartDialogueExtraction" type="checkbox" /><span>Smart preset dialogue extraction<small>Automatically extracts custom preset tags (&lt;dialogue&gt;, &lt;eidos_dialogue&gt;, &lt;thought&gt;) and assigns the correct speaker nameplate</small></span></label>
-              <label data-check ${find("Stage beat pacing", "smart beat segmentation chunk split long paragraphs dialogue pacing mobile")}><input name="smartBeatSegmentation" type="checkbox" /><span>Stage beat pacing<small>Breaks dense prose walls and multi-speaker lines into visual novel beats on dialogue and scene transitions</small></span></label>
-              <label data-check ${find("Mind ledger & thought cabinet", "mind ledger thought cabinet secrets known facts false beliefs theory of mind mystery")}><input name="mindLedgerEnabled" type="checkbox" /><span>Mind ledger &amp; thought cabinet<small>Track character secrets, known facts, false beliefs, and narrative mysteries inside Character Folio and World Lens</small></span></label>
-              <label data-check ${find("Dramatic Irony & Fog-of-War Lens", "dramatic irony fog of war epistemic lens secrets perspectives who knows unaware experimental")}><input name="dramaticIronyLensEnabled" type="checkbox" /><span>Dramatic Irony &amp; Fog-of-War Lens (Experimental)<small>Groups character knowledge by topic inside World Lens Perspectives so you can spot secrets and knowledge gaps at a glance</small></span></label>
-              <label data-check ${find("Hands-Free Audio Drama / Commute Mode", "hands free audio drama commute mode listen auto play podcast pocket controls experimental")}><input name="commuteModeEnabled" type="checkbox" /><span>Hands-Free Audio Drama / Commute Mode (Experimental)<small>Shows a calm, thumb-friendly listen-along bar with large Previous / Play-Pause / Next buttons and headphone media controls</small></span></label>
-              <label data-check ${find("Chapter codex auto-archive", "chapter codex auto archive timeline scene memory summary world lens")}><input name="chapterCodexEnabled" type="checkbox" /><span>Chapter codex auto-archive<small>Automatically archive completed scene locations and key visual moments into the World Lens Chapter Codex</small></span></label>
-              <label data-check ${find("Pre-Turn Narrative Director", "pre turn narrative director interceptor continuity world clocks story threads pacing prompt")}><input name="narrativeDirectorEnabled" type="checkbox" /><span>Pre-Turn Narrative Director<small>Whispers a short, spoiler-safe continuity &amp; pacing note (World Clocks, Story Threads, scene &amp; cast) to the story AI before each reply. Visible in Lumiverse Prompt Breakdown.</small></span></label>
-              <label data-field ${find("Narrative Director mode", "narrative director mode deterministic instant ai assisted continuity pacing")}><span>Narrative Director mode</span><select name="narrativeDirectorMode"><option value="deterministic">Instant — State Brief (0 extra AI calls)</option><option value="ai-assisted">AI-Assisted — Tailored Scene Direction (quick LLM call, falls back to Instant)</option></select><small>Instant builds the note directly from tracked state. AI-Assisted asks your planner connection to polish it into 2–4 concise director sentences before the story AI writes.</small></label>
+              <details open ${find("Core prose and dialogue", "smart prose filter dialogue extraction beat pacing")}>
+                <summary style="cursor:pointer;font-weight:600;padding:4px 0;">Core prose &amp; dialogue</summary>
+                <label data-check ${find("Smart prose & metadata filter", "smart prose filter metadata cognition trace neural dock auto clean preset raw")}><input name="smartProseFilter" type="checkbox" /><span>Smart prose & metadata filter<small>Automatically detects and removes AI reasoning, cognition traces, simulation docks, and status headers from story text</small></span></label>
+                <label data-check ${find("Smart preset dialogue extraction", "smart dialogue extract tags eidos dialogue speech thought attribute speaker nameplate")}><input name="smartDialogueExtraction" type="checkbox" /><span>Smart preset dialogue extraction<small>Automatically extracts custom preset tags (&lt;dialogue&gt;, &lt;eidos_dialogue&gt;, &lt;thought&gt;) and assigns the correct speaker nameplate</small></span></label>
+                <label data-check ${find("Stage beat pacing", "smart beat segmentation chunk split long paragraphs dialogue pacing mobile")}><input name="smartBeatSegmentation" type="checkbox" /><span>Stage beat pacing<small>Breaks dense prose walls and multi-speaker lines into visual novel beats on dialogue and scene transitions</small></span></label>
+              </details>
+              <details ${find("World and memory systems", "mind ledger chapter codex memory lore")}>
+                <summary style="cursor:pointer;font-weight:600;padding:4px 0;">World &amp; memory systems</summary>
+                <label data-check ${find("Mind ledger & thought cabinet", "mind ledger thought cabinet secrets known facts false beliefs theory of mind mystery")}><input name="mindLedgerEnabled" type="checkbox" /><span>Mind ledger &amp; thought cabinet<small>Track character secrets, known facts, false beliefs, and narrative mysteries inside Character Folio and World Lens</small></span></label>
+                <label data-check ${find("Chapter codex auto-archive", "chapter codex auto archive timeline scene memory summary world lens")}><input name="chapterCodexEnabled" type="checkbox" /><span>Chapter codex auto-archive<small>Automatically archive completed scene locations and key visual moments into the World Lens Chapter Codex</small></span></label>
+                <div data-actions><button type="button" data-page-link="synergy">Open Preset Synergy controls</button></div>
+              </details>
+              <details ${find("Experimental storytelling", "dramatic irony commute mode hands free audio drama experimental")}>
+                <summary style="cursor:pointer;font-weight:600;padding:4px 0;">Experimental storytelling</summary>
+                <label data-check ${find("Dramatic Irony & Fog-of-War Lens", "dramatic irony fog of war epistemic lens secrets perspectives who knows unaware experimental")}><input name="dramaticIronyLensEnabled" type="checkbox" /><span>Dramatic Irony &amp; Fog-of-War Lens (Experimental)<small>Groups character knowledge by topic inside World Lens Perspectives so you can spot secrets and knowledge gaps at a glance</small></span></label>
+                <label data-check ${find("Hands-Free Audio Drama / Commute Mode", "hands free audio drama commute mode listen auto play podcast pocket controls experimental")}><input name="commuteModeEnabled" type="checkbox" /><span>Hands-Free Audio Drama / Commute Mode (Experimental)<small>Shows a calm, thumb-friendly listen-along bar with large Previous / Play-Pause / Next buttons and headphone media controls</small></span></label>
+              </details>
             `, { find: find("Smart AI reader & filtering", "smart filter prose dialogue extraction cognition trace preset metadata") })}
+            <section data-workspace-page="director">
+              ${group("Story Direction (before next reply)", `
+                <label data-check ${find("Pre-Turn Narrative Director", "pre turn narrative director interceptor continuity world clocks story threads pacing prompt")}><input name="narrativeDirectorEnabled" type="checkbox" /><span>Pre-Turn Narrative Director<small>Whispers a short, spoiler-safe continuity &amp; pacing note (World Clocks, Story Threads, scene &amp; cast) to the story AI before each reply. Visible in Lumiverse Prompt Breakdown.</small></span></label>
+                <label data-field ${find("Narrative Director mode", "narrative director mode deterministic instant ai assisted continuity pacing")}><span>Narrative Director mode</span><select name="narrativeDirectorMode"><option value="deterministic">Instant — State Brief (0 extra AI calls)</option><option value="ai-assisted">AI-Assisted — Tailored Scene Direction (1 optional text call, falls back to Instant)</option></select><small>Instant builds the note directly from tracked state. AI-Assisted asks your planner connection to polish it into 2–4 concise director sentences before the story AI writes.</small></label>
+              `, { id: "director-story", find: find("Story Direction", "story direction narrative director continuity pacing before reply") })}
+              ${group("Picture Direction (after reply)", `
+                <label data-field ${find("Picture Direction", "picture direction framing director ai enhanced standard off camera shot")}><span>Picture Direction mode</span><select name="pictureDirectionMode"><option value="enhanced">Enhanced AI Framing — Specialist shot &amp; template pass (default; up to 1 extra text call per illustrated batch)</option><option value="standard">Standard — Ordinary planner shot selection (0 extra AI calls)</option><option value="off">Off — Manual &amp; fixed camera templates only (0 extra AI calls)</option></select><small>Controls automatic camera framing for new picture cues. Manual template overrides and fixed camera decisions stay authoritative. Turning this off or using Native/Data Saver skips the specialist pass.</small></label>
+                <label data-field ${find("AI Image Prompt Synthesizer", "ai image prompt synthesizer batched per-picture deterministic composer")}><span>AI Image Prompt Synthesizer</span><select name="imagePromptSynthesizerMode"><option value="off">Off — Fast Deterministic V2 Compiler (Default, 0 extra AI calls)</option><option value="batched">AI Unified Turn Pass (1 call for all pictures — strongest cross-shot consistency)</option><option value="per-picture">AI Parallel Per-Picture (Simultaneous dedicated call per picture — maximum detail)</option></select><small>Optional AI pass that weaves Framing Director output, Character/Location DNA, active Style DNA, and model dialect rules into seamless prompts — with automatic DNA protection and instant fallback to deterministic V2.</small></label>
+                <div data-actions><button type="button" data-page-link="context">Customize Director brain prompts</button></div>
+              `, { id: "director-pictures", find: find("Picture Direction", "picture direction framing director ai camera shot selection synthesizer") })}
+            </section>
+            <section data-workspace-page="synergy">
+              ${group("Stage & reader mechanics", `
+                <label data-field ${find("In-story HTML visuals and props", "visuals html props artifacts cards auto open inspect pill panels")}><span data-label="In-story HTML visuals &amp; props">In-story HTML visuals &amp; props</span><select name="stageVisualPropsMode"><option value="auto_open">Open automatically on the story beat (with inspect pill)</option><option value="pill">Show compact inspect pill on the beat only</option><option value="off">Off (manual Panels menu only)</option></select><small>Automatically surfaces letters, notices, SMS threads, screens, and HTML props right on the paragraph where they appear</small></label>
+                <label data-field ${find("Character private thoughts", "true thoughts mind peek spoiler pill")}><span data-label="Character private thoughts">Character private thoughts</span><select name="characterThoughtsMode"><option value="peek">Mind-peek pill on the story beat (default)</option><option value="hidden">Hidden (never shown on stage)</option></select><small>Lets you optionally peek at hidden &lt;true_thoughts&gt; / [[state:thoughts]] / [[vexa_peek]] blocks without leaking into prose or planning</small></label>
+                <label data-check ${find("Interactive blueprint mini-map", "atlas floorplan blueprint minimap room map coordinates exits architecture consistency location pin")}><input name="atlasMiniMapEnabled" type="checkbox" /><span>Interactive blueprint mini-map &amp; spatial rooms<small>Tap the reader location pin to inspect connected room layouts and ground saved room dimensions &amp; doorways in scene artwork</small></span></label>
+                <label data-check ${find("Meanwhile cutaway postcards", "meanwhile cutaway postcards off screen vignettes world turns polaroid")}><input name="meanwhileCutawaysEnabled" type="checkbox" /><span>"Meanwhile…" cutaway postcards<small>Surface public off-scene character &amp; world vignettes as an optional cutaway postcard chip on the final beat of a turn</small></span></label>
+                <label data-check ${find("Stage inventory and wealth pill", "inventory pack wallet wealth status titles state inv vexa")}><input name="stageInventoryPillEnabled" type="checkbox" /><span>Stage inventory &amp; wealth pill<small>Shows a compact Pack chip from [[state:inv]] or &lt;status&gt; inventory to inspect carried items, active conditions, titles, and wealth tier</small></span></label>
+              `, { id: "synergy-stage", find: find("Stage and reader mechanics", "synergy stage props thoughts minimap meanwhile inventory pack") })}
+              ${group("Atmosphere, pacing & audio synergy", `
+                <label data-check ${find("Arc and pacing BGM and chapter cards", "arc act pacing chapter card bgm intensity slow flow push vexa plotlines")}><input name="arcPacingSynergyEnabled" type="checkbox" /><span>Arc &amp; pacing chapter cards &amp; BGM intensity<small>Triggers chapter cards when [[state:arc]] or &lt;plotlines&gt; advances and subtly eases BGM gain for SLOW / PUSH pacing</small></span></label>
+                <label data-check ${find("World weather and lighting rim tint", "weather lighting rim tint ambient particles rain snow fog embers vexa tracker")}><input name="worldWeatherLightingSynergyEnabled" type="checkbox" /><span>World weather &amp; lighting rim tint<small>Maps preset [[weather]] and [[lighting]] directly to procedural stage particles and fallback chromatic rim tint</small></span></label>
+                <label data-check ${find("Spatial acoustics from audio zones", "audio occlusion zone muffled echo intimate open indoor outdoor bgm ambient vexa")}><input name="spatialAcousticsSynergyEnabled" type="checkbox" /><span>Spatial acoustics from audio zones<small>Uses preset [[audio]] occlusion zones (closed doors, corridors, open air) to muffle or open ambient sound and BGM</small></span></label>
+              `, { id: "synergy-atmosphere", find: find("Atmosphere pacing and audio synergy", "synergy weather lighting rim audio acoustics arc pacing bgm") })}
+              ${group("Director & story continuity", `
+                <label data-check ${find("Subtext micro-expressions and vocal mask", "subtext poker face inner weather micro expressions voice acting tts mask composure tfdy psych")}><input name="subtextDirectionEnabled" type="checkbox" /><span>Subtext micro-expressions &amp; vocal masks<small>Direct portraits from outward composure plus subtle eye/jaw tells instead of overacting hidden emotions, and drive TTS vocal delivery automatically</small></span></label>
+                <label data-check ${find("Live relationship matrix and body-language spacing", "relationships aether matrix emotional dam unspoken tension two shot spacing folio bonds")}><input name="liveRelationshipMatrixEnabled" type="checkbox" /><span>Live relationship matrix &amp; two-shot spacing<small>Sync preset relationship dynamics, unspoken tension, and emotional dams into Character Folio and guide body-language spacing in multi-character shots</small></span></label>
+                <label data-check ${find("Temporary physical conditions", "temporary physical conditions rain soaked wet hair flush buzz injuries bandages fatigue dna")}><input name="transientConditionsEnabled" type="checkbox" /><span>Temporary physical conditions<small>Carry wet hair, injuries, bandages, exhaustion, or an intoxicated flush across pictures until healed, dried, or cleared in Character Folio</small></span></label>
+                <label data-check ${find("Chekhov visual foreshadowing props", "chekhov gun foreshadowing planted props seeds background details scene art")}><input name="chekhovPropsEnabled" type="checkbox" /><span>Visual foreshadowing ("Chekhov props")<small>Quietly weave planted physical room details and seeds into background scene compositions before they pay off</small></span></label>
+              `, { id: "synergy-continuity", find: find("Director and story continuity", "synergy subtext relationships conditions chekhov continuity") })}
+            </section>
             ${group("Your turn", `
               <label data-field ${find("How you reply", "reply mode cyoa choose suggestions write standard")}><span>How you reply</span><select name="mode"><option value="standard">Write your own reply</option><option value="cyoa">Choose from suggestions</option></select></label>
               <label data-check ${find("Suggest choices", "choices options cyoa generate")}><input name="generateChoices" type="checkbox" /><span>Suggest choices when the reply has none</span></label>
@@ -949,6 +1083,13 @@ export class VisualNovelSettingsPanel {
                 <legend>Picture fit</legend>
                 ${optionList("sceneImageFit", SCENE_IMAGE_FIT_OPTIONS)}
               </fieldset>
+              <label data-field ${find("Fallback stage pattern", "fallback scenery pattern svg background empty generating data saver")}>
+                <span>Fallback stage pattern (when no picture)</span>
+                <select name="fallbackScenery" aria-label="Fallback stage pattern">
+                  ${FALLBACK_SCENERY_OPTIONS.map((opt) => `<option value="${opt.id}">${esc(opt.label)}</option>`).join("")}
+                </select>
+                <small>Subtle theme-tinted procedural SVG shown only behind empty, generating, or Data-Saver stage slots.</small>
+              </label>
             `)}
             ${group("Text effect tags", `
               <div data-actions><button type="button" data-copy-guide>Copy guide for your chat model</button><small>Paste it into a character card, lorebook entry or preset so the model uses the tags.</small></div>
@@ -1019,6 +1160,79 @@ export class VisualNovelSettingsPanel {
                 </select>
                 <small>Uses Black Forest Labs' official 9B Prompt Upsampler format with frame-relative spatial anchors, 1/6th background rule, typography locks, and NanoGPT layout boxes. Force on to test with other models.</small>
               </label>
+              <label data-field ${find('Muse 2 prompt mode','muse image 2 prompting style meta 5 part brief @Image1')}>
+                <span>Muse Image 2 prompting style</span>
+                <select name="musePromptMode">
+                  <option value="auto">Auto (Muse 2 native 5-part brief for Muse models)</option>
+                  <option value="muse-2-brief">Muse 2 Native Brief (Force 5-part scaffold &amp; @Image tags)</option>
+                  <option value="off">Off (Standard generic prose)</option>
+                </select>
+                <small>Writes connected 5-part paragraphs (shot/medium, subject &amp; action, physical anchoring, lighting consequences, typography lock) with case-sensitive @Image1–@Image10 references and positive-only framing.</small>
+              </label>
+              <details data-group="model-generation-controls" ${find('Model generation controls','safety checker prompt expansion seed lora loras ideogram magic prompt style type muse thinking recraft')}>
+                <summary>Model generation controls (Safety, Expansion, Seed, LoRAs)</summary>
+                <div style="display:flex;flex-direction:column;gap:10px;margin-top:8px;">
+                  <label data-check ${find('Safety checker','safety checker enable_safety_checker nsfw filter flux seedream')}>
+                    <input name="imageSafetyChecker" type="checkbox">
+                    <span>Enable provider safety checker<small>Off by default for FLUX &amp; Seedream. Providers or gateways with platform-level moderation may still filter outputs.</small></span>
+                  </label>
+                  <label data-check ${find('Prompt expansion','prompt expansion upsampler enable_prompt_expansion flux klein')}>
+                    <input name="imagePromptExpansion" type="checkbox">
+                    <span>Enable model prompt expansion<small>Off by default so FLUX.3 Klein uses Lumiglyphics' full prompt directly instead of rewriting it on the server.</small></span>
+                  </label>
+                  <label data-field ${find('Default seed','default seed imageSeed random')}>
+                    <span>Default seed (blank = random)</span>
+                    <input name="imageSeed" type="number" min="0" step="1" inputmode="numeric" placeholder="Random">
+                  </label>
+                  <div style="display:flex;flex-direction:column;gap:6px;" data-lora-editor>
+                    <span style="font-size:12px;font-weight:600;">FLUX.3 Klein LoRAs (up to 3 .safetensors URLs)</span>
+                    <div data-lora-list style="display:flex;flex-direction:column;gap:6px;"></div>
+                    <button type="button" data-lora-add style="align-self:flex-start;">+ Add LoRA</button>
+                  </div>
+                  <label data-field ${find('Ideogram magic prompt','ideogram magic_prompt_option auto on off')}>
+                    <span>Ideogram Magic Prompt</span>
+                    <select name="ideogramMagicPrompt">
+                      <option value="OFF">Off (Use Lumiglyphics prompt verbatim)</option>
+                      <option value="AUTO">Auto</option>
+                      <option value="ON">On</option>
+                    </select>
+                  </label>
+                  <label data-field ${find('Ideogram style type','ideogram style_type auto general realistic design')}>
+                    <span>Ideogram Style Type</span>
+                    <select name="ideogramStyleType">
+                      <option value="AUTO">Auto</option>
+                      <option value="GENERAL">General</option>
+                      <option value="REALISTIC">Realistic</option>
+                      <option value="DESIGN">Design</option>
+                    </select>
+                  </label>
+                  <label data-field ${find('Muse thinking level','muse thinking_level high low')}>
+                    <span>Muse Image 2 Thinking Level</span>
+                    <select name="museThinkingLevel">
+                      <option value="high">High / Best (Recommended for layouts &amp; references)</option>
+                      <option value="low">Low / Quick</option>
+                    </select>
+                  </label>
+                  <label data-field ${find('Recraft style','recraft style realistic_image digital_illustration vector_illustration')}>
+                    <span>Recraft Style</span>
+                    <select name="recraftStyle">
+                      <option value="">Auto (Follow scene / shared style)</option>
+                      <option value="realistic_image">Realistic Image</option>
+                      <option value="digital_illustration">Digital Illustration</option>
+                      <option value="vector_illustration">Vector Illustration</option>
+                    </select>
+                  </label>
+                </div>
+              </details>
+              <label data-field ${find('Content & intimate fidelity','content fidelity nsfw edge safe unfiltered clothing undress boudoir editorial')}>
+                <span>Content &amp; attire fidelity</span>
+                <select name="contentFidelityMode">
+                  <option value="standard">Standard (SFW default)</option>
+                  <option value="edge-safe">Edge-Safe (Cinematic editorial — tracks undress with drapery &amp; chiaroscuro to avoid false refusals)</option>
+                  <option value="unfiltered">Unfiltered (Literal — exact story attire &amp; undress for permissive models)</option>
+                </select>
+                <small>Controls how clothing removal and intimate beats are written into image prompts. Edge-Safe uses fine-art framing, shadow occlusion, and textile phrasing for strict models (Muse 2, Ideogram, FLUX); Unfiltered sends literal wording for permissive/local models.</small>
+              </label>
               <label data-field ${find('Dialogue safe area','safe area text overlay dialogue speech framing clearance')}>
                 <span>Dialogue safe area</span>
                 <select name="dialogueSafeArea">
@@ -1062,6 +1276,8 @@ export class VisualNovelSettingsPanel {
                 <summary style="cursor:pointer;font-weight:600;padding:6px 0;">Advanced generation</summary>
                 <label data-check ${find("3+N spatial frustum & OTS framing", "spatial frustum layout boxes over the shoulder dorsal ots ensemble") }><input name="spatialFrustumEnabled" type="checkbox" /><span>3+N spatial frustum &amp; OTS framing<small>Bound 1–3 primary subjects in 2D layout boxes, group extras into background silhouettes, and enforce dorsal over-the-shoulder framing</small></span></label>
                 <label data-check ${find("Chromatic lighting LUT & affirmative rewriter", "chromatic lighting lut color temperature affirmative anti drift negation") }><input name="chromaticLutEnabled" type="checkbox" /><span>Chromatic lighting LUT &amp; affirmative rewriter<small>Inject cinematic color-temperature tokens per atmosphere and rewrite literary negations into affirmative visual phrasing</small></span></label>
+                <label data-check ${find("Optimize saved PNGs as WebP", "webp optimize storage compression png quality") }><input name="optimizeSavedImagesWebp" type="checkbox" /><span>Optimize saved PNGs as WebP (opt-in)<small>Replaces newly generated PNGs only when WebP is strictly smaller and the host runtime supports binary image upload &amp; WebP encoding.</small></span></label>
+                <label data-field ${find("WebP quality", "webp quality compression 70 100") }><span>WebP quality (70–100)</span><input name="webpQuality" type="number" min="70" max="100" step="1" inputmode="numeric" /></label>
               </details>
               <label data-check><input name="imagePromptBudgetOverride" type="checkbox"><span>Set a manual prompt budget<small>Combined positive + negative characters. Verified provider ceilings still apply.</small></span></label>
               <label data-field data-prompt-budget-field><span>Character budget</span><input name="imagePromptBudget" type="number" min="256" max="50000" step="1" inputmode="numeric"><small>256–50,000. A ceiling, not a minimum; useful detail matters more than filling it.</small></label>
@@ -1627,6 +1843,8 @@ export class VisualNovelSettingsPanel {
     this.root.prepend(fxStyle);
     const guide = this.root.querySelector<HTMLButtonElement>("[data-copy-guide]")!;
     guide.addEventListener("click", () => void this.copyText(TEXT_EFFECT_AUTHOR_GUIDE, guide));
+    const presetGuide = this.root.querySelector<HTMLButtonElement>("[data-copy-preset-guide]");
+    presetGuide?.addEventListener("click", () => void this.copyText(PRESET_SYNERGY_AUTHOR_GUIDE, presetGuide));
     const list = this.root.querySelector<HTMLElement>("[data-text-fx-list]")!;
     list.replaceChildren(...TEXT_EFFECT_CATALOGUE.map((effect) => {
       const item = document.createElement("li");
@@ -1789,6 +2007,20 @@ export class VisualNovelSettingsPanel {
       const seed = this.control<HTMLInputElement>("novelAiSeed");
       seed.value = "";
       this.handleLiveChange(seed);
+    });
+    this.root.querySelector<HTMLInputElement>("[data-ai-token-budget-slider]")?.addEventListener("input", (event) => {
+      const slider = event.currentTarget as HTMLInputElement;
+      const numeric = this.control<HTMLInputElement>("aiTokenBudget");
+      numeric.value = slider.value;
+    });
+    this.root.querySelector<HTMLInputElement>("[data-ai-token-budget-slider]")?.addEventListener("change", () => {
+      this.handleLiveChange(this.control<HTMLInputElement>("aiTokenBudget"));
+    });
+    this.root.querySelector<HTMLButtonElement>("[data-lora-add]")?.addEventListener("click", () => {
+      const current = [...(this.config.imageLoras ?? [])];
+      if (current.length >= 3) return;
+      current.push({ path: "", scale: 1 });
+      this.renderSettingsLoras(current);
     });
     // Setup-card copies of shared choices live outside the form.
     this.root.querySelector("[data-setup]")!.addEventListener("change", (event) => {
@@ -2015,18 +2247,39 @@ export class VisualNovelSettingsPanel {
         this.control<HTMLTextAreaElement>("referencePromptOverride").value = profile.referencePrompt ?? "";
         this.control<HTMLTextAreaElement>("characterDnaPromptOverride").value = profile.characterDnaPrompt ?? "";
         this.control<HTMLTextAreaElement>("promptEngineerOverride").value = profile.promptEngineerPrompt ?? "";
+        this.control<HTMLTextAreaElement>("promptSynthesizerOverride").value = profile.promptSynthesizerPrompt ?? "";
+        this.control<HTMLTextAreaElement>("characterDnaPolishOverride").value = profile.characterDnaPolishPrompt ?? "";
+        this.control<HTMLTextAreaElement>("locationDnaPromptOverride").value = profile.locationDnaPrompt ?? "";
+        this.control<HTMLTextAreaElement>("itemDnaPromptOverride").value = profile.itemDnaPrompt ?? "";
+        this.control<HTMLTextAreaElement>("documentComposerOverride").value = profile.documentComposerPrompt ?? "";
+        this.control<HTMLTextAreaElement>("narrativeDirectorPromptOverride").value = profile.narrativeDirectorPrompt ?? "";
+        this.control<HTMLTextAreaElement>("framingDirectorPromptOverride").value = profile.framingDirectorPrompt ?? "";
         profileName.value = profile.name;
       } else {
         this.control<HTMLTextAreaElement>("customPlannerInstructions").value = "";
         this.control<HTMLTextAreaElement>("referencePromptOverride").value = "";
         this.control<HTMLTextAreaElement>("characterDnaPromptOverride").value = "";
         this.control<HTMLTextAreaElement>("promptEngineerOverride").value = "";
+        this.control<HTMLTextAreaElement>("promptSynthesizerOverride").value = "";
+        this.control<HTMLTextAreaElement>("characterDnaPolishOverride").value = "";
+        this.control<HTMLTextAreaElement>("locationDnaPromptOverride").value = "";
+        this.control<HTMLTextAreaElement>("itemDnaPromptOverride").value = "";
+        this.control<HTMLTextAreaElement>("documentComposerOverride").value = "";
+        this.control<HTMLTextAreaElement>("narrativeDirectorPromptOverride").value = "";
+        this.control<HTMLTextAreaElement>("framingDirectorPromptOverride").value = "";
         profileName.value = "";
       }
       this.markDraft("customPlannerInstructions");
       this.markDraft("referencePromptOverride");
       this.markDraft("characterDnaPromptOverride");
       this.markDraft("promptEngineerOverride");
+      this.markDraft("promptSynthesizerOverride");
+      this.markDraft("characterDnaPolishOverride");
+      this.markDraft("locationDnaPromptOverride");
+      this.markDraft("itemDnaPromptOverride");
+      this.markDraft("documentComposerOverride");
+      this.markDraft("narrativeDirectorPromptOverride");
+      this.markDraft("framingDirectorPromptOverride");
     });
 
     this.root.querySelector("[data-system-prompt-profile-save]")?.addEventListener("click", () => {
@@ -2039,6 +2292,13 @@ export class VisualNovelSettingsPanel {
       const referencePromptOverride = this.control<HTMLTextAreaElement>("referencePromptOverride").value;
       const characterDnaPromptOverride = this.control<HTMLTextAreaElement>("characterDnaPromptOverride").value;
       const promptEngineerOverride = this.control<HTMLTextAreaElement>("promptEngineerOverride").value;
+      const promptSynthesizerOverride = this.control<HTMLTextAreaElement>("promptSynthesizerOverride").value;
+      const characterDnaPolishOverride = this.control<HTMLTextAreaElement>("characterDnaPolishOverride").value;
+      const locationDnaPromptOverride = this.control<HTMLTextAreaElement>("locationDnaPromptOverride").value;
+      const itemDnaPromptOverride = this.control<HTMLTextAreaElement>("itemDnaPromptOverride").value;
+      const documentComposerOverride = this.control<HTMLTextAreaElement>("documentComposerOverride").value;
+      const narrativeDirectorPromptOverride = this.control<HTMLTextAreaElement>("narrativeDirectorPromptOverride").value;
+      const framingDirectorPromptOverride = this.control<HTMLTextAreaElement>("framingDirectorPromptOverride").value;
 
       const existingKey = Object.keys(this.systemPromptProfiles).find(k => this.systemPromptProfiles[k]?.name.toLowerCase() === name.toLowerCase());
       const id = existingKey ?? `profile-${createUiId()}`;
@@ -2048,7 +2308,14 @@ export class VisualNovelSettingsPanel {
         plannerPrompt: customPlannerInstructions,
         referencePrompt: referencePromptOverride,
         characterDnaPrompt: characterDnaPromptOverride,
-        promptEngineerPrompt: promptEngineerOverride
+        promptEngineerPrompt: promptEngineerOverride,
+        promptSynthesizerPrompt: promptSynthesizerOverride,
+        characterDnaPolishPrompt: characterDnaPolishOverride,
+        locationDnaPrompt: locationDnaPromptOverride,
+        itemDnaPrompt: itemDnaPromptOverride,
+        documentComposerPrompt: documentComposerOverride,
+        narrativeDirectorPrompt: narrativeDirectorPromptOverride,
+        framingDirectorPrompt: framingDirectorPromptOverride,
       };
       profileSelect.value = id;
       this.markDraft("activeSystemPromptProfileId");
@@ -2059,7 +2326,14 @@ export class VisualNovelSettingsPanel {
         customPlannerInstructions,
         referencePromptOverride,
         characterDnaPromptOverride,
-        promptEngineerOverride
+        promptEngineerOverride,
+        promptSynthesizerOverride,
+        characterDnaPolishOverride,
+        locationDnaPromptOverride,
+        itemDnaPromptOverride,
+        documentComposerOverride,
+        narrativeDirectorPromptOverride,
+        framingDirectorPromptOverride,
       }, `Brain profile “${name}” ${existingKey ? "updated" : "saved"}.`);
     });
 
@@ -2257,6 +2531,8 @@ export class VisualNovelSettingsPanel {
       case "generateChoices": return { generateChoices: checked };
       case "showReplyCost": return { showReplyCost: checked };
       case "showPanelsMenu": return { showPanelsMenu: checked };
+      case "stageVisualPropsMode": return { stageVisualPropsMode: target.value === "pill" || target.value === "off" ? target.value : "auto_open" };
+      case "characterThoughtsMode": return { characterThoughtsMode: target.value === "hidden" ? "hidden" : "peek" };
       case "autoEnter": return { autoEnter: checked };
       case "referenceAnchoring": return { referenceAnchoring: checked };
       case "setupReviewImages":
@@ -2271,14 +2547,66 @@ export class VisualNovelSettingsPanel {
       case "imagePromptEngineVersion": return { imagePromptEngineVersion: target.value === "1" ? 1 : 2 };
       case "ideogramPromptMode": return { ideogramPromptMode: target.value as any };
       case "flux3KleinPromptMode": return { flux3KleinPromptMode: target.value as any };
+      case "musePromptMode": return { musePromptMode: target.value as any };
+      case "imageSafetyChecker": return { imageSafetyChecker: checked };
+      case "imagePromptExpansion": return { imagePromptExpansion: checked };
+      case "imageSeed": {
+        const raw = target.value.trim();
+        if (!raw) { target.removeAttribute("aria-invalid"); return { imageSeed: null }; }
+        const val = Number(raw);
+        if (!Number.isInteger(val) || val < 0) { target.setAttribute("aria-invalid", "true"); return null; }
+        target.removeAttribute("aria-invalid");
+        return { imageSeed: val };
+      }
+      case "ideogramMagicPrompt": return { ideogramMagicPrompt: target.value === "ON" || target.value === "AUTO" ? target.value : "OFF" };
+      case "ideogramStyleType": return { ideogramStyleType: target.value === "GENERAL" || target.value === "REALISTIC" || target.value === "DESIGN" ? target.value : "AUTO" };
+      case "museThinkingLevel": return { museThinkingLevel: target.value === "low" ? "low" : "high" };
+      case "recraftStyle": return { recraftStyle: target.value.trim() };
+      case "contentFidelityMode": return { contentFidelityMode: target.value === "edge-safe" || target.value === "unfiltered" ? target.value : "standard" };
       case "automaticImagePromptSettings": return {automaticImagePromptSettings:checked};
       case "spatialFrustumEnabled": return { spatialFrustumEnabled: checked };
       case "chromaticLutEnabled": return { chromaticLutEnabled: checked };
+      case "optimizeSavedImagesWebp": return { optimizeSavedImagesWebp: checked };
+      case "webpQuality": {
+        const value = Number(target.value);
+        if (!target.value.trim() || !Number.isInteger(value) || value < 70 || value > 100) {
+          target.setAttribute("aria-invalid", "true");
+          this.status.textContent = "Enter a whole WebP quality from 70 to 100.";
+          return null;
+        }
+        target.removeAttribute("aria-invalid");
+        return { webpQuality: value };
+      }
       case "mindLedgerEnabled": return { mindLedgerEnabled: checked };
       case "chapterCodexEnabled": return { chapterCodexEnabled: checked };
+      case "atlasMiniMapEnabled": return { atlasMiniMapEnabled: checked };
+      case "subtextDirectionEnabled": return { subtextDirectionEnabled: checked };
+      case "liveRelationshipMatrixEnabled": return { liveRelationshipMatrixEnabled: checked };
+      case "transientConditionsEnabled": return { transientConditionsEnabled: checked };
+      case "chekhovPropsEnabled": return { chekhovPropsEnabled: checked };
+      case "meanwhileCutawaysEnabled": return { meanwhileCutawaysEnabled: checked };
+      case "arcPacingSynergyEnabled": return { arcPacingSynergyEnabled: checked };
+      case "worldWeatherLightingSynergyEnabled": return { worldWeatherLightingSynergyEnabled: checked };
+      case "spatialAcousticsSynergyEnabled": return { spatialAcousticsSynergyEnabled: checked };
+      case "stageInventoryPillEnabled": return { stageInventoryPillEnabled: checked };
       case "narrativeDirectorEnabled": return { narrativeDirectorEnabled: checked };
       case "narrativeDirectorMode": return { narrativeDirectorMode: target.value === "ai-assisted" ? "ai-assisted" : "deterministic" };
+      case "pictureDirectionMode": {
+        const mode = target.value === "off" ? "off" : target.value === "standard" ? "standard" : "enhanced";
+        return {
+          imageFramingDirector: mode === "enhanced",
+          readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, directorAi: mode !== "off" }),
+        };
+      }
+      case "imagePromptSynthesizerMode": return { imagePromptSynthesizerMode: target.value === "batched" || target.value === "per-picture" ? target.value : "off" };
       case "imagePromptBudgetOverride": return {imagePromptBudgetOverride:checked};
+      case "aiTokenBudget": {
+        const value=Number(target.value);
+        if(!target.value.trim()||!Number.isInteger(value)||value<1024||value>65536){target.setAttribute('aria-invalid','true');this.status.textContent='Enter a whole token limit from 1,024 to 65,536.';return null;}
+        target.removeAttribute('aria-invalid');
+        const slider=this.root.querySelector<HTMLInputElement>('[data-ai-token-budget-slider]');if(slider)slider.value=String(Math.min(32000,Math.max(2000,value)));
+        return {aiTokenBudget:value};
+      }
       case "imagePromptBudget": {
         const value=Number(target.value);
         if(!target.value.trim()||!Number.isInteger(value)||value<256||value>50000){target.setAttribute('aria-invalid','true');this.status.textContent='Enter a whole character budget from 256 to 50,000.';return null;}
@@ -2287,7 +2615,7 @@ export class VisualNovelSettingsPanel {
       case "imageOutputAspectRatio": return { imageOutputAspectRatio: normalizeImageOutputRatio(target.value) };
       case "imageResolutionPreference": {
         const activeModel = this.effectiveImageModel(this.config.imageConnectionId, this.config.imageModel);
-        if (isFluxKleinModel(activeModel)) return { imageResolutionPreference: "standard" };
+        if (isFluxKleinModel(activeModel) && !isFlux3KleinSquareModel(activeModel)) return { imageResolutionPreference: "standard" };
         return { imageResolutionPreference: target.value === "standard" || target.value === "ultra" ? target.value : "high" };
       }
       case "dialogueSafeArea": return { dialogueSafeArea: target.value === "always" ? "always" : target.value === "off" ? "off" : "auto" };
@@ -2322,6 +2650,7 @@ export class VisualNovelSettingsPanel {
       case "castAbsenceDisplay":return {castAbsenceDisplay:target.value==="dim"?"dim":"hide"};
       case "musicTransitionPolicy":return {musicTransitionPolicy:target.value==="location"?"location":"cue"};
       case "sceneImageFit": return { sceneImageFit: normalizeSceneImageFit(target.value) };
+      case "fallbackScenery": return { fallbackScenery: normalizeFallbackScenery(target.value) };
       case "effectIntensity": return { effectIntensity: normalizeEffectIntensity(target.value) };
       case "filmGrain": return { filmGrain: checked };
       case "sceneEffectToggle": {
@@ -2382,7 +2711,10 @@ export class VisualNovelSettingsPanel {
       case "chapterTitleCards": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, chapterTitleCards: checked }) };
       case "atmosphericLighting": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, atmosphericLighting: checked }) };
       case "readabilityScrim": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, readabilityScrim: checked }) };
-      case "directorAi": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, directorAi: checked }) };
+      case "directorAi": return {
+        ...(checked ? {} : { imageFramingDirector: false }),
+        readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, directorAi: checked }),
+      };
       case "sentimentLighting": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, sentimentLighting: checked }) };
       case "livingAtmosphereEnabled": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, livingAtmosphereEnabled: checked }) };
       case "dramaticIronyLensEnabled": return { readerPreferences: normalizeReaderPreferences({ ...this.config.readerPreferences, dramaticIronyLensEnabled: checked }) };
@@ -2429,7 +2761,7 @@ export class VisualNovelSettingsPanel {
       case "setupImageConnectionId": {
         const imageConnectionId = target.value.trim() || null;
         const activeModel = this.effectiveImageModel(imageConnectionId, this.config.imageModel);
-        if (isFluxKleinModel(activeModel) && this.config.imageResolutionPreference !== "standard") {
+        if (isFluxKleinModel(activeModel) && !isFlux3KleinSquareModel(activeModel) && this.config.imageResolutionPreference !== "standard") {
           return { imageConnectionId, imageResolutionPreference: "standard" };
         }
         return { imageConnectionId };
@@ -2752,7 +3084,7 @@ export class VisualNovelSettingsPanel {
       patch=Object.fromEntries(keys.map(name=>[name,values[name]])) as Partial<VisualNovelConfig>;
       if (Object.prototype.hasOwnProperty.call(patch, "imageModel")) {
         const activeModel = this.effectiveImageModel(this.config.imageConnectionId, String(patch.imageModel ?? ""));
-        if (isFluxKleinModel(activeModel) && this.config.imageResolutionPreference !== "standard") {
+        if (isFluxKleinModel(activeModel) && !isFlux3KleinSquareModel(activeModel) && this.config.imageResolutionPreference !== "standard") {
           patch = { ...patch, imageResolutionPreference: "standard" };
         }
       }
@@ -2819,7 +3151,14 @@ export class VisualNovelSettingsPanel {
       customPlannerInstructions: this.control<HTMLTextAreaElement>("customPlannerInstructions").value,
       referencePromptOverride: this.control<HTMLTextAreaElement>("referencePromptOverride").value,
       characterDnaPromptOverride: this.control<HTMLTextAreaElement>("characterDnaPromptOverride").value,
+      characterDnaPolishOverride: this.control<HTMLTextAreaElement>("characterDnaPolishOverride").value,
+      locationDnaPromptOverride: this.control<HTMLTextAreaElement>("locationDnaPromptOverride").value,
+      itemDnaPromptOverride: this.control<HTMLTextAreaElement>("itemDnaPromptOverride").value,
+      documentComposerOverride: this.control<HTMLTextAreaElement>("documentComposerOverride").value,
+      promptSynthesizerOverride: this.control<HTMLTextAreaElement>("promptSynthesizerOverride").value,
       promptEngineerOverride: this.control<HTMLTextAreaElement>("promptEngineerOverride").value,
+      narrativeDirectorPromptOverride: this.control<HTMLTextAreaElement>("narrativeDirectorPromptOverride").value,
+      framingDirectorPromptOverride: this.control<HTMLTextAreaElement>("framingDirectorPromptOverride").value,
       activeSystemPromptProfileId: this.control<HTMLSelectElement>("activeSystemPromptProfileId").value,
       systemPromptProfiles: { ...this.systemPromptProfiles },
       ignoredTags: this.control<HTMLInputElement>("ignoredTags").value,
@@ -2917,7 +3256,14 @@ export class VisualNovelSettingsPanel {
     set("customPlannerInstructions", () => { this.control<HTMLTextAreaElement>("customPlannerInstructions").value = config.customPlannerInstructions; });
     set("referencePromptOverride", () => { this.control<HTMLTextAreaElement>("referencePromptOverride").value = config.referencePromptOverride ?? ""; });
     set("characterDnaPromptOverride", () => { this.control<HTMLTextAreaElement>("characterDnaPromptOverride").value = config.characterDnaPromptOverride ?? ""; });
+    set("characterDnaPolishOverride", () => { this.control<HTMLTextAreaElement>("characterDnaPolishOverride").value = config.characterDnaPolishOverride ?? ""; });
+    set("locationDnaPromptOverride", () => { this.control<HTMLTextAreaElement>("locationDnaPromptOverride").value = config.locationDnaPromptOverride ?? ""; });
+    set("itemDnaPromptOverride", () => { this.control<HTMLTextAreaElement>("itemDnaPromptOverride").value = config.itemDnaPromptOverride ?? ""; });
+    set("documentComposerOverride", () => { this.control<HTMLTextAreaElement>("documentComposerOverride").value = config.documentComposerOverride ?? ""; });
+    set("promptSynthesizerOverride", () => { this.control<HTMLTextAreaElement>("promptSynthesizerOverride").value = config.promptSynthesizerOverride ?? ""; });
     set("promptEngineerOverride", () => { this.control<HTMLTextAreaElement>("promptEngineerOverride").value = config.promptEngineerOverride ?? ""; });
+    set("narrativeDirectorPromptOverride", () => { this.control<HTMLTextAreaElement>("narrativeDirectorPromptOverride").value = config.narrativeDirectorPromptOverride ?? ""; });
+    set("framingDirectorPromptOverride", () => { this.control<HTMLTextAreaElement>("framingDirectorPromptOverride").value = config.framingDirectorPromptOverride ?? ""; });
     this.systemPromptProfiles = { ...(config.systemPromptProfiles ?? {}) };
     set("activeSystemPromptProfileId", () => { this.renderSystemPromptProfileOptions(config.activeSystemPromptProfileId); });
     set("ignoredTags", () => { this.control<HTMLInputElement>("ignoredTags").value = config.ignoredTags; });
@@ -2941,20 +3287,48 @@ export class VisualNovelSettingsPanel {
       ? collection.selected.map(output => SIDECAR_COLLECTION_LABELS[output]).join(", ")
       : "Background model off. Recognized document quotes remain available.";
     this.control<HTMLSelectElement>("imagePromptEngineVersion").value = String(config.imagePromptEngineVersion ?? 2);
+    this.control<HTMLSelectElement>("imagePromptSynthesizerMode").value = config.imagePromptSynthesizerMode ?? "off";
     this.control<HTMLSelectElement>("ideogramPromptMode").value = config.ideogramPromptMode ?? "auto";
     this.control<HTMLSelectElement>("flux3KleinPromptMode").value = config.flux3KleinPromptMode ?? "auto";
+    this.control<HTMLSelectElement>("musePromptMode").value = config.musePromptMode ?? "auto";
+    this.control<HTMLInputElement>("imageSafetyChecker").checked = config.imageSafetyChecker === true;
+    this.control<HTMLInputElement>("imagePromptExpansion").checked = config.imagePromptExpansion === true;
+    this.control<HTMLInputElement>("imageSeed").value = typeof config.imageSeed === "number" ? String(config.imageSeed) : "";
+    this.control<HTMLSelectElement>("ideogramMagicPrompt").value = config.ideogramMagicPrompt ?? "OFF";
+    this.control<HTMLSelectElement>("ideogramStyleType").value = config.ideogramStyleType ?? "AUTO";
+    this.control<HTMLSelectElement>("museThinkingLevel").value = config.museThinkingLevel ?? "high";
+    this.control<HTMLSelectElement>("recraftStyle").value = config.recraftStyle ?? "";
+    this.renderSettingsLoras(config.imageLoras ?? []);
+    this.control<HTMLSelectElement>("contentFidelityMode").value = config.contentFidelityMode ?? "standard";
     this.syncResolutionPreferenceForModel(config);
     this.control<HTMLSelectElement>("dialogueSafeArea").value = config.dialogueSafeArea ?? "auto";
     this.control<HTMLSelectElement>("imagePromptDetail").value = config.imagePromptDetail ?? "auto";
     this.control<HTMLInputElement>("automaticImagePromptSettings").checked=config.automaticImagePromptSettings;
     this.control<HTMLInputElement>("spatialFrustumEnabled").checked = config.spatialFrustumEnabled !== false;
     this.control<HTMLInputElement>("chromaticLutEnabled").checked = config.chromaticLutEnabled !== false;
+    this.control<HTMLInputElement>("optimizeSavedImagesWebp").checked = config.optimizeSavedImagesWebp === true;
+    const webpQualityInput = this.control<HTMLInputElement>("webpQuality");
+    webpQualityInput.value = String(config.webpQuality ?? 92);
+    webpQualityInput.disabled = config.optimizeSavedImagesWebp !== true;
     this.control<HTMLInputElement>("mindLedgerEnabled").checked = config.mindLedgerEnabled !== false;
     this.control<HTMLInputElement>("chapterCodexEnabled").checked = config.chapterCodexEnabled !== false;
+    this.control<HTMLInputElement>("atlasMiniMapEnabled").checked = config.atlasMiniMapEnabled !== false;
+    this.control<HTMLInputElement>("subtextDirectionEnabled").checked = config.subtextDirectionEnabled !== false;
+    this.control<HTMLInputElement>("liveRelationshipMatrixEnabled").checked = config.liveRelationshipMatrixEnabled !== false;
+    this.control<HTMLInputElement>("transientConditionsEnabled").checked = config.transientConditionsEnabled !== false;
+    this.control<HTMLInputElement>("chekhovPropsEnabled").checked = config.chekhovPropsEnabled !== false;
+    this.control<HTMLInputElement>("meanwhileCutawaysEnabled").checked = config.meanwhileCutawaysEnabled !== false;
+    this.control<HTMLInputElement>("arcPacingSynergyEnabled").checked = config.arcPacingSynergyEnabled !== false;
+    this.control<HTMLInputElement>("worldWeatherLightingSynergyEnabled").checked = config.worldWeatherLightingSynergyEnabled !== false;
+    this.control<HTMLInputElement>("spatialAcousticsSynergyEnabled").checked = config.spatialAcousticsSynergyEnabled !== false;
+    this.control<HTMLInputElement>("stageInventoryPillEnabled").checked = config.stageInventoryPillEnabled !== false;
     this.control<HTMLInputElement>("narrativeDirectorEnabled").checked = config.narrativeDirectorEnabled === true;
     const directorModeSelect = this.control<HTMLSelectElement>("narrativeDirectorMode");
     directorModeSelect.value = config.narrativeDirectorMode === "ai-assisted" ? "ai-assisted" : "deterministic";
     directorModeSelect.disabled = config.narrativeDirectorEnabled !== true;
+    this.control<HTMLInputElement>("aiTokenBudget").value=String(config.aiTokenBudget);
+    const aiSlider=this.root.querySelector<HTMLInputElement>('[data-ai-token-budget-slider]');
+    if(aiSlider)aiSlider.value=String(Math.min(32000,Math.max(2000,config.aiTokenBudget)));
     this.control<HTMLInputElement>("imagePromptBudgetOverride").checked=config.imagePromptBudgetOverride;
     this.control<HTMLInputElement>("imagePromptBudget").value=String(config.imagePromptBudget);
     this.control<HTMLInputElement>("imagePromptBudget").disabled=!config.imagePromptBudgetOverride;
@@ -2973,6 +3347,8 @@ export class VisualNovelSettingsPanel {
     this.control<HTMLInputElement>("autoEnter").checked = config.autoEnter;
     this.control<HTMLInputElement>("showReplyCost").checked = config.showReplyCost;
     this.control<HTMLInputElement>("showPanelsMenu").checked = config.showPanelsMenu;
+    this.control<HTMLSelectElement>("stageVisualPropsMode").value = config.stageVisualPropsMode;
+    this.control<HTMLSelectElement>("characterThoughtsMode").value = config.characterThoughtsMode;
     this.control<HTMLInputElement>("referenceAnchoring").checked = config.referenceAnchoring;
     this.control<HTMLInputElement>("reviewImages").checked = config.reviewImages;
     this.control<HTMLInputElement>("setupReviewImages").checked = config.reviewImages;
@@ -3000,6 +3376,7 @@ export class VisualNovelSettingsPanel {
     this.setRadio("themePreset", config.themePreset);
     this.setRadio("setupThemePreset", config.themePreset);
     this.setRadio("sceneImageFit", config.sceneImageFit);
+    this.control<HTMLSelectElement>("fallbackScenery").value = config.fallbackScenery ?? "auto";
     this.control<HTMLInputElement>("castMode").checked = config.castMode;
     this.control<HTMLInputElement>("dataSaverMode").checked=config.dataSaverMode;
     this.control<HTMLInputElement>("relationshipTrackerEnabled").checked=config.relationshipTrackerEnabled;
@@ -3043,6 +3420,14 @@ export class VisualNovelSettingsPanel {
     const scrimCtrl = this.host.querySelector<HTMLInputElement>('input[name="readabilityScrim"]');
     if (scrimCtrl) scrimCtrl.checked = config.readerPreferences.readabilityScrim !== false;
     this.control<HTMLInputElement>("directorAi").checked = config.readerPreferences.directorAi !== false;
+    const pictureDirectionSelect = this.root.querySelector<HTMLSelectElement>('select[name="pictureDirectionMode"]');
+    if (pictureDirectionSelect) {
+      pictureDirectionSelect.value = config.readerPreferences.directorAi === false
+        ? "off"
+        : config.imageFramingDirector
+          ? "enhanced"
+          : "standard";
+    }
     this.control<HTMLInputElement>("sentimentLighting").checked = config.readerPreferences.sentimentLighting !== false;
     this.control<HTMLInputElement>("livingAtmosphereEnabled").checked = config.readerPreferences.livingAtmosphereEnabled === true;
     this.control<HTMLInputElement>("dramaticIronyLensEnabled").checked = config.readerPreferences.dramaticIronyLensEnabled === true;
@@ -3470,15 +3855,18 @@ export class VisualNovelSettingsPanel {
     const select = this.control<HTMLSelectElement>("imageResolutionPreference");
     const hint = this.root.querySelector<HTMLElement>("[data-resolution-hint]");
     const activeModel = this.effectiveImageModel(config.imageConnectionId, config.imageModel);
-    const isKlein = isFluxKleinModel(activeModel);
+    const isFlux3Klein = isFlux3KleinSquareModel(activeModel);
+    const isLegacyKlein = isFluxKleinModel(activeModel) && !isFlux3Klein;
     for (const option of Array.from(select.options)) {
-      option.disabled = isKlein && option.value !== "standard";
+      option.disabled = isLegacyKlein && option.value !== "standard";
     }
-    select.value = isKlein ? "standard" : (config.imageResolutionPreference ?? "high");
+    select.value = isLegacyKlein ? "standard" : (config.imageResolutionPreference ?? (isFlux3Klein ? "standard" : "high"));
     if (hint) {
-      hint.textContent = isKlein
-        ? `FLUX Klein (${activeModel}) detected — automatically locked to Standard (1K) so images generate cleanly.`
-        : "Preferred quality tier. When a model offers both 1K and 2K sizes, High selects 2K. If a model only supports 1K, it gracefully uses the model's highest size.";
+      hint.textContent = isFlux3Klein
+        ? `FLUX.3 Klein (${activeModel}) supports square sizes up to 4K (1024×1024, 2048×2048, 4096×4096). Standard (1K) is recommended for speed and reliability; 2K/4K cost more and may take longer.`
+        : isLegacyKlein
+          ? `FLUX Klein (${activeModel}) detected — automatically locked to Standard (1K) so images generate cleanly.`
+          : "Preferred quality tier. When a model offers both 1K and 2K sizes, High selects 2K. If a model only supports 1K, it gracefully uses the model's highest size.";
     }
   }
 
@@ -3610,6 +3998,19 @@ export class VisualNovelSettingsPanel {
     if(description)description.textContent=BUILTIN_SHARED_STYLES.find(p=>p.id===select.value)?.description??(chosen?'Your saved style. Edit the fields, then Apply.':'Custom wording. Edit the fields, then Apply.');
   }
 
+  setUpdateNotice(lastSeenVersion: string, onAck: (version: string) => void): void {
+    const banner = this.root.querySelector<HTMLElement>("[data-update-notice]");
+    if (!banner) return;
+    const isNew = lastSeenVersion !== CURRENT_RELEASE_HIGHLIGHTS.version;
+    banner.hidden = !isNew;
+    const btn = banner.querySelector<HTMLButtonElement>("[data-update-notice-dismiss]");
+    if (btn) {
+      btn.onclick = () => {
+        banner.hidden = true;
+        onAck(CURRENT_RELEASE_HIGHLIGHTS.version);
+      };
+    }
+  }
   setCastContext(chatId:string,requestId:string,scan:CastContextScan):boolean{return this.castArtPanel.receiveScan(chatId,requestId,scan);}
   setCastArt(chatId:string,requestId:string,library:CastArtLibrary):boolean{return this.castArtPanel.receive(chatId,requestId,library);}
   setCastGallery(chatId:string,requestId:string,gallery:CastGallery):void{this.castArtPanel.receiveGallery(chatId,requestId,gallery);}
@@ -3636,6 +4037,57 @@ export class VisualNovelSettingsPanel {
     this.root.querySelectorAll<HTMLButtonElement>("[data-typography-card]").forEach((card) => {
       card.setAttribute("aria-pressed", String(card.dataset.typographyCard === activeId));
     });
+  }
+
+  private renderSettingsLoras(loras: Array<{ path: string; scale: number }>): void {
+    const list = this.root.querySelector<HTMLElement>("[data-lora-list]");
+    const addBtn = this.root.querySelector<HTMLButtonElement>("[data-lora-add]");
+    if (!list) return;
+    list.replaceChildren();
+    const rows = loras.slice(0, 3);
+    const commit = () => {
+      const next: Array<{ path: string; scale: number }> = [];
+      for (const row of list.querySelectorAll<HTMLElement>("[data-lora-row]")) {
+        const path = row.querySelector<HTMLInputElement>("[data-lora-path]")?.value.trim() ?? "";
+        const rawScale = Number(row.querySelector<HTMLInputElement>("[data-lora-scale]")?.value ?? 1);
+        const scale = Number.isFinite(rawScale) ? Math.min(4, Math.max(0, Math.round(rawScale * 100) / 100)) : 1;
+        if (path) next.push({ path, scale });
+      }
+      this.config = { ...this.config, imageLoras: next };
+      this.save({ imageLoras: next });
+      if (addBtn) addBtn.disabled = list.querySelectorAll("[data-lora-row]").length >= 3;
+    };
+    rows.forEach((entry, idx) => {
+      const row = document.createElement("div");
+      row.dataset.loraRow = String(idx);
+      row.style.cssText = "display:grid;grid-template-columns:1fr 78px auto;gap:6px;align-items:center;";
+      const pathInput = document.createElement("input");
+      pathInput.type = "url";
+      pathInput.dataset.loraPath = "";
+      pathInput.placeholder = "https://...safetensors";
+      pathInput.value = entry.path;
+      pathInput.setAttribute("aria-label", `LoRA ${idx + 1} URL`);
+      pathInput.onchange = commit;
+      const scaleInput = document.createElement("input");
+      scaleInput.type = "number";
+      scaleInput.dataset.loraScale = "";
+      scaleInput.min = "0";
+      scaleInput.max = "4";
+      scaleInput.step = "0.05";
+      scaleInput.value = String(entry.scale);
+      scaleInput.setAttribute("aria-label", `LoRA ${idx + 1} strength`);
+      scaleInput.onchange = commit;
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.textContent = "Remove";
+      removeBtn.onclick = () => {
+        row.remove();
+        commit();
+      };
+      row.append(pathInput, scaleInput, removeBtn);
+      list.append(row);
+    });
+    if (addBtn) addBtn.disabled = rows.length >= 3;
   }
 
   destroy(): void {

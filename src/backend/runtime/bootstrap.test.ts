@@ -115,7 +115,8 @@ describe("existing-chat bootstrap", () => {
       type: "vn_narrative_preview",
       paragraphs: ["The old door opens.", "Mira raises her lantern."]
     });
-    expect(runtime.sent.at(-1)).toMatchObject({
+    expect(runtime.sent.at(-1)).toMatchObject({ type: "vn_story_dna", chatId: "chat-bootstrap" });
+    expect(runtime.sent.at(-2)).toMatchObject({
       type: "vn_turn",
       turn: { messageId: "assistant-1", paragraphs: ["The old door opens.", "Mira raises her lantern."] }
     });
@@ -141,7 +142,7 @@ describe("existing-chat bootstrap", () => {
 
     const sentTypes = runtime.sent.map(({ type }) => type);
     expect(sentTypes.slice(0, 3)).toEqual(["vn_state", "vn_planning", "vn_narrative_preview"]);
-    expect(sentTypes.at(-1)).toBe("vn_turn");
+    expect(sentTypes.slice(-2)).toEqual(["vn_turn", "vn_story_dna"]);
     // One warning for the broken record, one for the audible planner fallback.
     expect(runtime.warnings).toHaveLength(2);
     expect(runtime.warnings[0]).toContain("rebuilding it from chat");

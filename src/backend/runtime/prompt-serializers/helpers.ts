@@ -2,6 +2,7 @@ import type { VisualBrief } from '../../../shared/image-templates.js';
 import type { ImageShotSpec } from '../../../shared/image-shot-spec.js';
 import type { StyleDNA } from '../../../shared/style-dna.js';
 import type { ReferencePlan, ReferenceItem } from '../../../shared/reference-plan.js';
+import { isAttireUnclothedOrPartial } from '../../../shared/content-fidelity.js';
 import type { VisualCue } from '../../../shared/contracts.js';
 import { sanitizePoseExpression } from '../../../shared/character.js';
 
@@ -110,7 +111,10 @@ const HAS_CLOTHING_REGEX = /\b(?:wearing|dressed in|outfit|coat|jacket|shirt|pan
 export function parseSubjectsFromBrief(brief: VisualBrief, cue?: VisualCue): SubjectFact[] {
   if (brief.subjectMode === 'none') return [];
 
-  const isNarrativeUndressed = /\b(?:naked|nude|undressed|bare skin|unclothed|topless|stripping|in the bath|in the shower)\b/i.test(`${brief.action} ${brief.scene}`);
+  const isNarrativeUndressed = isAttireUnclothedOrPartial(
+    brief.subjectPreparation?.attire ?? cue?.attire,
+    `${brief.action} ${brief.scene}`
+  );
 
   if (brief.subjectMode === 'ensemble') {
     const lines = brief.subjects.split('\n').filter((line: string) => line.includes(':'));
@@ -177,7 +181,7 @@ export function parseSubjectsFromBrief(brief: VisualBrief, cue?: VisualCue): Sub
   }];
 }
 
-export function formatCameraFraming(shotSpec: ImageShotSpec, styleDNA?: StyleDNA): string {
+export function formatCameraFraming(shotSpec: ImageShotSpec, styleDNA?: StyleDNA, options?: { omitDepthOfField?: boolean }): string {
   const parts: string[] = [];
   const customStyleText = [styleDNA?.prefix, styleDNA?.suffix].filter(Boolean).join(' ').toLowerCase();
   const hasCustomLens = Boolean(customStyleText && /\b(?:\d+mm|wide-angle|wide angle|smartphone lens|telephoto|fisheye)\b/i.test(customStyleText));
@@ -230,7 +234,7 @@ export function formatCameraFraming(shotSpec: ImageShotSpec, styleDNA?: StyleDNA
     parts.push(lensMap[shotSpec.camera.lens] || `${shotSpec.camera.lens} lens`);
   }
 
-  if (!hasCustomDof && shotSpec.camera.depthOfField) {
+  if (!options?.omitDepthOfField && !hasCustomDof && shotSpec.camera.depthOfField) {
     const dofMap: Record<string, string> = {
       'shallow': 'shallow depth of field with gentle background blur',
       'moderate': 'moderate depth of field',
@@ -309,7 +313,7 @@ export function formatStyleDNAProse(styleDNA: StyleDNA): string {
   const cleanMedium = styleDNA.medium?.replace(/[,;:\s]+$/, '').trim();
   const cleanPrefix = styleDNA.prefix?.replace(/[,;:\s]+$/, '').trim();
   // If prefix is present and identical to medium, compileModelPrompt emits prefix at P0 so we don't duplicate it here
-  if (cleanMedium && cleanMedium !== cleanPrefix) {
+  if (cleanMedium && cleanMedium !== cleanPrefix && !styleDNA.mediumDerivedFromPrefix) {
     parts.push(cleanMedium);
   }
   if (styleDNA.rendering && styleDNA.rendering.length > 0) parts.push(...styleDNA.rendering);

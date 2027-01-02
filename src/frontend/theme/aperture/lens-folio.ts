@@ -331,6 +331,19 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   }
 }
 
+.resize-grip:focus-visible,
+[data-vn-sheet-handle]:focus-visible {
+  outline: none !important;
+}
+.resize-grip:focus-visible span,
+[data-vn-sheet-handle]:focus-visible span {
+  width: 56px !important;
+  height: 4px !important;
+  background: var(--vn-shell-accent, var(--aperture-accent, #dcebad)) !important;
+  outline: 2px solid var(--vn-shell-accent, var(--aperture-accent, #dcebad));
+  outline-offset: 3px;
+}
+
 .resize-grip span {
   display: block !important;
   width: 32px !important;
@@ -352,8 +365,8 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   min-height: 28px !important;
   touch-action: none !important;
   margin-top: 0 !important;
-  margin-bottom: 1px !important;
-  padding-bottom: 5px !important;
+  margin-bottom: 0 !important;
+  padding-bottom: 2px !important;
   border-bottom: 1px solid color-mix(in srgb, var(--vn-scene-rim-tint, var(--aperture-accent, #52d5ff)) 28%, rgba(255, 255, 255, 0.1)) !important;
   background: linear-gradient(120deg, transparent 58%, color-mix(in srgb, var(--aperture-accent, #52d5ff) 11%, transparent) 100%) !important;
   flex: none !important;
@@ -407,7 +420,7 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
 [data-vn-speaker-avatar]::after {
   content: "";
   position: absolute;
-  inset: -6px;
+  inset: -9px;
 }
 
 [data-vn-speaker-avatar][data-resonance="warmth"] {
@@ -500,32 +513,24 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   width: auto !important;
   display: inline-flex !important;
   align-items: center !important;
-  gap: 0 !important;
+  gap: 2px !important;
   margin-left: auto !important;
-  padding: 1px 4px !important;
-  border-radius: var(--vn-choice-radius, 999px) !important;
-  background: color-mix(in srgb, var(--aperture-button-bg, #131b26) 76%, rgba(255, 255, 255, 0.05)) !important;
-  border: 1px solid color-mix(in srgb, var(--aperture-accent, #52d5ff) 32%, rgba(255, 255, 255, 0.16)) !important;
-  box-shadow: 0 0 12px color-mix(in srgb, var(--aperture-accent, #52d5ff) 14%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
 }
 
 .caption-head-actions button + button,
 [data-vn-sheet-tools] button + button {
-  margin-left: 3px !important;
-  padding-left: 3px !important;
+  margin-left: 0 !important;
+  padding-left: 0 !important;
 }
 
 .caption-head-actions button + button::before,
 [data-vn-sheet-tools] button + button::before {
-  content: "";
-  position: absolute;
-  left: -2px;
-  top: 50%;
-  width: 1px;
-  height: 12px;
-  transform: translateY(-50%);
-  background: color-mix(in srgb, var(--aperture-accent, #52d5ff) 28%, rgba(255, 255, 255, 0.16));
-  pointer-events: none;
+  display: none !important;
 }
 
 .caption-tool,
@@ -559,16 +564,26 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
 
 .caption-tool:hover,
 [data-vn-hide-text]:hover,
-.caption-tool[data-active="true"] {
-  background: color-mix(in srgb, var(--aperture-accent, #c4b5fd) 22%, transparent) !important;
+.caption-tool[data-active="true"],
+.caption-tool[aria-pressed="true"],
+[data-vn-sheet-tools] button[aria-pressed="true"] {
+  background: radial-gradient(circle, color-mix(in srgb, var(--aperture-accent, #c4b5fd) 22%, transparent) 0 15px, transparent 16px) !important;
   color: var(--aperture-accent, #c4b5fd) !important;
   opacity: 1 !important;
 }
 
+.caption-tool:focus-visible,
+[data-vn-hide-text]:focus-visible,
+[data-vn-sheet-tools] button:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--aperture-accent, #52d5ff) 85%, white) !important;
+  outline-offset: -4px !important;
+}
+
 .caption-tool svg,
-[data-vn-hide-text] svg {
-  width: 12.5px !important;
-  height: 12.5px !important;
+[data-vn-hide-text] svg,
+[data-vn-sheet-tools] button svg {
+  width: 18px !important;
+  height: 18px !important;
 }
 
 /* Scrollable Copy */
@@ -712,9 +727,9 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   max-width: 100%;
   min-width: 0;
   min-height: 22px;
-  padding: 0 7px;
+  padding: 0 9px;
   margin-right: 0;
-  overflow: hidden;
+  overflow: visible;
   border-radius: var(--vn-choice-radius, 999px);
   background: color-mix(in srgb, var(--aperture-button-bg, #131a26) 78%, rgba(255, 255, 255, 0.05));
   border: 1px solid color-mix(in srgb, var(--aperture-accent, #52d5ff) 28%, rgba(255, 255, 255, 0.16));
@@ -828,7 +843,7 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
 .reader-progress [data-vn-scrub-dot][data-read="true"] {
   --reader-tick-color: color-mix(in srgb, var(--aperture-accent, #c4b5fd) 72%, var(--aperture-text, #fff));
 }
-.reader-progress [data-vn-scrub-dot]:is([data-has-cue="true"], [data-art-state="ready"])::before {
+.reader-progress [data-vn-scrub-dot]:is([data-has-cue="true"], [data-has-prop="true"], [data-art-state="ready"])::before {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--aperture-accent, #c4b5fd) 65%, transparent);
 }
 .reader-progress [data-vn-scrub-dot]:is(:focus-visible, :hover:not(:disabled))::before {
@@ -866,29 +881,21 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   justify-self: end !important;
   display: inline-flex !important;
   align-items: center !important;
-  gap: 0 !important;
-  padding: 1px 3px !important;
-  border-radius: var(--vn-choice-radius, 999px) !important;
-  background: color-mix(in srgb, var(--aperture-button-bg, rgba(19, 26, 38, 0.85)) 78%, rgba(255, 255, 255, 0.05)) !important;
-  border: 1px solid color-mix(in srgb, var(--aperture-accent, #52d5ff) 32%, rgba(255, 255, 255, 0.16)) !important;
-  box-shadow: 0 0 12px color-mix(in srgb, var(--aperture-accent, #52d5ff) 14%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+  gap: 2px !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
   flex: none !important;
 }
 
 .reader-step-nav > button + button {
-  margin-left: 3px !important;
+  margin-left: 0 !important;
 }
 
 .reader-step-nav > button + button::before {
-  content: "" !important;
-  position: absolute !important;
-  left: -2px !important;
-  top: 50% !important;
-  width: 1px !important;
-  height: 12px !important;
-  transform: translateY(-50%) !important;
-  background: color-mix(in srgb, var(--aperture-accent, #52d5ff) 28%, rgba(255, 255, 255, 0.16)) !important;
-  pointer-events: none !important;
+  display: none !important;
 }
 
 .reader-step-nav > [data-vn-control="previous"].nav-step-btn,
@@ -904,10 +911,10 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
   top: auto !important;
   bottom: auto !important;
   transform: none !important;
-  width: var(--vn-step-hit-size, 26px) !important;
-  height: var(--vn-step-hit-height, 22px) !important;
-  min-width: var(--vn-step-hit-size, 26px) !important;
-  min-height: var(--vn-step-hit-height, 22px) !important;
+  width: var(--vn-step-hit-size, 36px) !important;
+  height: var(--vn-step-hit-height, 36px) !important;
+  min-width: var(--vn-step-hit-size, 36px) !important;
+  min-height: var(--vn-step-hit-height, 36px) !important;
   padding: 0 !important;
   margin: 0 !important;
   display: flex !important;
@@ -924,8 +931,8 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
 }
 
 .reader-step-nav > .nav-step-btn svg {
-  width: 12.5px !important;
-  height: 12.5px !important;
+  width: 18px !important;
+  height: 18px !important;
 }
 
 [data-vn-control="previous"].nav-step-btn::after,
@@ -933,15 +940,22 @@ export const APERTURE_CSS_LENS_FOLIO = `/* =====================================
 [data-vn-root][data-vn-preset] [data-vn-continue].nav-step-btn::after {
   content: "" !important;
   position: absolute;
-  inset: -10px -4px;
+  inset: -4px;
 }
 
 [data-vn-control="previous"].nav-step-btn:hover:not(:disabled),
 [data-vn-continue].nav-step-btn:hover:not(:disabled),
 [data-vn-continue].action.advance:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--aperture-accent, #c4b5fd) 22%, transparent) !important;
+  background: radial-gradient(circle, color-mix(in srgb, var(--aperture-accent, #c4b5fd) 22%, transparent) 0 15px, transparent 16px) !important;
   color: var(--aperture-accent, #c4b5fd) !important;
   transform: scale(1.06) !important;
+}
+
+[data-vn-control="previous"].nav-step-btn:focus-visible,
+[data-vn-continue].nav-step-btn:focus-visible,
+[data-vn-continue].action.advance:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--aperture-accent, #52d5ff) 85%, white) !important;
+  outline-offset: -4px !important;
 }
 
 @media (pointer: coarse) {
@@ -1148,7 +1162,7 @@ body[data-vn-gallery-open="true"] [data-vn-reader-header] {
 /* Reserve reply space without changing the saved reading-panel size. */
 [data-vn-root][data-vn-phase="awaiting-input"],
 [data-vn-root][data-vn-phase="awaiting-input"] .reader-caption[data-vn-dialogue]{
- --caption-height:max(114px,min(var(--vn-sheet-height,142px),calc((var(--vn-reader-height,100dvh) - 180px) * .45)))!important;
+ --caption-height:max(134px,min(var(--vn-sheet-height,142px),calc((var(--vn-reader-height,100dvh) - 180px) * .45)))!important;
 }
 [data-vn-root][data-vn-phase="awaiting-input"] .reader-caption[data-vn-dialogue]:not([hidden]):not([data-hidden="true"]){
  height:var(--caption-height)!important;
@@ -1173,7 +1187,7 @@ body[data-vn-gallery-open="true"] [data-vn-reader-header] {
   gap: 10px !important;
   max-width: 600px !important;
   margin: 0 auto !important;
-  padding: 6px 0 !important;
+  padding: 6px 0 14px !important;
   background: transparent !important;
   pointer-events: auto !important;
 }
@@ -1250,7 +1264,8 @@ body[data-vn-gallery-open="true"] [data-vn-reader-header] {
 
 [data-vn-input-form] button[type="submit"] {
   align-self: flex-end !important;
-  padding: 6px 18px !important;
+  min-height: 44px !important;
+  padding: 8px 18px !important;
   border-radius: var(--vn-choice-radius, 999px) !important;
   background: var(--aperture-accent, #dcebad) !important;
   color: var(--aperture-accent-contrast, #11241c) !important;
@@ -1259,6 +1274,13 @@ body[data-vn-gallery-open="true"] [data-vn-reader-header] {
   border: 0 !important;
   cursor: pointer !important;
   transition: transform 0.15s ease, background 0.15s ease !important;
+}
+
+@media (max-width: 380px) {
+  .caption-head .speaker:has([data-vn-speaker]:not([hidden])) .caption-split,
+  .caption-head .speaker:has([data-vn-speaker]:not([hidden])) [data-vn-caption-scene] {
+    display: none !important;
+  }
 }
 
 [data-vn-input-form] button[type="submit"]:hover {

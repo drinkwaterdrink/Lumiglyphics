@@ -9,7 +9,7 @@ async function plan(configPatch: Record<string, unknown>, selectedId?: string) {
   let calls = 0, instruction = "";
   const content = "Mira enters the garden.\n\nShe finds a brass key.";
   const spindle = { generate: { raw: async (request: any) => { calls++; instruction = request.messages[0].content; return { content: JSON.stringify({ scenes: [{ startParagraph: 0, environment: { location: "garden", description: "A fountain under trees" }, cast: ["Mira"], basePrompt: "garden", compositionLock: "wide" }], cues: [{ paragraphIndex: 0, character: "Mira", templateId: selectedId, templateReason: "New location", visualDescription: "Mira enters the garden", visualFocus: "fountain" }, { paragraphIndex: 1, character: "Mira", templateId: "detail", templateReason: "Important object", visualFocus: "a brass key" }], characters: [{ name: "Mira", description: "silver hair, green eyes" }] }) }; } }, log: { warn() {}, info() {} } } as unknown as SpindleAPI;
-  const config = normalizeConfig({ includeCharacterContext: false, includePersonaContext: false, ...configPatch });
+  const config = normalizeConfig({ includeCharacterContext: false, includePersonaContext: false, imageFramingDirector: false, ...configPatch });
   const result = await planTurn(spindle, { chatId: "c", message: { id: "a", name: "Mira", content } as ChatMessageDTO, content, previousScene: null, previousContinuity: null, recentMessages: [], config, singleCharacter: emptySingleCharacter(), characterAppearance: {} });
   return { ...result, calls, instruction };
 }

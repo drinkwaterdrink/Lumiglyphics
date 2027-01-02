@@ -241,3 +241,132 @@ export function applyTextEffectAnnotations(
   }
   return result;
 }
+
+const PRESET_EXPRESSIVE_TAG_MAP: Record<string, TextEffectId | null> = {
+  whispering: "whisper",
+  quiet: "whisper",
+  trembling: "tremble",
+  angry: "burn",
+  excited: "bounce",
+  dizzy: "sway",
+  crying: "fade",
+  anxious: "pulse",
+  hurt: "shake",
+  intoxicated: "wave",
+  deadpan: null,
+  shout: "shout",
+};
+
+const PRESET_EXPRESSIVE_TAG_RE = new RegExp(
+  `<\\s*(\\/?)\\s*(${Object.keys(PRESET_EXPRESSIVE_TAG_MAP).join("|")})(?:\\s+[^>]*)?\\s*>`,
+  "gi",
+);
+
+/**
+ * Normalizes preset-authored expressive dialogue tags (e.g. Deux Ex Machina 5's
+ * <whispering>, <trembling>, <angry>, <deadpan>) onto Lumiglyphics's native
+ * text-effect catalogue tags (<whisper>, <tremble>, <burn>, etc.) while
+ * unwrapping <deadpan> to plain text.
+ */
+export function normalizePresetExpressiveTags(text: string): string {
+  if (!text || text.indexOf("<") === -1) return text;
+  return text.replace(PRESET_EXPRESSIVE_TAG_RE, (_match, slash: string, rawTag: string) => {
+    const mapped = PRESET_EXPRESSIVE_TAG_MAP[rawTag.toLowerCase()];
+    if (mapped === undefined || mapped === null) return "";
+    return slash ? `</${mapped}>` : `<${mapped}>`;
+  });
+}
+
+/**
+ * Exact 16-color palette used by `[Lumi] Vexa` presets for permanent NPC dialogue colors.
+ */
+export const VEXA_PALETTE_HEX: Readonly<Record<string, string>> = {
+  cornflower: "#56B4E9",
+  marigold: "#E69F00",
+  jade: "#009E73",
+  orchid: "#CC79A7",
+  rust: "#D55E00",
+  citrine: "#F0E442",
+  lilac: "#B39DDB",
+  seafoam: "#80CBC4",
+  peach: "#FFAB91",
+  coral: "#FF6B6B",
+  matcha: "#B8E986",
+  electric: "#00E5FF",
+  periwinkle: "#8FA8FF",
+  fuchsia: "#FF8FE0",
+  mint: "#A0E7A0",
+  blush: "#FFD1FF",
+};
+
+const VEXA_COLOR_NAMES = Object.keys(VEXA_PALETTE_HEX).join("|");
+
+const VEXA_TONE_EFFECT_MAP: Readonly<Record<string, TextEffectId | null>> = {
+  whisper: "whisper",
+  tremble: "tremble",
+  bite: "shake",
+  steady: null,
+  heavy: "slam",
+  stretch: "wave",
+  echo: "fade",
+  fracture: "glitch",
+};
+
+const VEXA_STANDALONE_KINETIC_RE = /\[{1,2}\s*(heavy|stretch|echo|fracture)\s*\]{1,2}([\s\S]*?)\[{1,2}\s*\/\1\s*\]{1,2}/gi;
+const VEXA_COLORED_DIALOGUE_RE = new RegExp(
+  `\\[{1,2}\\s*(${VEXA_COLOR_NAMES})(?:\\s*:\\s*([a-zA-Z_-]+))?\\s*\\]{1,2}([\\s\\S]*?)\\[{1,2}\\s*\\/\\1(?:\\s*:\\s*[a-zA-Z_-]+)?\\s*\\]{1,2}`,
+  "gi",
+);
+const VEXA_LEGACY_FONT_RE = /\[{1,2}\s*font\s+color\s*=\s*(?:"(#[0-9a-fA-F]{3,8})"|'(#[0-9a-fA-F]{3,8})'|(#[0-9a-fA-F]{3,8}))\s*\]{1,2}([\s\S]*?)\[{1,2}\s*\/font\s*\]{1,2}/gi;
+const VEXA_ORPHAN_TAG_RE = new RegExp(
+  `\\[{1,2}\\s*\\/?\\s*(?:(?:${VEXA_COLOR_NAMES})(?:\\s*:\\s*[a-zA-Z_-]+)?|heavy|stretch|echo|fracture|font(?:\\s+color\\s*=\\s*(?:"[^"]*"|'[^']*'|#[0-9a-fA-F]{3,8}))?)\\s*\\]{2}|\\[{2}\\s*\\/?\\s*(?:(?:${VEXA_COLOR_NAMES})(?:\\s*:\\s*[a-zA-Z_-]+)?|heavy|stretch|echo|fracture|font(?:\\s+color\\s*=\\s*(?:"[^"]*"|'[^']*'|#[0-9a-fA-F]{3,8}))?)\\s*\\]{1,2}`,
+  "gi",
+);
+
+/**
+ * Resolves a Vexa palette name (e.g. `"periwinkle"`), `"periwinkle #8FA8FF"`, or raw hex
+ * string into a safe CSS hex color. Returns undefined if invalid or empty.
+ */
+export function resolveVexaColorHex(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const hexMatch = trimmed.match(/#[0-9a-fA-F]{3,8}\b/);
+  if (hexMatch) return hexMatch[0];
+  const word = trimmed.toLowerCase().split(/[\s,|:/-]+/)[0];
+  if (word && VEXA_PALETTE_HEX[word]) return VEXA_PALETTE_HEX[word];
+  return undefined;
+}
+
+/**
+ * Converts Vexa's double-square-bracket colored dialogue, tone suffixes, legacy
+ * `[[font color="#HEX"]]`, and standalone kinetic tags into Lumiglyphics's native
+ * `<span style="color:#HEX">` and text-effect markup.
+ */
+export function normalizeVexaExpressiveTags(text: string): string {
+  if (!text || text.indexOf("[") === -1) return text;
+  let out = text.replace(VEXA_COLORED_DIALOGUE_RE, (_match, rawColor: string, rawTone: string | undefined, body: string) => {
+    const hex = VEXA_PALETTE_HEX[rawColor.toLowerCase()];
+    if (!hex) return body;
+    const colored = `<span style="color:${hex}">${body}</span>`;
+    if (!rawTone) return colored;
+    const toneLower = rawTone.toLowerCase();
+    const mapped = Object.prototype.hasOwnProperty.call(VEXA_TONE_EFFECT_MAP, toneLower)
+      ? VEXA_TONE_EFFECT_MAP[toneLower]
+      : (isTextEffectId(toneLower) ? toneLower : undefined);
+    if (!mapped) return colored;
+    return `<${mapped}>${colored}</${mapped}>`;
+  });
+  out = out.replace(VEXA_LEGACY_FONT_RE, (_match, h1: string | undefined, h2: string | undefined, h3: string | undefined, body: string) => {
+    const hex = h1 ?? h2 ?? h3;
+    return hex ? `<span style="color:${hex}">${body}</span>` : body;
+  });
+  out = out.replace(VEXA_STANDALONE_KINETIC_RE, (_match, rawKinetic: string, body: string) => {
+    const mapped = VEXA_TONE_EFFECT_MAP[rawKinetic.toLowerCase()];
+    return mapped ? `<${mapped}>${body}</${mapped}>` : body;
+  });
+  if (out.indexOf("[") !== -1) {
+    out = out.replace(VEXA_ORPHAN_TAG_RE, "");
+  }
+  return out;
+}

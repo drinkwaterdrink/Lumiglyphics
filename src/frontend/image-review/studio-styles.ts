@@ -17,15 +17,17 @@ ${VN_SHELL_PRESET_TOKENS_CSS}
   --muted: var(--vn-shell-muted, #9eb3ce);
   --accent: var(--vn-shell-accent, #9ec6f0);
   --accent-ink: var(--vn-shell-accent-contrast, #071322);
-  --good: #86dbb2;
-  --good-bg: color-mix(in srgb, var(--good) 16%, transparent);
-  --warn: #f5c462;
+  --good: var(--vn-shell-good, #86dbb2);
+  --good-bg: var(--vn-shell-good-bg, color-mix(in srgb, var(--good) 16%, transparent));
+  --warn: var(--vn-shell-warn, #f5c462);
   --danger: var(--vn-shell-danger, #f28b82);
-  --danger-bg: color-mix(in srgb, var(--danger) 12%, transparent);
+  --danger-bg: var(--vn-shell-danger-bg, color-mix(in srgb, var(--danger) 12%, transparent));
   font: 14px/1.45 var(--vn-shell-family, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
   color: var(--text);
 }
 * { box-sizing: border-box; }
+::selection { background: color-mix(in srgb, var(--accent) 32%, transparent); color: var(--text); }
+select option { background: var(--panel); color: var(--text); }
 [hidden] { display: none !important; }
 button, input, textarea, select { font: inherit; color: inherit; caret-color: var(--accent); }
 button { cursor: pointer; }
@@ -506,15 +508,23 @@ section[data-state="generating"] [data-thumbnail]::after {
 }
 .three-selects {
   display: grid;
-  grid-template-columns: 1fr 1fr 0.78fr;
+  grid-template-columns: 2fr 1fr 0.78fr;
   gap: 8px;
 }
+.template-style-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  min-width: 0;
+}
+.template-style-pair > label { min-width: 0; }
 @container (max-width: 440px) {
   .three-selects { grid-template-columns: 1fr 1fr; }
   .three-selects > :first-child { grid-column: 1 / -1; }
 }
 @container (max-width: 340px) {
   .three-selects { grid-template-columns: 1fr; }
+  .template-style-pair { grid-template-columns: 1fr; }
 }
 .select-input, select {
   min-height: 44px;

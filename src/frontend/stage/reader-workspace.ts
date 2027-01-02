@@ -1,5 +1,5 @@
 import {ResumeCard,type ResumeCardModel} from './resume-card.js';
-import { SETTINGS_PAGES, type SettingsDestination } from '../settings/routes.js';
+import { SETTINGS_FIELD_PAGES, SETTINGS_PAGES, type SettingsDestination } from '../settings/routes.js';
 import { APERTURE_ICONS } from '../theme/aperture-theme.js';
 
 export type ReaderDestination = 'story' | 'character' | 'artwork' | 'history' | 'settings';
@@ -523,7 +523,20 @@ export class ReaderWorkspace {
   private renderSearch(): void {
     this.results.replaceChildren();
     const commands: Array<{label: string; hint: string; keywords?: string; action: () => void}> = destinations.map(d => ({label: d.label, hint: d.hint, action: () => this.open(d.id)}));
-    if (this.onSettingsPage) for (const page of SETTINGS_PAGES) commands.push({label: `Settings · ${page.title}`, hint: page.description, keywords: page.id==='appearance'?'resize resizing text box dialogue opacity scale size themes overlay image-first':page.id==='reading'?'auto autoplay speed skip tooltips references':page.id==='css'?'stylesheet theme custom styling':page.id==='connections'?'setup providers api model services':page.id==='speech'?'voice audio tts playback':'', action: () => { this.open('settings'); this.onSettingsPage?.(page.id); }});
+    if (this.onSettingsPage) {
+      const pageFieldKeywords = new Map<string, string[]>();
+      for (const [field, pageId] of Object.entries(SETTINGS_FIELD_PAGES)) {
+        const words = field.replace(/([A-Z])/g, ' $1').toLowerCase();
+        const bucket = pageFieldKeywords.get(pageId) ?? [];
+        bucket.push(words);
+        pageFieldKeywords.set(pageId, bucket);
+      }
+      for (const page of SETTINGS_PAGES) {
+        const base = page.id==='appearance'?'resize resizing text box dialogue opacity scale size themes overlay image-first':page.id==='reading'?'auto autoplay speed skip tooltips references':page.id==='css'?'stylesheet theme custom styling':page.id==='connections'?'setup providers api model services':page.id==='speech'?'voice audio tts playback':'';
+        const fieldWords = (pageFieldKeywords.get(page.id) ?? []).join(' ');
+        commands.push({label: `Settings · ${page.title}`, hint: page.description, keywords: `${base} ${fieldWords}`, action: () => { this.open('settings'); this.onSettingsPage?.(page.id); }});
+      }
+    }
     commands.push({label: 'Focus reading', hint: 'Hide navigation; Escape restores it', action: () => this.setFocus(true)});
     const term = this.input.value.trim().toLocaleLowerCase();
     for (const cmd of commands.filter(c => `${c.label} ${c.hint} ${c.keywords??""}`.toLocaleLowerCase().includes(term))) {

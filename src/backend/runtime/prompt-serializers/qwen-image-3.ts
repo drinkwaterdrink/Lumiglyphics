@@ -83,7 +83,7 @@ export function serializeQwenImage3(input: SerializerInput): SerializerResult {
     }
 
     const compactStyleParts = [
-      styleDNA.medium,
+      styleDNA.mediumDerivedFromPrefix ? undefined : styleDNA.medium,
       styleDNA.linework?.[0],
       styleDNA.shading?.[0],
       styleDNA.palette?.[0]

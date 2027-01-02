@@ -2,27 +2,27 @@ import { z } from 'zod';
 import { areNamesEquivalent } from './nicknames.js';
 
 export const CharacterHairDNASchema = z.object({
-  color: z.string().trim().max(100).optional(),
-  length: z.string().trim().max(100).optional(),
-  style: z.string().trim().max(100).optional()
+  color: z.string().trim().max(300).optional(),
+  length: z.string().trim().max(300).optional(),
+  style: z.string().trim().max(300).optional()
 }).strict();
 export type CharacterHairDNA = z.infer<typeof CharacterHairDNASchema>;
 
 export const CharacterEyesDNASchema = z.object({
-  color: z.string().trim().max(100).optional(),
-  shape: z.string().trim().max(100).optional()
+  color: z.string().trim().max(300).optional(),
+  shape: z.string().trim().max(300).optional()
 }).strict();
 export type CharacterEyesDNA = z.infer<typeof CharacterEyesDNASchema>;
 
 export const CharacterBuildDNASchema = z.object({
-  height: z.string().trim().max(100).optional(),
-  bodyType: z.string().trim().max(100).optional(),
-  bust: z.string().trim().max(100).optional(),
-  hipsGlutes: z.string().trim().max(100).optional(),
-  skinTone: z.string().trim().max(100).optional(),
-  gender: z.string().trim().max(100).optional(),
-  species: z.string().trim().max(100).optional(),
-  age: z.string().trim().max(100).optional()
+  height: z.string().trim().max(300).optional(),
+  bodyType: z.string().trim().max(300).optional(),
+  bust: z.string().trim().max(300).optional(),
+  hipsGlutes: z.string().trim().max(300).optional(),
+  skinTone: z.string().trim().max(300).optional(),
+  gender: z.string().trim().max(300).optional(),
+  species: z.string().trim().max(300).optional(),
+  age: z.string().trim().max(300).optional()
 }).strict();
 export type CharacterBuildDNA = z.infer<typeof CharacterBuildDNASchema>;
 
@@ -38,6 +38,10 @@ export const CharacterRelationshipSchema = z.object({
   trust: z.number().int().min(-100).max(100).default(0),
   dynamicLabel: z.string().max(160).default(""),
   status: z.string().max(300).default(""),
+  sluiceState: z.enum(["sealed", "straining", "cracking", "open"]).optional(),
+  axesSummary: z.string().max(240).optional(),
+  unspoken: z.string().max(300).optional(),
+  obstacle: z.string().max(300).optional(),
   recentBeats: z.array(CharacterRelationshipBeatSchema).max(12).default([]),
   lastUpdated: z.number().int().nonnegative().default(() => Date.now()),
 }).strict();
@@ -67,8 +71,8 @@ export const CharacterDNASchema = z.object({
   hair: CharacterHairDNASchema.default({}),
   eyes: CharacterEyesDNASchema.default({}),
   build: CharacterBuildDNASchema.default({}),
-  faceFeatures: z.string().trim().max(200).optional(),
-  demeanor: z.string().trim().max(200).optional(),
+  faceFeatures: z.string().trim().max(400).optional(),
+  demeanor: z.string().trim().max(400).optional(),
   signatureOutfit: z.string().trim().max(1000).default(''),
   activeOutfit: z.string().trim().max(1000).optional(),
   wardrobeStates: z.record(z.string().trim().max(60), z.string().trim().max(1000)).optional(),
@@ -82,7 +86,10 @@ export const CharacterDNASchema = z.object({
   }).strict().optional(),
   distinguishingFeatures: z.array(z.string().trim().max(200)).max(24).default([]),
   colorPalette: z.array(z.string().trim().max(60)).max(12).default([]),
+  compiledPrompt: z.string().trim().max(1500).optional(),
+  lockCompiledPrompt: z.boolean().optional(),
   locked: z.boolean().default(false),
+  isUserPersona: z.boolean().optional(),
   sourceSummary: z.string().trim().max(500).optional(),
   notes: z.string().trim().max(1000).optional(),
   avatarUrl: z.string().trim().max(5000000).optional(),
@@ -122,6 +129,10 @@ export function findCharacterDNA(records:Record<string,CharacterDNA>,identity:st
   if(aliases.length===1)return aliases[0];
   const nickMatches=all.filter(c=>areNamesEquivalent(c.name,identity)||c.aliases.some(a=>areNamesEquivalent(a,identity)));
   return nickMatches.length===1?nickMatches[0]:undefined;
+}
+
+export function findUserPersonaDNA(records:Record<string,CharacterDNA>):CharacterDNA|undefined{
+  return Object.values(records).find(c=>c.isUserPersona===true);
 }
 
 export function createEmptyCharacterDNA(name: string, id?: string): CharacterDNA {
@@ -323,6 +334,12 @@ function formatSkinClause(rawSkin?: string, asWithClause = false): string {
   return asWithClause ? `with ${suffixed}` : suffixed;
 }
 
+function isRichPhrase(value?: string): boolean {
+  const trimmed = value?.trim() ?? '';
+  if (!trimmed) return false;
+  return trimmed.includes(',') || trimmed.includes(';') || trimmed.split(/\s+/).length > 2;
+}
+
 function formatHairClause(hair: CharacterHairDNA): string {
   const lengthRaw = hair.length?.trim() ?? '';
   const styleRaw = hair.style?.trim() ?? '';
@@ -336,8 +353,31 @@ function formatHairClause(hair: CharacterHairDNA): string {
     : '';
 
   const hasHairWord = /\bhair\b/i.test(styleRaw) || /\bhair\b/i.test(colorRaw) || /\bhair\b/i.test(effectiveLength);
+  if (isRichPhrase(effectiveLength) || isRichPhrase(styleRaw)) {
+    const baseNoun = colorRaw
+      ? (/\bhair\b/i.test(colorRaw) ? colorRaw : `${colorRaw} hair`)
+      : 'hair';
+    return [baseNoun, effectiveLength, styleRaw].filter(Boolean).join(', ').replace(/\s+/g, ' ').trim();
+  }
   const baseParts = [effectiveLength, styleRaw, colorRaw ? (hasHairWord ? colorRaw : `${colorRaw} hair`) : (hasHairWord ? '' : 'hair')].filter(Boolean);
   return baseParts.join(' ').replace(/\s+/g, ' ').trim();
+}
+
+function formatEyesClause(eyes: CharacterEyesDNA): string {
+  const colorRaw = eyes.color?.trim() ?? '';
+  const shapeRaw = eyes.shape?.trim() ?? '';
+  if (!colorRaw && !shapeRaw) return '';
+  if (isRichPhrase(shapeRaw)) {
+    const baseNoun = colorRaw
+      ? (/\beyes?\b/i.test(colorRaw) ? colorRaw : `${colorRaw} eyes`)
+      : 'eyes';
+    return [baseNoun, shapeRaw].filter(Boolean).join(', ').replace(/\s+/g, ' ').trim();
+  }
+  return [shapeRaw, colorRaw ? (/\beyes?\b/i.test(colorRaw) ? colorRaw : `${colorRaw} eyes`) : 'eyes']
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function filterVisualDemeanor(rawDemeanor?: string): string {
@@ -363,10 +403,14 @@ function contentTokens(phrase: string): string[] {
     .filter(w => w.length > 1 && !STOP_WORDS.has(w));
 }
 
-function deduplicateDescriptiveClauses(rawClauses: string[], isFirstIdentityClause = false): string[] {
+function deduplicateDescriptiveClauses(rawClauses: string[], isFirstIdentityClause = false, protectedClauses: ReadonlySet<string> = new Set()): string[] {
   const result: string[] = [];
   const seenPhrases = new Set<string>();
-  const seenTokens = new Set<string>();
+  // Tokens pooled across kept clauses so one fact stated in several fields appears once.
+  // Clauses the dedicated hair/eye fields produced are protected: their colour words can
+  // coincide with skin, face or mark wording, and must never be erased by that overlap.
+  const keptTokenSets: Array<Set<string>> = [];
+  const pooled = new Set<string>();
 
   rawClauses.forEach((raw, idx) => {
     // Keep the opening identity clause intact while recording all its tokens
@@ -374,7 +418,8 @@ function deduplicateDescriptiveClauses(rawClauses: string[], isFirstIdentityClau
       const trimmed = raw.trim();
       if (trimmed) {
         seenPhrases.add(trimmed.toLowerCase().replace(/\s+/g, ' '));
-        contentTokens(trimmed).forEach(t => seenTokens.add(t));
+        contentTokens(trimmed).forEach(t => pooled.add(t));
+        keptTokenSets.push(new Set(contentTokens(trimmed)));
         result.push(trimmed);
       }
       return;
@@ -388,15 +433,14 @@ function deduplicateDescriptiveClauses(rawClauses: string[], isFirstIdentityClau
       const tokens = contentTokens(part);
       if (tokens.length === 0) continue;
 
-      if (!/^wearing\b/i.test(part) && seenTokens.size > 0) {
-        const overlapCount = tokens.filter(t => seenTokens.has(t)).length;
-        if (overlapCount === tokens.length || (tokens.length >= 3 && overlapCount / tokens.length >= 0.75)) {
-          continue;
-        }
+      if (!/^wearing\b/i.test(part) && !protectedClauses.has(raw) && pooled.size > 0) {
+        const overlap = tokens.filter(t => pooled.has(t)).length;
+        if (overlap === tokens.length || (tokens.length >= 3 && overlap / tokens.length >= 0.75)) continue;
       }
 
       seenPhrases.add(norm);
-      tokens.forEach(t => seenTokens.add(t));
+      keptTokenSets.push(new Set(tokens));
+      tokens.forEach(t => pooled.add(t));
       result.push(part);
     }
   });
@@ -409,21 +453,21 @@ function deduplicateDescriptiveClauses(rawClauses: string[], isFirstIdentityClau
  */
 export function formatCharacterDNAForImagePrompt(
   dna: CharacterDNA,
-  options?: { includeOutfit?: boolean | undefined }
+  options?: { includeOutfit?: boolean | undefined; includeTransientConditions?: boolean | undefined }
 ): string {
   return formatCharacterDNAToPromptClause(dna, { ...options, optimizeForImagePrompt: true });
 }
 
 export function formatCharacterDNATagsForImagePrompt(
   dna: CharacterDNA,
-  options?: { includeOutfit?: boolean | undefined }
+  options?: { includeOutfit?: boolean | undefined; includeTransientConditions?: boolean | undefined }
 ): string[] {
   return formatCharacterDNAToTags(dna, { ...options, optimizeForImagePrompt: true });
 }
 
 export function formatCharacterDNAToTags(
   dna: CharacterDNA,
-  options?: { includeOutfit?: boolean | undefined; optimizeForImagePrompt?: boolean | undefined }
+  options?: { includeOutfit?: boolean | undefined; includeTransientConditions?: boolean | undefined; optimizeForImagePrompt?: boolean | undefined }
 ): string[] {
   const optimize = options?.optimizeForImagePrompt === true;
   const tags: string[] = [];
@@ -475,7 +519,7 @@ export function formatCharacterDNAToTags(
   const visualDemeanor = filterVisualDemeanor(dna.demeanor);
   if (visualDemeanor) dedupedTags.push(visualDemeanor);
 
-  if (Array.isArray(dna.transientConditions) && dna.transientConditions.length > 0) {
+  if (options?.includeTransientConditions !== false && Array.isArray(dna.transientConditions) && dna.transientConditions.length > 0) {
     for (const cond of dna.transientConditions.slice(0, 3)) {
       const cleaned = cond.trim();
       if (cleaned) dedupedTags.push(cleaned);
@@ -490,10 +534,29 @@ export function formatCharacterDNAToTags(
  */
 export function formatCharacterDNAToPromptClause(
   dna: CharacterDNA,
-  options?: { includeOutfit?: boolean | undefined; optimizeForImagePrompt?: boolean | undefined }
+  options?: { includeOutfit?: boolean | undefined; includeTransientConditions?: boolean | undefined; optimizeForImagePrompt?: boolean | undefined }
 ): string {
+  if (dna.lockCompiledPrompt && dna.compiledPrompt?.trim()) {
+    const lockedParts = [dna.compiledPrompt.trim()];
+    const currentOutfit = options?.includeOutfit !== false ? (dna.activeOutfit || dna.signatureOutfit) : undefined;
+    if (currentOutfit && !isGenericAttire(currentOutfit)) {
+      const outfitLower = currentOutfit.trim().toLowerCase();
+      if (!lockedParts[0]!.toLowerCase().includes(outfitLower)) {
+        lockedParts.push(currentOutfit.startsWith('wearing ') ? currentOutfit : `wearing ${currentOutfit}`);
+      }
+    }
+    if (options?.includeTransientConditions !== false && Array.isArray(dna.transientConditions) && dna.transientConditions.length > 0) {
+      for (const cond of dna.transientConditions.slice(0, 3)) {
+        const cleaned = cond.trim();
+        if (cleaned) lockedParts.push(cleaned);
+      }
+    }
+    return lockedParts.filter(Boolean).join(', ');
+  }
+
   const optimize = options?.optimizeForImagePrompt === true;
   const rawClauses: string[] = [];
+  const deferredBuildClauses: string[] = [];
   const isMale = dna.build.gender?.toLowerCase() === 'man' || dna.build.gender?.toLowerCase() === 'male';
 
   const identityBits: string[] = [];
@@ -514,8 +577,14 @@ export function formatCharacterDNAToPromptClause(
     inferredHeight = translateNumericHeightToVisualDescriptor(inferredHeight, false);
   }
 
-  if (inferredHeight || dna.build.bodyType) {
-    identityBits.push([inferredHeight, dna.build.bodyType].filter(Boolean).join(' '));
+  const bodyTypeRaw = dna.build.bodyType?.trim() ?? '';
+  if (inferredHeight) {
+    if (isRichPhrase(inferredHeight)) deferredBuildClauses.push(inferredHeight);
+    else identityBits.push(inferredHeight);
+  }
+  if (bodyTypeRaw) {
+    if (isRichPhrase(bodyTypeRaw)) deferredBuildClauses.push(bodyTypeRaw);
+    else identityBits.push(bodyTypeRaw);
   }
   const genderSpecies = formatGenderSpecies(dna.build.gender, dna.build.species);
   if (genderSpecies) identityBits.push(genderSpecies);
@@ -534,20 +603,22 @@ export function formatCharacterDNAToPromptClause(
   if (hasIdentityLead) {
     rawClauses.push(identityBits.join(' ').replace(/\s+/g, ' ').trim());
   }
+  if (deferredBuildClauses.length > 0) {
+    rawClauses.push(...deferredBuildClauses);
+  }
 
   if (dna.faceFeatures) rawClauses.push(dna.faceFeatures);
   const hairText = formatHairClause(dna.hair);
   if (hairText) rawClauses.push(hairText);
 
-  if (dna.eyes.color || dna.eyes.shape) {
-    rawClauses.push([dna.eyes.shape, dna.eyes.color ? `${dna.eyes.color} eyes` : 'eyes'].filter(Boolean).join(' '));
-  }
+  const eyesText = formatEyesClause(dna.eyes);
+  if (eyesText) rawClauses.push(eyesText);
 
   if (dna.distinguishingFeatures && dna.distinguishingFeatures.length > 0) {
     rawClauses.push(...dna.distinguishingFeatures);
   }
 
-  const deduped = deduplicateDescriptiveClauses(rawClauses, hasIdentityLead);
+  const deduped = deduplicateDescriptiveClauses(rawClauses, hasIdentityLead, new Set([hairText, eyesText].filter(Boolean)));
 
   const currentOutfit = options?.includeOutfit !== false ? (dna.activeOutfit || dna.signatureOutfit) : undefined;
   if (currentOutfit && !isGenericAttire(currentOutfit)) {
@@ -559,7 +630,7 @@ export function formatCharacterDNAToPromptClause(
     deduped.push(visualDemeanor);
   }
 
-  if (Array.isArray(dna.transientConditions) && dna.transientConditions.length > 0) {
+  if (options?.includeTransientConditions !== false && Array.isArray(dna.transientConditions) && dna.transientConditions.length > 0) {
     for (const cond of dna.transientConditions.slice(0, 3)) {
       const cleaned = cond.trim();
       if (cleaned) deduped.push(cleaned);
@@ -692,6 +763,8 @@ export function mergeCharacterDNA(base: CharacterDNA, patch: Partial<CharacterDN
     colorPalette: Array.from(new Set([...base.colorPalette, ...(patch.colorPalette ?? [])])).slice(0, 12),
     signatureOutfit: patch.signatureOutfit !== undefined ? patch.signatureOutfit : base.signatureOutfit,
     activeOutfit: patch.activeOutfit !== undefined ? patch.activeOutfit : base.activeOutfit,
+    compiledPrompt: patch.compiledPrompt !== undefined ? patch.compiledPrompt : base.compiledPrompt,
+    lockCompiledPrompt: patch.lockCompiledPrompt !== undefined ? patch.lockCompiledPrompt : base.lockCompiledPrompt,
     locked: patch.locked !== undefined ? patch.locked : base.locked,
     autoDiscovered: patch.autoDiscovered !== undefined ? patch.autoDiscovered : base.autoDiscovered,
     seenInSwipes: patch.seenInSwipes ? Array.from(new Set([...(base.seenInSwipes ?? []), ...patch.seenInSwipes])).slice(-60) : base.seenInSwipes,

@@ -142,11 +142,21 @@ export function filterStoryDnaForActiveBranch(
     }
   }
   const { loreHeads: _loreHeads, hiddenLoreThreads: _hiddenThreads, ...view } = set;
+  let atlasMaps: StoryDNASet['atlasMaps'];
+  if (set.atlasMaps) {
+    atlasMaps = Object.create(null);
+    for (const [mapId, map] of Object.entries(set.atlasMaps)) {
+      if (!map.seenInSwipes?.length || map.seenInSwipes.some((t) => activeTags.has(t))) {
+        atlasMaps![mapId] = map;
+      }
+    }
+  }
   return {
     ...view,
     locations,
     items,
     ...(documents !== undefined ? { documents } : {}),
+    ...(atlasMaps !== undefined ? { atlasMaps } : {}),
     thoughtCabinet: thoughtCabinet.slice(-40),
     ...(chapterCodex !== undefined ? { chapterCodex } : {}),
     npcBeliefs,

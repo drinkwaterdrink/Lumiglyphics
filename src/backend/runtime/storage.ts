@@ -54,6 +54,8 @@ export type StoredTurnRecord = {
   referenceLineage?: unknown;
   /** Raw story history for freshness, never permission to reveal past facts. */
   sourceAncestry?: unknown;
+  /** Optional chat ancestry revision this turn was planned against (default 0 for legacy records). */
+  ancestryRevision?: number;
   schemaVersion: 1;
   correctionRequestIds?: string[];
   imageRecoveryRequestIds?: string[];
@@ -96,11 +98,21 @@ export type StoredTurnRecord = {
   }>;
 };
 
+export type AncestryInvalidationMarker = {
+  version: 1;
+  branchId: string;
+  earliestAffectedIndex: number;
+  sourceRevision: number;
+  updatedAt: string;
+};
+
 export type StoredChatState = {
   schemaVersion: 1;
   activeTurnPath: string | null;
   latestScene: SceneState | null;
   terminalContinuity: TurnPlan["terminalContinuity"] | null;
+  /** Optional branch-scoped invalidation marker for edits beyond the 1,024-message hash window. */
+  ancestryInvalidation?: AncestryInvalidationMarker | unknown | null;
   updatedAt: string;
 };
 
@@ -729,6 +741,28 @@ export async function updateConfig(
   return next;
 }
 
+function normalizeAncestryInvalidation(value: unknown): AncestryInvalidationMarker | unknown | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  if (raw.version !== 1) return value; // Preserve unknown future versions untouched.
+  if (
+    typeof raw.branchId !== 'string' ||
+    typeof raw.earliestAffectedIndex !== 'number' || !Number.isSafeInteger(raw.earliestAffectedIndex) || raw.earliestAffectedIndex < 0 ||
+    typeof raw.sourceRevision !== 'number' || !Number.isSafeInteger(raw.sourceRevision) || raw.sourceRevision < 0
+  ) {
+    return null;
+  }
+  return {
+    version: 1,
+    branchId: raw.branchId,
+    earliestAffectedIndex: raw.earliestAffectedIndex,
+    sourceRevision: raw.sourceRevision,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date(0).toISOString(),
+  };
+}
+
 export async function loadChatState(spindle: SpindleAPI, chatId: string, userId?: string): Promise<StoredChatState> {
   const stored = await spindle.userStorage.getJson<unknown>(chatStatePath(chatId), {
     fallback: {},
@@ -745,12 +779,14 @@ export async function loadChatState(spindle: SpindleAPI, chatId: string, userId?
   const activeTurnPath = typeof raw.activeTurnPath === 'string' &&
       raw.activeTurnPath.startsWith(`turns/${safeStorageSegment(chatId)}/`) &&
       /^turns\/[^/\\]+\/(?!\.{1,2}\/)[^/\\]+\/[^/\\]+\.json$/.test(raw.activeTurnPath) ? raw.activeTurnPath : null;
+  const ancestryInvalidation = normalizeAncestryInvalidation(raw.ancestryInvalidation);
   return {
     schemaVersion: 1,
     activeTurnPath,
     ...(raw.activeTurnPath && !activeTurnPath ? { invalidPath:true } : {}),
     latestScene: optionalCache(raw.latestScene,value=>SceneStateSchema.parse(value),'scene'),
     terminalContinuity: optionalCache(raw.terminalContinuity,value=>TurnPlanSchema.shape.terminalContinuity.parse(value),'continuity'),
+    ...(ancestryInvalidation !== undefined ? { ancestryInvalidation } : {}),
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date(0).toISOString()
   };
 }
@@ -763,10 +799,44 @@ export async function saveChatState(
   isCurrent: () => boolean = () => true
 ): Promise<void> {
   const path = chatStatePath(chatId);
-  await serializedWrite(scopedKey(userId, path), () => isCurrent() ? spindle.userStorage.setJson(path, state, {
-    indent: 2,
-    ...(userOptions(userId) ?? {})
-  }) : Promise.resolve());
+  await serializedWrite(scopedKey(userId, path), async () => {
+    if (!isCurrent()) return;
+    let toWrite = state;
+    if (state.ancestryInvalidation === undefined) {
+      const existing = await spindle.userStorage.getJson<Partial<StoredChatState> | null>(path, {
+        fallback: null,
+        ...(userOptions(userId) ?? {}),
+      }).catch(() => null);
+      if (existing && typeof existing === 'object' && 'ancestryInvalidation' in existing && existing.ancestryInvalidation !== undefined) {
+        toWrite = { ...state, ancestryInvalidation: existing.ancestryInvalidation };
+      }
+    }
+    await spindle.userStorage.setJson(path, toWrite, {
+      indent: 2,
+      ...(userOptions(userId) ?? {})
+    });
+  });
+}
+
+export async function mutateChatState(
+  spindle: SpindleAPI,
+  chatId: string,
+  userId: string | undefined,
+  change: (current: StoredChatState) => StoredChatState | null,
+): Promise<StoredChatState | null> {
+  const path = chatStatePath(chatId);
+  let saved: StoredChatState | null = null;
+  await serializedWrite(scopedKey(userId, path), async () => {
+    const current = await loadChatState(spindle, chatId, userId);
+    const next = change(current);
+    if (!next) return;
+    await spindle.userStorage.setJson(path, next, {
+      indent: 2,
+      ...(userOptions(userId) ?? {}),
+    });
+    saved = next;
+  });
+  return saved;
 }
 
 /** Recover only optional, unfunded overlap proposals or oversized document arrays written by older builds.
@@ -823,6 +893,9 @@ export async function loadTurnRecord(
     ...(raw.presentation !== undefined ? {presentation:raw.presentation} : {}),
     ...(raw.referenceLineage !== undefined ? {referenceLineage:raw.referenceLineage} : {}),
     ...(raw.sourceAncestry !== undefined ? {sourceAncestry:raw.sourceAncestry} : {}),
+    ...(typeof raw.ancestryRevision === 'number' && Number.isSafeInteger(raw.ancestryRevision) && raw.ancestryRevision >= 0
+      ? { ancestryRevision: raw.ancestryRevision }
+      : {}),
     ...(raw.imageLibrary!==undefined?{imageLibrary:raw.imageLibrary}:{}),
     speaker: raw.speaker,
     ...(Array.isArray(raw.correctionRequestIds) ? {correctionRequestIds:raw.correctionRequestIds.filter(id=>typeof id === "string" && id.length <= 100).slice(-32)} : {}),

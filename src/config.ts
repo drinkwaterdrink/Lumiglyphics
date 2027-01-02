@@ -7,6 +7,7 @@ import { DEFAULT_SPEECH_SETTINGS, normalizeSpeechSettings, type SpeechSettings }
 import { DEFAULT_READER_PREFERENCES, normalizeReaderPreferences, type ReaderPreferences } from "./shared/reader-preferences.js";
 import { BUILTIN_IMAGE_TEMPLATES, migrateImageTemplates, upgradeImageTemplates, type ImageTemplate } from "./shared/image-templates.js";
 import { normalizeRpgMode, type RpgMode } from "./shared/rpg-state.js";
+import { STAGE_VISUAL_PROPS_MODES, type StageVisualPropsMode } from "./shared/panels.js";
 
 export type VisualNovelMode = "standard" | "cyoa";
 
@@ -35,6 +36,10 @@ export const IDEOGRAM_PROMPT_MODES = ["auto", "json", "structured-prose", "off"]
 export type IdeogramPromptMode = (typeof IDEOGRAM_PROMPT_MODES)[number];
 export const FLUX3_KLEIN_PROMPT_MODES = ["auto", "pup-caption", "off"] as const;
 export type Flux3KleinPromptMode = (typeof FLUX3_KLEIN_PROMPT_MODES)[number];
+import { CONTENT_FIDELITY_MODES, type ContentFidelityMode } from "./shared/content-fidelity.js";
+export { CONTENT_FIDELITY_MODES, type ContentFidelityMode };
+export const MUSE_PROMPT_MODES = ["auto", "muse-2-brief", "off"] as const;
+export type MusePromptMode = (typeof MUSE_PROMPT_MODES)[number];
 
 /**
  * Where a character's reference anchor image comes from.
@@ -53,6 +58,9 @@ export type VisualNovelReferenceSource = (typeof REFERENCE_SOURCES)[number];
 
 export const NARRATIVE_DIRECTOR_MODES = ["deterministic", "ai-assisted"] as const;
 export type VisualNovelNarrativeDirectorMode = (typeof NARRATIVE_DIRECTOR_MODES)[number];
+
+export const CHARACTER_THOUGHTS_MODES = ["peek", "hidden"] as const;
+export type CharacterThoughtsMode = (typeof CHARACTER_THOUGHTS_MODES)[number];
 
 /** Dialogue text scale bounds (multiplier over the theme's dialogue font size). */
 export const TEXT_SCALE_MIN = 0.8;
@@ -83,6 +91,7 @@ export type VisualNovelPromptPreset = {
 
 export type VisualNovelConfig = {
   themePreset: VisualNovelThemePreset;
+  fallbackScenery: "auto" | "none" | "celestial" | "botanical" | "deco" | "halftone" | "manuscript" | "ink";
   enabled: boolean;
   autoEnter: boolean;
   mode: VisualNovelMode;
@@ -99,6 +108,10 @@ export type VisualNovelConfig = {
   showReplyCost: boolean;
   /** Show the "Pin a card from this reply" panels menu button in the reader topbar. Off by default. */
   showPanelsMenu: boolean;
+  /** How in-story HTML visuals & props surface on the VN stage ("auto_open" | "pill" | "off"). */
+  stageVisualPropsMode: StageVisualPropsMode;
+  /** How private <true_thoughts> blocks surface on the VN stage ("peek" | "hidden"). */
+  characterThoughtsMode: CharacterThoughtsMode;
   generateImages: boolean;
   imageGenerationTrigger: ImageGenerationTrigger;
   fillImageTarget: boolean;
@@ -110,12 +123,34 @@ export type VisualNovelConfig = {
   imagePromptEngineVersion?: 1 | 2;
   ideogramPromptMode?: IdeogramPromptMode;
   flux3KleinPromptMode?: Flux3KleinPromptMode;
+  musePromptMode?: MusePromptMode;
+  contentFidelityMode?: ContentFidelityMode;
   dialogueSafeArea: "auto" | "always" | "off";
   imageFramingDirector?: boolean;
   spatialFrustumEnabled: boolean;
   chromaticLutEnabled: boolean;
   mindLedgerEnabled: boolean;
   chapterCodexEnabled: boolean;
+  /** Interactive Blueprint Mini-Map drawer on location pin + spatial room geometry grounding. */
+  atlasMiniMapEnabled: boolean;
+  /** Poker-face vs. inner-feeling micro-expressions in portraits + zero-LLM TTS vocal delivery cues. */
+  subtextDirectionEnabled: boolean;
+  /** Live Relationship Matrix, Emotional Dams & two-shot body-language spacing in Character Folio & prompts. */
+  liveRelationshipMatrixEnabled: boolean;
+  /** Temporary physical conditions layer (rain-soaked, flush/buzz, bandages, fatigue) in DNA & prompts. */
+  transientConditionsEnabled: boolean;
+  /** Quietly weave room-planted Chekhov props / seeds into background scene artwork. */
+  chekhovPropsEnabled: boolean;
+  /** Surface public <meanwhile> / [[vexa_meanwhile]] off-screen vignettes as cutaway postcards. */
+  meanwhileCutawaysEnabled: boolean;
+  /** Map preset [[state:arc]] / [[pacing]] to automatic chapter cards and subtle BGM pacing. */
+  arcPacingSynergyEnabled: boolean;
+  /** Map preset [[weather]] / [[lighting]] to procedural ambient particles and fallback rim tint. */
+  worldWeatherLightingSynergyEnabled: boolean;
+  /** Map preset [[audio]] occlusion zones to indoor/outdoor muffling for ambient & BGM audio. */
+  spatialAcousticsSynergyEnabled: boolean;
+  /** Surface preset [[state:inv]] items, status, titles, and wealth tier as a stage pack pill. */
+  stageInventoryPillEnabled: boolean;
   narrativeDirectorEnabled: boolean;
   narrativeDirectorMode: VisualNovelNarrativeDirectorMode;
   imagePromptDetail?: "auto" | "compact" | "standard" | "detailed";
@@ -123,6 +158,12 @@ export type VisualNovelConfig = {
   automaticImagePromptSettings: boolean;
   imagePromptBudgetOverride: boolean;
   imagePromptBudget: number;
+  /** Optional opt-in PNG -> WebP conversion after saving generated images. */
+  optimizeSavedImagesWebp: boolean;
+  /** WebP encoder quality (70–100) when optimizeSavedImagesWebp is enabled. */
+  webpQuality: number;
+  /** Maximum output tokens for every Director / AI helper text call. */
+  aiTokenBudget: number;
   imageOutputAspectRatio: ImageOutputRatio;
   imageResolutionPreference?: "standard" | "high" | "ultra";
   collectEntityReferences: boolean;
@@ -155,6 +196,15 @@ export type VisualNovelConfig = {
   imageConnectionId: string | null;
   imageModel: string;
   imageParameters: Record<string, unknown>;
+  /** Model-level generation controls (forwarded in image parameters when supported). */
+  imageSafetyChecker: boolean;
+  imagePromptExpansion: boolean;
+  imageSeed: number | null;
+  imageLoras: Array<{ path: string; scale: number }>;
+  ideogramMagicPrompt: "AUTO" | "ON" | "OFF";
+  ideogramStyleType: "AUTO" | "GENERAL" | "REALISTIC" | "DESIGN";
+  museThinkingLevel: "high" | "low";
+  recraftStyle: string;
   maxImagesPerTurn: number;
   imageConcurrency: number;
   includeRecentMessages: number;
@@ -175,8 +225,31 @@ export type VisualNovelConfig = {
   customPlannerInstructions: string;
   referencePromptOverride?: string;
   characterDnaPromptOverride?: string;
+  characterDnaPolishOverride?: string;
+  locationDnaPromptOverride?: string;
+  itemDnaPromptOverride?: string;
+  documentComposerOverride?: string;
+  promptSynthesizerOverride?: string;
   promptEngineerOverride?: string;
-  systemPromptProfiles?: Record<string, { id: string; name: string; plannerPrompt?: string; referencePrompt?: string; characterDnaPrompt?: string; promptEngineerPrompt?: string }>;
+  narrativeDirectorPromptOverride?: string;
+  framingDirectorPromptOverride?: string;
+  /** Optional AI Prompt Synthesizer mode for initial image prompt assembly. */
+  imagePromptSynthesizerMode: "off" | "batched" | "per-picture";
+  systemPromptProfiles?: Record<string, {
+    id: string;
+    name: string;
+    plannerPrompt?: string;
+    referencePrompt?: string;
+    characterDnaPrompt?: string;
+    characterDnaPolishPrompt?: string;
+    locationDnaPrompt?: string;
+    itemDnaPrompt?: string;
+    documentComposerPrompt?: string;
+    promptSynthesizerPrompt?: string;
+    promptEngineerPrompt?: string;
+    narrativeDirectorPrompt?: string;
+    framingDirectorPrompt?: string;
+  }>;
   activeSystemPromptProfileId?: string;
   customCss: string;
   ignoredTags: string;
@@ -205,6 +278,7 @@ export type VisualNovelConfig = {
 
 export const DEFAULT_CONFIG: VisualNovelConfig = {
   themePreset: "lumiverse",
+  fallbackScenery: "auto",
   enabled: true,
   autoEnter: false,
   mode: "standard",
@@ -219,6 +293,8 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   debugLogging: false,
   showReplyCost: false,
   showPanelsMenu: false,
+  stageVisualPropsMode: "auto_open",
+  characterThoughtsMode: "peek",
   generateImages: true,
   imageGenerationTrigger: "per-beat",
   fillImageTarget: false,
@@ -230,12 +306,24 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   imagePromptEngineVersion: 2,
   ideogramPromptMode: "auto",
   flux3KleinPromptMode: "auto",
+  musePromptMode: "auto",
+  contentFidelityMode: "standard",
   dialogueSafeArea: "auto",
-  imageFramingDirector: false,
+  imageFramingDirector: true,
   spatialFrustumEnabled: true,
   chromaticLutEnabled: true,
   mindLedgerEnabled: true,
   chapterCodexEnabled: true,
+  atlasMiniMapEnabled: true,
+  subtextDirectionEnabled: true,
+  liveRelationshipMatrixEnabled: true,
+  transientConditionsEnabled: true,
+  chekhovPropsEnabled: true,
+  meanwhileCutawaysEnabled: true,
+  arcPacingSynergyEnabled: true,
+  worldWeatherLightingSynergyEnabled: true,
+  spatialAcousticsSynergyEnabled: true,
+  stageInventoryPillEnabled: true,
   narrativeDirectorEnabled: false,
   narrativeDirectorMode: "deterministic",
   imagePromptDetail: "auto",
@@ -243,6 +331,9 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   automaticImagePromptSettings: true,
   imagePromptBudgetOverride: false,
   imagePromptBudget: 3000,
+  optimizeSavedImagesWebp: false,
+  webpQuality: 92,
+  aiTokenBudget: 12000,
   imageOutputAspectRatio: "default",
   imageResolutionPreference: "standard",
   collectEntityReferences: false,
@@ -273,6 +364,14 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   imageConnectionId: null,
   imageModel: "",
   imageParameters: {},
+  imageSafetyChecker: false,
+  imagePromptExpansion: false,
+  imageSeed: null,
+  imageLoras: [],
+  ideogramMagicPrompt: "OFF",
+  ideogramStyleType: "AUTO",
+  museThinkingLevel: "high",
+  recraftStyle: "",
   maxImagesPerTurn: 4,
   imageConcurrency: 2,
   includeRecentMessages: 8,
@@ -291,7 +390,15 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   customPlannerInstructions: "",
   referencePromptOverride: "",
   characterDnaPromptOverride: "",
+  characterDnaPolishOverride: "",
+  locationDnaPromptOverride: "",
+  itemDnaPromptOverride: "",
+  documentComposerOverride: "",
+  promptSynthesizerOverride: "",
   promptEngineerOverride: "",
+  narrativeDirectorPromptOverride: "",
+  framingDirectorPromptOverride: "",
+  imagePromptSynthesizerMode: "off",
   systemPromptProfiles: {},
   activeSystemPromptProfileId: "default",
   customCss: "",
@@ -449,6 +556,16 @@ function hash53(source: string): string {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
 }
 
+export const DEFAULT_AI_TOKEN_BUDGET = 12000;
+
+/** Output-token ceiling for AI helper calls; `minimum` keeps feature-specific floors. */
+export function resolveAiTokenBudget(config?: { aiTokenBudget?: number } | null, minimum = 0): number {
+  const configured = typeof config?.aiTokenBudget === "number" && Number.isFinite(config.aiTokenBudget)
+    ? Math.max(1024, Math.min(65536, Math.round(config.aiTokenBudget)))
+    : DEFAULT_AI_TOKEN_BUDGET;
+  return Math.max(configured, minimum);
+}
+
 export function normalizeConfig(value: unknown): VisualNovelConfig {
   const input = record(value);
   let signature: string | null = null;
@@ -480,6 +597,9 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     : "lumiverse";
   return {
     themePreset,
+    fallbackScenery: typeof input.fallbackScenery === "string" && ["auto", "none", "celestial", "botanical", "deco", "halftone", "manuscript", "ink"].includes(input.fallbackScenery)
+      ? input.fallbackScenery as VisualNovelConfig["fallbackScenery"]
+      : "auto",
     enabled: bool(input.enabled, DEFAULT_CONFIG.enabled),
     autoEnter: bool(input.autoEnter, DEFAULT_CONFIG.autoEnter),
     mode: input.mode === "cyoa" ? "cyoa" : "standard",
@@ -494,6 +614,10 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     debugLogging: bool(input.debugLogging, DEFAULT_CONFIG.debugLogging),
     showReplyCost: bool(input.showReplyCost, DEFAULT_CONFIG.showReplyCost),
     showPanelsMenu: bool(input.showPanelsMenu, DEFAULT_CONFIG.showPanelsMenu),
+    stageVisualPropsMode: (STAGE_VISUAL_PROPS_MODES as readonly string[]).includes(input.stageVisualPropsMode as string)
+      ? (input.stageVisualPropsMode as StageVisualPropsMode)
+      : DEFAULT_CONFIG.stageVisualPropsMode,
+    characterThoughtsMode: input.characterThoughtsMode === "hidden" ? "hidden" : "peek",
     generateImages: bool(input.generateImages, DEFAULT_CONFIG.generateImages),
     imageGenerationTrigger: input.imageGenerationTrigger === "scene-change" ? "scene-change" : "per-beat",
     fillImageTarget: input.fillImageTarget === true,
@@ -505,18 +629,39 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     imagePromptEngineVersion: input.imagePromptEngineVersion === 1 ? 1 : 2,
     ideogramPromptMode: input.ideogramPromptMode === "json" || input.ideogramPromptMode === "structured-prose" || input.ideogramPromptMode === "off" ? input.ideogramPromptMode : "auto",
     flux3KleinPromptMode: input.flux3KleinPromptMode === "pup-caption" || input.flux3KleinPromptMode === "off" ? input.flux3KleinPromptMode : "auto",
+    musePromptMode: input.musePromptMode === "muse-2-brief" || input.musePromptMode === "off" ? input.musePromptMode : "auto",
+    contentFidelityMode: input.contentFidelityMode === "edge-safe" || input.contentFidelityMode === "unfiltered" ? input.contentFidelityMode : "standard",
     dialogueSafeArea: input.dialogueSafeArea === "always" ? "always" : input.dialogueSafeArea === "off" ? "off" : "auto",
-    imageFramingDirector: bool(input.imageFramingDirector, false),
+    imageFramingDirector: input.imageFramingDirector === false
+      ? false
+      : input.imageFramingDirector === true
+        ? true
+        : (record(input.readerPreferences).directorAi === false ? false : (DEFAULT_CONFIG.imageFramingDirector ?? true)),
     spatialFrustumEnabled: bool(input.spatialFrustumEnabled, DEFAULT_CONFIG.spatialFrustumEnabled),
     chromaticLutEnabled: bool(input.chromaticLutEnabled, DEFAULT_CONFIG.chromaticLutEnabled),
     mindLedgerEnabled: bool(input.mindLedgerEnabled, DEFAULT_CONFIG.mindLedgerEnabled),
     chapterCodexEnabled: bool(input.chapterCodexEnabled, DEFAULT_CONFIG.chapterCodexEnabled),
+    atlasMiniMapEnabled: bool(input.atlasMiniMapEnabled, DEFAULT_CONFIG.atlasMiniMapEnabled),
+    subtextDirectionEnabled: bool(input.subtextDirectionEnabled, DEFAULT_CONFIG.subtextDirectionEnabled),
+    liveRelationshipMatrixEnabled: bool(input.liveRelationshipMatrixEnabled, DEFAULT_CONFIG.liveRelationshipMatrixEnabled),
+    transientConditionsEnabled: bool(input.transientConditionsEnabled, DEFAULT_CONFIG.transientConditionsEnabled),
+    chekhovPropsEnabled: bool(input.chekhovPropsEnabled, DEFAULT_CONFIG.chekhovPropsEnabled),
+    meanwhileCutawaysEnabled: bool(input.meanwhileCutawaysEnabled, DEFAULT_CONFIG.meanwhileCutawaysEnabled),
+    arcPacingSynergyEnabled: bool(input.arcPacingSynergyEnabled, DEFAULT_CONFIG.arcPacingSynergyEnabled),
+    worldWeatherLightingSynergyEnabled: bool(input.worldWeatherLightingSynergyEnabled, DEFAULT_CONFIG.worldWeatherLightingSynergyEnabled),
+    spatialAcousticsSynergyEnabled: bool(input.spatialAcousticsSynergyEnabled, DEFAULT_CONFIG.spatialAcousticsSynergyEnabled),
+    stageInventoryPillEnabled: bool(input.stageInventoryPillEnabled, DEFAULT_CONFIG.stageInventoryPillEnabled),
     narrativeDirectorEnabled: bool(input.narrativeDirectorEnabled, DEFAULT_CONFIG.narrativeDirectorEnabled),
     narrativeDirectorMode: narrativeDirectorMode(input.narrativeDirectorMode),
     imagePromptDetail: input.imagePromptDetail === "compact" || input.imagePromptDetail === "standard" || input.imagePromptDetail === "detailed" ? input.imagePromptDetail : "auto",
     imagePromptFormat: input.imagePromptFormat === "tags" ? "tags" : "description",
     automaticImagePromptSettings: bool(input.automaticImagePromptSettings, true),
     imagePromptBudgetOverride: input.imagePromptBudgetOverride === true,
+    optimizeSavedImagesWebp: bool(input.optimizeSavedImagesWebp, false),
+    webpQuality: typeof input.webpQuality === "number" && Number.isFinite(input.webpQuality)
+      ? Math.min(100, Math.max(70, Math.round(input.webpQuality)))
+      : 92,
+    aiTokenBudget: typeof input.aiTokenBudget === "number" && Number.isFinite(input.aiTokenBudget) ? Math.min(65536, Math.max(1024, Math.round(input.aiTokenBudget))) : 12000,
     imagePromptBudget: typeof input.imagePromptBudget === "number" && Number.isFinite(input.imagePromptBudget) ? Math.min(50000, Math.max(256, Math.trunc(input.imagePromptBudget))) : 3000,
     imageOutputAspectRatio: normalizeImageOutputRatio(input.imageOutputAspectRatio),
     imageResolutionPreference: input.imageResolutionPreference === "high" || input.imageResolutionPreference === "ultra" ? input.imageResolutionPreference : "standard",
@@ -548,6 +693,25 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     imageConnectionId: nullableString(input.imageConnectionId),
     imageModel: stringValue(input.imageModel, DEFAULT_CONFIG.imageModel),
     imageParameters: record(input.imageParameters),
+    imageSafetyChecker: bool(input.imageSafetyChecker, DEFAULT_CONFIG.imageSafetyChecker),
+    imagePromptExpansion: bool(input.imagePromptExpansion, DEFAULT_CONFIG.imagePromptExpansion),
+    imageSeed: typeof input.imageSeed === "number" && Number.isFinite(input.imageSeed) && input.imageSeed >= 0
+      ? Math.floor(input.imageSeed)
+      : null,
+    imageLoras: Array.isArray(input.imageLoras)
+      ? input.imageLoras
+          .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === "object" && !Array.isArray(entry)))
+          .map((entry) => ({
+            path: typeof entry.path === "string" ? entry.path.trim().slice(0, 512) : "",
+            scale: typeof entry.scale === "number" && Number.isFinite(entry.scale) ? Math.min(4, Math.max(0, Math.round(entry.scale * 100) / 100)) : 1,
+          }))
+          .filter((entry) => entry.path.length > 0)
+          .slice(0, 3)
+      : DEFAULT_CONFIG.imageLoras,
+    ideogramMagicPrompt: input.ideogramMagicPrompt === "ON" || input.ideogramMagicPrompt === "AUTO" ? input.ideogramMagicPrompt : (input.ideogramMagicPrompt === "OFF" ? "OFF" : DEFAULT_CONFIG.ideogramMagicPrompt),
+    ideogramStyleType: input.ideogramStyleType === "GENERAL" || input.ideogramStyleType === "REALISTIC" || input.ideogramStyleType === "DESIGN" ? input.ideogramStyleType : "AUTO",
+    museThinkingLevel: input.museThinkingLevel === "low" ? "low" : "high",
+    recraftStyle: stringValue(input.recraftStyle, DEFAULT_CONFIG.recraftStyle).trim().slice(0, 80),
     maxImagesPerTurn: integer(input.maxImagesPerTurn, 0, 12, DEFAULT_CONFIG.maxImagesPerTurn),
     imageConcurrency: integer(input.imageConcurrency, 1, 6, DEFAULT_CONFIG.imageConcurrency),
     includeRecentMessages: integer(input.includeRecentMessages, 0, 30, DEFAULT_CONFIG.includeRecentMessages),
@@ -566,7 +730,15 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     customPlannerInstructions: stringValue(input.customPlannerInstructions, DEFAULT_CONFIG.customPlannerInstructions),
     referencePromptOverride: stringValue(input.referencePromptOverride, DEFAULT_CONFIG.referencePromptOverride ?? ""),
     characterDnaPromptOverride: stringValue(input.characterDnaPromptOverride, DEFAULT_CONFIG.characterDnaPromptOverride ?? ""),
+    characterDnaPolishOverride: stringValue(input.characterDnaPolishOverride, DEFAULT_CONFIG.characterDnaPolishOverride ?? "").slice(0, 24000),
+    locationDnaPromptOverride: stringValue(input.locationDnaPromptOverride, DEFAULT_CONFIG.locationDnaPromptOverride ?? "").slice(0, 24000),
+    itemDnaPromptOverride: stringValue(input.itemDnaPromptOverride, DEFAULT_CONFIG.itemDnaPromptOverride ?? "").slice(0, 24000),
+    documentComposerOverride: stringValue(input.documentComposerOverride, DEFAULT_CONFIG.documentComposerOverride ?? "").slice(0, 24000),
+    promptSynthesizerOverride: stringValue(input.promptSynthesizerOverride, DEFAULT_CONFIG.promptSynthesizerOverride ?? "").slice(0, 24000),
     promptEngineerOverride: stringValue(input.promptEngineerOverride, DEFAULT_CONFIG.promptEngineerOverride ?? ""),
+    narrativeDirectorPromptOverride: stringValue(input.narrativeDirectorPromptOverride, DEFAULT_CONFIG.narrativeDirectorPromptOverride ?? "").slice(0, 24000),
+    framingDirectorPromptOverride: stringValue(input.framingDirectorPromptOverride, DEFAULT_CONFIG.framingDirectorPromptOverride ?? "").slice(0, 24000),
+    imagePromptSynthesizerMode: input.imagePromptSynthesizerMode === "batched" || input.imagePromptSynthesizerMode === "per-picture" ? input.imagePromptSynthesizerMode : "off",
     systemPromptProfiles: input.systemPromptProfiles && typeof input.systemPromptProfiles === "object" && !Array.isArray(input.systemPromptProfiles) ? input.systemPromptProfiles as Record<string, any> : {},
     activeSystemPromptProfileId: stringValue(input.activeSystemPromptProfileId, DEFAULT_CONFIG.activeSystemPromptProfileId ?? "default"),
     customCss: stringValue(input.customCss, DEFAULT_CONFIG.customCss),

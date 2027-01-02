@@ -67,7 +67,7 @@ export function serializeGrokImagine2(input: SerializerInput): SerializerResult 
 
   // 4. Art direction (P2)
   const artParts: string[] = [];
-  if (styleDNA.medium) artParts.push(styleDNA.medium);
+  if (styleDNA.medium && !styleDNA.mediumDerivedFromPrefix) artParts.push(styleDNA.medium);
   if (styleDNA.rendering?.length) artParts.push(...styleDNA.rendering);
   if (styleDNA.shading?.length) artParts.push(...styleDNA.shading);
   if (artParts.length > 0) {

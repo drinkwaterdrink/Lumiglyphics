@@ -11,7 +11,7 @@ import { installFakeDocument } from "./stage-test-dom.js";
 test("Phase 2E UX-02: Settings restores desktop split-pane >=1100px and compacts Shadow DOM header", () => {
   assert.ok(APERTURE_OUTER_CSS.includes("min-width:1100px") || APERTURE_OUTER_CSS.includes("min-width: 1100px"));
   assert.ok(APERTURE_OUTER_CSS.includes("min(560px,46vw)") || APERTURE_OUTER_CSS.includes("min(560px, 46vw)"));
-  assert.ok(WORKSPACE_CSS.includes(":host([data-vn-workspace-tool]) [data-workspace-header]{position:sticky;top:0;z-index:6;padding:2px 4px}"));
+  assert.ok(WORKSPACE_CSS.includes(":host([data-vn-workspace-tool]) [data-workspace-header]{position:sticky;top:0;z-index:6;padding:2px 4px;min-height:36px}"));
   assert.ok(WORKSPACE_CSS.includes(":host([data-vn-workspace-tool]) [data-home] h1{display:none}"));
 });
 

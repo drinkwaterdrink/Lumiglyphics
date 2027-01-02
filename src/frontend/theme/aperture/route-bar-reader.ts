@@ -46,8 +46,8 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
 [data-vn-reader-header].reader-topbar {
   position: absolute !important;
   top: calc(8px + env(safe-area-inset-top, 0px)) !important;
-  left: 10px !important;
-  right: 10px !important;
+  left: max(10px, env(safe-area-inset-left, 0px)) !important;
+  right: max(10px, env(safe-area-inset-right, 0px)) !important;
   height: auto !important;
   min-height: 38px !important;
   display: flex !important;
@@ -256,7 +256,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
   margin-right: 0 !important;
   display: flex !important;
   align-items: center !important;
-  gap: 4px !important;
+  gap: 8px !important;
   margin-left: auto !important;
   flex-shrink: 0 !important;
 }
@@ -366,8 +366,10 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
 [data-vn-root][data-vn-adjustable-sheet="true"][data-vn-reader-layout] [data-vn-dialogue]:not([hidden]):not([data-hidden="true"]) {
   position: absolute !important;
   z-index: 30 !important;
-  left: 10px !important;
-  right: 10px !important;
+  left: max(10px, env(safe-area-inset-left, 0px)) !important;
+  right: max(10px, env(safe-area-inset-right, 0px)) !important;
+  max-width: min(760px, calc(100% - 20px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))) !important;
+  margin-inline: auto !important;
   top: auto !important;
   bottom: calc(58px + env(safe-area-inset-bottom, 0px) + var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px))) !important;
   height: var(--caption-height, 184px);
@@ -399,8 +401,8 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
   height: 1px;
   transform: scaleY(0.65);
   transform-origin: top;
-  background: linear-gradient(90deg, transparent, var(--vn-edge-glow, var(--aperture-accent, rgba(224, 238, 177, 0.48))), transparent);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--vn-edge-glow, var(--aperture-accent, #dcebad)) 55%, transparent);
+  background: linear-gradient(90deg, transparent, var(--vn-scene-rim-tint, var(--vn-edge-glow, var(--aperture-accent, rgba(224, 238, 177, 0.48)))), transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--vn-scene-rim-tint, var(--vn-edge-glow, var(--aperture-accent, #dcebad))) 55%, transparent);
   pointer-events: none;
 }
 
@@ -425,6 +427,9 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
   border-bottom: 1px solid color-mix(in srgb, var(--aperture-accent, #dcebad) 20%, transparent) !important;
   padding-bottom: 3px !important;
   margin-bottom: 2px !important;
+}
+[data-vn-sheet-header]:not(:has(.caption-tool)) {
+  min-height: 28px !important;
 }
 
 .speaker {
@@ -520,17 +525,31 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
   min-height: 0;
   max-height: none;
   margin: 0;
-  font-size: var(--reader-font, 15px) !important;
-  line-height: 1.42;
+  font-size: calc(var(--reader-font, 15px) * var(--vn-text-scale, 1)) !important;
+  line-height: 1.5;
   letter-spacing: 0;
   word-spacing: normal;
   font-kerning: normal;
+  font-feature-settings: "kern" 1, "liga" 1;
   text-align: left;
   user-select: text !important;
   overflow-wrap: break-word !important;
 }
 
-/* Dialogue Footer */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes vn-beat-enter {
+    from { opacity: 0.72; transform: translate3d(0, 4px, 0); }
+    to { opacity: 1; transform: translate3d(0, 0, 0); }
+  }
+  [data-vn-dialogue-text] {
+    animation: vn-beat-enter 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .reader-action-row > .action:active,
+  [data-vn-choices] button:active,
+  [data-vn-reader-header] .round-ghost:active {
+    transform: scale(0.96);
+  }
+}
 [data-vn-dialogue-footer],
 .caption-foot {
   display: none !important;
@@ -662,7 +681,7 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
 [data-vn-reader-header] .round-ghost::after {
   content: "";
   position: absolute;
-  inset: calc((var(--vn-header-control-height, 32px) - 44px) / 2) -6px;
+  inset: calc((var(--vn-header-control-height, 32px) - 44px) / 2) -4px;
 }
 
 [data-vn-reader-header] .round-ghost svg {
@@ -735,9 +754,9 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
 .reader-actions,
 [data-vn-root] .reader-actions {
   position: absolute !important;
-  inset: auto 10px calc(8px + env(safe-area-inset-bottom, 0px) + var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px))) 10px !important;
-  left: 10px !important;
-  right: 10px !important;
+  inset: auto max(10px, env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px) + var(--reader-keyboard-inset, var(--vn-sheet-keyboard-inset, 0px))) max(10px, env(safe-area-inset-left, 0px)) !important;
+  left: max(10px, env(safe-area-inset-left, 0px)) !important;
+  right: max(10px, env(safe-area-inset-right, 0px)) !important;
   height: 44px !important;
   z-index: 40 !important;
   display: flex !important;
@@ -876,7 +895,12 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
   }
 }
 
-/* Right permanent inline Message pill */
+/* Right permanent inline Message pill (hidden when YOUR TURN composer is active) */
+[data-vn-root][data-vn-phase="awaiting-input"]:has([data-vn-interaction]:not([hidden])) .reader-inline-composer,
+[data-vn-root][data-vn-phase="awaiting-input"]:has([data-vn-interaction]:not([hidden])) [data-vn-inline-composer] {
+  display: none !important;
+}
+
 .reader-inline-composer,
 [data-vn-inline-composer] {
   flex: 1 1 auto !important;
@@ -929,10 +953,11 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
 
 [data-vn-inline-send] {
   position: relative !important;
-  width: 26px !important;
-  height: 26px !important;
-  min-width: 26px !important;
-  min-height: 26px !important;
+  width: 44px !important;
+  height: 44px !important;
+  min-width: 44px !important;
+  min-height: 44px !important;
+  margin: -6px -6px -6px 0 !important;
   border-radius: var(--vn-control-radius, 50%) !important;
   border: 0 !important;
   flex: none !important;
@@ -940,31 +965,42 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
   place-items: center !important;
   cursor: pointer !important;
   padding: 0 !important;
-  background: linear-gradient(135deg, var(--aperture-accent, #a78bfa), color-mix(in srgb, var(--aperture-accent, #a78bfa) 74%, #818cf8)) !important;
+  background: transparent !important;
   color: var(--aperture-accent-contrast, #0f172a) !important;
-  box-shadow: 0 2px 12px var(--aperture-accent-glow, rgba(167, 139, 250, 0.45)), inset 0 1px 0 rgba(255, 255, 255, 0.35) !important;
-  transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease !important;
+  box-shadow: none !important;
 }
 
-[data-vn-inline-send]::after {
+[data-vn-inline-send]::before {
   content: "";
   position: absolute;
-  inset: -9px -9px -9px -4px;
+  width: 28px;
+  height: 28px;
+  border-radius: inherit;
+  background: linear-gradient(135deg, var(--aperture-accent, #a78bfa), color-mix(in srgb, var(--aperture-accent, #a78bfa) 74%, #818cf8));
+  box-shadow: 0 2px 12px var(--aperture-accent-glow, rgba(167, 139, 250, 0.45)), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
 }
 
 [data-vn-inline-send] svg {
-  width: 12.5px !important;
-  height: 12.5px !important;
+  position: relative !important;
+  z-index: 1 !important;
+  width: 14px !important;
+  height: 14px !important;
   transform: translate(-0.5px, 0.5px);
 }
 
-[data-vn-inline-send]:hover:not(:disabled) {
-  transform: scale(1.06) !important;
-  box-shadow: 0 4px 16px var(--aperture-accent-glow, rgba(167, 139, 250, 0.68)), inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
+[data-vn-inline-send]:hover:not(:disabled)::before {
+  transform: scale(1.06);
+  box-shadow: 0 4px 16px var(--aperture-accent-glow, rgba(167, 139, 250, 0.68)), inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
-[data-vn-inline-send]:active:not(:disabled) {
-  transform: scale(0.94) !important;
+[data-vn-inline-send]:active:not(:disabled)::before {
+  transform: scale(0.94);
+}
+
+[data-vn-inline-send]:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--aperture-accent, #52d5ff) 85%, white) !important;
+  outline-offset: -4px !important;
 }
 
 [data-vn-inline-send]:disabled {
@@ -997,6 +1033,19 @@ export const APERTURE_CSS_ROUTE_BAR_READER = `/* Reserve scrolling room above th
   [data-vn-inline-composer] {
     min-width: 96px !important;
     padding: 3px 4px 3px 10px !important;
+  }
+}
+
+@media (max-width: 360px) {
+  .reader-actions,
+  [data-vn-root] .reader-actions {
+    gap: 4px !important;
+    padding: 0 4px 0 6px !important;
+  }
+  .reader-inline-composer,
+  [data-vn-inline-composer] {
+    min-width: 84px !important;
+    padding: 2px 3px 2px 8px !important;
   }
 }
 

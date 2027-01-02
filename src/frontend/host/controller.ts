@@ -17,6 +17,7 @@ import {referenceHistoryFor} from '../../shared/reference-history.js';
 import { samePresentationTurn } from "../../shared/presentation-entities.js";
 import type { SpindleFrontendContext } from "lumiverse-spindle-types";
 import { restoreReadingPosition, LoadedReadingCursor } from "./reading-position.js";
+import { ResumeRecoveryController } from "./resume-recovery.js";
 import type { ReadingPosition } from "../../shared/reading-position.js";
 import type { VisualNovelConfig, VisualNovelEffectIntensity, VisualNovelTextEffectMode } from "../../config.js";
 import { REFERENCE_IMAGE_MAX_BYTES, REFERENCE_IMAGE_MIMES } from "../../protocol.js";
@@ -443,6 +444,7 @@ export type VisualStageThemeTarget = Pick<
   /** Dialogue text size multiplier (stage sets `--vn-text-scale`). */
   setTextScale?: (scale: number) => void;
   setCastMode?: (enabled:boolean) => void;
+  setFallbackScenery?: (mode: VisualNovelConfig["fallbackScenery"]) => void;
   setRpgMode?: (mode: VisualNovelConfig["rpgMode"]) => void;
   setChoiceMode?: (mode: VisualNovelConfig["mode"], generateChoices: boolean) => void;
   setCastAbsenceDisplay?: (value:"hide"|"dim") => void;
@@ -455,6 +457,20 @@ export type VisualStageThemeTarget = Pick<
   setFilmGrain?: (enabled: boolean) => void;
   setDisabledSceneEffects?: (disabled: string[]) => void;
   setShowPanelsMenu?: (enabled: boolean) => void;
+  setStageVisualPropsMode?: (mode: import("../../shared/panels.js").StageVisualPropsMode) => void;
+  setCharacterThoughtsMode?: (mode: import("../../config.js").CharacterThoughtsMode) => void;
+  setAtlasMiniMapEnabled?: (enabled: boolean) => void;
+  setMeanwhileCutawaysEnabled?: (enabled: boolean) => void;
+  setWorldWeatherLightingSynergyEnabled?: (enabled: boolean) => void;
+  setStageInventoryPillEnabled?: (enabled: boolean) => void;
+  setPresetMechanics?: (mechanics?: {
+    thoughtPeeks?: ReadonlyArray<import("../../shared/contracts.js").ThoughtPeek> | undefined;
+    sageInsights?: ReadonlyArray<import("../../shared/contracts.js").SageInsight> | undefined;
+    fateOutcomes?: ReadonlyArray<import("../../shared/contracts.js").FateOutcome> | undefined;
+    meanwhileCutaways?: ReadonlyArray<import("../../shared/contracts.js").MeanwhileCutaway> | undefined;
+    atmosphereHint?: import("../../shared/contracts.js").PresetAtmosphereHint | undefined;
+    inventorySnapshot?: import("../../shared/contracts.js").PresetInventorySnapshot | undefined;
+  }) => void;
 };
 
 /**
@@ -481,6 +497,7 @@ export function applyVisualConfigToStage(
 ): void {
   stage.setThemePreset(config.themePreset);
   stage.setSceneImageFit(config.sceneImageFit);
+  stage.setFallbackScenery?.(config.fallbackScenery ?? "auto");
   stage.setCastMode?.(config.castMode);
   stage.setRpgMode?.(config.rpgMode);
   stage.setChoiceMode?.(config.mode, config.generateChoices);
@@ -498,6 +515,12 @@ export function applyVisualConfigToStage(
   stage.setFilmGrain?.(config.filmGrain !== false);
   stage.setDisabledSceneEffects?.(config.disabledSceneEffects ?? []);
   stage.setShowPanelsMenu?.(config.showPanelsMenu === true);
+  stage.setStageVisualPropsMode?.(config.stageVisualPropsMode);
+  stage.setCharacterThoughtsMode?.(config.characterThoughtsMode);
+  stage.setAtlasMiniMapEnabled?.(config.atlasMiniMapEnabled !== false);
+  stage.setMeanwhileCutawaysEnabled?.(config.meanwhileCutawaysEnabled !== false);
+  stage.setWorldWeatherLightingSynergyEnabled?.(config.worldWeatherLightingSynergyEnabled !== false);
+  stage.setStageInventoryPillEnabled?.(config.stageInventoryPillEnabled !== false);
 }
 
 /**
@@ -698,11 +721,40 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     if (speech) speech.setVisible(!document.hidden);
   };
   document.addEventListener("visibilitychange", onVisibilityChanged);
+  const resumeRecovery = new ResumeRecoveryController({
+    shouldRecover: () => {
+      if (destroyed || !(active || imageStudioOpen) || !chatId()) return false;
+      if (!turn) return true;
+      if (turn.status === "planning") return true;
+      if (turn.assets.some((a) => a.status === "queued" || a.status === "generating")) return true;
+      return Boolean(turn.imageRequests?.some((r) => r.state === "approved" || r.state === "prepared"));
+    },
+    sendSync: (requestId) => {
+      const current = chatId();
+      if (!current) return;
+      stateRequestId = requestId;
+      ctx.sendToBackend({ type: "vn_get_state", chatId: current, viewOpen: active, requestId, prepare: false });
+    },
+    createRequestId: createUiId,
+  });
 
   let currentBgm: string | null = null;
   let turnOpeningBgm: string | null = null;
-  let turnOpeningLocation:string|null=null,musicScope='';
+  let turnOpeningLocation:string|null=null,musicScope='',lastSynergyArcKey='';
   const musicScopeFor=(view:TurnView)=>JSON.stringify([view.chatId,view.messageId,view.swipeId,view.sourceFingerprint]);
+  const effectiveBgmAttenuation=(activeTurn:TurnView|null,paragraphIndex:number):number=>{
+    let gain=musicAttenuationForParagraph(activeTurn,paragraphIndex);
+    if(activeTurn){
+      if(configRef.current?.arcPacingSynergyEnabled!==false&&activeTurn.arcPacing?.pacing){
+        if(activeTurn.arcPacing.pacing==='SLOW')gain*=0.84;
+        else if(activeTurn.arcPacing.pacing==='PUSH')gain*=1.10;
+      }
+      if(configRef.current?.spatialAcousticsSynergyEnabled!==false&&activeTurn.atmosphereHint?.acousticMode==='muffled'){
+        gain*=0.86;
+      }
+    }
+    return Math.max(0,Math.min(1,gain));
+  };
   function syncMusicChoices(view:TurnView,_index:number):boolean{const changed=musicScope!==musicScopeFor(view);if(changed){musicScope=musicScopeFor(view);}return changed;}
 
   function paragraphArtStatesForTurn(activeTurn: TurnView): Record<number, "ready" | "generating" | "none"> {
@@ -720,21 +772,33 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   }
 
   function syncAudioForParagraph(activeTurn: TurnView, paragraphIndex: number,playSfx=true): void {
-    audioEngine.setBgmAttenuation(musicAttenuationForParagraph(activeTurn,paragraphIndex));
+    audioEngine.setBgmAttenuation(effectiveBgmAttenuation(activeTurn,paragraphIndex));
     const atmo = activeTurn.worldAtmosphere?.length
       ? atmosphereForPosition({ worldAtmosphere: [...activeTurn.worldAtmosphere] }, paragraphIndex)
       : null;
     const ambientCue = activeTurn.ambients?.[paragraphIndex] ?? activeTurn.ambients?.[0] ?? null;
     const sceneLocation = locationForPosition(activeTurn, paragraphIndex);
+    const presetAcoustic = configRef.current?.spatialAcousticsSynergyEnabled !== false
+      ? activeTurn.atmosphereHint?.acousticMode
+      : undefined;
+    const resolveIndoor = (base: boolean): boolean =>
+      presetAcoustic === "muffled" || presetAcoustic === "intimate"
+        ? true
+        : presetAcoustic === "open"
+          ? false
+          : base;
+    const presetWeather = configRef.current?.worldWeatherLightingSynergyEnabled !== false
+      ? (activeTurn.atmosphereHint?.ambientEffect ?? activeTurn.atmosphereHint?.weather)
+      : undefined;
     if (configRef.current?.readerPreferences?.livingAtmosphereEnabled === true) {
       const living = resolveLivingAtmosphere({
         snapshot: atmo,
         explicitAmbient: isAmbientEffect(ambientCue) ? ambientCue : null,
         location: sceneLocation,
       });
-      audioEngine.setAtmosphere(living.audioCue, { indoor: living.indoor });
+      audioEngine.setAtmosphere(living.audioCue ?? presetWeather ?? null, { indoor: resolveIndoor(living.indoor) });
     } else {
-      audioEngine.setAtmosphere(ambientCue ?? atmo?.weather ?? sceneLocation ?? (atmo?.indoor ? "room_tone" : null), { indoor: Boolean(atmo?.indoor) });
+      audioEngine.setAtmosphere(ambientCue ?? atmo?.weather ?? presetWeather ?? sceneLocation ?? (atmo?.indoor ? "room_tone" : null), { indoor: resolveIndoor(Boolean(atmo?.indoor)) });
     }
     stage.setSharedAudioContext(audioEngine.getSharedAudioContext());
     const bgmSrc=musicTrackForPosition({turn:activeTurn,index:paragraphIndex,policy:configRef.current?.musicTransitionPolicy??'cue',openingTrack:turnOpeningBgm,openingLocation:turnOpeningLocation,manualTrack:null});
@@ -808,8 +872,20 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(), (idx) => seekLoadedHistory(idx));
       panels.setCursor(paragraphIndex);
       syncSpeechCursor(turn, paragraphIndex);
-      audioEngine.setBgmAttenuation(musicAttenuationForParagraph(turn,paragraphIndex));
+      audioEngine.setBgmAttenuation(effectiveBgmAttenuation(turn,paragraphIndex));
       if(turn){syncMusicChoices(turn,paragraphIndex);syncAudioForParagraph(turn,paragraphIndex,false);}
+      void syncImageForParagraph(paragraphIndex);
+    },
+    onSeekForward: (paragraphIndex) => {
+      saveCursor(paragraphIndex);
+      imageStudio.setCursor(paragraphIndex);
+      if (imageLibrary.isOpen()) imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(), (idx) => seekLoadedHistory(idx));
+      imageLibrary.setContext(turn,stage.getState().currentParagraphIndex);
+      imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(), (idx) => seekLoadedHistory(idx));
+      panels.setCursor(paragraphIndex);
+      syncSpeechCursor(turn, paragraphIndex);
+      audioEngine.setBgmAttenuation(effectiveBgmAttenuation(turn,paragraphIndex));
+      if(turn){syncMusicChoices(turn,paragraphIndex);syncAudioForParagraph(turn,paragraphIndex,true);}
       void syncImageForParagraph(paragraphIndex);
     },
     onAdvance: (paragraphIndex) => {
@@ -1185,10 +1261,14 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   stage.workspace.register('history',{element:imageLibrary.getElement(),hideAtHome:true,enter:()=>{imageLibrary.setCurrentScenePassages(stage.getBacklogEntries(),(idx)=>seekLoadedHistory(idx));if(!imageLibrary.isOpen())imageLibrary.openWorkspace();},leave:()=>imageLibrary.close(),back:()=>imageLibrary.backWithinWorkspace()});
   imageLibrary.setDocked();
   imageLibrary.setStudioOpener(target => {
-    imageLibrary.close();
-    imageStudio.openPicture(target.jobId, { ...(target.versionId ? { versionId: target.versionId } : {}), imageId: target.imageId });
+    if (imageStudio.openPicture(target.jobId, { ...(target.versionId ? { versionId: target.versionId } : {}), imageId: target.imageId })) {
+      imageLibrary.close();
+      return;
+    }
+    imageLibrary.showStatus("This picture's live job is no longer active on the current reply. Saved details remain readable here.");
   });
   imageStudio.setLibraryOpener(()=>imageLibrary.open('images'));
+  imageStudio.setHostCharacterIdProvider(()=>ctx.getActiveChat().characterId??null);
   imageLibrary.setCastMaintenanceOpener(()=>{stage.workspace.open('settings');settingsPanel.openPage('characters',{focus:true});});
   const dnaRequests=new Map<string,{chatId:string;action:DnaRequest['action'];turnToken:string;saved?:{id:string;updatedAt:number}}>();
   let dnaTurnToken='',dnaChangedThisTurn=false,dnaRevision=0;
@@ -1260,6 +1340,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
   }
   const characterFolio = new CharacterFolio({
     onSaveDNA:(dna,revision)=>sendDna({action:'save',dna,revision}),
+    onCompilePromptDNA:(dna)=>sendDna({action:'compile_prompt',dna}),
     onAutoFillDNA:(characterName,characterId,fields)=>sendDna({action:'propose',characterName,characterId,...(fields?{fields}:{})}),
     onApplyDNA:(proposalId,fields)=>sendDna({action:'apply',proposalId,fields}),
     onCancelDNA:()=>{const owner=characterFolio.getContext();for(const[id,r]of dnaRequests)if(r.chatId===owner&&['propose','autofill','harvest'].includes(r.action))dnaRequests.delete(id);if(owner)ctx.sendToBackend({type:'vn_character_dna',action:'cancel',chatId:owner,requestId:createUiId()});},
@@ -1281,6 +1362,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     onClose:()=>stage.workspace.close()
   });
   stage.workspace.register('character', characterFolio);
+  characterFolio.setHostCharacterIdProvider(()=>ctx.getActiveChat().characterId??null);
   stage.setNpcActionToolsHandler((tools, charName) => {
     characterFolio.setSceneActionTools(tools, charName);
   });
@@ -1617,7 +1699,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     pendingStoryDnaWrites.clear();
     clearStoryLore();
     if(turn){invalidatedReferenceTurn=referenceTurnToken(turn);turn=withoutReferenceHistory(turn);}stage.setReferenceHistory(undefined);
-    characterFolio.setContext(null);dnaRequests.clear();dnaTurnToken='';dnaChangedThisTurn=false;
+    characterFolio.setContext(null);imageStudio.setCharacterDnaLibrary(null);dnaRequests.clear();dnaTurnToken='';dnaChangedThisTurn=false;
     preparationActive=false;stage.clearPreparationPreview();imageStudio.setPlanning(chatId(),false);
     imageLibrary.close();sceneScrubber.clear();if(loadedReadingCursor.turn)loadedReadingCursor.load(withoutReferenceHistory(loadedReadingCursor.turn));
     if (destroyed) return;
@@ -1641,7 +1723,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     stage.toggleAutoPlay(false);
     speech.setActive(false);
     speechDock.setOverlayActive(false);
-    audioEngine.stopAll();currentBgm=null;turnOpeningBgm=null;turnOpeningLocation=null;musicScope="";
+    audioEngine.stopAll();currentBgm=null;turnOpeningBgm=null;turnOpeningLocation=null;musicScope="";lastSynergyArcKey="";
     destroyOverrides();
     app.setVisible(false);
     stage.setCastTurn(null,0);
@@ -1765,6 +1847,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     imageStudio.setTurn(next);
     const nextDnaToken=JSON.stringify([next.chatId,next.messageId,next.sourceFingerprint,next.swipeId,next.revision]);dnaChangedThisTurn=nextDnaToken!==dnaTurnToken;if(dnaChangedThisTurn){characterFolio.invalidateContext();for(const[id,r]of dnaRequests)if(dnaTurnScoped(r.action))dnaRequests.delete(id);dnaTurnToken=nextDnaToken;}
     characterFolio.setContext(next.chatId);
+    imageStudio.setCharacterDnaLibrary(null);
 
     if (dnaChangedThisTurn && next?.chatId) {
       if (readingPositionTimer) clearTimeout(readingPositionTimer);
@@ -1802,7 +1885,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     const recovering = decision.kind === "same-turn" && (stage.getState().phase === "planning" || stage.getState().phase === "error");
     if (decision.kind === "same-turn" && !recovering) {
       stage.setReferenceHistory(next.referenceHistory);
-      audioEngine.setBgmAttenuation(musicAttenuationForParagraph(next,decision.paragraphIndex));
+      audioEngine.setBgmAttenuation(effectiveBgmAttenuation(next,decision.paragraphIndex));
       syncMusicChoices(next,decision.paragraphIndex);syncAudioForParagraph(next,decision.paragraphIndex,false);
       loadedReadingCursor.load(next);
       if (!latestStoryDnaRequestId) refreshStoryLore();
@@ -1811,11 +1894,14 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       // a same-turn rebroadcast (e.g. an image/asset update) never replays speech.
       syncSpeechCursor(next, decision.paragraphIndex);
       panels.setTurn(next, decision.paragraphIndex);
+      stage.setTurnPanels?.(next.panels, `${next.chatId}:${next.messageId}:${next.swipeId}:${next.sourceFingerprint}`);
+      stage.setPresetMechanics?.({ thoughtPeeks: next.thoughtPeeks, sageInsights: next.sageInsights, fateOutcomes: next.fateOutcomes, meanwhileCutaways: next.meanwhileCutaways, atmosphereHint: next.atmosphereHint, inventorySnapshot: next.inventorySnapshot });
       void syncImageForParagraph(decision.paragraphIndex);
       return;
     }
     const requestedMode = configRef.current?.mode ?? "standard";
     panels.setTurn(next, 0);
+    stage.setTurnPanels?.(next.panels, `${next.chatId}:${next.messageId}:${next.swipeId}:${next.sourceFingerprint}`);
     const mode = requestedMode;
     const preserveImage = shouldPreserveImage(previous, next);
     if(syncMusicChoices(next,0)){turnOpeningBgm=preserveImage?currentBgm:null;turnOpeningLocation=preserveImage&&loadedReadingCursor.turn?locationForPosition(loadedReadingCursor.turn,stage.getState().currentParagraphIndex):null;}
@@ -1823,16 +1909,30 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     const draft = revised ? stage.getState().draft : "";
     const restored = decision.kind === "revised-turn" || decision.kind === "same-turn" ? Math.min(decision.paragraphIndex, Math.max(0, next.paragraphs.length - 1)) : restoreReadingPosition(savedReadingPosition, next);
     const cursor = previewCursor ?? restored ?? 0;
-    const resume = !loadedReadingCursor.turn && previewCursor===null && restored!==null ? resumeCardModel(savedReadingPosition,next) : null;
+    const resume = !loadedReadingCursor.turn && previewCursor===null && restored!==null ? resumeCardModel(savedReadingPosition,next,{allowOpeningBeatOnHiatus:true}) : null;
     if (restored !== null || previewCursor!==null) { stage.toggleAutoPlay(false); stage.toggleSkip(false); }
     stage.clearPreparationPreview();
     stage.showReaderText();
     stage.setSwipeIndex(next.swipeId);
-    stage.loadTurn({ ...stageTurnInput(next, mode, preserveImage, configRef.current?.effectIntensity ?? "full"), initialParagraphIndex: cursor });
+    stage.setTurnPanels?.(undefined, "");
+    stage.loadTurn({ ...stageTurnInput(next, mode, preserveImage, configRef.current?.effectIntensity ?? "full"), initialParagraphIndex: cursor, suppressResumeNotice: Boolean(resume) });
+    stage.setTurnPanels?.(next.panels, `${next.chatId}:${next.messageId}:${next.swipeId}:${next.sourceFingerprint}`);
+    stage.setPresetMechanics?.({ thoughtPeeks: next.thoughtPeeks, sageInsights: next.sageInsights, fateOutcomes: next.fateOutcomes, meanwhileCutaways: next.meanwhileCutaways, atmosphereHint: next.atmosphereHint, inventorySnapshot: next.inventorySnapshot });
+    if (configRef.current?.arcPacingSynergyEnabled !== false && next.arcPacing && (next.arcPacing.arc || next.arcPacing.act)) {
+      const arcKey = `${next.arcPacing.arc ?? ""}::${next.arcPacing.act ?? ""}`;
+      if (arcKey !== lastSynergyArcKey) {
+        lastSynergyArcKey = arcKey;
+        const eyebrow = next.arcPacing.act ? `ACT · ${next.arcPacing.act.toUpperCase()}` : "STORY ARC";
+        const title = next.arcPacing.arc || `Act: ${next.arcPacing.act}`;
+        const subtitle = [next.arcPacing.genre, next.arcPacing.pacing].filter(Boolean).join(" · ");
+        stage.triggerChapterCard?.(title, subtitle, eyebrow);
+      }
+    }
     stage.setChoiceEchoes(next.choiceEchoes);
     // Loading a turn resets store progress. Restore it after the new stage exists.
     stage.setAssetProgress(computeAssetProgress(next,retryQueue,localPictureOperations));
     stage.setParagraphArtStates?.(paragraphArtStatesForTurn(next));
+    stage.setParagraphAudioCues?.(next.audioCues);
     stage.workspace.setAttention(computeReviewAttention(next,localPictureOperations));
     if (revised) stage.restoreReplyDraft(draft);
     loadedReadingCursor.load(next);
@@ -1845,7 +1945,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       imageLibrary.setContext(turn,stage.getState().currentParagraphIndex);
     if (restored !== null || previewCursor!==null) speech.setCursor(cursorForTurn(next, cursor), { autoplay: false }); else syncSpeechCursor(next, 0);
     void syncImageForParagraph(cursor);
-    audioEngine.setBgmAttenuation(musicAttenuationForParagraph(next,cursor));
+    audioEngine.setBgmAttenuation(effectiveBgmAttenuation(next,cursor));
     syncAudioForParagraph(next,cursor,restored===null&&previewCursor===null);
   }
 
@@ -1907,6 +2007,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       const owner=dnaRequests.get(message.requestId);dnaRequests.delete(message.requestId);
       if(!owner||(dnaTurnScoped(owner.action)&&owner.turnToken!==dnaTurnToken)||owner.chatId!==message.chatId||message.chatId!==chatId()||message.chatId!==characterFolio.getContext())return;
       dnaRevision=message.library.revision??0;
+      if(message.compiledPrompt&&message.compiledForId){characterFolio.applyCompiledPrompt(message.compiledForId,message.compiledPrompt);return;}
       characterFolio.setLibrary(message.library,owner.action!=='list',owner.saved);
       characterFolio.setGalleries(message.characterGalleries);
       directorDnaChat = message.chatId;
@@ -1916,7 +2017,14 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
         for (const key of allNames) characterAliasesMap.set(key.toLocaleLowerCase(), allNames);
       }
       stage.setCharacterDnaLibrary(message.library.characters, owner.turnToken === dnaTurnToken);
+      imageStudio.setCharacterDnaLibrary(message.library.characters);
       if(message.proposal)characterFolio.setProposal(message.proposal);
+      return;
+    }
+    if(type==='vn_character_dna_progress'&&message.type==='vn_character_dna_progress'){
+      const owner=dnaRequests.get(message.requestId);
+      if(!owner||(dnaTurnScoped(owner.action)&&owner.turnToken!==dnaTurnToken)||owner.chatId!==message.chatId||message.chatId!==chatId()||message.chatId!==characterFolio.getContext())return;
+      characterFolio.setProgress(message);
       return;
     }
     if(type==='vn_error'&&message.type==='vn_error'&&message.operation==='vn_character_dna'){
@@ -1931,8 +2039,8 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       return;
     }
     if (type === 'vn_story_dna' && message.type === 'vn_story_dna') {
-      if (message.chatId !== chatId() || !message.requestId) return;
-      if (message.requestId === latestStoryDnaRequestId) {
+      if (message.chatId !== chatId()) return;
+      if (!message.requestId || message.requestId === latestStoryDnaRequestId) {
         stage.setStoryDna(message.storyDna);
         characterFolio.setStoryDna(message.storyDna);
       }
@@ -1966,6 +2074,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     }
     if (type === "vn_state" && message.type === "vn_state") {
       if (message.chatId !== chatId() || (message.requestId !== undefined && message.requestId !== stateRequestId)) return;
+      resumeRecovery.acknowledge(message.requestId);
       configRef.current = message.config;
       syncQuickDirectorNote();
       try {
@@ -1999,6 +2108,11 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       syncSpeechDockSetup();
       speechSettings?.setConfig(configRef.current.speech);
       settingsPanel?.setConfig(configRef.current);
+      if (message.lastSeenReleaseVersion !== undefined) {
+        settingsPanel?.setUpdateNotice(message.lastSeenReleaseVersion, (version) => {
+          ctx.sendToBackend({ type: "vn_ack_update_notice", version });
+        });
+      }
       quickTuner?.setConfig(configRef.current);
       quickDirector?.setPreset(configRef.current.themePreset);
       syncQuickDirectorNote();
@@ -2022,6 +2136,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       settingsPanel?.setImagePreviewMetadata();
         speech.setCursor(null);
         panels.setTurn(null);
+    stage.setTurnPanels?.(undefined, "");
         loadedReadingCursor.load(null);
         stage.reset();
         if (active) stage.setPhase("idle");
@@ -2214,6 +2329,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       settingsPanel?.setImagePreviewMetadata();
       pendingNextTurn = null;
       panels.setTurn(null);
+    stage.setTurnPanels?.(undefined, "");
       loadedReadingCursor.load(null);
       stage.reset();
       reportStageError({
@@ -2343,6 +2459,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     quickDirector?.close(false);
     quickTuner?.close(false);
     characterFolio.setContext(null);
+    imageStudio.setCharacterDnaLibrary(null);
     dnaRequests.clear();
     dnaTurnToken = "";
     pendingStoryDnaWrites.clear();
@@ -2362,6 +2479,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     settingsPanel?.setImagePreviewMetadata();
     panelCapture = null;
     panels.setTurn(null);
+    stage.setTurnPanels?.(undefined, "");
     turn = null;
     pendingNextTurn = null;
     speech.onChatChanged();
@@ -2409,7 +2527,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       clearTimeout(speechDuckReleaseTimer);
       speechDuckReleaseTimer = null;
     }
-    characterFolio.setContext(null);dnaRequests.clear();dnaTurnToken='';dnaChangedThisTurn=false;documentArtRequests.clear();
+    characterFolio.setContext(null);imageStudio.setCharacterDnaLibrary(null);dnaRequests.clear();dnaTurnToken='';dnaChangedThisTurn=false;documentArtRequests.clear();
     deactivate();
     stage.workspace.destroy();
     destroyed = true;
@@ -2425,6 +2543,7 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
     headerLauncher.destroy();
     action.destroy();
     document.removeEventListener("visibilitychange", onVisibilityChanged);
+    resumeRecovery.destroy();
     speech.dispose();
     speechDock.destroy();
     quickTuner?.destroy();

@@ -168,6 +168,7 @@ export class DossierCard {
   private folioOpener: ((characterName: string) => void) | null = null;
   private documentOptionsResolver: ((docId: string) => DocumentReaderOptions) | null = null;
   private activeDocumentRecord: StoryDocument | null = null;
+  private activeDocumentBack: (() => void) | null = null;
   private readonly unsavedNoteDrafts = new Map<string, string>();
 
   setFolioOpener(fn: (characterName: string) => void): void {
@@ -217,6 +218,7 @@ export class DossierCard {
   openDocument(storyDocument: StoryDocument, back: () => void, trigger?: HTMLElement): void {
     if (trigger) this.returnFocus = trigger;
     this.activeDocumentRecord = storyDocument;
+    this.activeDocumentBack = back;
     const opts = this.documentOptionsResolver?.(storyDocument.id) ?? {};
     const ledgerEntry = this.storyDna.documents?.[storyDocument.id]
       ?? Object.values(this.storyDna.documents ?? {}).find((l) => l.name.trim().toLowerCase() === storyDocument.name.trim().toLowerCase());
@@ -227,6 +229,7 @@ export class DossierCard {
       ...(opts.onQuoteInReply ? {} : this.sceneHubContext?.onDraftAction ? {
         onQuoteInReply: (quote: string) => {
           this.activeDocumentRecord = null;
+          this.activeDocumentBack = null;
           this.close();
           this.sceneHubContext?.onDraftAction?.(quote);
         },
@@ -237,11 +240,13 @@ export class DossierCard {
       () => {
         if (this.host.hidden || reader.parentElement !== this.host) return;
         this.activeDocumentRecord = null;
+        this.activeDocumentBack = null;
         back();
       },
       () => {
         if (!this.host.hidden && reader.parentElement === this.host) {
           this.activeDocumentRecord = null;
+          this.activeDocumentBack = null;
           this.close();
         }
       },
@@ -271,6 +276,12 @@ export class DossierCard {
     if (!reader || reader.dataset.vnDocId !== documentId || !stage) return;
     const opts = this.documentOptionsResolver?.(documentId) ?? {};
     populateDocumentArtStage(stage, this.activeDocumentRecord, opts);
+  }
+
+  refreshActiveDocument(documentId?: string): void {
+    if (this.host.hidden || !this.activeDocumentRecord) return;
+    if (documentId && this.activeDocumentRecord.id !== documentId) return;
+    this.openDocument(this.activeDocumentRecord, this.activeDocumentBack ?? (() => this.close()));
   }
 
   setDramaticIronyLens(enabled: boolean): void {
@@ -3081,6 +3092,7 @@ export class DossierCard {
   close(): void {
     this.activeDossierContext = null;
     this.activeDocumentRecord = null;
+    this.activeDocumentBack = null;
     this.trayRender = null;
     this.awaitingDnaSync = false;
     this.documentState(false);

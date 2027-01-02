@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { extractPanelSpans, maskPanelSpans } from "./panels.js";
+import { extractPanelSpans, maskPanelSpans, PROP_PRESET_IDS } from "./panels.js";
 import { prepareNarrative } from "../backend/core/paragraphs.js";
 import { evaluatePanelRule } from "../frontend/stage/panel-rules.js";
+import { panelDocument } from "../frontend/stage/panel-document.js";
 
 describe("panel extraction", () => {
   test("balances nested blocks and preserves surrounding narrative", () => {
@@ -55,6 +56,45 @@ describe("panel extraction", () => {
   test("caps card count and rejects oversized cards", () => {
     expect(extractPanelSpans('<div>x</div>'.repeat(20))).toHaveLength(12);
     expect(extractPanelSpans(`<div>${"x".repeat(100_000)}</div>`)).toHaveLength(0);
+  });
+
+  test("extracts <visuals preset title> without inner div, infers smart heading title, and builds plainTextExcerpt", () => {
+    const bareVisuals = 'Before.\n\n<visuals preset="parchment" title="Returner Estate Notice"><p>Sole surviving heir: <strong>Aleister Crowley</strong>.</p></visuals>\n\nAfter.';
+    const bareSpans = extractPanelSpans(bareVisuals);
+    expect(bareSpans).toHaveLength(1);
+    expect(bareSpans[0]!.kind).toBe("visual_prop");
+    expect(bareSpans[0]!.preset).toBe("parchment");
+    expect(bareSpans[0]!.title).toBe("Returner Estate Notice");
+    expect(bareSpans[0]!.html).toStartWith('<div class="vn-prop-root" data-prop-preset="parchment">');
+    expect(bareSpans[0]!.plainTextExcerpt).toContain("Sole surviving heir: Aleister Crowley.");
+
+    const cardWithHead = '<style>.cv99-head{font-size:11px}</style><div class="cv99-wrap"><div class="cv99-head"><span>Returner Estate Notice</span><span class="cv99-badge">Ref: 1969</span></div><p>Vault #03</p></div>';
+    const headSpans = extractPanelSpans(cardWithHead);
+    expect(headSpans[0]!.title).toBe("Returner Estate Notice");
+    expect(headSpans[0]!.kind).toBe("visual_prop");
+  });
+
+  test("panelDocument injects all 6 built-in prop skins and keeps strict CSP", () => {
+    const g = globalThis as Record<string, unknown>;
+    const origParser = g.DOMParser;
+    g.DOMParser = class {
+      parseFromString(html: string) {
+        return { head: { innerHTML: "" }, body: { innerHTML: html }, querySelectorAll: () => [] };
+      }
+    };
+    try {
+      for (const preset of PROP_PRESET_IDS) {
+        const doc = panelDocument("<header>Prop</header><p>Body text</p>", false, {
+          preset,
+          themeVars: { "--vn-accent": "#86dbb2" },
+        });
+        expect(doc).toContain("script-src 'none'");
+        expect(doc).toContain(`data-prop-preset="${preset}"`);
+        expect(doc).toContain(`--vn-accent:#86dbb2;`);
+      }
+    } finally {
+      g.DOMParser = origParser;
+    }
   });
 });
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatDialogueText, parseCustomRegexRules } from "./rich-text.js";
+import { clampDialogueColorForContrast, formatDialogueText, parseCustomRegexRules } from "./rich-text.js";
 import { TEXT_EFFECT_IDS } from "../../shared/text-effects.js";
 
 test("parses custom regex rules with flags", () => {
@@ -240,4 +240,16 @@ test("normalizes Braille blanks, wide Unicode spaces, and double horizontal spac
     formatDialogueText("\u2801\u2803 preserved braille\u2800pattern"),
     "\u2801\u2803 preserved braille\u2800pattern",
   );
+});
+
+test("clamps speaker dialogue colors for dark and light VN dialogue surfaces", () => {
+  const lifted = clampDialogueColorForContrast("#1E3A8A", "dark");
+  assert.notEqual(lifted.toLowerCase(), "#1e3a8a");
+  assert.match(lifted, /^#[0-9a-f]{6}$/);
+  const darkened = clampDialogueColorForContrast("#FEF08A", "light");
+  assert.notEqual(darkened.toLowerCase(), "#fef08a");
+  assert.match(darkened, /^#[0-9a-f]{6}$/);
+  const formatted = formatDialogueText('<span style="color:#1E3A8A">"Low navy."</span>', [], { surfaceTone: "dark" });
+  assert.ok(!formatted.toLowerCase().includes("#1e3a8a"));
+  assert.ok(formatted.includes('style="color:#'));
 });

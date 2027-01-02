@@ -427,7 +427,7 @@ describe("narrative preparation", () => {
       "You push past the wet iron gate and climb Marten House's broad stone steps.",
       "Iron slams three times deep inside the stone wall beside the staircase.",
       "Orin sets his pen down and brushes dry grit from his sleeve.",
-      "\"Pfft, fourth-floor kickback again.\""
+      '<span style="color:#E2C275">"Pfft, fourth-floor kickback again."</span>'
     ]);
 
     const unclosedSameTag = [
@@ -550,5 +550,349 @@ You\u2800stop\u2800outside\u2800the\u2800dark\u2800wooden\u2800door\u2800marked\
     expect(prepared.structuredHints?.presentNpcs).not.toContain("Secret Mole");
     expect(prepared.structuredHints?.inventoryItems).toContain("brass key");
     expect(prepared.structuredHints?.knownDocuments).toEqual(expect.arrayContaining(["sign-in ledger", "folded slip"]));
+  });
+
+  test("preserves <prose> with embedded <visuals> HTML/CSS card, strips <sage> and Deux Ex Machina 5 sidecars, and parses <tracker> metadata", () => {
+    const sample = `<scene_plan>
+<summary>Scene Plan</summary>
+<details>
+Context: Aleister cracks open the black-waxed legacy vault envelope.
+@Dialogue: Valentina shifts from quiet warmth to crisp focus.
+</details>
+</scene_plan>
+
+<tracker> 🕰️ 11:29 AM | September 6, Monday, 1999 | St. Greed Academy → Freecss Tower → Suite 4 | 🌧️ Overcast Rain, 58°F </tracker>
+
+<prose>
+Your thumb presses under the brittle lip of the black wax. The serpent-and-key crest splits cleanly into two dark halves.
+
+Valentina leans her shoulder firmer against yours as the parchment unfolds.
+
+<visuals>
+<style>
+.cv99-wrap {
+max-width: 520px;
+margin: 14px auto;
+font-family: Georgia, serif;
+color: #211c17;
+border: 1px solid #6b593c;
+padding: 20px 22px 18px;
+}
+.cv99-head {
+display: flex;
+justify-content: space-between;
+font-size: 11px;
+}
+</style>
+<div class="cv99-wrap">
+<div class="cv99-head">
+<span>Returner Estate Notice</span>
+</div>
+<p>To <strong>Aleister Crowley</strong>, sole confirmed surviving heir.</p>
+</div>
+</visuals>
+
+The warmth along your shoulder turns rigid.
+
+<true_thoughts character="Valentina Vasconcelos" color="#CC79A7">Beyond Lake Mobius. Nineteen sixty-nine.</true_thoughts>
+
+<span style="color:#CC79A7">"Tch. Well, hell."</span> Her rolling cadence clips short, stripped down to dry steel. <span style="color:#CC79A7">"Unindexed bio-hazard."</span>
+</prose>
+
+<sage>
+[World] Lake Mobius | The Known Edge | Humanity inhabits a cluster of continents set within Lake Mobius.
+[World] 1969 Netero Expedition | Sealed History | Isaac Netero covert crossing into the Dark Continent.
+</sage>
+
+<status>
+<summary>Status
+Aleister Crowley | Physical: cold hands | Location: Freecss Tower, Suite 4
+</summary>
+<details>
+Jax the Broker (Off-scene) | Physical: healthy
+</details>
+</status>
+
+<relationships>
+<summary>Relationships</summary>
+<details>
+Valentina Vasconcelos | Closeness: +20 | Stage: Tension
+</details>
+</relationships>
+
+<threads>
+<summary>Story Threads</summary>
+<details>
+[Unresolved] Learn Ten containment before Friday.
+</details>
+</threads>
+
+<plotlines>
+<summary>Plotlines</summary>
+<details>
+Main Plot: Day 1 Placement
+</details>
+</plotlines>
+
+<meanwhile>
+<summary>Meanwhile</summary>
+<details>
+[Character] Zoya Kovacs: Steps onto the mat.
+</details>
+</meanwhile>
+
+<truths>
+<summary>Hidden Truths</summary>
+<details>
+[Secret] Valentina Archive Knowledge
+</details>
+</truths>
+
+<foreshadow>
+<summary>Foreshadowing</summary>
+<details>
+[Major] An inside hand routed the last Crowley
+</details>
+</foreshadow>
+
+<psych>
+<summary>Psychological States</summary>
+<details>
+Valentina Vasconcelos | Trait: razor-precise
+</details>
+</psych>
+
+<undercurrents>
+<summary>Undercurrents</summary>
+<details>
+[Hold] Valentina Vasconcelos: Watches closely.
+</details>
+</undercurrents>
+
+<continuity>
+<summary>Continuity</summary>
+<details>
+Stage: Aleister and Valentina sit facing each other.
+</details>
+</continuity>`;
+
+    const prepared = prepareNarrative(sample);
+    const texts = prepared.paragraphs.map((p) => p.text);
+
+    expect(texts[0]).toBe("Your thumb presses under the brittle lip of the black wax. The serpent-and-key crest splits cleanly into two dark halves.");
+    expect(texts[1]).toBe("Valentina leans her shoulder firmer against yours as the parchment unfolds.");
+    expect(texts).toContain("The warmth along your shoulder turns rigid.");
+    expect(texts.some((t) => t.includes("\"Tch. Well, hell.\""))).toBe(true);
+    expect(texts.some((t) => t.includes("\"Unindexed bio-hazard.\""))).toBe(true);
+
+    const joined = texts.join("\n");
+    expect(joined).not.toContain("Lake Mobius | The Known Edge");
+    expect(joined).not.toContain("1969 Netero Expedition");
+    expect(joined).not.toContain("Nineteen sixty-nine");
+    expect(joined).not.toContain("Scene Plan");
+    expect(joined).not.toContain("Closeness: +20");
+    expect(joined).not.toContain("Zoya Kovacs");
+    expect(joined).not.toContain("cv99-wrap");
+
+    const visualCard = prepared.panels.find((p) => p.html.includes("Returner Estate Notice"));
+    expect(visualCard).toBeDefined();
+    expect(visualCard?.paragraphIndex).toBe(2);
+    expect(visualCard?.kind).toBe("visual_prop");
+    expect(visualCard?.title).toBe("Returner Estate Notice");
+    expect(visualCard?.plainTextExcerpt).toContain("Aleister Crowley");
+
+    const trackerCard = prepared.panels.find((p) => p.title === "tracker");
+    expect(trackerCard?.kind).toBe("status_card");
+
+    expect(prepared.detectedSceneMetadata).toEqual(expect.objectContaining({
+      time: "11:29 AM",
+      date: "September 6, Monday, 1999",
+      location: "St. Greed Academy → Freecss Tower → Suite 4",
+      weather: "Overcast Rain",
+      temperature: "58°F",
+    }));
+
+    // Inline <sage:whisper> text-effect tags must remain intact.
+    const inlineSage = prepareNarrative('The recruit swallows. <sage:whisper>"Yessir."</sage:whisper>');
+    expect(inlineSage.paragraphs.map((p) => p.text)).toEqual([
+      'The recruit swallows. <sage:whisper>"Yessir."</sage:whisper>',
+    ]);
+    expect(prepareNarrative('The recruit swallows. <sage:whisper>"Yessir."</sage>').paragraphs.map((p) => p.text).join("\n")).toContain('"Yessir."');
+  });
+
+  test("Phase 3: extracts @True Thoughts peek, @Sage insights, @Expressive Dialogue + @Dialogue Color, @CYOA choices, and deterministic @Fate resolution", () => {
+    const raw = `<prose>
+<fate odds="75" roll="20">
+<pass>Your fingers catch the brass latch before it clicks.</pass>
+<fail>The brass latch snaps loud enough to echo down the hall.</fail>
+</fate>
+
+<true_thoughts character="Valentina Vasconcelos" color="#CC79A7">Beyond Lake Mobius. Nineteen sixty-nine.</true_thoughts>
+
+<span style="color:#CC79A7" onclick="alert(1)">"Well, <whispering>keep your voice down</whispering>."</span> <deadpan>She does not blink.</deadpan>
+</prose>
+
+<sage>
+- [World] Lake Mobius | The Known Edge | Humanity inhabits continents inside Lake Mobius.
+</sage>
+
+<cyoa>
+1. [Hold] Watch her face: Wait to see what Valentina reveals next.
+2. [Overt] Press about 1969: Ask directly about the Netero expedition log.
+</cyoa>`;
+
+    const prepared = prepareNarrative(raw);
+    const prose = prepared.paragraphs.map((p) => p.text).join("\n");
+
+    // Fate resolves deterministically to <pass> branch and emits outcome
+    expect(prose).toContain("Your fingers catch the brass latch");
+    expect(prose).not.toContain("snaps loud enough");
+    expect(prepared.fateOutcomes).toEqual([{ paragraphIndex: 0, odds: 75, roll: 20, passed: true }]);
+
+    // True thoughts stay out of prose & hints, but populate thoughtPeeks
+    expect(prose).not.toContain("Nineteen sixty-nine");
+    expect(prepared.thoughtPeeks).toHaveLength(1);
+    expect(prepared.thoughtPeeks![0]).toMatchObject({
+      character: "Valentina Vasconcelos",
+      color: "#CC79A7",
+      text: "Beyond Lake Mobius. Nineteen sixty-nine.",
+    });
+
+    // Expressive tags normalize & color-only <span style="color:..."> survives without unsafe onclick
+    expect(prose).toContain('<span style="color:#CC79A7">');
+    expect(prose).not.toContain("onclick");
+    expect(prose).toContain("<whisper>keep your voice down</whisper>");
+    expect(prose).not.toContain("<deadpan>");
+    expect(prose).toContain("She does not blink.");
+
+    // Sage insights & CYOA choices extracted cleanly
+    expect(prepared.sageInsights).toEqual([
+      {
+        tag: "World",
+        phrase: "Lake Mobius",
+        title: "The Known Edge",
+        insight: "Humanity inhabits continents inside Lake Mobius.",
+      },
+    ]);
+    expect(prepared.choices).toHaveLength(2);
+    expect(prepared.choices[0]!.label).toContain("[Hold] Watch her face");
+    expect(prepared.choices[1]!.label).toContain("[Overt] Press about 1969");
+  });
+
+  test("parses Vexa v1.5 bracket syntax, readable props, mid-prose GFX, lore, rolls, peeks, director cues, choices, and state:thoughts cleanly", () => {
+    const raw = `[🕰️ 8:18 PM | 🗓️ Friday, October 12, 2026 | 📍 Rainy Harbor - Dock 4 | 🌧️ Rain, 52°F]
+
+[[director_cue shot="two-shot" mood="tense" sfx="rain"]]
+Mara lifts the parcel beneath the [[vexa_lore term="harbor beacon"]]Green signal lamp marking safe anchorage.[[/vexa_lore]]. [[periwinkle:bite]]"You're late."[[/periwinkle:bite]]
+
+[[heavy]]THUNK.[[/heavy]]
+
+[[vexa_roll type="skill" label="Persuasion" die="d20" roll="17" mod="+2" dc="15" tier="success" passed="true"]]Her guard softens slightly.[[/vexa_roll]]
+
+[[vexa_sms title="Mara SMS"]]
+[[vexa_msg from="Mara" time="20:10"]]Pier 4. Come alone.[[/vexa_msg]]
+[[/vexa_sms]]
+
+<!-- GFX_START -->
+<style>.harbor-card{padding:10px;}</style>
+<div class="harbor-card"><h3>Manifest Slip #44</h3><p>Sealed vials.</p></div>
+<!-- GFX_END -->
+
+[[vexa_choices]]
+[[vexa_choice tag="Hold"]]Wait for her to speak first.[[/vexa_choice]]
+[[vexa_choice tag="Overt"]]Ask about the manifest.[[/vexa_choice]]
+[[/vexa_choices]]
+
+<!-- GFX_START -->
+[[internal_states]]
+[[state:world]]
+  [[ct]]2[[/ct]]
+  [[loc]]Rainy Harbor - Dock 4[[/loc]]
+  [[time]]8:18 PM[[/time]]
+  [[date]]Friday, October 12, 2026[[/date]]
+  [[weather]]Rain, 52°F[[/weather]]
+  [[lighting]]Amber lantern rim light from left[[/lighting]]
+  [[user_clothes]]Wet charcoal coat[[/user_clothes]]
+[[/state:world]]
+[[state:entity_state]]
+  [[ent_col]]
+    [[name]]Mara[[/name]]
+    [[fontColor]]periwinkle #8FA8FF[[/fontColor]]
+    [[look]]angular jaw | wet black hair[[/look]]
+    [[private]]Forged the manifest.[[/private]]
+  [[/ent_col]]
+[[/state:entity_state]]
+[[state:thoughts]]
+  [[ent_think]]
+    [[name]]Mara[[/name]]
+    [[tQ2]]Relieved he came alone.[[/tQ2]]
+    [[tQ5]]Take the parcel before Vance spots us.[[/tQ5]]
+  [[/ent_think]]
+[[/state:thoughts]]
+[[/internal_states]]
+<!-- GFX_END -->`;
+
+    const prepared = prepareNarrative(raw);
+    const prose = prepared.paragraphs.map((p) => p.text).join("\n");
+
+    expect(prose).toContain("harbor beacon");
+    expect(prose).toContain('<shake><span style="color:#8FA8FF">"You\'re late."</span></shake>');
+    expect(prose).toContain("<slam>THUNK.</slam>");
+    expect(prose).not.toMatch(/\[\[|director_cue|vexa_roll|vexa_sms|vexa_choices|internal_states|Forged the manifest/i);
+
+    expect(prepared.panels).toHaveLength(2);
+    expect(prepared.panels.map((p) => p.title)).toEqual(["Mara SMS", "Manifest Slip #44"]);
+    expect(prepared.panels[0]!.preset).toBe("phone");
+    expect(prepared.panels[1]!.kind).toBe("visual_prop");
+
+    expect(prepared.sageInsights).toEqual([
+      { tag: "World", phrase: "harbor beacon", title: "harbor beacon", insight: "Green signal lamp marking safe anchorage." },
+    ]);
+    expect(prepared.fateOutcomes).toHaveLength(1);
+    expect(prepared.fateOutcomes![0]).toMatchObject({
+      source: "vexa_roll",
+      label: "Persuasion",
+      die: "d20",
+      roll: 17,
+      modifier: 2,
+      total: 19,
+      dc: 15,
+      tier: "success",
+      passed: true,
+    });
+    expect(prepared.thoughtPeeks).toHaveLength(1);
+    expect(prepared.thoughtPeeks![0]).toMatchObject({
+      character: "Mara",
+      color: "#8FA8FF",
+      text: "Take the parcel before Vance spots us.",
+    });
+    expect(prepared.directorCues).toEqual([
+      { paragraphIndex: 0, shot: "two-shot", mood: "tense", sfx: "rain" },
+    ]);
+    expect(prepared.choices).toHaveLength(2);
+    expect(prepared.choices[0]!.label).toBe("[Hold] — Wait for her to speak first.");
+    expect(prepared.detectedSceneMetadata?.lighting).toBe("Amber lantern rim light from left");
+  });
+
+  test("strips malformed, mismatched, and double-bracketed Vexa tags without leaking stray '[' characters", () => {
+    const raw = [
+      `[[periwinkle:bite]]"Watch your step."[[/periwinkle:steady]]`,
+      `[orchid:whisper]]"Don't wake him."[[/orchid]`,
+      `[[marigold:tremble]]"I didn't mean to—"`,
+      `[[status]]hidden status line[[/status]]`,
+      `[[heavy]]CLANG.[[/heavy]] [[/rust]]`,
+      `Normal bracketed [note] stays untouched.`,
+    ].join("\n\n");
+
+    const prepared = prepareNarrative(raw, { ignoredTags: ["status"] });
+    const prose = prepared.paragraphs.map((p) => p.text).join("\n");
+
+    expect(prose).toContain('<shake><span style="color:#8FA8FF">"Watch your step."</span></shake>');
+    expect(prose).toContain('<whisper><span style="color:#CC79A7">"Don\'t wake him."</span></whisper>');
+    expect(prose).toContain("I didn't mean to—");
+    expect(prose).toContain("<slam>CLANG.</slam>");
+    expect(prose).toContain("Normal bracketed [note] stays untouched.");
+    expect(prose).not.toMatch(/\[\[|\]\]|periwinkle|orchid|marigold|rust|hidden status/i);
+    expect(prose).not.toMatch(/\[(?:\s|"|$)/);
   });
 });

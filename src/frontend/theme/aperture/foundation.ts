@@ -285,9 +285,15 @@ aside[data-vn-workspace]:before,
 }
 
 .aperture-link:hover,
-.aperture-link:active {
+.aperture-link:active,
+.aperture-link:focus-visible {
   background: var(--aperture-ghost-bg, color-mix(in srgb, var(--vn-shell-accent, #ffffff) 12%, transparent));
   border-bottom-color: var(--vn-shell-accent, currentColor);
+}
+.aperture-link:focus-visible,
+.aperture-close:focus-visible {
+  outline: 2px solid var(--vn-shell-accent, #dcebad);
+  outline-offset: 2px;
 }
 
 .aperture-link:active {
@@ -317,6 +323,12 @@ aside[data-vn-workspace]:before,
   background: var(--vn-shell-button, transparent);
   color: var(--vn-shell-text, inherit);
   cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .aperture-overlay,
+  .aperture-link {
+    transition: none !important;
+  }
 }
 
 `;

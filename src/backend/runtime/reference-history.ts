@@ -14,6 +14,20 @@ type Message={id:string;content:string;name:string;role:string;is_user:boolean;s
 type Frame={message:Message;prefixDigest:string;messageCount:number;replyNumber:number};
 const MAX_PREFIX=1024,MAX_TEXT=4_000_000,MAX_RECORDS=16;
 export function preserveReferenceLineage(previous:unknown,next:ReferenceLineage|undefined):unknown{return previous!==undefined&&(previous as {version?:unknown}|null)?.version!==1?previous:next;}
+export type AncestryUnavailableReason =
+  | "over_limit"
+  | "malformed"
+  | "unsupported_version"
+  | "missing_host"
+  | "legacy"
+  | "swipe_mismatch"
+  | "target_missing";
+
+export type AncestryFreshnessResult =
+  | { status: "matching" }
+  | { status: "changed"; reason: string }
+  | { status: "unavailable"; reason: AncestryUnavailableReason };
+
 /** Copy primitive values before planning/storage awaits; never retain mutable host objects. */
 export function referenceMessages(messages:readonly unknown[],targetId:string):Message[]|undefined {
  return snapshotMessages(messages, targetId, false);
@@ -22,21 +36,30 @@ export function sourceAncestryMessages(messages:readonly unknown[], targetId:str
  return snapshotMessages(messages, targetId, true);
 }
 function snapshotMessages(messages:readonly unknown[], targetId:string, allowDynamicMacros:boolean):Message[]|undefined {
+ const result = snapshotMessagesDetailed(messages, targetId, allowDynamicMacros);
+ return result.ok ? result.messages : undefined;
+}
+function snapshotMessagesDetailed(
+ messages:readonly unknown[] | null | undefined,
+ targetId:string,
+ allowDynamicMacros:boolean,
+): { ok: true; messages: Message[] } | { ok: false; reason: AncestryUnavailableReason } {
+ if (!Array.isArray(messages)) return { ok: false, reason: "missing_host" };
  const output:Message[]=[];let size=0;const ids=new Set<string>();
  for(const raw of messages){
-  if(!raw||typeof raw!=='object')return undefined;const m=raw as Record<string,unknown>;
-  if(typeof m.id!=='string'||!m.id||m.id.length>256||ids.has(m.id)||typeof m.content!=='string'||m.content.length>1_000_000)return undefined;
+  if(!raw||typeof raw!=='object')return { ok: false, reason: "malformed" };const m=raw as Record<string,unknown>;
+  if(typeof m.id!=='string'||!m.id||m.id.length>256||ids.has(m.id)||typeof m.content!=='string'||m.content.length>1_000_000)return { ok: false, reason: "malformed" };
   const role=typeof m.role==='string'?m.role:m.is_user?'user':'assistant';
-  if(!['assistant','user','system'].includes(role)||m.is_user!==undefined&&typeof m.is_user!=='boolean'||role==='assistant'&&m.is_user===true||role==='user'&&m.is_user===false)return undefined;
-  const swipe=m.swipe_id??0;if(typeof swipe!=='number'||!Number.isSafeInteger(swipe)||swipe<0)return undefined;
-  for(const field of ['name','parent_message_id','branch_id'])if(m[field]!==undefined&&m[field]!==null&&(typeof m[field]!=='string'||String(m[field]).length>256))return undefined;
+  if(!['assistant','user','system'].includes(role)||m.is_user!==undefined&&typeof m.is_user!=='boolean'||role==='assistant'&&m.is_user===true||role==='user'&&m.is_user===false)return { ok: false, reason: "malformed" };
+  const swipe=m.swipe_id??0;if(typeof swipe!=='number'||!Number.isSafeInteger(swipe)||swipe<0)return { ok: false, reason: "malformed" };
+  for(const field of ['name','parent_message_id','branch_id'])if(m[field]!==undefined&&m[field]!==null&&(typeof m[field]!=='string'||String(m[field]).length>256))return { ok: false, reason: "malformed" };
   // Name/image display macros cannot choose branches. Everything else is unproven ancestry.
   const macros=m.content.replace(/\{\{\s*(?:user|persona|char|character)\s*\}\}|\{\{\s*img\s*::[^{}]*\}\}/gi,'');
-  if(!allowDynamicMacros&&(macros.includes('{{')||macros.includes('}}')))return undefined;
-  size+=m.content.length;if(size>MAX_TEXT||output.length>=MAX_PREFIX)return undefined;ids.add(m.id);
+  if(!allowDynamicMacros&&(macros.includes('{{')||macros.includes('}}')))return { ok: false, reason: "malformed" };
+  size+=m.content.length;if(size>MAX_TEXT||output.length>=MAX_PREFIX)return { ok: false, reason: "over_limit" };ids.add(m.id);
   output.push({id:m.id,content:m.content,name:typeof m.name==='string'?m.name:'',role,is_user:role==='user'||m.is_user===true,swipe_id:swipe,parent_message_id:typeof m.parent_message_id==='string'?m.parent_message_id:null,branch_id:typeof m.branch_id==='string'?m.branch_id:null});
-  if(m.id===targetId)return output;
- }return undefined;
+  if(m.id===targetId)return { ok: true, messages: output };
+ }return { ok: false, reason: "target_missing" };
 }
 async function hash(text:string):Promise<string>{const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,'0')).join('');}
 
@@ -125,18 +148,47 @@ export function hasAncestryCertificate(record: StoredTurnRecord): boolean {
  });
 }
 
-// An unavailable certificate is unknown, rather than evidence of a change.
-export async function hasChangedReferenceAncestry(messages: readonly unknown[], record: StoredTurnRecord): Promise<boolean> {
+function hasUnsupportedCertificateVersion(value: unknown): boolean {
+ return Boolean(value && typeof value === 'object' && !Array.isArray(value) && 'version' in value && (value as { version?: unknown }).version !== 1);
+}
+
+/** Three-state ancestry check: distinguishes matching, changed, and unavailable (with reason). */
+export async function checkReferenceAncestry(
+ messages: readonly unknown[] | null | undefined,
+ record: StoredTurnRecord,
+): Promise<AncestryFreshnessResult> {
+ if (!Array.isArray(messages)) return { status: "unavailable", reason: "missing_host" };
  const raw = ReferenceLineageSchema.safeParse(record.sourceAncestry);
  const fromRaw = raw.success && samePresentationTurn(raw.data.key, record.plan.key);
- const parsed = fromRaw ? raw : ReferenceLineageSchema.safeParse(record.referenceLineage);
- if (!parsed.success || !samePresentationTurn(parsed.data.key, record.plan.key)) return false;
- // Both certificates use the same frame digest. Even a previously literal
- // history can now contain a macro whose insertion must invalidate freshness.
- const snapshot = sourceAncestryMessages(messages, record.plan.key.assistantMessageId);
- if (!snapshot || (snapshot.at(-1)?.swipe_id ?? 0) !== (record.plan.key.swipeId ?? 0)) return false;
- const frame = (await frames(snapshot, record.plan.key.chatId))?.at(-1);
- return Boolean(frame && (frame.prefixDigest !== parsed.data.prefixDigest || frame.messageCount !== parsed.data.messageCount));
+ const lineage = ReferenceLineageSchema.safeParse(record.referenceLineage);
+ const fromLineage = lineage.success && samePresentationTurn(lineage.data.key, record.plan.key);
+ if (!fromRaw && !fromLineage) {
+  if (hasUnsupportedCertificateVersion(record.sourceAncestry) || hasUnsupportedCertificateVersion(record.referenceLineage)) {
+   return { status: "unavailable", reason: "unsupported_version" };
+  }
+  const snapCheck = snapshotMessagesDetailed(messages, record.plan.key.assistantMessageId, true);
+  if (!snapCheck.ok && snapCheck.reason === "over_limit") {
+   return { status: "unavailable", reason: "over_limit" };
+  }
+  return { status: "unavailable", reason: "legacy" };
+ }
+ const parsed = fromRaw ? raw : lineage;
+ const snap = snapshotMessagesDetailed(messages, record.plan.key.assistantMessageId, true);
+ if (!snap.ok) return { status: "unavailable", reason: snap.reason };
+ if ((snap.messages.at(-1)?.swipe_id ?? 0) !== (record.plan.key.swipeId ?? 0)) {
+  return { status: "unavailable", reason: "swipe_mismatch" };
+ }
+ const frame = (await frames(snap.messages, record.plan.key.chatId))?.at(-1);
+ if (!frame) return { status: "unavailable", reason: "malformed" };
+ if (frame.prefixDigest !== parsed.data!.prefixDigest || frame.messageCount !== parsed.data!.messageCount) {
+  return { status: "changed", reason: "prefix_mismatch" };
+ }
+ return { status: "matching" };
+}
+
+// An unavailable certificate is unknown, rather than evidence of a change.
+export async function hasChangedReferenceAncestry(messages: readonly unknown[], record: StoredTurnRecord): Promise<boolean> {
+ return (await checkReferenceAncestry(messages, record)).status === "changed";
 }
 
 // Older saves cannot prove the original full prefix. Check independently saved

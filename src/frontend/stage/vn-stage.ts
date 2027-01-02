@@ -62,7 +62,13 @@ import {
 import { generateAmbientMarkup, generateCueEffectMarkup } from "./procedural-particles.js";
 let cueFxUid = 0;
 import { RpgStageController, RPG_HUD_CSS } from "./rpg-hud.js";
-import type { RpgMode, RpgState } from "../../shared/rpg-state.js";
+import { computeRpgTensionLevel, type RpgMode, type RpgState } from "../../shared/rpg-state.js";
+import { buildPlayerEpistemicLeverageOptions } from "../../shared/dramatic-irony.js";
+import type { PanelArtifact, StageVisualPropsMode } from "../../shared/panels.js";
+import type { FateOutcome, MeanwhileCutaway, PresetAtmosphereHint, PresetInventorySnapshot, SageInsight, ThoughtPeek } from "../../shared/contracts.js";
+import type { CharacterThoughtsMode } from "../../config.js";
+import { StagePropOverlay } from "./stage-prop-overlay.js";
+import { BlueprintMiniMapDrawer } from "./blueprint-minimap.js";
 
 export type { StageEffect };
 export type { AmbientEffect };
@@ -94,6 +100,9 @@ import {
   THEME_STYLE_LAYER_ORDER,
   type ThemeStyleLayer,
 } from "../theme";
+import { THEME_PALETTE_SPECS } from "../theme/palette-tokens.js";
+import { computeChromeContrastVars, extractHexFromCssValue } from "../theme/chrome-contrast.js";
+import { fallbackSceneryDataUrl, type FallbackSceneryId } from "./fallback-scenery.js";
 import {
   loadVnImageCandidates,
   type VnImageFactory,
@@ -115,6 +124,7 @@ export interface VnStageCallbacks {
   onAutoPlayChange?: (active: boolean) => void;
   onAdvance?: (paragraphIndex: number, inputUnlocked: boolean) => void;
   onPrevious?: (paragraphIndex: number) => void;
+  onSeekForward?: (paragraphIndex: number) => void;
   onChoice?: (choice: VnChoice) => void | Promise<void>;
   onGameChoice?: (choice: VnGameChoice) => void | Promise<void>;
   onGameCancel?: (provider?: string) => void;
@@ -255,6 +265,7 @@ export class VnStage {
   private scenePostcardEl: HTMLElement | null = null;
   private scenePostcardCleanup: (() => void) | null = null;
   private paragraphArtStates = new Map<number, "ready" | "generating" | "none">();
+  private paragraphAudioCues = new Map<number, { bgm?: string; sfx?: string }>();
   private lastScrubberKey = "";
   private lastScrubberParagraphs: ReadonlyArray<VnParagraph> | null = null;
   private readonly predecodedUrls = new Set<string>();
@@ -271,6 +282,31 @@ export class VnStage {
   private quickReplyDrawer: HTMLElement | null = null;
   private quickReplyInput: HTMLTextAreaElement | null = null;
   private dossiers!: StageDossiers;
+  private propOverlay!: StagePropOverlay;
+  private blueprintMiniMap!: BlueprintMiniMapDrawer;
+  private stageVisualPropsMode: StageVisualPropsMode = "auto_open";
+  private characterThoughtsMode: CharacterThoughtsMode = "peek";
+  private atlasMiniMapEnabled = true;
+  private meanwhileCutawaysEnabled = true;
+  private worldWeatherLightingSynergyEnabled = true;
+  private stageInventoryPillEnabled = true;
+  private presetRimTint: string | null = null;
+  private presetAmbientEffect: AmbientEffect | null = null;
+  private turnInventorySnapshot: PresetInventorySnapshot | null = null;
+  private inventoryOverlayEl: HTMLDivElement | null = null;
+  private turnVisualProps: PanelArtifact[] = [];
+  private turnThoughtPeeks: ThoughtPeek[] = [];
+  private turnFateOutcomes: FateOutcome[] = [];
+  private turnMeanwhileCutaways: MeanwhileCutaway[] = [];
+  private meanwhileOverlayEl: HTMLDivElement | null = null;
+  private thoughtPopoverEl: HTMLElement | null = null;
+  private openThoughtKey: string | null = null;
+  private diceStageEl: HTMLDivElement | null = null;
+  private diceTimer: ReturnType<typeof setTimeout> | null = null;
+  private diceFrameTimers: ReturnType<typeof setTimeout>[] = [];
+  private animatedRollKeys = new Set<string>();
+  private turnVisualPropIdentity = "";
+  private readonly beatPillsEl: HTMLElement | null;
   readonly workspace: ReaderWorkspace;
   private readonly commuteBar: CommuteAudioBar;
   private readonly progress: HTMLElement;
@@ -280,6 +316,7 @@ export class VnStage {
   private readonly cleanToggle: HTMLButtonElement | null;
   private readonly cleanRestore: HTMLButtonElement | null;
   private isCleanView = false;
+  private cleanViewReturnFocus: HTMLElement | null = null;
   private readonly interactionHint: HTMLElement;
   private readonly skipDescriptionEl: HTMLElement;
   private readonly continueButton: HTMLButtonElement;
@@ -352,6 +389,9 @@ export class VnStage {
   private phaseStartedAt: number | null = null;
   private phaseTimer: ReturnType<typeof setInterval> | null = null;
   private sceneBackdropEl: HTMLImageElement | null = null;
+  private fallbackSceneryEl: HTMLElement | null = null;
+  private fallbackSceneryMode: FallbackSceneryId = "auto";
+  private currentPreset: VisualNovelThemePreset = "lumiverse";
   private readonly readParagraphIds = new Set<string>();
   /** Reading-session history. Capped so long mobile sessions cannot retain
    *  formatted HTML for every paragraph indefinitely (oldest entries drop). */
@@ -474,6 +514,8 @@ export class VnStage {
     this.rpgHud.mount(this.root, this.root);
     this.sceneImages = Array.from(this.themeRoot.querySelectorAll<HTMLImageElement>("[data-vn-scene-image]"));
     this.sceneBackdropEl = this.themeRoot.querySelector<HTMLImageElement>("[data-vn-scene-backdrop]");
+    this.fallbackSceneryEl = this.themeRoot.querySelector<HTMLElement>("[data-vn-fallback-scenery]");
+    this.syncFallbackScenery();
     this.activeImageEl = queryRequired(this.themeRoot, "[data-vn-scene-image][data-vn-layer='active']");
     this.incomingImageEl = queryRequired(this.themeRoot, "[data-vn-scene-image][data-vn-layer='incoming']");
     this.sceneImage = this.activeImageEl;
@@ -488,6 +530,7 @@ export class VnStage {
     this.statusStack = queryRequired(this.themeRoot, "[data-vn-status-stack]");
     this.emptyState = queryRequired(this.themeRoot, "[data-vn-empty-state]");
     this.narrative = queryRequired(this.themeRoot, "[data-vn-narrative]");
+    this.beatPillsEl = this.themeRoot.querySelector<HTMLElement>("[data-vn-beat-pills]");
     this.speaker = queryRequired(this.themeRoot, "[data-vn-speaker]");
     this.dialogueText = queryRequired(this.themeRoot, "[data-vn-dialogue-text]");
     this.dialogueLive = this.themeRoot.querySelector<HTMLElement>("[data-vn-dialogue-live]");
@@ -578,6 +621,40 @@ export class VnStage {
     this.dossiers.connectWorkspace(this.workspace, shell);
     this.dossiers.setParagraphJumper((idx) => { this.jumpToParagraph(idx); this.focus(); });
     this.dossiers.setLightboxOpener((src, title) => FullscreenLightbox.open({ src, title, subtitle: "Document Close-up Inspection", themeSource: this.root }));
+    this.blueprintMiniMap = new BlueprintMiniMapDrawer(this.root, () => {
+      this.dossiers.openTrayFromStage();
+    });
+    const captionSceneTrigger = this.themeRoot.querySelector<HTMLElement>("[data-vn-caption-scene]");
+    if (captionSceneTrigger) {
+      const activateBlueprint = (e: Event) => {
+        if (captionSceneTrigger.getAttribute("data-vn-blueprint-trigger") !== "true") return;
+        e.stopPropagation();
+        e.preventDefault();
+        const locLabel = (captionSceneTrigger.textContent || "SCENE").trim();
+        this.blueprintMiniMap.open(this.storyDnaSnapshot, locLabel, captionSceneTrigger);
+      };
+      captionSceneTrigger.addEventListener("click", activateBlueprint);
+      captionSceneTrigger.addEventListener("keydown", (e: KeyboardEvent) => {
+        if (e.key === "Enter" || e.key === " ") activateBlueprint(e);
+      });
+    }
+    this.propOverlay = new StagePropOverlay(this.panelMount, {
+      onOpenChange: (open) => {
+        if (open) { this.toggleSkip(false); this.holdAutoPlay(); }
+        else if (!this.destroyed) { this.checkAutoPlay(); }
+      },
+      onQuoteInReply: (card) => this.quoteVisualPropInReply(card),
+      getThemeVars: () => {
+        const cs = typeof getComputedStyle === "function" ? getComputedStyle(this.root) : null;
+        const vars: import("./panel-document.js").PanelThemeVars = {};
+        const paper = cs?.getPropertyValue("--vn-shell-panel").trim(); if (paper) vars["--vn-paper"] = paper;
+        const ink = cs?.getPropertyValue("--vn-shell-text").trim(); if (ink) vars["--vn-ink"] = ink;
+        const muted = cs?.getPropertyValue("--vn-shell-muted").trim(); if (muted) vars["--vn-muted"] = muted;
+        const accent = cs?.getPropertyValue("--vn-shell-accent").trim(); if (accent) vars["--vn-accent"] = accent;
+        const border = cs?.getPropertyValue("--vn-shell-border").trim(); if (border) vars["--vn-border"] = border;
+        return vars;
+      },
+    });
     this.composeToggle = this.themeRoot.querySelector<HTMLButtonElement>("[data-vn-compose-toggle]");
     this.composeBadge = this.themeRoot.querySelector<HTMLElement>("[data-vn-compose-badge]");
     this.quickReplyDrawer = this.themeRoot.querySelector<HTMLElement>("[data-vn-quick-reply]");
@@ -649,9 +726,13 @@ export class VnStage {
   }
 
   private inferredOutfits: ReadonlyMap<string, string> = new Map();
+  private storyDnaSnapshot: StoryDNASet | null = null;
   setStoryDna(storyDna: StoryDNASet): void {
+    this.storyDnaSnapshot = storyDna;
     this.inferredOutfits = inferredSceneOutfits(storyDna);
     this.dossiers.setStoryDna(storyDna);
+    this.syncCaptionBlueprintAffordance();
+    if (this.state.phase === "awaiting-input") this.renderContextChoices();
   }
   setStoryDnaRequester(fn: StoryDnaRequester): void { this.dossiers.setStoryDnaRequester(fn); }
   setRescanLoreRequester(fn: () => void): void { this.dossiers.setRescanLoreRequester(fn); }
@@ -718,16 +799,37 @@ export class VnStage {
   getDirectorOutfits(subject: string | undefined): QuickDirectorOutfitOption[] {
     if (!subject) return [];
     const character = findCharacterDNA(this.characterDnaLibrary, subject);
-    if (!character) return [];
-    return Object.entries(character.wardrobeStates ?? {})
-      .filter(([key, outfit]) => key.trim() && outfit.trim())
-      .map(([key, outfit]) => ({
-        charId: character.id,
-        charName: character.name,
-        key,
-        outfit,
-        active: character.activeWardrobeKey === key || character.activeOutfit === outfit,
-      }));
+    const saved: QuickDirectorOutfitOption[] = character
+      ? Object.entries(character.wardrobeStates ?? {})
+          .filter(([key, outfit]) => key.trim() && outfit.trim())
+          .map(([key, outfit]) => ({
+            charId: character.id,
+            charName: character.name,
+            key,
+            outfit,
+            active: character.activeWardrobeKey === key || character.activeOutfit === outfit,
+          }))
+      : [];
+    const candidateNames = [character?.name, subject].filter((v): v is string => Boolean(v?.trim()));
+    let inferred: string | undefined;
+    for (const candidate of candidateNames) {
+      const hit = this.inferredOutfits.get(candidate.trim().toLowerCase());
+      if (hit?.trim()) {
+        inferred = hit.trim();
+        break;
+      }
+    }
+    if (inferred && !saved.some((opt) => opt.outfit.trim().toLowerCase() === inferred!.toLowerCase())) {
+      saved.unshift({
+        charId: character?.id ?? "",
+        charName: character?.name ?? subject,
+        key: "__scene_inferred__",
+        outfit: inferred,
+        active: false,
+        sceneInferred: true,
+      });
+    }
+    return saved;
   }
 
   setCharacterDnaSaver(fn: (dna: CharacterDNA) => void): void {
@@ -836,8 +938,10 @@ export class VnStage {
   private dismissTransientOverlays(): void {
     this.dismissChapterCard();
     this.closeSpeakerPeek();
+    this.closeThoughtPopover();
     this.dismissBondBanner();
     this.dismissScenePostcard();
+    this.propOverlay?.close();
   }
 
   private showBondResonanceBanner(info: BondCelebration): void {
@@ -1569,7 +1673,32 @@ export class VnStage {
     this.applyThemePreset(preset);
   }
 
+  setFallbackScenery(mode: FallbackSceneryId): void {
+    this.fallbackSceneryMode = mode;
+    this.syncFallbackScenery();
+  }
+
+  private syncFallbackScenery(): void {
+    if (!this.fallbackSceneryEl) return;
+    const hasArt = Boolean(this.currentDisplayedUrl);
+    if (hasArt || this.fallbackSceneryMode === "none") {
+      this.fallbackSceneryEl.dataset.vnHidden = "true";
+      if (this.fallbackSceneryMode === "none") {
+        this.fallbackSceneryEl.style.backgroundImage = "";
+      }
+      return;
+    }
+    const spec = THEME_PALETTE_SPECS[this.currentPreset];
+    const tint = extractHexFromCssValue(spec?.accent) ?? "#a8c7b8";
+    const bgUrl = fallbackSceneryDataUrl(this.fallbackSceneryMode, tint, this.currentPreset);
+    if (this.fallbackSceneryEl.style.backgroundImage !== bgUrl) {
+      this.fallbackSceneryEl.style.backgroundImage = bgUrl;
+    }
+    this.fallbackSceneryEl.dataset.vnHidden = "false";
+  }
+
   private applyThemePreset(preset: VisualNovelThemePreset): void {
+    this.currentPreset = preset;
     const presetCss = (THEME_PRESET_CSS[preset] ?? "") + "\n" + APERTURE_STAGE_PRESET_PALETTES;
     if (this.baseSheet) {
       this.presetSheet = sharedStyleSheet(`preset:${preset}`, presetCss);
@@ -1582,6 +1711,18 @@ export class VnStage {
     // Mirror the preset on the outer shell and every mounted tool/panel host so
     // menus, settings, studio, library, dossiers, and dock stay visually cohesive.
     this.panelMount.dataset.vnPreset = preset;
+    const spec = THEME_PALETTE_SPECS[preset];
+    if (spec) {
+      const bg = extractHexFromCssValue(spec.panel) ?? extractHexFromCssValue(spec.dialogueBg) ?? "#111a1e";
+      const text = extractHexFromCssValue(spec.text) ?? "#eff4e9";
+      const accent = extractHexFromCssValue(spec.accent) ?? "#dcebad";
+      const muted = extractHexFromCssValue(spec.muted) ?? "#9cb5a8";
+      const contrastVars = computeChromeContrastVars(bg, text, accent, muted);
+      for (const [k, v] of Object.entries(contrastVars)) {
+        this.root.style.setProperty(k, v);
+      }
+    }
+    this.syncFallbackScenery();
     delete this.root.dataset.apertureMode;
     delete this.panelMount.dataset.apertureMode;
     for (const child of this.panelMount.querySelectorAll?.<HTMLElement>(
@@ -1610,6 +1751,631 @@ export class VnStage {
   setCastAbsenceDisplay(value:'hide'|'dim'):void{this.castStage.setAbsenceDisplay(value);}
   setCastMode(enabled:boolean):void {this.castStage.setEnabled(enabled);}
   setShowPanelsMenu(enabled: boolean): void { this.workspace.setShowPanelsMenu(enabled); }
+  setStageVisualPropsMode(mode: StageVisualPropsMode): void {
+    this.stageVisualPropsMode = mode === "pill" || mode === "off" ? mode : "auto_open";
+    if (this.stageVisualPropsMode === "off") this.propOverlay.close();
+    this.renderBeatVisualProps(false);
+  }
+  setCharacterThoughtsMode(mode: CharacterThoughtsMode): void {
+    this.characterThoughtsMode = mode === "hidden" ? "hidden" : "peek";
+    if (this.characterThoughtsMode === "hidden") this.closeThoughtPopover();
+    this.renderBeatVisualProps(false);
+  }
+  setAtlasMiniMapEnabled(enabled: boolean): void {
+    this.atlasMiniMapEnabled = enabled !== false;
+    if (!this.atlasMiniMapEnabled) this.blueprintMiniMap?.close();
+    this.syncCaptionBlueprintAffordance();
+  }
+  setMeanwhileCutawaysEnabled(enabled: boolean): void {
+    this.meanwhileCutawaysEnabled = enabled !== false;
+    if (!this.meanwhileCutawaysEnabled) this.closeMeanwhileOverlay();
+    this.renderBeatVisualProps(false);
+  }
+  setWorldWeatherLightingSynergyEnabled(enabled: boolean): void {
+    this.worldWeatherLightingSynergyEnabled = enabled !== false;
+    if (!this.worldWeatherLightingSynergyEnabled) {
+      this.presetAmbientEffect = null;
+      this.applyAmbient(this.ambientOverride !== undefined ? this.ambientOverride : this.state.ambient);
+    } else if (this.presetAmbientEffect && !this.ambientOverride && !this.state.ambient) {
+      this.applyAmbient(this.presetAmbientEffect);
+    }
+    this.updateChromaticRim();
+  }
+  setStageInventoryPillEnabled(enabled: boolean): void {
+    this.stageInventoryPillEnabled = enabled !== false;
+    if (!this.stageInventoryPillEnabled) this.closeInventoryOverlay();
+    this.renderBeatVisualProps(false);
+  }
+  private closeInventoryOverlay(restoreTrigger?: HTMLElement | null): void {
+    this.inventoryOverlayEl?.remove();
+    this.inventoryOverlayEl = null;
+    restoreTrigger?.focus?.();
+  }
+  private openInventoryOverlay(snapshot: PresetInventorySnapshot, trigger?: HTMLElement | null): void {
+    this.closeInventoryOverlay();
+    this.closeMeanwhileOverlay();
+    this.closeThoughtPopover();
+    this.closeDiceStage();
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "vn-meanwhile-backdrop vn-inv-backdrop";
+    backdrop.setAttribute("data-vn-inventory-overlay", "");
+    backdrop.setAttribute("role", "dialog");
+    backdrop.setAttribute("aria-modal", "true");
+    backdrop.setAttribute("aria-label", "Pack and status");
+    backdrop.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (e.target === backdrop) this.closeInventoryOverlay(trigger);
+    });
+    backdrop.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        this.closeInventoryOverlay(trigger);
+      }
+    });
+
+    const card = document.createElement("div");
+    card.className = "vn-meanwhile-sheet vn-inv-sheet";
+    card.addEventListener("click", (e) => e.stopPropagation());
+
+    const head = document.createElement("div");
+    head.className = "vn-meanwhile-head";
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "vn-meanwhile-title-wrap";
+    const iconEl = document.createElement("span");
+    iconEl.className = "vn-meanwhile-icon";
+    iconEl.setAttribute("aria-hidden", "true");
+    iconEl.textContent = "🎒";
+    const titleEl = document.createElement("h3");
+    titleEl.className = "vn-meanwhile-title";
+    titleEl.textContent = snapshot.wealth ? `Pack · ${snapshot.wealth}` : "Pack & Status";
+    titleWrap.append(iconEl, titleEl);
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "vn-meanwhile-close";
+    closeBtn.setAttribute("aria-label", "Close pack");
+    closeBtn.textContent = "×";
+    closeBtn.onclick = () => this.closeInventoryOverlay(trigger);
+    head.append(titleWrap, closeBtn);
+    card.append(head);
+
+    const body = document.createElement("div");
+    body.className = "vn-meanwhile-list";
+    const addSection = (label: string, entries: readonly string[], tone = "") => {
+      if (!entries.length) return;
+      const section = document.createElement("div");
+      section.className = "vn-inv-section";
+      const heading = document.createElement("div");
+      heading.className = "vn-inv-label";
+      heading.textContent = label;
+      const chips = document.createElement("div");
+      chips.className = "vn-inv-chips";
+      for (const entry of entries) {
+        const chip = document.createElement("span");
+        chip.className = `vn-inv-chip${tone ? ` is-${tone}` : ""}`;
+        chip.textContent = entry;
+        chips.append(chip);
+      }
+      section.append(heading, chips);
+      body.append(section);
+    };
+    if (snapshot.wealth) addSection("Wealth tier", [snapshot.wealth], "wealth");
+    addSection("Inventory", snapshot.items);
+    addSection("Active status & conditions", snapshot.status, "status");
+    addSection("Titles & traits", snapshot.titles, "title");
+    card.append(body);
+    backdrop.append(card);
+    this.root.appendChild(backdrop);
+    this.inventoryOverlayEl = backdrop;
+    closeBtn.focus?.();
+  }
+  private syncCaptionBlueprintAffordance(): void {
+    const sceneSpan = this.themeRoot.querySelector<HTMLElement>("[data-vn-caption-scene]");
+    if (!sceneSpan) return;
+    const loc = (sceneSpan.textContent || "SCENE").trim();
+    const available = this.atlasMiniMapEnabled && Boolean(loc) && this.blueprintMiniMap?.hasAvailableMap(this.storyDnaSnapshot, loc);
+    if (available) {
+      sceneSpan.setAttribute("data-vn-blueprint-trigger", "true");
+      sceneSpan.setAttribute("role", "button");
+      sceneSpan.setAttribute("tabindex", "0");
+      sceneSpan.title = `${loc} — tap to open floorplan`;
+    } else {
+      sceneSpan.removeAttribute("data-vn-blueprint-trigger");
+      sceneSpan.removeAttribute("role");
+      sceneSpan.removeAttribute("tabindex");
+      sceneSpan.title = loc;
+    }
+  }
+  private closeMeanwhileOverlay(restoreTrigger?: HTMLElement | null): void {
+    this.meanwhileOverlayEl?.remove();
+    this.meanwhileOverlayEl = null;
+    restoreTrigger?.focus?.();
+  }
+  private openMeanwhileOverlay(cutaways: readonly MeanwhileCutaway[], trigger?: HTMLElement | null): void {
+    if (!cutaways.length) return;
+    this.closeMeanwhileOverlay();
+    this.closeThoughtPopover();
+    this.closeDiceStage();
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "vn-meanwhile-backdrop";
+    backdrop.setAttribute("data-vn-meanwhile-overlay", "");
+    backdrop.setAttribute("role", "dialog");
+    backdrop.setAttribute("aria-modal", "true");
+    backdrop.setAttribute("aria-label", "Meanwhile off-scene vignettes");
+    backdrop.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (e.target === backdrop) this.closeMeanwhileOverlay(trigger);
+    });
+
+    const card = document.createElement("div");
+    card.className = "vn-meanwhile-sheet";
+    card.addEventListener("click", (e) => e.stopPropagation());
+
+    const head = document.createElement("div");
+    head.className = "vn-meanwhile-head";
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "vn-meanwhile-title-wrap";
+    const iconEl = document.createElement("span");
+    iconEl.className = "vn-meanwhile-icon";
+    iconEl.setAttribute("aria-hidden", "true");
+    iconEl.innerHTML = `<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="15" height="12" rx="2"/><line x1="6.5" y1="4" x2="6.5" y2="16"/><line x1="13.5" y1="4" x2="13.5" y2="16"/></svg>`;
+    const titleEl = document.createElement("h3");
+    titleEl.className = "vn-meanwhile-title";
+    titleEl.textContent = "Meanwhile…";
+    titleWrap.append(iconEl, titleEl);
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "vn-meanwhile-close";
+    closeBtn.setAttribute("aria-label", "Close cutaways");
+    closeBtn.textContent = "×";
+    closeBtn.onclick = () => this.closeMeanwhileOverlay(trigger);
+    head.append(titleWrap, closeBtn);
+    card.append(head);
+
+    const list = document.createElement("div");
+    list.className = "vn-meanwhile-list";
+    for (const item of cutaways) {
+      const post = document.createElement("article");
+      post.className = "vn-meanwhile-postcard";
+      const postHead = document.createElement("div");
+      postHead.className = "vn-meanwhile-post-head";
+      const subj = document.createElement("strong");
+      subj.textContent = item.subject;
+      const badge = document.createElement("span");
+      badge.className = "vn-meanwhile-kind";
+      badge.textContent = item.location ? `${item.kind} · ${item.location}` : item.kind;
+      postHead.append(subj, badge);
+      const body = document.createElement("p");
+      body.className = "vn-meanwhile-post-text";
+      body.textContent = item.text;
+      post.append(postHead, body);
+      list.append(post);
+    }
+    card.append(list);
+    backdrop.append(card);
+    this.root.appendChild(backdrop);
+    this.meanwhileOverlayEl = backdrop;
+    closeBtn.focus?.();
+  }
+  setPresetMechanics(mechanics?: {
+    thoughtPeeks?: ReadonlyArray<ThoughtPeek> | undefined;
+    sageInsights?: ReadonlyArray<SageInsight> | undefined;
+    fateOutcomes?: ReadonlyArray<FateOutcome> | undefined;
+    meanwhileCutaways?: ReadonlyArray<MeanwhileCutaway> | undefined;
+    atmosphereHint?: PresetAtmosphereHint | undefined;
+    inventorySnapshot?: PresetInventorySnapshot | undefined;
+  }): void {
+    this.turnThoughtPeeks = mechanics?.thoughtPeeks ? [...mechanics.thoughtPeeks] : [];
+    this.turnFateOutcomes = mechanics?.fateOutcomes ? [...mechanics.fateOutcomes] : [];
+    this.turnMeanwhileCutaways = mechanics?.meanwhileCutaways ? [...mechanics.meanwhileCutaways] : [];
+    this.turnInventorySnapshot = mechanics?.inventorySnapshot ?? null;
+    this.presetRimTint = mechanics?.atmosphereHint?.rimTint ?? null;
+    const rawAmbient = mechanics?.atmosphereHint?.ambientEffect;
+    this.presetAmbientEffect = rawAmbient && isAmbientEffect(rawAmbient) ? rawAmbient : null;
+    this.closeThoughtPopover();
+    this.closeMeanwhileOverlay();
+    this.closeInventoryOverlay();
+    this.updateChromaticRim();
+    if (this.worldWeatherLightingSynergyEnabled && this.presetAmbientEffect && !this.ambientOverride && !this.state.ambient) {
+      this.applyAmbient(this.presetAmbientEffect);
+    }
+    this.dossiers.setSageInsights(mechanics?.sageInsights);
+    this.renderBeatVisualProps(false);
+  }
+  setTurnPanels(panels: ReadonlyArray<PanelArtifact> | undefined, turnIdentity = ""): void {
+    this.turnVisualProps = (panels ?? []).filter((p) => p.kind === "visual_prop");
+    if (!turnIdentity) {
+      this.turnThoughtPeeks = [];
+      this.turnFateOutcomes = [];
+      this.turnMeanwhileCutaways = [];
+      this.turnInventorySnapshot = null;
+      this.presetRimTint = null;
+      this.presetAmbientEffect = null;
+      this.closeThoughtPopover();
+      this.closeMeanwhileOverlay();
+      this.closeInventoryOverlay();
+      this.dossiers.setSageInsights(undefined);
+    }
+    this.turnVisualPropIdentity = turnIdentity;
+    this.animatedRollKeys.clear();
+    this.closeDiceStage();
+    this.propOverlay.setTurnIdentity(turnIdentity);
+    this.lastScrubberKey = "";
+    this.renderScrubber();
+    this.renderBeatVisualProps(true);
+    this.renderContextChoices();
+  }
+  private closeThoughtPopover(): void {
+    this.thoughtPopoverEl?.remove();
+    this.thoughtPopoverEl = null;
+    this.openThoughtKey = null;
+  }
+  private closeDiceStage(): void {
+    if (this.diceTimer !== null) {
+      clearTimeout(this.diceTimer);
+      this.diceTimer = null;
+    }
+    for (const t of this.diceFrameTimers) clearTimeout(t);
+    this.diceFrameTimers = [];
+    this.diceStageEl?.remove();
+    this.diceStageEl = null;
+  }
+  private formatDiceTierLabel(fate: FateOutcome): string {
+    if (fate.tier === "crit_success") return "CRITICAL SUCCESS";
+    if (fate.tier === "success") return "SUCCESS";
+    if (fate.tier === "near_miss") return "NEAR MISS";
+    if (fate.tier === "failure") return "FAILURE";
+    if (fate.tier === "crit_failure") return "CRITICAL FAILURE";
+    return fate.passed ? "PASSED" : "FAILED";
+  }
+  private formatDicePillLabel(fate: FateOutcome): string {
+    if (fate.source === "vexa_roll") {
+      const check = fate.label ?? "Roll";
+      const die = fate.die ?? "d20";
+      const shown = fate.total ?? fate.roll;
+      const vs = fate.dc !== undefined ? ` vs DC ${fate.dc}` : "";
+      const outcome = fate.tier === "crit_success" ? "Crit!"
+        : fate.tier === "crit_failure" ? "Crit Fail"
+          : fate.tier === "near_miss" ? "Near Miss"
+            : fate.passed ? "Pass" : "Fail";
+      return `🎲 ${check} · ${die} (${shown}${vs}) — ${outcome}`;
+    }
+    return `🎲 Fate · ${fate.odds}% — ${fate.passed ? "Passed" : "Failed"}`;
+  }
+  private showDiceRollAnimation(fate: FateOutcome, rollKey: string, trigger?: HTMLButtonElement | null): void {
+    this.closeDiceStage();
+    this.closeThoughtPopover();
+    this.animatedRollKeys.add(rollKey);
+    const tierClass = fate.tier ?? (fate.passed ? "success" : "failure");
+    const isD100 = !fate.die || /d100|%/i.test(fate.die);
+    const dieMax = isD100 ? 100 : (Number.parseInt((fate.die ?? "d20").replace(/\D/g, ""), 10) || 20);
+    const reducedMotion = typeof window !== "undefined"
+      && typeof window.matchMedia === "function"
+      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const canAnimate = !reducedMotion && typeof window !== "undefined" && typeof window.matchMedia === "function";
+
+    const stage = document.createElement("div");
+    stage.className = `vn-dice-stage vn-dice-tier-${tierClass}${canAnimate ? " is-rolling" : " is-settled"}`;
+    stage.setAttribute("data-vn-dice-stage", "");
+    stage.setAttribute("data-vn-dice-tier", tierClass);
+    stage.setAttribute("role", "status");
+    stage.setAttribute("aria-live", "polite");
+    stage.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.closeDiceStage();
+    });
+
+    const dieWrap = document.createElement("div");
+    dieWrap.className = "vn-die-wrap";
+    const svgNS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", "0 0 64 64");
+    svg.setAttribute("class", "vn-die-svg");
+    svg.setAttribute("aria-hidden", "true");
+    const outerPoly = document.createElementNS(svgNS, "polygon");
+    outerPoly.setAttribute("points", isD100 ? "32,4 58,24 48,58 16,58 6,24" : "32,4 57,18 57,46 32,60 7,46 7,18");
+    outerPoly.setAttribute("class", "vn-die-shell");
+    const innerPoly = document.createElementNS(svgNS, "polygon");
+    innerPoly.setAttribute("points", isD100 ? "32,12 49,27 42,50 22,50 15,27" : "32,13 48,25 42,46 22,46 16,25");
+    innerPoly.setAttribute("class", "vn-die-facet");
+    svg.append(outerPoly, innerPoly);
+    const numEl = document.createElement("span");
+    numEl.className = "vn-die-number";
+    numEl.textContent = String(fate.roll);
+    dieWrap.append(svg, numEl);
+
+    const info = document.createElement("div");
+    info.className = "vn-dice-info";
+    const head = document.createElement("div");
+    head.className = "vn-dice-head";
+    const badge = document.createElement("span");
+    badge.className = "vn-dice-badge";
+    badge.textContent = this.formatDiceTierLabel(fate);
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "vn-dice-close";
+    closeBtn.setAttribute("aria-label", "Dismiss dice roll");
+    closeBtn.textContent = "×";
+    closeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.closeDiceStage();
+      trigger?.focus();
+    });
+    head.append(badge, closeBtn);
+
+    const title = document.createElement("div");
+    title.className = "vn-dice-title";
+    title.textContent = fate.label ?? "Fate Roll";
+
+    const breakdown = document.createElement("div");
+    breakdown.className = "vn-dice-breakdown";
+    if (fate.source === "vexa_roll") {
+      const modStr = fate.modifier !== undefined && fate.modifier !== 0
+        ? ` ${fate.modifier > 0 ? "+" : "−"} ${Math.abs(fate.modifier)} = ${fate.total ?? fate.roll + fate.modifier}`
+        : "";
+      const dcStr = fate.dc !== undefined ? ` vs DC ${fate.dc}` : "";
+      breakdown.textContent = `${fate.die ?? "d20"}: ${fate.roll}${modStr}${dcStr}`;
+    } else {
+      breakdown.textContent = `Rolled ${fate.roll} against ${fate.odds}% odds`;
+    }
+    info.append(head, title, breakdown);
+    if (fate.note) {
+      const note = document.createElement("div");
+      note.className = "vn-dice-note";
+      note.textContent = fate.note;
+      info.append(note);
+    }
+
+    stage.append(dieWrap, info);
+    this.beatPillsEl?.after(stage);
+    this.diceStageEl = stage;
+
+    if (canAnimate) {
+      const ticks = 6;
+      const stepMs = 80;
+      for (let i = 0; i < ticks; i += 1) {
+        const fake = ((fate.roll + (i + 1) * 7) % dieMax) + 1;
+        this.diceFrameTimers.push(setTimeout(() => {
+          numEl.textContent = String(fake);
+        }, i * stepMs));
+      }
+      this.diceFrameTimers.push(setTimeout(() => {
+        numEl.textContent = String(fate.roll);
+        stage.classList.remove("is-rolling");
+        stage.classList.add("is-settled");
+      }, ticks * stepMs + 40));
+    }
+
+    this.diceTimer = setTimeout(() => {
+      this.closeDiceStage();
+    }, canAnimate ? 3800 : 3200);
+  }
+  private toggleThoughtPopover(peek: ThoughtPeek, key: string, trigger: HTMLButtonElement): void {
+    if (this.openThoughtKey === key && this.thoughtPopoverEl) {
+      this.closeThoughtPopover();
+      trigger.setAttribute("aria-expanded", "false");
+      return;
+    }
+    this.closeThoughtPopover();
+    for (const btn of this.beatPillsEl?.querySelectorAll<HTMLButtonElement>("[data-vn-thought-pill]") ?? []) {
+      btn.setAttribute("aria-expanded", "false");
+    }
+    const card = document.createElement("div");
+    card.setAttribute("data-vn-thought-popover", "");
+    card.setAttribute("role", "note");
+    card.setAttribute("aria-label", `${peek.character} private thoughts`);
+    if (peek.color) card.style.borderLeftColor = peek.color;
+    card.addEventListener("click", (e) => e.stopPropagation());
+    const head = document.createElement("div");
+    head.className = "vn-thought-popover-head";
+    const title = document.createElement("strong");
+    title.textContent = `💭 ${peek.character} (Private Thought)`;
+    if (peek.color) title.style.color = peek.color;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.setAttribute("aria-label", "Close private thought");
+    close.textContent = "×";
+    close.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.closeThoughtPopover();
+      trigger.setAttribute("aria-expanded", "false");
+    });
+    head.append(title, close);
+    const body = document.createElement("p");
+    body.className = "vn-thought-popover-body";
+    body.textContent = peek.text;
+    card.append(head, body);
+    this.beatPillsEl?.after(card);
+    if (this.dialogueText.parentElement) this.dialogueText.parentElement.scrollTop = 0;
+    this.thoughtPopoverEl = card;
+    this.openThoughtKey = key;
+    trigger.setAttribute("aria-expanded", "true");
+  }
+  private quoteVisualPropInReply(card: PanelArtifact): void {
+    const label = card.title && card.title !== "Inline card" ? card.title : "Story visual";
+    const excerpt = (card.plainTextExcerpt ?? "").replace(/\s+/g, " ").trim().slice(0, 140);
+    const snippet = excerpt ? `Regarding "${label}": "${excerpt}"` : `Regarding "${label}":`;
+    const merged = mergeInteractionDraft(this.state.draft, snippet, "insert");
+    if (merged === null || !this.storeReplyDraft(merged)) return;
+    this.propOverlay.close();
+    this.syncComposeUi();
+    if (selectVnStageView(this.state).showStandardInput) {
+      this.input.focus();
+    } else {
+      const preview = this.state.draft.trim().slice(0, 36);
+      this.setActivity(preview ? `Drafted: "${preview}…" (tap the message bar to edit/send)` : "Prop quote saved to Reply Draft (tap the message bar to edit).", "success");
+      this.focus();
+    }
+  }
+  private renderBeatVisualProps(allowAutoOpen: boolean): void {
+    const beatIndex = this.state.currentParagraphIndex;
+    const props = this.stageVisualPropsMode === "off"
+      ? []
+      : this.turnVisualProps.filter((p) => p.paragraphIndex === beatIndex);
+    const peeks = this.characterThoughtsMode === "hidden"
+      ? []
+      : this.turnThoughtPeeks.filter((p) => p.paragraphIndex === beatIndex);
+    const fates = this.turnFateOutcomes.filter((f) => f.paragraphIndex === beatIndex);
+    const isFinalBeat = beatIndex >= Math.max(0, this.state.paragraphs.length - 1);
+    const meanwhiles = this.meanwhileCutawaysEnabled && isFinalBeat ? this.turnMeanwhileCutaways : [];
+    const inv = this.stageInventoryPillEnabled && this.turnInventorySnapshot
+      && (this.turnInventorySnapshot.items.length > 0
+        || this.turnInventorySnapshot.status.length > 0
+        || this.turnInventorySnapshot.titles.length > 0
+        || Boolean(this.turnInventorySnapshot.wealth))
+      ? this.turnInventorySnapshot
+      : null;
+    const propTitles = new Set(props.map((p) => (p.title ?? "").trim().toLowerCase()).filter(Boolean));
+    const beatDocs = this.dossiers.beatDocuments(beatIndex).filter(
+      (doc) => !propTitles.has(doc.name.trim().toLowerCase()),
+    );
+    this.closeThoughtPopover();
+    this.closeDiceStage();
+    if (this.beatPillsEl) {
+      if ((props.length === 0 && beatDocs.length === 0 && peeks.length === 0 && fates.length === 0 && meanwhiles.length === 0 && !inv) || this.narrative.hidden) {
+        this.beatPillsEl.hidden = true;
+        this.beatPillsEl.replaceChildren();
+      } else {
+        this.beatPillsEl.hidden = false;
+        const nodes: HTMLElement[] = [];
+        props.forEach((card, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "vn-beat-prop-pill";
+          btn.setAttribute("data-vn-prop-pill", card.id);
+          const label = card.title && card.title !== "Inline card" ? card.title : "Story visual";
+          btn.textContent = `📜 ${label}`;
+          btn.title = `Inspect ${label}`;
+          btn.onclick = (event) => {
+            event.stopPropagation();
+            this.propOverlay.open(props, idx, btn);
+          };
+          nodes.push(btn);
+        });
+        beatDocs.forEach((doc) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "vn-beat-prop-pill vn-beat-doc-pill";
+          btn.setAttribute("data-vn-doc-pill", doc.id);
+          const icon = doc.kind === "map" ? "🗺️" : doc.kind === "letter" ? "✉️" : doc.kind === "phone" ? "📱" : doc.kind === "terminal" ? "💻" : doc.kind === "journal" ? "📖" : "📜";
+          btn.textContent = `${icon} ${doc.name}`;
+          btn.title = doc.kind === "map" ? `Inspect or generate ${doc.name}` : `Read ${doc.name}`;
+          btn.onclick = (event) => {
+            event.stopPropagation();
+            this.dossiers.openDocumentById(doc.id, btn);
+          };
+          nodes.push(btn);
+        });
+        peeks.forEach((peek, idx) => {
+          const key = `${beatIndex}:${idx}:${peek.character}`;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "vn-beat-prop-pill vn-beat-thought-pill";
+          btn.setAttribute("data-vn-thought-pill", key);
+          btn.setAttribute("aria-expanded", "false");
+          if (peek.color) btn.style.borderColor = peek.color;
+          btn.textContent = `${peek.icon || "💭"} ${peek.character}`;
+          btn.title = peek.icon === "🐻"
+            ? `${peek.character}'s commentary`
+            : `Peek at ${peek.character}'s private thought`;
+          btn.onclick = (event) => {
+            event.stopPropagation();
+            this.toggleThoughtPopover(peek, key, btn);
+          };
+          nodes.push(btn);
+        });
+        fates.forEach((fate, idx) => {
+          const rollKey = `${this.turnVisualPropIdentity}:${beatIndex}:${idx}:${fate.roll}:${fate.label ?? "fate"}`;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `vn-beat-prop-pill vn-beat-fate-pill${fate.tier ? ` vn-fate-tier-${fate.tier}` : ""}`;
+          btn.setAttribute("data-vn-fate-pill", fate.passed ? "passed" : "failed");
+          btn.textContent = this.formatDicePillLabel(fate);
+          btn.title = fate.source === "vexa_roll"
+            ? `${fate.die ?? "d20"} rolled ${fate.roll}${fate.dc !== undefined ? ` vs DC ${fate.dc}` : ""} — tap to replay dice roll`
+            : `Rolled ${fate.roll} against ${fate.odds}% odds — tap to replay dice roll`;
+          btn.onclick = (event) => {
+            event.stopPropagation();
+            this.showDiceRollAnimation(fate, rollKey, btn);
+          };
+          nodes.push(btn);
+        });
+        if (meanwhiles.length > 0) {
+          const mwBtn = document.createElement("button");
+          mwBtn.type = "button";
+          mwBtn.className = "vn-beat-prop-pill vn-beat-meanwhile-pill";
+          mwBtn.setAttribute("data-vn-meanwhile-pill", String(meanwhiles.length));
+          mwBtn.innerHTML = `<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="3" width="12.4" height="10" rx="1.6"/><line x1="5.2" y1="3" x2="5.2" y2="13"/><line x1="10.8" y1="3" x2="10.8" y2="13"/></svg><span>Meanwhile… (${meanwhiles.length})</span>`;
+          mwBtn.title = "View off-scene cutaway postcards";
+          mwBtn.onclick = (event) => {
+            event.stopPropagation();
+            this.openMeanwhileOverlay(meanwhiles, mwBtn);
+          };
+          nodes.push(mwBtn);
+        }
+        if (inv) {
+          const invBtn = document.createElement("button");
+          invBtn.type = "button";
+          invBtn.className = "vn-beat-prop-pill vn-beat-inv-pill";
+          invBtn.setAttribute("data-vn-inventory-pill", String(inv.items.length));
+          invBtn.textContent = inv.wealth
+            ? (inv.items.length > 0 ? `🎒 ${inv.wealth} (${inv.items.length})` : `🎒 ${inv.wealth}`)
+            : `🎒 Pack${inv.items.length > 0 ? ` (${inv.items.length})` : ""}`;
+          invBtn.title = "Inspect pack, status, titles, and wealth";
+          invBtn.onclick = (event) => {
+            event.stopPropagation();
+            this.openInventoryOverlay(inv, invBtn);
+          };
+          nodes.push(invBtn);
+        }
+        this.beatPillsEl.replaceChildren(...nodes);
+        if (
+          allowAutoOpen
+          && fates.length > 0
+          && !this.narrative.hidden
+          && !this.isSkipping
+          && !this.isRewinding
+          && !this.isCleanView
+          && !this.isBacklogOpen
+          && !this.workspace.isOpen()
+          && !this.dossiers.isOpen()
+        ) {
+          const firstUnseenIdx = fates.findIndex((f, idx) => {
+            const key = `${this.turnVisualPropIdentity}:${beatIndex}:${idx}:${f.roll}:${f.label ?? "fate"}`;
+            return !this.animatedRollKeys.has(key);
+          });
+          if (firstUnseenIdx >= 0) {
+            const fate = fates[firstUnseenIdx]!;
+            const key = `${this.turnVisualPropIdentity}:${beatIndex}:${firstUnseenIdx}:${fate.roll}:${fate.label ?? "fate"}`;
+            this.showDiceRollAnimation(fate, key, null);
+          }
+        }
+      }
+    }
+    if (
+      allowAutoOpen
+      && this.stageVisualPropsMode === "auto_open"
+      && props.length > 0
+      && !this.narrative.hidden
+      && !this.isSkipping
+      && !this.isRewinding
+      && !this.isCleanView
+      && !this.isBacklogOpen
+      && !this.workspace.isOpen()
+      && !this.dossiers.isOpen()
+    ) {
+      const unseenIdx = props.findIndex((card) => this.propOverlay.shouldAutoOpen(this.turnVisualPropIdentity, card));
+      if (unseenIdx >= 0) {
+        for (const card of props) this.propOverlay.markAutoOpened(this.turnVisualPropIdentity, card);
+        const pillTrigger = this.beatPillsEl?.querySelectorAll<HTMLButtonElement>("[data-vn-prop-pill]")?.[unseenIdx] ?? this.beatPillsEl?.querySelector<HTMLButtonElement>("[data-vn-prop-pill]") ?? null;
+        this.propOverlay.open(props, unseenIdx, pillTrigger);
+      }
+    }
+  }
   setChoiceMode(mode: VnStageState["mode"], generateChoices: boolean): void {
     if (this.state.mode !== mode || this.state.generateChoices !== generateChoices) {
       this.dispatch({ type: "set-mode", mode, generateChoices });
@@ -1724,7 +2490,7 @@ export class VnStage {
     this.setCleanView(false);
     this.resumeNotice?.remove();
     this.resumeNotice = null;
-    if ((turn.initialParagraphIndex ?? 0) > 0) {
+    if ((turn.initialParagraphIndex ?? 0) > 0 && !turn.suppressResumeNotice) {
       this.toggleAutoPlay(false);
       this.toggleSkip(false);
       this.isRewinding = true;
@@ -1738,7 +2504,7 @@ export class VnStage {
     finally { this.isRewinding = false; }
     // A refreshed source may keep identical prose; its new references still need hydration.
     if(!this.isTyping)this.dossiers.refresh(this.state.currentParagraphIndex);
-    if ((turn.initialParagraphIndex ?? 0) > 0) {
+    if ((turn.initialParagraphIndex ?? 0) > 0 && !turn.suppressResumeNotice) {
       this.completeTypewriter();
       this.resumeNotice = document.createElement("div");
       this.resumeNotice.dataset.vnResumeNotice = "";
@@ -1837,7 +2603,7 @@ export class VnStage {
     const activePlace=this.dossiers.sceneHudEntries().find(e=>e.kind==="place")?.name;
     if (sceneSpan && activePlace) {
       sceneSpan.textContent = activePlace.trim();
-      sceneSpan.title = sceneSpan.textContent;
+      this.syncCaptionBlueprintAffordance();
     }
     if (currentParagraphChanged && !this.isReadingUserParagraph()) {
       if (this.isTyping) {
@@ -1997,9 +2763,25 @@ export class VnStage {
     this.renderScrubber();
   }
 
+  setParagraphAudioCues(cues: ReadonlyArray<{ paragraphIndex: number; bgm?: string | null; sfx?: string | null }> | undefined): void {
+    this.paragraphAudioCues.clear();
+    for (const cue of cues ?? []) {
+      if (!Number.isInteger(cue.paragraphIndex) || cue.paragraphIndex < 0) continue;
+      if (cue.bgm || cue.sfx) {
+        this.paragraphAudioCues.set(cue.paragraphIndex, {
+          ...(cue.bgm ? { bgm: cue.bgm } : {}),
+          ...(cue.sfx ? { sfx: cue.sfx } : {}),
+        });
+      }
+    }
+    this.renderScrubber();
+  }
+
   private updateChromaticRim(): void {
     const enabled = this.readerPreferences?.adaptiveTint !== false && this.effectIntensity !== "off";
-    const tint = enabled ? extractSceneRimTint(this.activeImageEl) : null;
+    const tint = enabled
+      ? (extractSceneRimTint(this.activeImageEl) ?? (this.worldWeatherLightingSynergyEnabled ? this.presetRimTint : null))
+      : null;
     const shell = this.root.closest<HTMLElement>("[data-vn-shell]");
     if (tint) {
       if (typeof this.root.style.setProperty === "function") this.root.style.setProperty("--vn-scene-rim-tint", tint);
@@ -2011,6 +2793,11 @@ export class VnStage {
   }
 
   destroy(): void {
+    this.closeDiceStage();
+    this.closeThoughtPopover();
+    this.closeMeanwhileOverlay();
+    this.closeInventoryOverlay();
+    this.blueprintMiniMap?.destroy();
     this.speechReadAlong.clear();
     this.resetDisplayEvaluation();this.displayExecutor.dispose();
     this.sceneLoad?.abort();this.sceneLoad=null;
@@ -2019,6 +2806,7 @@ export class VnStage {
     this.castStage.destroy();
     this.rpgHud.destroy();
     this.dossiers.destroy();
+    this.propOverlay.destroy();
     this.dialogueSheet?.destroy();
     this.clearAllTimers();
     this.dismissTransientOverlays();
@@ -2535,6 +3323,7 @@ export class VnStage {
       this.sceneBackdropEl.dataset.vnEmpty = "true";
     }
     this.currentDisplayedUrl = null;
+    this.syncFallbackScenery();
     this.setPagePresentation(null);
   }
 
@@ -2587,6 +3376,7 @@ export class VnStage {
       }
       this.sceneBackdropEl.dataset.vnEmpty = "false";
     }
+    this.fallbackSceneryEl && (this.fallbackSceneryEl.dataset.vnHidden = "true");
     if (this.currentDisplayedUrl === displayedImage.url) {
       const activeShowing = this.activeImageEl.dataset.vnEmpty !== "true" && this.activeImageEl.getAttribute("src") === displayedImage.url;
       const incomingShowing = this.crossfadeTimer !== null && this.incomingImageEl.dataset.vnEmpty !== "true" && this.incomingImageEl.getAttribute("src") === displayedImage.url;
@@ -3050,6 +3840,11 @@ export class VnStage {
     if (next === this.isCleanView) return;
     this.isCleanView = next;
     if (this.isCleanView) {
+      let active: Element | null = document.activeElement;
+      while (active && (active as HTMLElement).shadowRoot?.activeElement) {
+        active = (active as HTMLElement).shadowRoot!.activeElement;
+      }
+      this.cleanViewReturnFocus = active instanceof HTMLElement && active !== this.cleanRestore ? active : null;
       this.toggleAutoPlay(false);
       this.toggleSkip(false);
       this.root.dataset.vnCleanView = "true";
@@ -3060,6 +3855,13 @@ export class VnStage {
     }
     this.cleanToggle?.setAttribute("aria-pressed", String(this.isCleanView));
     if (this.cleanRestore) this.cleanRestore.hidden = !this.isCleanView;
+    if (this.isCleanView) {
+      this.cleanRestore?.focus({ preventScroll: true });
+    } else {
+      const target = this.cleanViewReturnFocus && this.cleanViewReturnFocus.isConnected ? this.cleanViewReturnFocus : (this.cleanToggle ?? this.root);
+      this.cleanViewReturnFocus = null;
+      target?.focus({ preventScroll: true });
+    }
   }
 
   toggleHud(hidden?: boolean): void {
@@ -3125,8 +3927,11 @@ export class VnStage {
     } finally {
       this.isRewinding = false;
     }
-    // Replaying an already revealed passage is a seek, even when moving forward.
-    this.callbacks.onPrevious?.(this.state.currentParagraphIndex);
+    if (targetIndex > current && this.callbacks.onSeekForward) {
+      this.callbacks.onSeekForward(this.state.currentParagraphIndex);
+    } else {
+      this.callbacks.onPrevious?.(this.state.currentParagraphIndex);
+    }
   }
 
   private renderScrubber(): void { if (!this.scrubber) return;
@@ -3164,8 +3969,10 @@ export class VnStage {
     for (let idx = start; idx < end; idx++) {
       const p = this.state.paragraphs[idx];
       const artState = this.paragraphArtStates.get(idx) ?? "none";
-      const hasCue = Boolean(p && idx <= this.state.highestRevealedIndex && (p.cue || p.effect || p.ambient !== undefined));
-      artSig += `${artState[0]}${hasCue ? 1 : 0}`;
+      const audioCue = this.paragraphAudioCues.get(idx);
+      const hasCue = Boolean(p && idx <= this.state.highestRevealedIndex && (p.cue || p.effect || p.ambient !== undefined || audioCue?.bgm || audioCue?.sfx));
+      const hasProp = Boolean(p && idx <= this.state.highestRevealedIndex && this.stageVisualPropsMode !== "off" && this.turnVisualProps.some((prop) => prop.paragraphIndex === idx));
+      artSig += `${artState[0]}${hasCue ? 1 : 0}${hasProp ? "p" : ""}${audioCue?.bgm ? "b" : ""}${audioCue?.sfx ? "s" : ""}`;
     }
     const scrubberKey = `${total}:${current}:${this.state.highestRevealedIndex}:${artSig}`;
     if (this.lastScrubberParagraphs === this.state.paragraphs && this.lastScrubberKey === scrubberKey) return;
@@ -3187,10 +3994,15 @@ export class VnStage {
       btn.dataset.vnScrubIndex = String(idx);
       const artState = this.paragraphArtStates.get(idx) ?? "none";
       btn.dataset.artState = artState;
-      if (isRead && p && (p.cue || p.effect || p.ambient !== undefined)) btn.dataset.hasCue = "true";
+      const audioCue = this.paragraphAudioCues.get(idx);
+      if (isRead && p && (p.cue || p.effect || p.ambient !== undefined || audioCue?.bgm || audioCue?.sfx)) btn.dataset.hasCue = "true";
+      const hasProp = isRead && Boolean(p) && this.stageVisualPropsMode !== "off" && this.turnVisualProps.some((prop) => prop.paragraphIndex === idx);
+      if (hasProp) btn.dataset.hasProp = "true";
       btn.disabled = !isRead;
       const artSuffix = artState === "ready" ? " · Art ready" : artState === "generating" ? " · Generating art" : "";
-      const label = `Paragraph ${idx + 1} of ${count}${isRead&&p?.speaker ? ` (${p.speaker})` : ""}${artSuffix}`;
+      const audioSuffix = isRead ? [audioCue?.bgm ? " · BGM" : "", audioCue?.sfx ? " · SFX" : ""].join("") : "";
+      const propSuffix = hasProp ? " · Story visual" : "";
+      const label = `Paragraph ${idx + 1} of ${count}${isRead&&p?.speaker ? ` (${p.speaker})` : ""}${artSuffix}${audioSuffix}${propSuffix}`;
       btn.setAttribute("aria-label", label);
       btn.title = label;
       if (isActive) btn.setAttribute("aria-current", "step");
@@ -3446,7 +4258,7 @@ export class VnStage {
 
   private renderContextChoices(): void {
     const view = selectVnStageView(this.state);
-    if (!view.showStandardInput || this.state.isUserTurn || !this.turnPresentation) {
+    if (!view.showStandardInput || this.state.isUserTurn || (!this.turnPresentation && !this.storyDnaSnapshot)) {
       this.contextChoicesBar.hidden = true;
       if (this.contextChoicesSignature !== "") {
         this.contextChoicesBar.replaceChildren();
@@ -3454,10 +4266,30 @@ export class VnStage {
       }
       return;
     }
-    const turnKey = this.turnPresentation.version === 2
-      ? this.turnPresentation.key
-      : this.turnPresentation.snapshots[0]?.at.key;
-    const choices = buildContextStoryChoices(this.turnPresentation, this.state.currentParagraphIndex, { ...(turnKey ? { turnKey } : {}), maxChoices: 3 });
+    const turnKey = this.turnPresentation
+      ? (this.turnPresentation.version === 2
+          ? this.turnPresentation.key
+          : this.turnPresentation.snapshots[0]?.at.key)
+      : undefined;
+    const baseChoices = this.turnPresentation
+      ? buildContextStoryChoices(this.turnPresentation, this.state.currentParagraphIndex, { ...(turnKey ? { turnKey } : {}), maxChoices: 3 })
+      : [];
+    const revealedPropTopics = this.turnVisualProps
+      .filter((prop) => prop.paragraphIndex <= this.getRevealedThrough() && prop.title && prop.title !== "Inline card" && prop.title !== "SVG illustration")
+      .map((prop) => prop.title);
+    const leverageChoices = buildPlayerEpistemicLeverageOptions(this.storyDnaSnapshot, {
+      activeSpeaker: view.paragraph?.speaker ?? null,
+      maxOptions: 2,
+      ...(revealedPropTopics.length > 0 ? { revealedDocumentTopics: revealedPropTopics } : {}),
+    }).map((opt) => ({
+      id: opt.id,
+      kind: "leverage" as const,
+      entityId: opt.id,
+      label: opt.label,
+      icon: opt.icon,
+      draft: opt.draft,
+    }));
+    const choices = [...baseChoices, ...leverageChoices];
     const draft = this.state.draft;
     const signature = JSON.stringify(choices.map((c) => [c.id, c.label, c.draft, c.kind !== "document" && draft.includes(c.draft.trim())]));
     if (signature === this.contextChoicesSignature) {
@@ -3531,11 +4363,15 @@ export class VnStage {
       this.clearSceneImages();
     }
 
-    this.applyAmbient(this.ambientOverride !== undefined ? this.ambientOverride : this.state.ambient);
+    const effectiveAmbient = this.ambientOverride !== undefined
+      ? this.ambientOverride
+      : (this.state.ambient ?? (this.worldWeatherLightingSynergyEnabled ? this.presetAmbientEffect : null));
+    this.applyAmbient(effectiveAmbient);
 
     this.narrative.hidden = view.paragraph === null;
     this.emptyState.hidden = view.paragraph !== null || this.state.phase !== "idle";
     this.dossiers.cursor(this.state.currentParagraphIndex);
+    this.renderBeatVisualProps(true);
     this.renderDialogueContent();
     this.renderChoiceEcho();
     this.dialogueText.dataset.vnParagraphId = view.paragraph?.id ?? "";
@@ -3599,7 +4435,7 @@ export class VnStage {
     const sceneLoc = (activePlace || "SCENE").trim();
     if (sceneSpan) {
       sceneSpan.textContent = sceneLoc;
-      sceneSpan.title = sceneLoc;
+      this.syncCaptionBlueprintAffordance();
     }
     if (splitSpan) {
       splitSpan.hidden = !sceneLoc;
@@ -3948,6 +4784,7 @@ export class VnStage {
       forceQuotes: shouldStripMarkdown,
       hasSpeaker: Boolean(paragraph.speaker && paragraph.speaker.trim()),
       stripUnknownTags: stripUnknown,
+      surfaceTone: this.dialogueSurfaceTone(),
     });
     if (
       this.currentRenderedParagraphId === paragraph.id &&
@@ -3989,6 +4826,14 @@ export class VnStage {
     } else {
       this.startTypewriter(formatted);
     }
+  }
+
+  private dialogueSurfaceTone(): "dark" | "light" {
+    const preset = this.root.dataset.vnPreset;
+    if (preset === "paper-novel" || preset === "sumi-scroll" || preset === "botanical-herbarium") {
+      return "light";
+    }
+    return "dark";
   }
 
   private speakerResonance(speaker: string): "warmth" | "trust" | "tension" | "neutral" {
@@ -4053,6 +4898,8 @@ export class VnStage {
         atmosphere = "sepia_flashback";
       } else if (/\b(kiss|heart|love|blush|embrace|caress|whisper|tender|intimate|warmth|passion|breath against)\b/.test(unquotedLower)) {
         atmosphere = "romance_rose";
+      } else if (computeRpgTensionLevel(this.rpgState) === "critical") {
+        atmosphere = "danger_crimson";
       }
     }
     if (!atmosphere) {

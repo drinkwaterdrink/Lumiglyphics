@@ -169,6 +169,8 @@ export const AmbientEffectSchema = z.enum([
 ]);
 export type AmbientEffect = z.infer<typeof AmbientEffectSchema>;
 
+import { CharacterAttireStateSchema, SceneStagingStateSchema } from "./content-fidelity.js";
+export { CharacterAttireStateSchema, SceneStagingStateSchema };
 export const SceneStateSchema = z.object({
   sceneId: IdentifierSchema,
   revision: NonNegativeIntegerSchema,
@@ -186,6 +188,11 @@ export const SceneStateSchema = z.object({
   characterId: z.string().trim().min(1).optional(),
   subjectCategory: SubjectCategorySchema.optional(),
   attire: TextSchema.nullable().optional(),
+  attireStates: z.record(z.string().trim().max(120), CharacterAttireStateSchema).optional(),
+  stagingState: SceneStagingStateSchema.optional(),
+  microExpressions: z.record(z.string().trim().max(120), z.string().trim().max(220)).optional(),
+  relationshipSpacingHint: z.string().trim().max(220).optional(),
+  chekhovProps: z.array(z.string().trim().min(1).max(180)).max(6).optional(),
   ambientSource: z.enum(["explicit","weather"]).optional(),
   ambient: AmbientEffectSchema.nullable().optional()
 }).strict();
@@ -388,6 +395,73 @@ export type EffectCue = z.infer<typeof EffectCueSchema>;
 /** Upper bound on reuse-only candidates kept per turn (beyond the image cap). */
 export const MAX_CACHE_CUES_PER_TURN = 16;
 
+export const ThoughtPeekSchema = z.object({
+  paragraphIndex: z.number().int().min(0),
+  character: z.string().trim().min(1).max(120),
+  color: z.string().trim().max(32).optional(),
+  icon: z.string().trim().min(1).max(8).optional(),
+  text: z.string().trim().min(1).max(2000),
+}).strict();
+export type ThoughtPeek = z.infer<typeof ThoughtPeekSchema>;
+
+export const SageInsightSchema = z.object({
+  tag: z.enum(["World", "Character"]),
+  phrase: z.string().trim().min(1).max(160),
+  title: z.string().trim().min(1).max(160),
+  insight: z.string().trim().min(1).max(1000),
+}).strict();
+export type SageInsight = z.infer<typeof SageInsightSchema>;
+
+export const FateOutcomeSchema = z.object({
+  paragraphIndex: z.number().int().min(0),
+  odds: z.number().int().min(0).max(100),
+  roll: z.number().int().min(0).max(100),
+  passed: z.boolean(),
+  label: z.string().trim().min(1).max(120).optional(),
+  die: z.string().trim().min(1).max(16).optional(),
+  dc: z.number().int().min(-100).max(200).optional(),
+  modifier: z.number().int().min(-100).max(100).optional(),
+  total: z.number().int().min(-200).max(400).optional(),
+  tier: z.enum(["crit_success", "success", "near_miss", "failure", "crit_failure"]).optional(),
+  source: z.enum(["fate", "vexa_roll"]).optional(),
+  note: z.string().trim().min(1).max(240).optional(),
+}).strict();
+export type FateOutcome = z.infer<typeof FateOutcomeSchema>;
+
+export const MeanwhileCutawaySchema = z.object({
+  kind: z.enum(["Character", "Event"]),
+  subject: z.string().trim().min(1).max(120),
+  location: z.string().trim().max(120).optional(),
+  text: z.string().trim().min(1).max(600),
+}).strict();
+export type MeanwhileCutaway = z.infer<typeof MeanwhileCutawaySchema>;
+
+export const PresetArcPacingSchema = z.object({
+  arc: z.string().trim().min(1).max(120).optional(),
+  act: z.string().trim().min(1).max(40).optional(),
+  genre: z.string().trim().min(1).max(60).optional(),
+  pacing: z.enum(["SLOW", "FLOW", "PUSH"]).optional(),
+}).strict();
+export type PresetArcPacing = z.infer<typeof PresetArcPacingSchema>;
+
+export const PresetAtmosphereHintSchema = z.object({
+  weather: z.string().trim().min(1).max(120).optional(),
+  lighting: z.string().trim().min(1).max(200).optional(),
+  ambientEffect: z.string().trim().min(1).max(32).optional(),
+  rimTint: z.string().trim().min(1).max(32).optional(),
+  audioZone: z.string().trim().min(1).max(200).optional(),
+  acousticMode: z.enum(["muffled", "echo", "intimate", "open"]).optional(),
+}).strict();
+export type PresetAtmosphereHint = z.infer<typeof PresetAtmosphereHintSchema>;
+
+export const PresetInventorySnapshotSchema = z.object({
+  items: z.array(z.string().trim().min(1).max(120)).max(32).default([]),
+  titles: z.array(z.string().trim().min(1).max(100)).max(16).default([]),
+  status: z.array(z.string().trim().min(1).max(140)).max(16).default([]),
+  wealth: z.string().trim().min(1).max(60).optional(),
+}).strict();
+export type PresetInventorySnapshot = z.infer<typeof PresetInventorySnapshotSchema>;
+
 export const TurnPlanSchema = z.object({
   schemaVersion: z.literal(1),
   storyReferences: z.array(StoryReferenceSchema).max(32).optional(),
@@ -434,6 +508,13 @@ export const TurnPlanSchema = z.object({
   rpgState: RpgStateSchema.optional(),
   worldAtmosphereTimeline: z.array(SceneAtmosphereEntrySchema).max(64).optional(),
   resolvedThreads: z.array(z.string().trim().min(1).max(160)).max(8).optional(),
+  thoughtPeeks: z.array(ThoughtPeekSchema).max(32).optional(),
+  sageInsights: z.array(SageInsightSchema).max(24).optional(),
+  fateOutcomes: z.array(FateOutcomeSchema).max(16).optional(),
+  meanwhileCutaways: z.array(MeanwhileCutawaySchema).max(12).optional(),
+  arcPacing: PresetArcPacingSchema.optional(),
+  atmosphereHint: PresetAtmosphereHintSchema.optional(),
+  inventorySnapshot: PresetInventorySnapshotSchema.optional(),
   replyUsage: ReplyUsageSchema.optional(),
   createdAt: TimestampSchema
 }).strict().superRefine((plan, context) => {

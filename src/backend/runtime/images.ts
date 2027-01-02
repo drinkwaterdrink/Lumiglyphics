@@ -1,5 +1,6 @@
 import { isGenericLocation } from "./location-name.js";
-import {isFluxKleinModel} from '../../shared/image-model-output.js';
+import { maybeOptimizeSavedImageWebp } from "./image-webp.js";
+import { isFlux3KleinSquareModel, isFluxKleinModel } from '../../shared/image-model-output.js';
 import { generateBackendUuid } from '../core/uuid.js';
 import {buildV2ImageRequest} from './v2-request-builder.js';
 import type {ImageActivityInput} from '../../shared/image-usage.js';
@@ -24,6 +25,7 @@ import type { SpindleAPI } from "lumiverse-spindle-types";
 import { applyImageEdits, compactImageRequest, type ImageGenerationRequest, type ImagePreparationMetadata, type RebuildOptions } from "./image-review.js";
 import { assertPromptLengths, fitPromptToBudget } from '../../shared/prompt-length.js';
 import {rewriteImagePrompt,enrichImagePrompt,assertEffectivePromptBudget} from './prompt-rewrite.js';
+import {synthesizeImagePrompts, type SynthesizerCueInput, type SynthesizedPromptResult} from './prompt-synthesizer.js';
 import {assertEnsembleAppearance} from './prompt-protection.js';
 import type { VisualNovelConfig } from "../../config.js";
 import { DEFAULT_CONFIG } from "../../config.js";
@@ -569,6 +571,8 @@ export function computeDeterministicV2Plan(input: {
     spatialFrustumEnabled: config.spatialFrustumEnabled ?? null,
     ideogramPromptMode: config.ideogramPromptMode ?? null,
     flux3KleinPromptMode: config.flux3KleinPromptMode ?? null,
+    musePromptMode: config.musePromptMode ?? null,
+    contentFidelityMode: config.contentFidelityMode ?? null,
     originalReference: config.originalReference ?? null,
     originalCreationName: config.originalCreationName ?? null,
     preferredFraming: cue.preferredFraming ?? null,
@@ -787,7 +791,7 @@ export async function resolveCacheCues(
   if (provider === "novelai") config = { ...config, imageModel: config.imageModel || profile.model || "nai-diffusion-4-5-full" };
   const verify = options.verifyImage ?? defaultSceneImageVerifier(spindle, userId);
   const log = options.log ?? (() => {});
-  const [characterDNALibrary, storyDNASet] = await Promise.all([
+  let [characterDNALibrary, storyDNASet] = await Promise.all([
     options.characterDNALibrary !== undefined
       ? Promise.resolve(options.characterDNALibrary)
       : loadCharacterDNALibrary(spindle, plan.key.chatId, userId).catch(() => ({ version: 1 as const, characters: {} })),
@@ -1075,7 +1079,7 @@ export async function prepareAssetJobs(
   userId?: string,
   options: Pick<SceneCacheOptions, "resolvedSourceText" | "verifyImage"> = {}
 ): Promise<AssetJob[]> {
-  const [characterDNALibrary, storyDNASet] = await Promise.all([
+  let [characterDNALibrary, storyDNASet] = await Promise.all([
     loadCharacterDNALibrary(spindle, plan.key.chatId, userId).catch(() => ({ version: 1 as const, characters: {} })),
     loadStoryDNASet(spindle, plan.key.chatId, userId).catch(() => ({ locations: {}, items: {}, revision: 0 })),
   ]);
@@ -1681,9 +1685,67 @@ export async function generateAssets(
       ? plan.visualCues.filter((cue) => initialJobs.some((job) => job.jobId === cue.assetJobId))
       : plan.visualCues;
     const sceneShotChain = new Map<string, { jobId: string; promise: Promise<{ cue: VisualCue; shotSpec: ImageShotSpec; styleDNA: StyleDNA } | undefined> }>();
+    const lastScenePromptByScene = new Map<string, string>();
     const startedOrDoneJobIds = new Set<string>(
       initialJobs.filter((j) => j.status === "generated" || j.status === "browser_ready").map((j) => j.jobId),
     );
+    // Optional batched AI Prompt Synthesizer: 1 single LLM pass across all pending cues of the turn (deadlock-free at any concurrency).
+    let batchedSynthesizedPrompts: Map<string, SynthesizedPromptResult> | undefined;
+    if (config.imagePromptSynthesizerMode === "batched" && config.imagePromptEngineVersion === 2 && !signal.aborted) {
+      const pendingBatchItems: SynthesizerCueInput[] = [];
+      const batchProfileV2 = resolveImagePromptProfileV2(provider, config.imageModel || profile.model);
+      for (const cue of scheduledCues) {
+        const existing = initialJobs.find((job) => job.jobId === cue.assetJobId);
+        if (!existing || existing.status === "generated" || existing.status === "browser_ready" || !cue.imageTemplate) continue;
+        const scene = sceneForCue(plan, cue);
+        const compiled = compileTemplateCue(config, scene, cue, characterAppearance, characterDNALibrary, storyDNASet);
+        const meta: ImagePromptMetadata = {
+          template: cue.imageTemplate,
+          selectionReason: cue.imageTemplateReason ?? "Default template",
+          format: config.imagePromptFormat,
+          brief: compiled.brief,
+          sharedStyle: sharedStyleSnapshot(config, cue.imageTemplate),
+          trackerStatus: cue.trackerStatus ?? (config.includeSimTrackerContext ? "not_found" : "disabled"),
+        };
+        const baseReq: ImageGenerationRequest = {
+          prompt: compiled.prompt,
+          ...(compiled.negativePrompt ? { negativePrompt: compiled.negativePrompt } : {}),
+          ...(config.imageModel || profile.model ? { model: config.imageModel || profile.model! } : {}),
+          parameters: {},
+        };
+        const builtBatch = buildV2ImageRequest({
+          config,
+          cue,
+          request: baseReq,
+          profile: batchProfileV2,
+          brief: compiled.brief,
+          metadata: meta,
+          styleId: config.selectedSharedStyleId,
+          portraits: initialPortraits,
+          characterDNALibrary,
+          shadow: { prompt: compiled.prompt, ...(compiled.negativePrompt ? { negativePrompt: compiled.negativePrompt } : {}) },
+          referenceSummary: "Batch synthesis preview",
+        });
+        const sceneScopeKey = `${cue.sceneId}:${cue.sceneRevision}`;
+        pendingBatchItems.push({
+          jobId: existing.jobId,
+          request: builtBatch.request,
+          metadata: builtBatch.metadata,
+          referencePlan: builtBatch.referencePlan,
+          previousScenePrompt: lastScenePromptByScene.get(sceneScopeKey),
+        });
+        lastScenePromptByScene.set(sceneScopeKey, builtBatch.request.prompt);
+      }
+      if (pendingBatchItems.length > 0) {
+        batchedSynthesizedPrompts = await synthesizeImagePrompts(spindle, {
+          mode: "batched",
+          items: pendingBatchItems,
+          config,
+          userId,
+          signal,
+        });
+      }
+    }
     const promises = scheduledCues.map((cue) => {
       const existing = initialJobs.find((job) => job.jobId === cue.assetJobId);
       if (!existing) throw new Error(`Missing asset job ${cue.assetJobId}.`);
@@ -1928,15 +1990,15 @@ export async function generateAssets(
           } : input;
           if (cue.imageTemplate) {
             frozen = applyImageEdits({...frozen,prompt,negativePrompt,ensembleCast:initialCompiled?.brief.ensembleCast}, {});
-            frozen.parameters = { ...frozen.parameters, negativePrompt };
+            if (negativePrompt) frozen.parameters = { ...frozen.parameters, negativePrompt };
           }
           if (!cueUsesCharacterReference(cue)) frozen = { ...frozen, parameters: withoutImageReferences(frozen.parameters ?? {}) };
-          const metadataFor = (selectedCue: VisualCue, targetScene: SceneState = scene): ImagePromptMetadata | undefined => selectedCue.imageTemplate ? {
+          const metadataFor = (selectedCue: VisualCue, targetScene: SceneState = scene, briefOverride?: ReturnType<typeof compileTemplateCue>["brief"]): ImagePromptMetadata | undefined => selectedCue.imageTemplate ? {
             ...(selectedCue.presentationRuleTrace ? {presentationRuleTrace:selectedCue.presentationRuleTrace} : {}),
             template: selectedCue.imageTemplate, selectionReason: selectedCue.imageTemplateReason ?? "Default template", format: config.imagePromptFormat,
-            brief: (selectedCue === cue && targetScene === scene && initialCompiled)
+            brief: briefOverride ?? ((selectedCue === cue && targetScene === scene && initialCompiled)
               ? initialCompiled.brief
-              : compileTemplateCue(config, targetScene, selectedCue, characterAppearance, characterDNALibrary, storyDNASet).brief,
+              : compileTemplateCue(config, targetScene, selectedCue, characterAppearance, characterDNALibrary, storyDNASet).brief),
             sharedStyle:sharedStyleSnapshot(config,selectedCue.imageTemplate),
             trackerStatus: selectedCue.trackerStatus ?? (config.includeSimTrackerContext ? "not_found" : "disabled"),
             ...(selectedCue.trackerSourceMessageId ? { trackerSourceMessageId: selectedCue.trackerSourceMessageId } : {})
@@ -1957,13 +2019,13 @@ export async function generateAssets(
           };
           const initialMetadata = metadataFor(cue);
           const regenerateFor=(selectedCue:VisualCue)=>(request:ImageGenerationRequest,guidance?:string,pinnedClauses?:readonly string[],writerSignal=jobSignal)=>{
-            if(guidance)return enrichImagePrompt(spindle,request,metadataFor(selectedCue),config,userId,writerSignal,guidance,pinnedClauses);
+            if(guidance)return enrichImagePrompt(spindle,request,metadataFor(selectedCue),config,userId,writerSignal,guidance,pinnedClauses,lastScenePromptByScene.get(sceneScopeKey));
             const maxAllowed=request.promptProfileV2?.hardMaxCharacters??request.promptProfile?.maxCharacters??3000;
             const posOnly=request.promptProfile?.negativeMode==='positive-only'||request.promptProfileV2?.negativePolicy==='positive-only';
             const mode=(request.prompt.length+(request.negativePrompt?.length??0)>maxAllowed)||(posOnly&&Boolean(request.negativePrompt?.trim()))?'fit':'reroll';
             return rewriteImagePrompt(spindle,request,metadataFor(selectedCue),config,userId,writerSignal,mode,pinnedClauses);
           };
-          const enrichFor=(selectedCue:VisualCue)=>(request:ImageGenerationRequest,guidance?:string,pinnedClauses?:readonly string[],writerSignal=jobSignal)=>enrichImagePrompt(spindle,request,metadataFor(selectedCue),config,userId,writerSignal,guidance,pinnedClauses);
+          const enrichFor=(selectedCue:VisualCue)=>(request:ImageGenerationRequest,guidance?:string,pinnedClauses?:readonly string[],writerSignal=jobSignal)=>enrichImagePrompt(spindle,request,metadataFor(selectedCue),config,userId,writerSignal,guidance,pinnedClauses,lastScenePromptByScene.get(sceneScopeKey));
           frozen.promptProfile=await loadImagePromptProfile(spindle,config,selected?.provider??provider,frozen.model);
           const frozenFraming = selectSmartFramingRatio({
             globalAspectRatio: config.imageOutputAspectRatio,
@@ -1980,12 +2042,12 @@ export async function generateAssets(
             ? (frozenFraming.smartApplied ? (frozenFraming.requestedRatio ?? 'default') : 'default')
             : config.imageOutputAspectRatio;
           frozen.parameters = modelOutputParameters(selected?.provider ?? provider, frozen.model, globalOutputParameters(frozenTargetRatio as import("../../shared/image-output.js").ImageOutputRatio, selected?.provider ?? provider, frozen.model, frozen.parameters ?? {}));
-          frozen=prepareCapabilityOutput(frozen,frozenFraming.requestedRatio,config.automaticImagePromptSettings&&isFluxKleinModel(frozen.model)?'standard':config.imageResolutionPreference);
+          frozen=prepareCapabilityOutput(frozen,frozenFraming.requestedRatio,config.automaticImagePromptSettings&&isFluxKleinModel(frozen.model)&&!isFlux3KleinSquareModel(frozen.model)?'standard':config.imageResolutionPreference);
           const resolvedFrozenPlan = resolveImageOutputPlan({
             capabilities: frozen.promptProfile?.output,
             parameters: frozen.parameters,
             requestedRatio: frozenFraming.requestedRatio,
-            resolutionPreference: config.automaticImagePromptSettings&&isFluxKleinModel(frozen.model)?'standard':config.imageResolutionPreference,
+            resolutionPreference: config.automaticImagePromptSettings&&isFluxKleinModel(frozen.model)&&!isFlux3KleinSquareModel(frozen.model)?'standard':config.imageResolutionPreference,
             source: frozen.promptProfile?.outputSource === 'live' ? 'live' : frozen.promptProfile?.outputSource === 'catalogue' ? 'catalogue' : 'fallback',
             modelId: frozen.model,
           });
@@ -2015,6 +2077,39 @@ export async function generateAssets(
               referenceSummary:portrait?`${portrait.source??'captured'} portrait: ${portrait.name} (${portrait.imageId})`:wantsCapture?'No reference yet; this picture will establish the portrait':'No extension reference'
             });
             frozen=built.request;
+            if (config.imagePromptSynthesizerMode === "batched") {
+              const synth = batchedSynthesizedPrompts?.get(scheduledJob.jobId);
+              if (synth?.synthesized) {
+                frozen = applyImageEdits(
+                  { ...frozen, prompt: synth.prompt, ...(synth.negativePrompt !== undefined ? { negativePrompt: synth.negativePrompt } : {}) },
+                  {},
+                );
+                if (profileV2.negativePolicy === "positive-only") delete frozen.negativePrompt;
+              }
+            } else if (config.imagePromptSynthesizerMode === "per-picture") {
+              const perMap = await synthesizeImagePrompts(spindle, {
+                mode: "per-picture",
+                items: [{
+                  jobId: scheduledJob.jobId,
+                  request: frozen,
+                  metadata: built.metadata ?? initialMetadata,
+                  referencePlan: built.referencePlan,
+                  previousScenePrompt: lastScenePromptByScene.get(sceneScopeKey),
+                }],
+                config,
+                userId,
+                signal: jobSignal,
+              });
+              const synth = perMap.get(scheduledJob.jobId);
+              if (synth?.synthesized) {
+                frozen = applyImageEdits(
+                  { ...frozen, prompt: synth.prompt, ...(synth.negativePrompt !== undefined ? { negativePrompt: synth.negativePrompt } : {}) },
+                  {},
+                );
+                if (profileV2.negativePolicy === "positive-only") delete frozen.negativePrompt;
+              }
+            }
+            if (frozen.prompt?.trim()) lastScenePromptByScene.set(sceneScopeKey, frozen.prompt);
             if (profileV2.features.references === true && referenceAnchoringEnabled(config) && cueUsesCharacterReference(cue) && !wantsCapture && (built.referencePlan?.references.length ?? 0) > 0) {
               const effProv = selected?.provider?.trim().toLowerCase() ?? provider;
               const multi = multiReferenceParametersFor(effProv, built.referencePlan, config, portrait, true);
@@ -2087,7 +2182,11 @@ export async function generateAssets(
                 imageTemplateReason: options?.correctedCue ? "Manual subject correction" : "Manual template selection",
                 presentationRuleTrace: undefined,
               };
-              const nextCompiled = compileTemplateCue(latestConfig, relightScene, nextCue, characterAppearance, characterDNALibrary, storyDNASet);
+              const [latestCharacterDNALibrary, latestStoryDNASet] = await Promise.all([
+                loadCharacterDNALibrary(spindle, plan.key.chatId, userId).catch(() => characterDNALibrary),
+                loadStoryDNASet(spindle, plan.key.chatId, userId).catch(() => storyDNASet),
+              ]);
+              const nextCompiled = compileTemplateCue(latestConfig, relightScene, nextCue, characterAppearance, latestCharacterDNALibrary, latestStoryDNASet);
               const effectiveConnectionId = options?.connectionId !== undefined ? (options.connectionId.trim() || undefined) : selected?.id;
               const effectiveSelected = effectiveConnectionId && typeof spindle.imageGen?.getConnection === 'function'
                 ? await spindle.imageGen.getConnection(effectiveConnectionId, userId)
@@ -2126,14 +2225,14 @@ export async function generateAssets(
               const nextPortraitsForCue = compatiblePortraitsFor(effectiveCharacterKey, nextPortrait);
               const nextDnaForRefs = !referenceAnchoringEnabled(latestConfig) || !cueUsesCharacterReference(nextCue) || wantsCapture
                 ? undefined
-                : characterDNALibrary;
+                : latestCharacterDNALibrary;
               if (nextDnaForRefs) {
                 await hydrateDnaReferenceImages(spindle, plan.key.chatId, userId, nextDnaForRefs, nextCue, signal);
               }
               const updated = applyImageEdits({...frozen,prompt:nextCompiled.prompt,negativePrompt:nextCompiled.negativePrompt,ensembleCast:nextCompiled.brief.ensembleCast}, {});
               const effectiveModel = options?.model !== undefined ? (options.model.trim() || undefined) : (updated.model || latestConfig.imageModel || effectiveSelected?.model);
               const nextNai = effectiveProvider === "novelai"
-                ? compileNovelAiRequest({ ...latestConfig, imageModel: effectiveModel ?? "" }, relightScene, nextCue, characterAppearance, characterDNALibrary, storyDNASet)
+                ? compileNovelAiRequest({ ...latestConfig, imageModel: effectiveModel ?? "" }, relightScene, nextCue, characterAppearance, latestCharacterDNALibrary, latestStoryDNASet)
                 : null;
               const nextRefPlan = effectiveProvider && (nextPortrait || nextDnaForRefs)
                 ? await resolveReferencePlanBudgeted({ brief: nextCompiled.brief, cue: nextCue, portraits: nextPortraitsForCue, characterDNALibrary: nextDnaForRefs })
@@ -2176,12 +2275,12 @@ export async function generateAssets(
                   ? (rebuildFraming.smartApplied ? (rebuildFraming.requestedRatio ?? 'default') : 'default')
                   : latestConfig.imageOutputAspectRatio;
               request.parameters = modelOutputParameters(effectiveProvider, request.model, globalOutputParameters(rebuildTargetRatio as import("../../shared/image-output.js").ImageOutputRatio, effectiveProvider, request.model, request.parameters ?? {}));
-              const preparedRequest=prepareCapabilityOutput(request,rebuildFraming.requestedRatio,latestConfig.automaticImagePromptSettings&&isFluxKleinModel(request.model)?'standard':latestConfig.imageResolutionPreference);
+              const preparedRequest=prepareCapabilityOutput(request,rebuildFraming.requestedRatio,latestConfig.automaticImagePromptSettings&&isFluxKleinModel(request.model)&&!isFlux3KleinSquareModel(request.model)?'standard':latestConfig.imageResolutionPreference);
               const resolvedRebuildPlan = resolveImageOutputPlan({
                 capabilities: request.promptProfile?.output,
                 parameters: preparedRequest.parameters,
                 requestedRatio: rebuildFraming.requestedRatio,
-                resolutionPreference: latestConfig.automaticImagePromptSettings&&isFluxKleinModel(request.model)?'standard':latestConfig.imageResolutionPreference,
+                resolutionPreference: latestConfig.automaticImagePromptSettings&&isFluxKleinModel(request.model)&&!isFlux3KleinSquareModel(request.model)?'standard':latestConfig.imageResolutionPreference,
                 source: request.promptProfile?.outputSource === 'live' ? 'live' : request.promptProfile?.outputSource === 'catalogue' ? 'catalogue' : 'fallback',
                 modelId: request.model,
               });
@@ -2191,7 +2290,7 @@ export async function generateAssets(
                 framingReason: rebuildFraming.reason,
                 ...(rebuildFraming.uncertain ? { uncertain: true } : {}),
               };
-              const nextMetadata=metadataFor(nextCue, relightScene)!;
+              const nextMetadata=metadataFor(nextCue, relightScene, nextCompiled.brief)!;
               if (latestConfig.imagePromptEngineVersion === 2) {
                 const profileV2=await loadImagePromptProfileV2(spindle,latestConfig,effectiveProvider,request.model,request.parameters);
                 if(request.model)preparedRequest.model=request.model;else delete preparedRequest.model;
@@ -2275,7 +2374,17 @@ export async function generateAssets(
           }
           const rawParams = providerOutputParameters(approved.parameters ?? {});
           const safeParams = sanitizeImagePayloadParameters(rawParams, activeProvider, approved.model);
-          assertEnsembleAppearance(ensembleCast, providerRequest.prompt, safeParams.characterTags);
+          let effectiveEnsembleCast = ensembleCast;
+          if (effectiveEnsembleCast?.some((m) => !m.appearance?.trim()) && cue.imageTemplate) {
+            const freshDna = await loadCharacterDNALibrary(spindle, plan.key.chatId, userId).catch(() => characterDNALibrary);
+            const freshStory = await loadStoryDNASet(spindle, plan.key.chatId, userId).catch(() => storyDNASet);
+            const refreshed = compileTemplateCue(config, scene, cue, characterAppearance, freshDna, freshStory);
+            if (refreshed.brief.ensembleCast?.length) {
+              effectiveEnsembleCast = refreshed.brief.ensembleCast;
+              if (providerRequest.prompt === approved.prompt) providerRequest.prompt = refreshed.prompt;
+            }
+          }
+          assertEnsembleAppearance(effectiveEnsembleCast, providerRequest.prompt, safeParams.characterTags);
           const canStream=await supportsPreview(activeProvider??"",jobSignal);
           // The last asynchronous boundary: toggles during review/connection refresh
           // are checked again synchronously before the actual provider invocation.
@@ -2346,13 +2455,14 @@ export async function generateAssets(
           if (signal.aborted) throw abortError(signal);
           if (jobSignal.aborted) throw abortError(jobSignal);
           if (!result.imageId) throw new Error("The image provider completed without a persisted image ID.");
+          const savedImageId = await maybeOptimizeSavedImageWebp(spindle, result.imageId, config, { signal: jobSignal });
 
           if (wantsCapture) {
             const parsed = parseDataUrl(result.imageDataUrl);
             if (parsed) {
               const stored: StoredPortrait = {
                 name: captureCharacterName,
-                imageId: result.imageId,
+                imageId: savedImageId,
                 data: parsed.data,
                 mimeType: parsed.mimeType,
                 createdAt: new Date().toISOString(),
@@ -2376,13 +2486,13 @@ export async function generateAssets(
           // Always store the same-origin persisted-image route, the form the artwork
           // library, cast art and the reader all use. The host's `imageUrl` is not
           // verified from the browser and was not reliably loadable in the reader.
-          const imageUrl = `/api/v1/images/${encodeURIComponent(result.imageId)}`;
+          const imageUrl = `/api/v1/images/${encodeURIComponent(savedImageId)}`;
           // Store only completed requests matching the compiler preparation. Edited
           // requests remain independent; they cannot poison automatic compatibility.
           const placeIdentity=!promptWasRewritten&&profileCacheIdentity(selected)===profile.cacheProfile&&JSON.stringify(approved)===JSON.stringify(frozen)?locationArtIdentityFor(config,scene,cue,characterAppearance,provider,profile.cacheProfile,characterDNALibrary,storyDNASet):null;
           if(placeIdentity){
             try{
-              if(await saveLocationArt(spindle,plan.key.chatId,{...placeIdentity,imageId:result.imageId},userId,{token:placeToken,signal:jobSignal}))void resolveCandidatesNow();
+              if(await saveLocationArt(spindle,plan.key.chatId,{...placeIdentity,imageId:savedImageId},userId,{token:placeToken,signal:jobSignal}))void resolveCandidatesNow();
             }catch(error){
               spindle.sendToFrontend({type:'vn_location_art_notice',chatId:plan.key.chatId,error:error instanceof Error?error.message:String(error)},userId);
             }
@@ -2391,7 +2501,7 @@ export async function generateAssets(
           const castIdentity=!promptWasRewritten&&profileCacheIdentity(selected)===profile.cacheProfile&&JSON.stringify(approved)===JSON.stringify(frozen)?castArtIdentityFor(config,scene,cue,characterAppearance,provider,profile.cacheProfile,characterDNALibrary,storyDNASet):null;
           if(castIdentity){
             try{
-              if(await saveCastArt(spindle,plan.key.chatId,{...castIdentity,imageId:result.imageId},userId,{token:castToken,signal:jobSignal}))void resolveCandidatesNow();
+              if(await saveCastArt(spindle,plan.key.chatId,{...castIdentity,imageId:savedImageId},userId,{token:castToken,signal:jobSignal}))void resolveCandidatesNow();
             }catch(error){
               spindle.sendToFrontend({type:'vn_cast_art_notice',chatId:plan.key.chatId,error:error instanceof Error?error.message:String(error)},userId);
             }
@@ -2404,7 +2514,7 @@ export async function generateAssets(
                 backdropDigest: "bg2:" + backdropDigestOf(backdropIdentity),
                 beatDigest: beatDigestOf(backdropIdentity),
                 location: scene.environment.location,
-                imageId: result.imageId,
+                imageId: savedImageId,
               }, userId);
             } catch {
               // Non-fatal: backdrop indexing is opportunistic.
@@ -2412,25 +2522,25 @@ export async function generateAssets(
           }
           if (cache && admission && cacheKey) {
             const stored = cache.store(scope, cacheKey, {
-              imageId: result.imageId,
+              imageId: savedImageId,
               imageUrl,
               episode,
               identityDigest: cacheDigest,
               provenance: provenanceFor(scheduledJob.jobId, scheduledJob.promptFingerprint)
             }, admission, signal);
             if (stored.stored) {
-              cacheLog(`scene-cache p${cue.paragraphIndex} store key=${shortSceneKey(cacheKey)} image=${result.imageId}${stored.replaced ? " (replaced)" : ""} entries=${cache.size} bytes=${cache.bytes}`);
+              cacheLog(`scene-cache p${cue.paragraphIndex} store key=${shortSceneKey(cacheKey)} image=${savedImageId}${stored.replaced ? " (replaced)" : ""} entries=${cache.size} bytes=${cache.bytes}`);
               generationSettled = true;
               settle?.({ kind: "entry", entry: stored.entry });
               // A budgeted image just landed: reuse-only candidates may hit now.
               void resolveCandidatesNow();
             } else {
-              cacheLog(`scene-cache p${cue.paragraphIndex} reject reason=${stored.reason} image=${result.imageId} (late or superseded result not cached)`);
+              cacheLog(`scene-cache p${cue.paragraphIndex} reject reason=${stored.reason} image=${savedImageId} (late or superseded result not cached)`);
               generationSettled = true;
               settle?.({ kind: "released" });
             }
           }
-          return { imageId: result.imageId, imageUrl };
+          return { imageId: savedImageId, imageUrl };
         } catch (error) {
           if (settle && !generationSettled) {
             generationSettled = true;

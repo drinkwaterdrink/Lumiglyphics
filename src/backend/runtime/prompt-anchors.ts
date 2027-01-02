@@ -124,15 +124,16 @@ export function expandPromptAnchors(prompt:string,anchors:PromptAnchors,negative
  }
  for(const token of suppliedCast)if(!anchors.entries.some(entry=>entry.token===token))throw new Error('Unknown identity anchor in the rewritten prompt.');
  for(const token of suppliedPins)if(!pinned.some(entry=>entry.token===token))throw new Error('Unknown pinned clause anchor in the rewritten prompt.');
- for(const entry of anchors.entries){
-  const count=suppliedCast.filter(token=>token===entry.token).length;
-  if(!count)throw new Error(`Required identity anchor ${entry.token} is missing. Include every supplied anchor exactly once.`);
-  if(count!==1)throw new Error(`Include identity anchor ${entry.token} exactly once.`);
- }
- for(const entry of pinned){
-  const count=suppliedPins.filter(token=>token===entry.token).length;
-  if(!count)throw new Error(`Required pinned clause ${entry.token} is missing. Include every supplied pinned token exactly once.`);
-  if(count!==1)throw new Error(`Include pinned clause ${entry.token} exactly once.`);
+ // Repair deterministically instead of failing: a retry costs a whole extra model
+ // call, and the application owns these blocks anyway. Drop repeated tokens after
+ // the first and append any omitted token so every identity/pin block is injected
+ // exactly once.
+ for(const entry of [...anchors.entries,...pinned]){
+  const first=prompt.indexOf(entry.token);
+  if(first<0){prompt=`${prompt.trimEnd()}${prompt.trim()?', ':''}${entry.token}`;continue;}
+  const head=prompt.slice(0,first+entry.token.length);
+  const tail=prompt.slice(first+entry.token.length).split(entry.token).join('').replace(/\s+,/g,',').replace(/,\s*,/g,',');
+  prompt=head+tail;
  }
  for(const entry of [...anchors.entries,...pinned])prompt=prompt.replace(entry.token,()=>entry.text);
  return {prompt,usedAnchors:suppliedCast.length>0};

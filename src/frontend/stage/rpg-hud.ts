@@ -26,9 +26,9 @@ export const RPG_HUD_CSS = `
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  background: color-mix(in srgb, var(--vn-accent, #7c9cff) 18%, transparent);
-  border: 1px solid color-mix(in srgb, var(--vn-accent, #7c9cff) 45%, transparent);
-  color: var(--vn-text, #f4f6fb);
+  background: color-mix(in srgb, var(--vn-shell-accent, var(--vn-accent, #7c9cff)) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--vn-shell-accent, var(--vn-accent, #7c9cff)) 45%, transparent);
+  color: var(--vn-shell-text, var(--vn-text, #f4f6fb));
   vertical-align: middle;
 }
 [data-vn-rpg-bar] {
@@ -45,9 +45,9 @@ export const RPG_HUD_CSS = `
   gap: 8px 10px;
   padding: 6px 14px;
   border-radius: 999px;
-  background: var(--vn-surface, rgba(14, 17, 26, 0.84));
-  border: 1px solid var(--vn-border, rgba(255, 255, 255, 0.16));
-  color: var(--vn-text, #f4f6fb);
+  background: var(--vn-shell-panel, var(--vn-surface, rgba(14, 17, 26, 0.84)));
+  border: 1px solid var(--vn-shell-border, var(--vn-border, rgba(255, 255, 255, 0.16)));
+  color: var(--vn-shell-text, var(--vn-text, #f4f6fb));
   font-size: 0.76rem;
   font-weight: 600;
   cursor: pointer;
@@ -108,9 +108,9 @@ export const RPG_HUD_CSS = `
   border-radius: 999px;
   font-size: 0.7rem;
   font-weight: 600;
-  background: rgba(248, 113, 113, 0.14);
-  border: 1px solid rgba(248, 113, 113, 0.36);
-  color: rgba(254, 202, 202, 0.92);
+  background: var(--vn-shell-danger-bg, rgba(248, 113, 113, 0.14));
+  border: 1px solid color-mix(in srgb, var(--vn-shell-danger, #f87171) 42%, transparent);
+  color: var(--vn-shell-danger-ink, rgba(254, 202, 202, 0.92));
 }
 [data-vn-rpg-theatre] {
   position: absolute;
@@ -155,7 +155,7 @@ export const RPG_HUD_CSS = `
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(6, 8, 14, 0.68);
+  background: var(--vn-shell-scrim, rgba(6, 8, 14, 0.68));
   backdrop-filter: blur(8px);
 }
 [data-vn-rpg-drawer][hidden] {
@@ -201,10 +201,26 @@ export const RPG_HUD_CSS = `
   min-width: 44px;
   min-height: 44px;
 }
+[data-vn-rpg-bar]:focus-visible,
+[data-vn-check-info]:focus-visible,
+.vn-rpg-tab:focus-visible,
+[data-rpg-close]:focus-visible,
+[data-rpg-push-effort]:focus-visible,
+[data-rpg-keep-roll]:focus-visible {
+  outline: 2px solid var(--vn-shell-accent, var(--vn-accent, #7c9cff));
+  outline-offset: 2px;
+}
 .vn-rpg-tab[aria-selected="true"] {
-  background: color-mix(in srgb, var(--vn-accent, #7c9cff) 20%, transparent);
-  border-color: color-mix(in srgb, var(--vn-accent, #7c9cff) 45%, transparent);
-  color: var(--vn-text, #f4f6fb);
+  background: color-mix(in srgb, var(--vn-shell-accent, var(--vn-accent, #7c9cff)) 20%, transparent);
+  border-color: color-mix(in srgb, var(--vn-shell-accent, var(--vn-accent, #7c9cff)) 45%, transparent);
+  color: var(--vn-shell-text, var(--vn-text, #f4f6fb));
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-vn-rpg-bar],
+  [data-vn-rpg-theatre] {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 .vn-rpg-sheet-body {
   padding: 16px;
@@ -572,9 +588,12 @@ export class RpgStageController {
     this.settleTimer = setTimeout(() => {
       if (this.theatreEl) this.theatreEl.dataset.rollPhase = "settled";
     }, 450);
-    this.theatreTimer = setTimeout(() => {
-      this.dismissTheatre();
-    }, 4200);
+    // Keep interactive Push Effort / Keep Result choices open until the user decides (WCAG 2.2.1).
+    if (!canPushEffort) {
+      this.theatreTimer = setTimeout(() => {
+        this.dismissTheatre();
+      }, 4200);
+    }
   }
 
   private renderBar(): void {

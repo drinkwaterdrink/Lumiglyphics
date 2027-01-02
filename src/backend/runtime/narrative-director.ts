@@ -6,11 +6,13 @@ import type {
   SpindleAPI,
 } from "lumiverse-spindle-types";
 import type { VisualNovelConfig } from "../../config.js";
+import { resolveAiTokenBudget } from "../../config.js";
 import type { DirectorStickyNoteView } from "../../protocol.js";
 import type { SceneState } from "../../shared/contracts.js";
 import type { RpgState } from "../../shared/rpg-state.js";
 import type { StoryDNASet } from "../../shared/story-dna.js";
 import { resolvePlannerConnection } from "./connections.js";
+import { MASTER_NARRATIVE_DIRECTOR_PROMPT } from "../../shared/master-system-prompts.js";
 import { activeBranchSwipeTags } from "./character-dna-workflow.js";
 import { buildOutboundDramaticBrief, nonReasoningParametersFor } from "./planner.js";
 import { loadChatState, loadConfig, loadReadingPosition, loadTurnRecord, type StoredTurnRecord } from "./storage.js";
@@ -115,6 +117,26 @@ function extractPresentCast(
  * Builds a concise, spoiler-safe continuity and pacing brief from tracked
  * scene, cast, World Clocks, Storylets, RPG state, and public NPC beliefs.
  */
+export function buildEstablishedDocumentsContext(
+  storyDNASet: StoryDNASet | null | undefined,
+  maxChars = 1400,
+): string {
+  const docs = Object.values(storyDNASet?.documents ?? {}).filter(
+    (d) => typeof d.composedContent === "string" && d.composedContent.trim().length > 0,
+  );
+  if (!docs.length) return "";
+  const lines = ["[Established In-Story Documents — Keep Canon]:"];
+  let used = lines[0]!.length;
+  for (const doc of docs.slice(0, 6)) {
+    const body = doc.composedContent!.replace(/\s+/g, " ").trim().slice(0, 320);
+    const line = `- ${doc.name} (${doc.kind}): "${body}"`;
+    if (used + line.length + 1 > maxChars) break;
+    lines.push(line);
+    used += line.length + 1;
+  }
+  return lines.length > 1 ? lines.join("\n") : "";
+}
+
 export function buildPreTurnDirectorBrief(params: {
   record?: StoredTurnRecord | null | undefined;
   latestScene?: SceneState | null | undefined;
@@ -265,10 +287,10 @@ export async function polishDirectorBriefWithAi(
       messages: [
         {
           role: "system",
-          content:
-            "You are a concise Pre-Turn Narrative Director for an interactive story. " +
-            "Write 2 to 4 plain-text sentences of scene continuity and pacing guidance for the story narrator based ONLY on CONTINUITY STATE and RECENT EXCHANGES. " +
-            "Keep spatial/cast continuity accurate, highlight urgent deadlines or open threads without spoiling hidden secrets, and never rewrite the player's action or include meta labels.",
+          content: (() => {
+            const custom = params.config.narrativeDirectorPromptOverride?.trim();
+            return custom ? `${MASTER_NARRATIVE_DIRECTOR_PROMPT}\n\n<custom_narrative_guidance>\n${custom}\n</custom_narrative_guidance>` : MASTER_NARRATIVE_DIRECTOR_PROMPT;
+          })(),
         },
         {
           role: "user",
@@ -278,7 +300,7 @@ export async function polishDirectorBriefWithAi(
       ...(connection
         ? { provider: connection.provider, model: connection.model, connection_id: connection.id }
         : {}),
-      parameters: nonReasoningParametersFor(connection, 5000),
+      parameters: nonReasoningParametersFor(connection, resolveAiTokenBudget(params.config)),
       reasoning: { source: "off" as const },
       signal: controller.signal,
       ...(params.userId ? { userId: params.userId } : {}),
@@ -318,7 +340,7 @@ export function createNarrativeDirectorInterceptor(spindle: SpindleAPI): Interce
     }
 
     const config = await loadConfig(spindle, context.userId).catch(() => null);
-    if (!config?.enabled || !config.narrativeDirectorEnabled) {
+    if (!config?.enabled) {
       return messages;
     }
 
@@ -353,11 +375,19 @@ export function createNarrativeDirectorInterceptor(spindle: SpindleAPI): Interce
         )
       : rawStoryDNASet;
 
-    const deterministicBrief = buildPreTurnDirectorBrief({
-      record,
-      latestScene: chatState?.latestScene,
-      storyDNASet,
-    });
+    const establishedDocs = buildEstablishedDocumentsContext(storyDNASet);
+    if (!config.narrativeDirectorEnabled) {
+      return establishedDocs ? injectDirectorMessage(messages, establishedDocs) : messages;
+    }
+
+    const deterministicBrief = [
+      buildPreTurnDirectorBrief({
+        record,
+        latestScene: chatState?.latestScene,
+        storyDNASet,
+      }),
+      establishedDocs,
+    ].filter(Boolean).join("\n");
     if (!deterministicBrief) {
       return messages;
     }

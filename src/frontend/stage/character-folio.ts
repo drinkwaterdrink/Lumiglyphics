@@ -13,6 +13,13 @@ import {
 import { APERTURE_ICONS } from '../theme/aperture-theme.js';
 import { FullscreenLightbox } from './fullscreen-lightbox.js';
 import { openReferenceCropperModal } from './reference-cropper.js';
+import {
+  extractLumiverseImageId,
+  fetchImageBlobById,
+  linkImageToLumiverseGallery,
+  openSquareAvatarCropDialog,
+  uploadLumiverseAvatar,
+} from '../host/native-gallery.js';
 import { InteractionTray } from './interaction-tray.js';
 import type { DraftMergeMode, InteractionDraft } from '../../shared/scene-interactions.js';
 import type { WorkspaceSurface } from './reader-workspace.js';
@@ -21,6 +28,7 @@ import type { TurnView, AssetView } from '../../protocol.js';
 
 export interface CharacterFolioHandlers {
   onSaveDNA?: (dna: CharacterDNA,revision:number) => void;
+  onCompilePromptDNA?: (dna: CharacterDNA) => void;
   onHarvestDNA?: (characterName: string) => void;
   onAutoFillDNA?: (characterName:string,characterId:string,fields?:DnaField[])=>void;
   onApplyDNA?:(proposalId:string,fields:DnaField[])=>void;
@@ -75,6 +83,7 @@ export class CharacterFolio implements WorkspaceSurface {
   private revision=0;
   private dirty=new Set<string>();
   private saving=new Set<string>();
+  private compilingPrompt=new Set<string>();
   private savedLibrary:Record<string,CharacterDNA>=Object.create(null);
   private deleted:Record<string,CharacterDNA>={};
   private proposal:DnaProposal|null=null;
@@ -82,8 +91,20 @@ export class CharacterFolio implements WorkspaceSurface {
   private notice='';
   private deleteConfirm=false;
   private mergeOther='';
+  private selectedFillFields=new Set<DnaField>();
+  private progressStage='';
+  private progressDetail='';
+  private progressCompleted=0;
+  private progressTotal=0;
+  private progressLog:string[]=[];
+  private progressReasoning='';
+  private reasoningOpen=false;
   private accumulatedCgs = new Map<string, Array<{ imageUrl: string; caption?: string }>>();
   private persistentGalleries: Record<string, Array<{ imageUrl: string; imageId?: string; caption?: string; messageId?: string }>> = Object.create(null);
+  private hostCharacterIdProvider: (() => string | null) | null = null;
+  setHostCharacterIdProvider(provider: (() => string | null) | null): void {
+    this.hostCharacterIdProvider = provider;
+  }
 
   setSceneActionTools(tools: CharacterSceneActionTools | null, forCharacterName?: string): void {
     this.sceneActionTools = tools;
@@ -95,7 +116,7 @@ export class CharacterFolio implements WorkspaceSurface {
   }
   setContext(chatId:string|null):void{
     if(this.chatId===chatId)return;
-    this.handlers.onCancelDNA?.();this.chatId=chatId;this.sceneActionTools=null;this.sceneActionForName=null;this.discoveredIds.clear();this.swipeCharacterCache.clear();this.lastRenderedSwipeKey=null;this.turnRpgCompanions.clear();this.activeSubTab='dna';this.library=Object.create(null);this.dirty.clear();this.saving.clear();this.savedLibrary=Object.create(null);this.loreMap=Object.create(null);this.deleted={};this.revision=0;this.activeCharacterId=null;this.proposal=null;this.pending=false;this.notice='';this.latestTurnText='';this.deleteConfirm=false;this.mergeOther='';this.accumulatedCgs.clear();this.persistentGalleries=Object.create(null);this.renderRoster();this.renderDetail();
+    this.handlers.onCancelDNA?.();this.chatId=chatId;this.sceneActionTools=null;this.sceneActionForName=null;this.discoveredIds.clear();this.swipeCharacterCache.clear();this.lastRenderedSwipeKey=null;this.turnRpgCompanions.clear();this.activeSubTab='dna';this.library=Object.create(null);this.dirty.clear();this.saving.clear();this.compilingPrompt.clear();this.savedLibrary=Object.create(null);this.loreMap=Object.create(null);this.deleted={};this.revision=0;this.activeCharacterId=null;this.proposal=null;this.pending=false;this.notice='';this.latestTurnText='';this.deleteConfirm=false;this.mergeOther='';this.selectedFillFields.clear();this.resetProgress();this.reasoningOpen=false;this.accumulatedCgs.clear();this.persistentGalleries=Object.create(null);this.renderRoster();this.renderDetail();
   }
   getContext():string|null{return this.chatId;}
   setGalleries(galleries?: Record<string, Array<{ imageUrl: string; imageId?: string; caption?: string; messageId?: string }>>): void {
@@ -171,9 +192,43 @@ export class CharacterFolio implements WorkspaceSurface {
     }
   }
   invalidateContext():void{this.cancelProposal();this.renderDetail();}
-  setProposal(proposal:DnaProposal):void{if(proposal.characterId!==this.activeCharacterId)return;this.pending=false;this.proposal=proposal;this.notice='';this.renderDetail();}
-  showError(error:string):void{this.saving.clear();this.pending=false;this.notice=error;this.renderDetail();}
-  private cancelProposal():void{if(this.pending||this.proposal)this.handlers.onCancelDNA?.();this.proposal=null;this.pending=false;this.notice='';}
+  setProposal(proposal:DnaProposal):void{if(proposal.characterId!==this.activeCharacterId)return;this.pending=false;this.proposal=proposal;this.notice='';this.resetProgress();this.renderDetail();}
+  applyCompiledPrompt(characterId:string,compiledPrompt:string):void{
+    this.compilingPrompt.delete(characterId);
+    this.resetProgress();
+    const char=this.library[characterId];
+    if(!char){if(this.activeCharacterId===characterId)this.renderDetail();return;}
+    char.compiledPrompt=compiledPrompt;
+    char.lockCompiledPrompt=true;
+    char.lastUpdated=Math.max(Date.now(),char.lastUpdated+1);
+    this.dirty.add(characterId);
+    this.notice='Polished appearance prompt ready. Save changes to use it in pictures.';
+    if(this.activeCharacterId===characterId)this.renderDetail();
+  }
+  setProgress(event:{characterId:string;stage:string;detail?:string;reasoning?:string;completed?:number;total?:number}):void{
+    if(!event.characterId||event.characterId!==this.activeCharacterId)return;
+    if(event.stage)this.progressStage=event.stage;
+    if(event.detail!==undefined)this.progressDetail=event.detail;
+    if(typeof event.completed==='number')this.progressCompleted=event.completed;
+    if(typeof event.total==='number')this.progressTotal=event.total;
+    const line=[event.stage,event.detail].filter(Boolean).join(' — ');
+    if(line&&this.progressLog[this.progressLog.length-1]!==line){
+      this.progressLog.push(line);
+      if(this.progressLog.length>24)this.progressLog.splice(0,this.progressLog.length-24);
+    }
+    if(event.reasoning){
+      const chunk=event.reasoning.trim();
+      if(chunk){
+        this.progressReasoning=this.progressReasoning?`${this.progressReasoning}\n\n---\n\n${chunk}`:chunk;
+        if(this.progressReasoning.length>12000)this.progressReasoning=this.progressReasoning.slice(-12000);
+      }
+    }
+    const char=this.library[event.characterId];
+    if(char)this.refreshWorkflowInPlace(char);
+  }
+  showError(error:string):void{this.saving.clear();this.compilingPrompt.clear();this.pending=false;this.progressStage='Stopped';this.progressDetail=error;this.notice=error;this.renderDetail();}
+  private resetProgress():void{this.progressStage='';this.progressDetail='';this.progressCompleted=0;this.progressTotal=0;this.progressLog=[];this.progressReasoning='';}
+  private cancelProposal():void{if(this.pending||this.proposal)this.handlers.onCancelDNA?.();this.proposal=null;this.pending=false;this.notice='';this.resetProgress();}
 
 
   constructor(private readonly handlers: CharacterFolioHandlers = {}) {
@@ -192,6 +247,14 @@ export class CharacterFolio implements WorkspaceSurface {
         .folio-suggestion small {grid-column:2;color:var(--vn-shell-accent,#8ae9b3);font-weight:700;}
         .folio-workflow summary {min-height:44px;display:flex;align-items:center;cursor:pointer;}
         .folio-workflow select {width:100%;min-height:44px;}
+        .folio-progress-head {display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;margin:4px 0;}
+        .folio-progress-bar {width:100%;height:6px;accent-color:var(--vn-shell-accent,#8ae9b3);margin:4px 0 8px;}
+        .folio-reasoning-disclosure {margin-top:8px;border:1px solid var(--vn-shell-border,#34505b);border-radius:8px;padding:0 10px;background:rgba(0,0,0,0.2);}
+        .folio-reasoning-disclosure summary {font-size:12px;font-weight:600;color:var(--vn-shell-accent,#8ae9b3);}
+        .folio-reasoning-log {margin:0 0 8px;padding-left:18px;font-size:11.5px;opacity:0.85;display:flex;flex-direction:column;gap:3px;}
+        .folio-reasoning-text {margin:0 0 10px;padding:8px;border-radius:6px;background:rgba(0,0,0,0.35);font-size:11.5px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow-y:auto;}
+        .folio-field-label-wrap {display:inline-flex;align-items:center;gap:6px;min-width:0;}
+        .folio-field-select {width:16px;height:16px;accent-color:var(--vn-shell-accent,#8ae9b3);cursor:pointer;flex-shrink:0;margin:0;}
         .folio-action-btn:disabled,.btn-field-autofill:disabled {opacity:.5;cursor:default;}
         .folio-action-btn:focus-visible,.btn-field-autofill:focus-visible {outline:2px solid var(--vn-shell-accent,#8ae9b3);outline-offset:2px;}
         .character-folio-surface .folio-prompt-header {display:block;}
@@ -503,6 +566,16 @@ export class CharacterFolio implements WorkspaceSurface {
         .subtab-btn:hover {
           color: var(--vn-shell-text, #fff);
         }
+        .subtab-btn svg.icon {
+          width: 15px;
+          height: 15px;
+          fill: none;
+          stroke: currentColor;
+          stroke-width: 1.8;
+          stroke-linecap: round;
+          stroke-linejoin: round;
+          flex: none;
+        }
         .subtab-btn.active {
           background: color-mix(in srgb, var(--vn-shell-accent, #6ee7b7) 20%, transparent);
           color: var(--vn-shell-accent, #6ee7b7);
@@ -569,8 +642,20 @@ export class CharacterFolio implements WorkspaceSurface {
         }
         .folio-input-wrap input:focus,
         .folio-input-wrap textarea:focus {
-          outline: none;
+          outline: 2px solid var(--vn-shell-accent, #6ee7b7);
+          outline-offset: 1px;
           border-color: var(--vn-shell-accent, #6ee7b7);
+        }
+        .folio-roster-item:focus-visible,
+        .subtab-btn:focus-visible,
+        .btn-set-avatar:focus-visible,
+        .folio-action-btn:focus-visible,
+        .btn-field-autofill:focus-visible {
+          outline: 2px solid var(--vn-shell-accent, #6ee7b7);
+          outline-offset: 2px;
+        }
+        .folio-input-wrap input {
+          padding-right: 48px !important;
         }
         .btn-field-autofill {
           position: absolute;
@@ -928,7 +1013,8 @@ export class CharacterFolio implements WorkspaceSurface {
         if (ent.kind === 'npc' && ent.name?.trim()) {
           const name = ent.name.trim();
           detectedNames.add(name);
-          const key = name.toLowerCase();
+          const matchingId = findMatchingCharacterId(this.library, name);
+          const key = (matchingId && this.library[matchingId]) ? this.library[matchingId].name.toLowerCase() : name.toLowerCase();
           const existingLore = this.loreMap[key] || {};
           const presentInSnap = snap.presentEntityIds ? snap.presentEntityIds.includes(ent.id) : false; if (!mentioned(name) && !presentInSnap) { detectedNames.delete(name); continue; } existingLore.inScene = snap.presentEntityIds?.includes(ent.id) ?? true;
           const anyEnt = ent as any;
@@ -962,6 +1048,7 @@ export class CharacterFolio implements WorkspaceSurface {
           const matchingId = findMatchingCharacterId(this.library, charName);
           const key = (matchingId && this.library[matchingId]) ? this.library[matchingId].name.toLowerCase() : charName.toLowerCase();
           const existingLore = this.loreMap[key] || {};
+          existingLore.inScene = true;
           existingLore.cgs = existingLore.cgs || [];
           if (!existingLore.cgs.some(c => c.imageUrl === imageUrl)) {
             existingLore.cgs.unshift({
@@ -989,6 +1076,19 @@ export class CharacterFolio implements WorkspaceSurface {
         if (c && typeof c === 'object' && typeof c.name === 'string' && c.name.trim() && mentioned(c.name)) {
           detectedNames.add(c.name.trim());
         }
+      }
+    }
+
+    // 5. Mark active user persona as In Scene when referenced by name, first name, alias, or 2nd-person ("you"/"your")
+    const userSpeaker = turn?.userSpeaker?.trim();
+    const markedUserChar = Object.values(this.library).find(c => c.isUserPersona === true);
+    const personaId = !markedUserChar && userSpeaker && userSpeaker !== 'You' ? findMatchingCharacterId(this.library, userSpeaker) : undefined;
+    const personaChar = markedUserChar ?? (personaId ? this.library[personaId] : undefined);
+    if (personaChar && cursor >= 0) {
+      const personaTerms = [personaChar.name, ...personaChar.aliases, ...(personaChar.name.trim().split(/\s+/).length >= 2 ? [personaChar.name.trim().split(/\s+/)[0]!] : [])].filter(Boolean);
+      if (personaTerms.some((t) => mentioned(t)) || /\b(?:you|your|yours|yourself)\b/i.test(visibleText)) {
+        const pKey = personaChar.name.toLowerCase();
+        this.loreMap[pKey] = { ...(this.loreMap[pKey] || {}), inScene: true };
       }
     }
 
@@ -1129,6 +1229,16 @@ export class CharacterFolio implements WorkspaceSurface {
   private rosterQuery = '';
   private rosterInSceneOnly = false;
 
+  private loreForCharacter(char: CharacterDNA) {
+    const direct = this.loreMap[char.name.toLowerCase()] || this.loreMap[char.id];
+    if (direct) return direct;
+    for (const alias of char.aliases ?? []) {
+      const hit = this.loreMap[alias.trim().toLowerCase()];
+      if (hit) return hit;
+    }
+    return {};
+  }
+
   private renderRoster(): void {
     this.rosterControls.replaceChildren();
     this.rosterCarousel.replaceChildren();
@@ -1172,22 +1282,21 @@ export class CharacterFolio implements WorkspaceSurface {
     const q = this.rosterQuery.trim().toLowerCase();
     const visibleCharacters = characters.filter((char) => {
       const charKey = char.name.toLowerCase();
-      const lore = this.loreMap[charKey] || this.loreMap[char.id] || {};
+      const lore = this.loreForCharacter(char);
       if (this.rosterInSceneOnly && !lore.inScene && this.activeCharacterId !== char.id) return false;
       if (!q) return true;
       return charKey.includes(q) || (char.aliases ?? []).some((a) => a.toLowerCase().includes(q));
     });
 
     for (const char of visibleCharacters) {
-      const charKey = char.name.toLowerCase();
-      const lore = this.loreMap[charKey] || this.loreMap[char.id] || {};
+      const lore = this.loreForCharacter(char);
       const isActive = this.activeCharacterId === char.id;
 
       const chip = document.createElement('button');
       chip.type = 'button';
       chip.className = `folio-roster-item${isActive ? ' active' : ''}`;
       chip.onclick = () => {
-        this.cancelProposal();this.deleteConfirm=false;this.mergeOther='';
+        this.cancelProposal();this.deleteConfirm=false;this.mergeOther='';this.selectedFillFields.clear();this.reasoningOpen=false;
         this.activeCharacterId = char.id;
         this.renderRoster();
         this.renderDetail();
@@ -1303,8 +1412,7 @@ export class CharacterFolio implements WorkspaceSurface {
     }
 
     const char = this.library[this.activeCharacterId]!;
-    const charKey = char.name.toLowerCase();
-    const lore = this.loreMap[charKey] || this.loreMap[char.id] || {};
+    const lore = this.loreForCharacter(char);
     const isMale = char.build.gender?.toLowerCase() === 'man' || char.build.gender?.toLowerCase() === 'male';
 
     // 1. HERO SECTION
@@ -1412,6 +1520,14 @@ export class CharacterFolio implements WorkspaceSurface {
       metaTags.append(lockTag);
     }
 
+    if (char.isUserPersona) {
+      const userTag = document.createElement('span');
+      userTag.className = 'folio-tag folio-user-persona-badge';
+      userTag.style.cssText = 'background:rgba(56,189,248,0.18);color:#bae6fd;border:1px solid rgba(56,189,248,0.4);font-size:10px;font-weight:700;padding:2px 6px;border-radius:4px;';
+      userTag.textContent = '👤 {{user}}';
+      metaTags.append(userTag);
+    }
+
     if (lore.inScene) {
       const sceneTag = document.createElement('span');
       sceneTag.className = 'folio-tag tag-scene';
@@ -1440,13 +1556,38 @@ export class CharacterFolio implements WorkspaceSurface {
     const heroActions = document.createElement('div');
     heroActions.className = 'folio-hero-actions';
 
+    const isDirty = this.dirty.has(char.id);
     const autoFillAllBtn = document.createElement('button');
     autoFillAllBtn.type = 'button';autoFillAllBtn.setAttribute('aria-label','Auto-Fill All');
-    autoFillAllBtn.className = 'folio-action-btn btn-accent';
-    autoFillAllBtn.innerHTML = `✨ <span>Auto-Fill All</span>`;
+    autoFillAllBtn.className = isDirty ? 'folio-action-btn' : 'folio-action-btn btn-accent';
+    autoFillAllBtn.innerHTML = `<span>Auto-Fill All</span>`;
     autoFillAllBtn.disabled=char.locked||this.pending;
     autoFillAllBtn.onclick = () => {
       this.autoFillAllFields(char);
+    };
+
+    const fillSelectedBtn = document.createElement('button');
+    fillSelectedBtn.type = 'button';
+    fillSelectedBtn.className = 'folio-action-btn';
+    fillSelectedBtn.setAttribute('data-dna-fill-selected', '');
+    fillSelectedBtn.disabled = char.locked || this.pending || this.selectedFillFields.size === 0;
+    fillSelectedBtn.hidden = this.selectedFillFields.size === 0;
+    fillSelectedBtn.textContent = `✨ Fill Selected (${this.selectedFillFields.size})`;
+    fillSelectedBtn.onclick = () => {
+      if (this.selectedFillFields.size === 0) return;
+      this.requestAutoFill(char, [...this.selectedFillFields]);
+    };
+
+    const clearSelectedBtn = document.createElement('button');
+    clearSelectedBtn.type = 'button';
+    clearSelectedBtn.className = 'folio-action-btn';
+    clearSelectedBtn.setAttribute('data-dna-clear-selected', '');
+    clearSelectedBtn.hidden = this.selectedFillFields.size === 0;
+    clearSelectedBtn.textContent = 'Clear selection';
+    clearSelectedBtn.onclick = () => {
+      this.selectedFillFields.clear();
+      this.element.querySelectorAll<HTMLInputElement>('[data-dna-select-field]').forEach(cb => { cb.checked = false; });
+      this.updateSelectionButtons(char);
     };
 
     const lockToggleBtn = document.createElement('button');
@@ -1461,6 +1602,32 @@ export class CharacterFolio implements WorkspaceSurface {
       this.renderDetail();
     };
 
+    const userPersonaToggleBtn = document.createElement('button');
+    userPersonaToggleBtn.type = 'button';
+    userPersonaToggleBtn.setAttribute('data-user-persona-toggle', '');
+    userPersonaToggleBtn.setAttribute('aria-pressed', char.isUserPersona ? 'true' : 'false');
+    userPersonaToggleBtn.title = 'Link this Character DNA to {{user}} / Player so your appearance & aliases are always recognized in scenes and image prompts.';
+    userPersonaToggleBtn.className = char.isUserPersona ? 'folio-action-btn btn-active' : 'folio-action-btn';
+    userPersonaToggleBtn.innerHTML = char.isUserPersona ? `<span>Player ({{user}})</span>` : `<span>Mark as {{user}}</span>`;
+    userPersonaToggleBtn.onclick = () => {
+      this.cancelProposal();
+      const nextValue = !char.isUserPersona;
+      if (nextValue) {
+        for (const other of Object.values(this.library)) {
+          if (other.id !== char.id && other.isUserPersona) {
+            other.isUserPersona = false;
+          }
+        }
+      }
+      char.isUserPersona = nextValue;
+      char.autoDiscovered = false;
+      char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
+      this.dirty.add(char.id);
+      this.handlers.onSaveDNA?.(structuredClone(char), this.revision);
+      this.renderRoster();
+      this.renderDetail();
+    };
+
     const copyPromptBtn = document.createElement('button');
     copyPromptBtn.type = 'button';copyPromptBtn.setAttribute('aria-label','Copy Prompt');
     copyPromptBtn.className = 'folio-action-btn';
@@ -1471,8 +1638,8 @@ export class CharacterFolio implements WorkspaceSurface {
     };
     const deleteButton=document.createElement('button');deleteButton.type='button';deleteButton.className='folio-action-btn';deleteButton.textContent='Delete character';deleteButton.onclick=()=>{this.cancelProposal();this.deleteConfirm=true;this.renderDetail();};
 
-    const saveButton=document.createElement('button');saveButton.type='button';saveButton.className='folio-action-btn btn-accent';saveButton.textContent='Save changes';saveButton.setAttribute('data-dna-save','');saveButton.disabled=!this.dirty.has(char.id)||this.saving.has(char.id);saveButton.onclick=()=>{this.cancelProposal();char.autoDiscovered=false;this.saving.add(char.id);saveButton.disabled=true;this.handlers.onSaveDNA?.(structuredClone(char),this.revision);};
-    heroActions.append(autoFillAllBtn, lockToggleBtn, copyPromptBtn,deleteButton,saveButton);
+    const saveButton=document.createElement('button');saveButton.type='button';saveButton.className=isDirty?'folio-action-btn btn-accent':'folio-action-btn';saveButton.textContent='Save changes';saveButton.setAttribute('data-dna-save','');saveButton.disabled=!this.dirty.has(char.id)||this.saving.has(char.id);saveButton.onclick=()=>{this.cancelProposal();char.autoDiscovered=false;this.saving.add(char.id);saveButton.disabled=true;this.handlers.onSaveDNA?.(structuredClone(char),this.revision);};
+    heroActions.append(autoFillAllBtn, fillSelectedBtn, clearSelectedBtn, lockToggleBtn, userPersonaToggleBtn, copyPromptBtn,deleteButton,saveButton);
     const heroAliases = document.createElement('div');
     heroAliases.className = 'folio-hero-aliases';
     heroAliases.style.cssText = 'margin:10px 0 6px;padding:8px 12px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.14);border-radius:8px;display:flex;flex-direction:column;gap:4px;';
@@ -1526,51 +1693,54 @@ export class CharacterFolio implements WorkspaceSurface {
     // 2. STICKY SUB-TABS SELECTOR
     const subtabs = document.createElement('div');
     subtabs.className = 'folio-subtabs';
-
-    const dnaTabBtn = document.createElement('button');
-    dnaTabBtn.type = 'button';
-    dnaTabBtn.setAttribute('data-subtab', 'dna');
-    dnaTabBtn.className = `subtab-btn${this.activeSubTab === 'dna' ? ' active' : ''}`;
-    dnaTabBtn.innerHTML = `✨ Visual DNA`;
-    dnaTabBtn.onclick = () => {
-      this.activeSubTab = 'dna';
-      this.renderDetail();
-    };
+    subtabs.setAttribute('role', 'tablist');
+    subtabs.setAttribute('aria-label', 'Character sections');
 
     const effectiveBondData = this.collectEffectiveBonds(char, lore);
     const bondCount = effectiveBondData.bonds.length;
-    const relTabBtn = document.createElement('button');
-    relTabBtn.type = 'button';
-    relTabBtn.setAttribute('data-subtab', 'relationships');
-    relTabBtn.className = `subtab-btn${this.activeSubTab === 'relationships' ? ' active' : ''}`;
-    relTabBtn.textContent = bondCount > 0 ? `🤝 Relationships (${bondCount})` : '🤝 Relationships';
-    relTabBtn.onclick = () => {
-      this.activeSubTab = 'relationships';
-      this.renderDetail();
-    };
-
-    const loreTabBtn = document.createElement('button');
-    loreTabBtn.type = 'button';
-    loreTabBtn.setAttribute('data-subtab', 'lore');
-    loreTabBtn.className = `subtab-btn${this.activeSubTab === 'lore' ? ' active' : ''}`;
-    loreTabBtn.innerHTML = `📖 Story Lore`;
-    loreTabBtn.onclick = () => {
-      this.activeSubTab = 'lore';
-      this.renderDetail();
-    };
-
     const cgsCount = this.collectCharacterCgs(char).length;
-    const cgsTabBtn = document.createElement('button');
-    cgsTabBtn.type = 'button';
-    cgsTabBtn.setAttribute('data-subtab', 'cgs');
-    cgsTabBtn.className = `subtab-btn${this.activeSubTab === 'cgs' ? ' active' : ''}`;
-    cgsTabBtn.textContent = `🖼️ Gallery & References (${cgsCount})`;
-    cgsTabBtn.onclick = () => {
-      this.activeSubTab = 'cgs';
-      this.renderDetail();
+
+    const makeTab = (id: 'dna' | 'relationships' | 'lore' | 'cgs', iconSvg: string, label: string) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('data-subtab', id);
+      const isActive = this.activeSubTab === id;
+      btn.setAttribute('aria-selected', String(isActive));
+      btn.tabIndex = isActive ? 0 : -1;
+      btn.className = `subtab-btn${isActive ? ' active' : ''}`;
+      btn.innerHTML = iconSvg;
+      const caption = document.createElement('span');
+      caption.textContent = label;
+      btn.appendChild(caption);
+      btn.onclick = () => {
+        this.activeSubTab = id;
+        this.renderDetail();
+      };
+      return btn;
     };
 
-    subtabs.append(dnaTabBtn, relTabBtn, loreTabBtn, cgsTabBtn);
+    const tabOrder: Array<HTMLButtonElement> = [
+      makeTab('dna', APERTURE_ICONS.spark, 'Visual DNA'),
+      makeTab('relationships', APERTURE_ICONS.cast, bondCount > 0 ? `Relationships (${bondCount})` : 'Relationships'),
+      makeTab('lore', APERTURE_ICONS.book, 'Story Lore'),
+      makeTab('cgs', APERTURE_ICONS.image, `Gallery & References (${cgsCount})`),
+    ];
+    tabOrder.forEach((btn, idx) => {
+      btn.addEventListener('keydown', (event) => {
+        if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+        event.preventDefault();
+        const nextIdx = event.key === 'ArrowRight'
+          ? (idx + 1) % tabOrder.length
+          : (idx - 1 + tabOrder.length) % tabOrder.length;
+        const nextBtn = tabOrder[nextIdx];
+        if (!nextBtn) return;
+        nextBtn.focus();
+        nextBtn.click();
+      });
+    });
+
+    subtabs.append(...tabOrder);
     this.detailContainer.append(subtabs);
 
     // 3. TAB CONTENT
@@ -1612,6 +1782,7 @@ export class CharacterFolio implements WorkspaceSurface {
     // Live Prompt Injection Preview Box
     const previewBox = document.createElement('details');
     previewBox.className = 'folio-prompt-preview';
+    if (char.lockCompiledPrompt) previewBox.open = true;
 
     const previewHeader = document.createElement('summary');
     previewHeader.className = 'folio-prompt-header';
@@ -1622,11 +1793,64 @@ export class CharacterFolio implements WorkspaceSurface {
     previewCode.className = 'folio-prompt-text';
     const updatePreview = () => {
       const clause = formatCharacterDNAForImagePrompt(char);
-      const state=previewHeader.querySelector('[data-dna-save-state]');if(state)state.textContent=this.dirty.has(char.id)?'Unsaved changes — Save changes to use in pictures':'Saved DNA is used for matching pictured characters';
+      const state=previewHeader.querySelector('[data-dna-save-state]');if(state)state.textContent=`${char.lockCompiledPrompt?'🔒 Locked · ':''}${this.dirty.has(char.id)?'Unsaved changes — Save changes to use in pictures':'Saved DNA is used for matching pictured characters'}`;
       previewCode.textContent = clause ? `${char.name}: ${clause}.` : `${char.name} has no traits defined yet.`;
     };
     updatePreview();
-    previewBox.append(previewHeader, previewCode);
+
+    const promptControls = document.createElement('div');
+    promptControls.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;';
+
+    const polishBtn = document.createElement('button');
+    polishBtn.type = 'button';
+    polishBtn.className = 'folio-action-btn';
+    polishBtn.setAttribute('data-dna-compile-prompt', '');
+    const isCompiling = this.compilingPrompt.has(char.id);
+    polishBtn.textContent = isCompiling ? 'Polishing…' : '✨ Polish with AI';
+    polishBtn.disabled = isCompiling || !this.handlers.onCompilePromptDNA;
+    polishBtn.onclick = () => {
+      this.resetProgress();
+      this.progressStage='Polishing appearance prompt';
+      this.progressDetail='Sending character DNA to AI…';
+      this.compilingPrompt.add(char.id);
+      polishBtn.disabled = true;
+      polishBtn.textContent = 'Polishing…';
+      this.refreshWorkflowInPlace(char);
+      this.handlers.onCompilePromptDNA?.(structuredClone(char));
+    };
+
+    const lockLabel = document.createElement('label');
+    lockLabel.style.cssText = 'display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;min-height:44px;';
+    const lockInput = document.createElement('input');
+    lockInput.type = 'checkbox';
+    lockInput.setAttribute('data-dna-lock-prompt', '');
+    lockInput.checked = char.lockCompiledPrompt === true;
+    const lockText = document.createElement('span');
+    lockText.textContent = 'Lock appearance prompt';
+    lockLabel.append(lockInput, lockText);
+
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'folio-action-btn';
+    resetBtn.setAttribute('data-dna-reset-prompt', '');
+    resetBtn.textContent = 'Reset to auto';
+    resetBtn.hidden = !char.lockCompiledPrompt && !char.compiledPrompt;
+
+    const compiledTextarea = document.createElement('textarea');
+    compiledTextarea.setAttribute('data-dna-compiled-prompt', '');
+    compiledTextarea.maxLength = 1500;
+    compiledTextarea.rows = 3;
+    compiledTextarea.placeholder = 'Locked physical appearance prompt (hair, face, build, eyes — outfits stay dynamic)…';
+    compiledTextarea.style.cssText = 'width:100%;margin-top:8px;box-sizing:border-box;';
+    compiledTextarea.value = char.compiledPrompt ?? '';
+    compiledTextarea.hidden = char.lockCompiledPrompt !== true;
+
+    const promptHint = document.createElement('small');
+    promptHint.style.cssText = 'display:block;margin-top:6px;opacity:0.78;font-size:11px;';
+    promptHint.textContent = 'Polishing uses your story-reader model once. Lock the prompt to reuse it in every picture without extra AI calls (current outfit still updates dynamically).';
+
+    promptControls.append(polishBtn, lockLabel, resetBtn);
+    previewBox.append(previewHeader, previewCode, promptControls, compiledTextarea, promptHint);
     this.detailContainer.append(previewBox);
 
     // Helper to persist edits
@@ -1637,6 +1861,36 @@ export class CharacterFolio implements WorkspaceSurface {
       const sw=this.element.querySelector<HTMLElement>('[data-folio-sticky-save]');if(sw)sw.hidden=false;
       const sb=this.element.querySelector<HTMLButtonElement>('[data-dna-sticky-save]');if(sb)sb.disabled=this.saving.has(char.id);
       updatePreview();
+    };
+
+    lockInput.onchange = () => {
+      char.lockCompiledPrompt = lockInput.checked;
+      if (lockInput.checked && !char.compiledPrompt?.trim()) {
+        const autoBase = formatCharacterDNAForImagePrompt(char, { includeOutfit: false });
+        if (autoBase) {
+          char.compiledPrompt = autoBase;
+          compiledTextarea.value = autoBase;
+        }
+      }
+      compiledTextarea.hidden = !lockInput.checked;
+      resetBtn.hidden = !char.lockCompiledPrompt && !char.compiledPrompt;
+      onFieldChange();
+    };
+
+    compiledTextarea.oninput = () => {
+      char.compiledPrompt = compiledTextarea.value.trim() || undefined;
+      resetBtn.hidden = !char.lockCompiledPrompt && !char.compiledPrompt;
+      onFieldChange();
+    };
+
+    resetBtn.onclick = () => {
+      char.lockCompiledPrompt = false;
+      char.compiledPrompt = undefined;
+      lockInput.checked = false;
+      compiledTextarea.value = '';
+      compiledTextarea.hidden = true;
+      resetBtn.hidden = true;
+      onFieldChange();
     };
 
     // Helper to auto-fill single field with story text or LLM fallback
@@ -1846,17 +2100,93 @@ export class CharacterFolio implements WorkspaceSurface {
     presetWrap.append(addPresetBtn);
     lockerBox.append(presetWrap);
     wardCard.append(lockerBox);
+
+    // Interactive Temporary Physical Conditions strip (Feature #4)
+    const persistConditions = (nextConds: string[], msg?: string) => {
+      char.transientConditions = nextConds.slice(0, 12);
+      char.autoDiscovered = false;
+      char.lastUpdated = Math.max(Date.now(), char.lastUpdated + 1);
+      this.dirty.add(char.id);
+      if (msg) this.notice = msg;
+      this.handlers.onSaveDNA?.(structuredClone(char), this.revision);
+      this.renderRoster();
+      this.renderDetail();
+    };
+    const condBox = document.createElement('div');
+    condBox.setAttribute('data-folio-transient-conditions', '');
+    condBox.style.cssText = 'margin-top:10px;padding:10px;border-radius:10px;background:rgba(15,23,42,0.5);border:1px solid rgba(148,163,184,0.2);display:flex;flex-direction:column;gap:8px;';
+    const condHead = document.createElement('div');
+    condHead.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;';
+    const condTitle = document.createElement('span');
+    condTitle.style.cssText = 'font-size:11.5px;font-weight:700;color:#fde68a;';
+    condTitle.textContent = 'Temporary Physical Conditions';
+    condHead.append(condTitle);
+    if (char.transientConditions?.length) {
+      const clearAllBtn = document.createElement('button');
+      clearAllBtn.type = 'button';
+      clearAllBtn.className = 'folio-action-btn rel-btn-sm';
+      clearAllBtn.setAttribute('data-cond-clear-all', '');
+      clearAllBtn.style.cssText = 'padding:3px 9px;font-size:11px;min-height:28px;';
+      clearAllBtn.textContent = 'Clear all';
+      clearAllBtn.onclick = () => persistConditions([], `Cleared temporary conditions for ${char.name}.`);
+      condHead.append(clearAllBtn);
+    }
+    condBox.append(condHead);
     if (char.transientConditions?.length) {
       const condWrap = document.createElement('div');
-      condWrap.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;';
-      for (const cond of char.transientConditions) {
+      condWrap.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;';
+      char.transientConditions.forEach((cond, cIdx) => {
         const pill = document.createElement('span');
-        pill.style.cssText = 'font-size:11px;padding:3px 8px;border-radius:999px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.3);color:#fde68a;';
-        pill.textContent = cond;
+        pill.style.cssText = 'display:inline-flex;align-items:center;gap:5px;font-size:11px;padding:3px 9px;border-radius:999px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.34);color:#fde68a;';
+        const textSpan = document.createElement('span');
+        textSpan.textContent = cond;
+        const rmBtn = document.createElement('button');
+        rmBtn.type = 'button';
+        rmBtn.setAttribute('data-cond-remove', String(cIdx));
+        rmBtn.setAttribute('aria-label', `Remove condition ${cond}`);
+        rmBtn.style.cssText = 'border:none;background:transparent;color:#fde68a;cursor:pointer;font-size:13px;line-height:1;padding:0 2px;';
+        rmBtn.textContent = '×';
+        rmBtn.onclick = () => {
+          const next = (char.transientConditions ?? []).filter((_, idx) => idx !== cIdx);
+          persistConditions(next, `Removed "${cond}".`);
+        };
+        pill.append(textSpan, rmBtn);
         condWrap.append(pill);
-      }
-      wardCard.append(condWrap);
+      });
+      condBox.append(condWrap);
+    } else {
+      const emptyNote = document.createElement('div');
+      emptyNote.style.cssText = 'font-size:11px;color:var(--vn-shell-muted,#94a3b8);';
+      emptyNote.textContent = 'None active — rain-soaked hair, bandages, fatigue, or flush appear here automatically.';
+      condBox.append(emptyNote);
     }
+    const addCondRow = document.createElement('div');
+    addCondRow.style.cssText = 'display:flex;gap:6px;align-items:center;';
+    const condInput = document.createElement('input');
+    condInput.type = 'text';
+    condInput.maxLength = 160;
+    condInput.className = 'rel-text-input';
+    condInput.setAttribute('data-cond-input', '');
+    condInput.placeholder = 'Add temporary tell (e.g. rain-soaked hair, bandaged wrist)...';
+    condInput.style.cssText = 'flex:1;min-width:0;font-size:11.5px;padding:5px 9px;';
+    const addCondBtn = document.createElement('button');
+    addCondBtn.type = 'button';
+    addCondBtn.className = 'folio-action-btn rel-btn-sm';
+    addCondBtn.setAttribute('data-cond-add', '');
+    addCondBtn.textContent = '+ Add';
+    addCondBtn.onclick = () => {
+      const val = condInput.value.trim().slice(0, 160);
+      if (!val) return;
+      const existing = char.transientConditions ?? [];
+      if (existing.some((x) => x.toLowerCase() === val.toLowerCase())) {
+        condInput.value = '';
+        return;
+      }
+      persistConditions([...existing, val], `Added temporary condition "${val}".`);
+    };
+    addCondRow.append(condInput, addCondBtn);
+    condBox.append(addCondRow);
+    wardCard.append(condBox);
     const matchedBeliefs = Object.entries(this.storyDna?.npcBeliefs ?? {})
       .filter(([npcName]) => areNamesEquivalent(npcName, char.name) || (char.aliases ?? []).some((a) => areNamesEquivalent(npcName, a)))
       .flatMap(([, entries]) => entries);
@@ -2057,11 +2387,11 @@ export class CharacterFolio implements WorkspaceSurface {
         );
 
         svgNodes.push(
-          `<g class="rel-web-node" data-constellation-node="${this.escapeSvgText(bond.targetName)}" style="cursor:pointer;">`,
-          `<circle cx="${nx}" cy="${ny}" r="18" fill="rgba(15,23,42,0.94)" stroke="${strokeColor}" stroke-width="2" />`,
-          `<text x="${nx}" y="${ny + 3.5}" text-anchor="middle" fill="#f8fafc" font-size="9.5" font-weight="700">${this.escapeSvgText((bond.targetName[0] || '?').toUpperCase())}</text>`,
-          `<text x="${nx}" y="${ny + 30}" text-anchor="middle" fill="#e2e8f0" font-size="9.5" font-weight="600">${this.escapeSvgText(shortTarget)}</text>`,
-          `<text x="${nx}" y="${ny + 41}" text-anchor="middle" fill="#94a3b8" font-size="8">${this.escapeSvgText(shortDyn)}</text>`,
+          `<g class="rel-web-node" role="button" tabindex="0" aria-label="${this.escapeSvgText(bond.targetName)}" data-constellation-node="${this.escapeSvgText(bond.targetName)}" style="cursor:pointer;">`,
+          `<circle cx="${nx}" cy="${ny}" r="18" fill="var(--vn-shell-panel,rgba(15,23,42,0.94))" stroke="${strokeColor}" stroke-width="2" />`,
+          `<text x="${nx}" y="${ny + 3.5}" text-anchor="middle" fill="var(--vn-shell-text,#f8fafc)" font-size="9.5" font-weight="700">${this.escapeSvgText((bond.targetName[0] || '?').toUpperCase())}</text>`,
+          `<text x="${nx}" y="${ny + 30}" text-anchor="middle" fill="var(--vn-shell-text,#e2e8f0)" font-size="9.5" font-weight="600">${this.escapeSvgText(shortTarget)}</text>`,
+          `<text x="${nx}" y="${ny + 41}" text-anchor="middle" fill="var(--vn-shell-muted,#94a3b8)" font-size="8">${this.escapeSvgText(shortDyn)}</text>`,
           `</g>`
         );
       });
@@ -2078,7 +2408,7 @@ export class CharacterFolio implements WorkspaceSurface {
     confidantInspector.style.cssText = 'margin-top:8px;padding:10px 12px;border-radius:8px;border:1px solid rgba(110,231,183,0.3);background:rgba(15,23,42,0.88);display:flex;flex-direction:column;gap:6px;';
 
     for (const nodeEl of webBox.querySelectorAll('[data-constellation-node]')) {
-      (nodeEl as unknown as HTMLElement).addEventListener('click', () => {
+      const activate = () => {
         const target = nodeEl.getAttribute('data-constellation-node') || '';
         const bond = bonds.find(b => b.targetName === target);
         if (bond) {
@@ -2087,7 +2417,7 @@ export class CharacterFolio implements WorkspaceSurface {
           const inspHead = document.createElement('div');
           inspHead.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;';
           const inspTitle = document.createElement('strong');
-          inspTitle.style.cssText = 'font-size:12.5px;color:#f8fafc;';
+          inspTitle.style.cssText = 'font-size:12.5px;color:var(--vn-shell-text,#f8fafc);';
           inspTitle.textContent = `${bond.targetName} (${bond.affinity >= 0 ? `+${bond.affinity}` : bond.affinity} affinity · Trust ${bond.trust})`;
           const inspClose = document.createElement('button');
           inspClose.type = 'button';
@@ -2097,7 +2427,7 @@ export class CharacterFolio implements WorkspaceSurface {
           inspClose.onclick = () => { confidantInspector.hidden = true; };
           inspHead.append(inspTitle, inspClose);
           const inspMeta = document.createElement('div');
-          inspMeta.style.cssText = 'font-size:11.5px;color:#cbd5e1;';
+          inspMeta.style.cssText = 'font-size:11.5px;color:var(--vn-shell-muted,#cbd5e1);';
           inspMeta.textContent = [bond.dynamicLabel, bond.status].filter(Boolean).join(' — ') || 'No bond notes recorded yet.';
           const inspActions = document.createElement('div');
           inspActions.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;';
@@ -2160,6 +2490,13 @@ export class CharacterFolio implements WorkspaceSurface {
             dynInput?.focus?.();
           }
         }
+      };
+      (nodeEl as unknown as HTMLElement).addEventListener('click', activate);
+      (nodeEl as unknown as HTMLElement).addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          activate();
+        }
       });
     }
 
@@ -2199,6 +2536,21 @@ export class CharacterFolio implements WorkspaceSurface {
       scoreBadge.textContent = `Affinity ${bond.affinity >= 0 ? '+' : ''}${bond.affinity} · Trust ${bond.trust >= 0 ? '+' : ''}${bond.trust}`;
       badges.append(scoreBadge);
 
+      if (bond.sluiceState) {
+        const damColor = bond.sluiceState === 'cracking' ? '#fb7185'
+          : bond.sluiceState === 'straining' ? '#f59e0b'
+            : bond.sluiceState === 'open' ? '#34d399'
+              : '#60a5fa';
+        const damBadge = document.createElement('span');
+        damBadge.className = 'folio-tag';
+        damBadge.setAttribute('data-bond-sluice-badge', bond.sluiceState);
+        damBadge.style.borderColor = damColor;
+        damBadge.style.color = damColor;
+        const damTitle = bond.sluiceState.charAt(0).toUpperCase() + bond.sluiceState.slice(1);
+        damBadge.textContent = `Dam: ${damTitle}`;
+        badges.append(damBadge);
+      }
+
       if (bond.fromRpgCompanion) {
         const rpgBadge = document.createElement('span');
         rpgBadge.className = 'folio-tag';
@@ -2208,6 +2560,14 @@ export class CharacterFolio implements WorkspaceSurface {
 
       header.append(title, badges);
       card.append(header);
+
+      if (bond.axesSummary) {
+        const axesRow = document.createElement('div');
+        axesRow.setAttribute('data-bond-axes-summary', '');
+        axesRow.style.cssText = 'font-size:11.5px;padding:6px 10px;border-radius:8px;background:rgba(30,41,59,0.55);border:1px solid rgba(148,163,184,0.22);color:#cbd5e1;font-variant-numeric:tabular-nums;';
+        axesRow.textContent = `Active Matrix: ${bond.axesSummary}`;
+        card.append(axesRow);
+      }
 
       const meterGrid = document.createElement('div');
       meterGrid.className = 'rel-meter-grid';
@@ -2286,24 +2646,67 @@ export class CharacterFolio implements WorkspaceSurface {
       statusInput.setAttribute('aria-label', `Status with ${bond.targetName}`);
       statusField.append(statusLabel, statusInput);
 
-      const markBondDraftDirty = () => {
+      // Unspoken Subtext & Active Obstacle (Feature #3)
+      const subtextGrid = document.createElement('div');
+      subtextGrid.className = 'rel-meter-grid';
+
+      const unspokenField = document.createElement('div');
+      unspokenField.className = 'folio-field';
+      const unspokenLabel = document.createElement('label');
+      unspokenLabel.textContent = 'Unspoken Tension / Expectation';
+      const unspokenInput = document.createElement('input');
+      unspokenInput.type = 'text';
+      unspokenInput.maxLength = 300;
+      unspokenInput.className = 'rel-text-input';
+      unspokenInput.value = bond.unspoken || '';
+      unspokenInput.placeholder = 'Hidden feeling, withheld truth, or unspoken expectation...';
+      unspokenInput.setAttribute('data-bond-unspoken', '');
+      unspokenInput.setAttribute('aria-label', `Unspoken subtext with ${bond.targetName}`);
+      unspokenField.append(unspokenLabel, unspokenInput);
+
+      const obstacleField = document.createElement('div');
+      obstacleField.className = 'folio-field';
+      const obstacleLabel = document.createElement('label');
+      obstacleLabel.textContent = 'Active Obstacle / Boundary';
+      const obstacleInput = document.createElement('input');
+      obstacleInput.type = 'text';
+      obstacleInput.maxLength = 300;
+      obstacleInput.className = 'rel-text-input';
+      obstacleInput.value = bond.obstacle || '';
+      obstacleInput.placeholder = 'Wall, boundary, or conflict keeping distance...';
+      obstacleInput.setAttribute('data-bond-obstacle', '');
+      obstacleInput.setAttribute('aria-label', `Active obstacle with ${bond.targetName}`);
+      obstacleField.append(obstacleLabel, obstacleInput);
+      subtextGrid.append(unspokenField, obstacleField);
+
+      const buildDraftBond = (): CharacterRelationship => {
         const nextAff = Math.max(-100, Math.min(100, Math.round(Number(affNum.value) || 0)));
         const nextTrust = Math.max(-100, Math.min(100, Math.round(Number(trustNum.value) || 0)));
         const nextDyn = dynInput.value.trim().slice(0, 160);
         const nextStatus = statusInput.value.trim().slice(0, 300);
-        const nextRels = structuredClone(char.relationships ?? []);
-        const idx = nextRels.findIndex(
-          (r) => r.targetName.trim().toLowerCase() === bond.targetName.trim().toLowerCase(),
-        );
-        const draftBond: CharacterRelationship = {
+        const nextUnspoken = unspokenInput.value.trim().slice(0, 300);
+        const nextObstacle = obstacleInput.value.trim().slice(0, 300);
+        return {
           targetName: bond.targetName.trim().slice(0, 120),
           affinity: nextAff,
           trust: nextTrust,
           dynamicLabel: nextDyn,
           status: nextStatus,
+          ...(bond.sluiceState ? { sluiceState: bond.sluiceState } : {}),
+          ...(bond.axesSummary ? { axesSummary: bond.axesSummary } : {}),
+          ...(nextUnspoken ? { unspoken: nextUnspoken } : {}),
+          ...(nextObstacle ? { obstacle: nextObstacle } : {}),
           recentBeats: structuredClone(bond.recentBeats ?? []),
           lastUpdated: Date.now(),
         };
+      };
+
+      const markBondDraftDirty = () => {
+        const nextRels = structuredClone(char.relationships ?? []);
+        const idx = nextRels.findIndex(
+          (r) => r.targetName.trim().toLowerCase() === bond.targetName.trim().toLowerCase(),
+        );
+        const draftBond = buildDraftBond();
         if (idx >= 0) nextRels[idx] = draftBond;
         else nextRels.push(draftBond);
         char.relationships = nextRels.slice(0, 40);
@@ -2339,12 +2742,15 @@ export class CharacterFolio implements WorkspaceSurface {
 
       dynInput.oninput = () => markBondDraftDirty();
       statusInput.oninput = () => markBondDraftDirty();
+      unspokenInput.oninput = () => markBondDraftDirty();
+      obstacleInput.oninput = () => markBondDraftDirty();
 
       meterGrid.append(affField, trustField);
       card.append(meterGrid);
 
       textGrid.append(dynField, statusField);
       card.append(textGrid);
+      card.append(subtextGrid);
 
       // Recent Beats
       if (bond.recentBeats && bond.recentBeats.length > 0) {
@@ -2385,23 +2791,11 @@ export class CharacterFolio implements WorkspaceSurface {
       saveBtn.textContent = bond.fromRpgCompanion ? 'Save to DNA' : 'Save Bond';
       saveBtn.setAttribute('data-bond-save', bond.targetName);
       saveBtn.onclick = () => {
-        const nextAff = Math.max(-100, Math.min(100, Math.round(Number(affNum.value) || 0)));
-        const nextTrust = Math.max(-100, Math.min(100, Math.round(Number(trustNum.value) || 0)));
-        const nextDyn = dynInput.value.trim().slice(0, 160);
-        const nextStatus = statusInput.value.trim().slice(0, 300);
         const nextRels = structuredClone(char.relationships ?? []);
         const idx = nextRels.findIndex(
           (r) => r.targetName.trim().toLowerCase() === bond.targetName.trim().toLowerCase()
         );
-        const updatedBond: CharacterRelationship = {
-          targetName: bond.targetName.trim().slice(0, 120),
-          affinity: nextAff,
-          trust: nextTrust,
-          dynamicLabel: nextDyn,
-          status: nextStatus,
-          recentBeats: structuredClone(bond.recentBeats ?? []),
-          lastUpdated: Date.now(),
-        };
+        const updatedBond = buildDraftBond();
         if (idx >= 0) nextRels[idx] = updatedBond;
         else nextRels.push(updatedBond);
         persistRelationships(nextRels, `Saved relationship with ${updatedBond.targetName}.`);
@@ -2925,7 +3319,72 @@ export class CharacterFolio implements WorkspaceSurface {
           });
         };
 
-        btnRow.append(primaryBtn, secondaryBtn, cropBtn, cropOutfitBtn, avatarBtn, deleteBtn);
+        const moreDetails = document.createElement('details');
+        moreDetails.className = 'folio-cg-more';
+        moreDetails.style.cssText = 'flex:1 1 100%;margin-top:2px;';
+        const moreSummary = document.createElement('summary');
+        moreSummary.className = 'folio-action-btn';
+        moreSummary.style.cssText = 'list-style:none;font-size:11px;padding:4px 8px;min-height:36px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;';
+        moreSummary.textContent = 'More actions ▾';
+        const moreBody = document.createElement('div');
+        moreBody.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;';
+        moreBody.append(secondaryBtn, cropBtn, cropOutfitBtn, avatarBtn);
+        const hostCharacterId = this.hostCharacterIdProvider?.()?.trim() || '';
+        const hostImageId = extractLumiverseImageId(cg.imageUrl);
+        if (hostCharacterId && hostImageId) {
+          const hostAvatarBtn = document.createElement('button');
+          hostAvatarBtn.type = 'button';
+          hostAvatarBtn.className = 'folio-action-btn';
+          hostAvatarBtn.dataset.folioSetHostAvatar = '';
+          hostAvatarBtn.style.cssText = 'font-size:11px;padding:4px 8px;';
+          hostAvatarBtn.textContent = 'Lumiverse avatar';
+          hostAvatarBtn.title = 'Crop and upload this portrait as the active Lumiverse character avatar.';
+          hostAvatarBtn.onclick = async () => {
+            hostAvatarBtn.disabled = true;
+            try {
+              const original = await fetchImageBlobById(hostImageId);
+              const crop = await openSquareAvatarCropDialog(this.element, original, {
+                kind: 'character',
+                title: `Set Lumiverse avatar for ${char.name}`,
+              });
+              if (!crop) return;
+              await uploadLumiverseAvatar('character', hostCharacterId, crop, original);
+              this.notice = 'Updated the active Lumiverse character avatar.';
+              this.renderDetail();
+            } catch (error) {
+              this.showError(error instanceof Error ? error.message : 'Could not update the Lumiverse avatar.');
+            } finally {
+              hostAvatarBtn.disabled = false;
+            }
+          };
+
+          const hostGalleryBtn = document.createElement('button');
+          hostGalleryBtn.type = 'button';
+          hostGalleryBtn.className = 'folio-action-btn';
+          hostGalleryBtn.dataset.folioLinkHostGallery = '';
+          hostGalleryBtn.style.cssText = 'font-size:11px;padding:4px 8px;';
+          hostGalleryBtn.textContent = 'Save to gallery';
+          hostGalleryBtn.title = 'Link this portrait to the active Lumiverse character gallery.';
+          hostGalleryBtn.onclick = async () => {
+            hostGalleryBtn.disabled = true;
+            try {
+              const result = await linkImageToLumiverseGallery(hostCharacterId, hostImageId);
+              this.notice = result.alreadyPresent
+                ? 'Already linked in the Lumiverse character gallery.'
+                : 'Saved to the Lumiverse character gallery.';
+              hostGalleryBtn.textContent = '✓ In gallery';
+              this.renderDetail();
+            } catch (error) {
+              this.showError(error instanceof Error ? error.message : 'Could not save to the Lumiverse gallery.');
+              hostGalleryBtn.disabled = false;
+            }
+          };
+
+          moreBody.append(hostAvatarBtn, hostGalleryBtn);
+        }
+        moreBody.append(deleteBtn);
+        moreDetails.append(moreSummary, moreBody);
+        btnRow.append(primaryBtn, moreDetails);
         footer.append(cap, btnRow);
         card.append(badges, openPicture, footer);
         grid.append(card);
@@ -2950,9 +3409,28 @@ export class CharacterFolio implements WorkspaceSurface {
 
     const headRow = document.createElement('div');
     headRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;';
+    const labelWrap = document.createElement('div');
+    labelWrap.className = 'folio-field-label-wrap';
+    if (onAutoFill && path) {
+      const selectCb = document.createElement('input');
+      selectCb.type = 'checkbox';
+      selectCb.className = 'folio-field-select';
+      selectCb.setAttribute('data-dna-select-field', path);
+      selectCb.setAttribute('aria-label', `Select ${label} for auto-fill`);
+      selectCb.checked = this.selectedFillFields.has(path);
+      selectCb.disabled = this.pending || Boolean(this.activeCharacterId && this.library[this.activeCharacterId]?.locked);
+      selectCb.onchange = () => {
+        if (selectCb.checked) this.selectedFillFields.add(path);
+        else this.selectedFillFields.delete(path);
+        const activeChar = this.activeCharacterId ? this.library[this.activeCharacterId] : undefined;
+        if (activeChar) this.updateSelectionButtons(activeChar);
+      };
+      labelWrap.append(selectCb);
+    }
     const lbl = document.createElement('label');
     lbl.textContent = label;
-    headRow.append(lbl);
+    labelWrap.append(lbl);
+    headRow.append(labelWrap);
 
     const wrap = document.createElement('div');
     wrap.className = 'folio-input-wrap';
@@ -3022,18 +3500,88 @@ export class CharacterFolio implements WorkspaceSurface {
     return field;
   }
 
+  private updateSelectionButtons(char:CharacterDNA):void{
+    const count=this.selectedFillFields.size;
+    const fillBtn=this.element.querySelector<HTMLButtonElement>('[data-dna-fill-selected]');
+    if(fillBtn){
+      fillBtn.hidden=count===0;
+      fillBtn.disabled=char.locked||this.pending||count===0;
+      fillBtn.textContent=`✨ Fill Selected (${count})`;
+    }
+    const clearBtn=this.element.querySelector<HTMLButtonElement>('[data-dna-clear-selected]');
+    if(clearBtn)clearBtn.hidden=count===0;
+  }
+  private refreshWorkflowInPlace(char:CharacterDNA):void{
+    const existing=this.detailContainer.querySelector<HTMLElement>('[data-folio-workflow]');
+    const next=this.buildWorkflowElement(char);
+    if(existing){
+      if(next)existing.replaceWith(next);
+      else existing.remove();
+      return;
+    }
+    if(next){
+      const hero=this.detailContainer.querySelector('.folio-hero-card');
+      if(hero)hero.after(next);
+      else this.detailContainer.prepend(next);
+    }
+  }
   private requestAutoFill(char:CharacterDNA,fields?:DnaField[]):void{
     if(char.locked||this.pending)return;
     if(this.dirty.has(char.id)){this.notice='Save your manual changes before requesting suggestions.';this.renderDetail();return;}
-    this.cancelProposal();this.pending=true;this.notice='Reading context and preparing suggestions…';this.renderDetail();
+    this.cancelProposal();this.pending=true;this.progressStage=fields?.length?`Preparing ${fields.length} selected field${fields.length===1?'':'s'}`:'Preparing Auto-Fill All';this.progressDetail='Reading context and preparing suggestions…';this.notice='Reading context and preparing suggestions…';this.renderDetail();
     this.handlers.onAutoFillDNA?.(char.name,char.id,fields);
   }
   private autoFillAllFields(char:CharacterDNA):void{this.requestAutoFill(char);}
 
   private renderWorkflow(char:CharacterDNA):void{
-    const box=document.createElement('section');box.className='folio-workflow';box.setAttribute('aria-live','polite');
+    const box=this.buildWorkflowElement(char);
+    if(box)this.detailContainer.append(box);
+  }
+  private buildWorkflowElement(char:CharacterDNA):HTMLElement|null{
+    const box=document.createElement('section');box.className='folio-workflow';box.setAttribute('data-folio-workflow','');box.setAttribute('aria-live','polite');
     const button=(name:string,action:()=>void)=>{const b=document.createElement('button');b.type='button';b.className='folio-action-btn';b.textContent=name;b.onclick=action;return b;};
     if(this.notice){const p=document.createElement('p');p.textContent=this.notice;box.append(p);}
+    const isWorking=this.pending||this.compilingPrompt.has(char.id);
+    if(isWorking||this.progressLog.length>0||this.progressReasoning.length>0){
+      if(this.progressStage){
+        const head=document.createElement('div');head.className='folio-progress-head';
+        const stageSpan=document.createElement('strong');stageSpan.textContent=this.progressStage;
+        head.append(stageSpan);
+        if(this.progressTotal>1){
+          const countSpan=document.createElement('span');countSpan.textContent=`${this.progressCompleted} / ${this.progressTotal}`;
+          head.append(countSpan);
+        }
+        box.append(head);
+      }
+      if(isWorking&&this.progressTotal>1){
+        const bar=document.createElement('progress');bar.className='folio-progress-bar';bar.max=this.progressTotal;bar.value=Math.max(0,Math.min(this.progressCompleted,this.progressTotal));
+        box.append(bar);
+      }
+      if(this.progressLog.length>0||this.progressReasoning.length>0){
+        const details=document.createElement('details');
+        details.className='folio-reasoning-disclosure';
+        details.setAttribute('data-dna-reasoning-disclosure','');
+        details.open=this.reasoningOpen;
+        details.ontoggle=()=>{this.reasoningOpen=details.open;};
+        const summary=document.createElement('summary');
+        const labelParts=['Progress & Reasoning'];
+        if(this.progressReasoning.length>0)labelParts.push('reasoning available');
+        else if(this.progressLog.length>0)labelParts.push(`${this.progressLog.length} step${this.progressLog.length===1?'':'s'}`);
+        summary.textContent=labelParts.join(' · ');
+        details.append(summary);
+        if(this.progressLog.length>0){
+          const list=document.createElement('ul');list.className='folio-reasoning-log';
+          for(const entry of this.progressLog){const li=document.createElement('li');li.textContent=entry;list.append(li);}
+          details.append(list);
+        }
+        if(this.progressReasoning.length>0){
+          const pre=document.createElement('pre');pre.className='folio-reasoning-text';pre.setAttribute('data-dna-reasoning-text','');
+          pre.textContent=this.progressReasoning;
+          details.append(pre);
+        }
+        box.append(details);
+      }
+    }
     if(this.pending)box.append(button('Cancel auto-fill',()=>{this.cancelProposal();this.renderDetail();}));
     if(this.deleteConfirm){const p=document.createElement('p');p.textContent=`Delete ${char.name} from this chat’s Cast? Story, lore and gallery images remain. You can undo this.`;box.append(p,button('Delete from this chat',()=>{this.deleteConfirm=false;this.handlers.onDeleteDNA?.(char,this.revision);}),button('Keep character',()=>{this.deleteConfirm=false;this.renderDetail();}));}
     const p=this.proposal;
@@ -3084,7 +3632,7 @@ export class CharacterFolio implements WorkspaceSurface {
         }
         this.mergeOther = '';
       }));details.open=true;}}box.append(details);}
-    if(box.children.length)this.detailContainer.append(box);
+    return box.children.length?box:null;
   }
 
   back(): boolean {

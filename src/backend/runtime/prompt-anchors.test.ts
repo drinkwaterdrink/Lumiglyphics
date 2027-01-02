@@ -11,11 +11,14 @@ test('immutable cast anchors preserve cross-mentioned names and every owned fact
  expect(expanded.usedAnchors).toBe(true);expect(expanded.prompt).toContain('Mira Vale: silver hair, blue coat, standing beside Jon Reed');
  expect(expanded.prompt).toContain('Jon Reed: black hair, grey jacket');
 });
-test('missing, duplicated, negative-field and fabricated anchors are rejected explicitly',()=>{
+test('omitted or repeated anchors are repaired; negative-field, fabricated and malformed anchors are still rejected explicitly',()=>{
  const subjects='Mira: silver hair\nJon: black hair';
  const a=createPromptAnchors(subjects,promptProtection(subjects,metadata(subjects),true));
- expect(()=>expandPromptAnchors(a.entries[0]!.token,a)).toThrow('missing');
- expect(()=>expandPromptAnchors(a.entries.map(e=>e.token).join(' ')+a.entries[0]!.token,a)).toThrow('once');
+ // An omitted/repeated token is repaired deterministically (cheaper and safer than a second model call).
+ const omitted=expandPromptAnchors(a.entries[0]!.token,a);
+ expect(omitted.prompt).toContain('Mira: silver hair');expect(omitted.prompt).toContain('Jon: black hair');
+ const repeated=expandPromptAnchors(a.entries.map(e=>e.token).join(' ')+a.entries[0]!.token,a);
+ expect(repeated.prompt.split('Mira: silver hair').length-1).toBe(1);
  expect(()=>expandPromptAnchors(a.entries.map(e=>e.token).join(' ')+' [[LG_CAST_99_99]]',a)).toThrow('Unknown');
  expect(()=>expandPromptAnchors('Scene',a,a.entries[0]!.token)).toThrow('negative');
  expect(()=>expandPromptAnchors(a.entries.map(e=>e.token).join(' ')+' [[LG_CAST_0_]]',a)).toThrow('Malformed');

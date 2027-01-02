@@ -124,3 +124,22 @@ test('Strict document filter drops casual background props while keeping quoted 
   expect(names.some((n) => n.includes('phone') || n.includes('sign') || n.includes('book') || n.includes('note'))).toBe(false);
   expect(names.some((n) => n.includes('letter'))).toBe(true);
 });
+
+test('Rejects spoken dialogue metaphors, inline HTML style attributes, container nouns, and empty folded stubs', () => {
+  const paragraphs = [
+    { text: '"The Association stamps files from those waters and clerks burn whole file cabinets."' },
+    { text: '<span style="color:#CC79A7">"When Jax slides a pen or a ledger across the wood, keep your hands in your pockets."</span>' },
+    { text: 'She looks straight at the folded parchment against your chest.' },
+    { text: 'He unrolls the stained harbor map across the oak table.' },
+    { text: 'The courier letter reads: "Bring the brass disc to Vault 03 at noon."' },
+  ];
+  const sensed = senseDocumentsDeterministically(paragraphs);
+  const filtered = filterStrictStoryDocuments(sensed);
+  const names = filtered.map((d) => d.name.toLowerCase());
+  const allTexts = filtered.flatMap((d) => d.sections.map((s) => s.text)).join('\n');
+
+  expect(names.some((n) => n.includes('stamps') || n.includes('whole') || n.includes('ledger') || n.includes('parchment'))).toBe(false);
+  expect(allTexts).not.toContain('color:#CC79A7');
+  expect(names.some((n) => n.includes('map'))).toBe(true);
+  expect(names.some((n) => n.includes('letter'))).toBe(true);
+});

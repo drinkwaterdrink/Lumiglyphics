@@ -107,7 +107,9 @@ export class DialogueSheet {
     this.handle.addEventListener("pointercancel", () => { this.cancelDrag(); this.resize(); }, { signal });
 
     const isHeaderInteractive = (target: EventTarget | null) =>
-      target instanceof Element && Boolean(target.closest("[data-vn-sheet-tools], button, a, input, select, textarea"));
+      target instanceof Element && Boolean(target.closest(
+        "[data-vn-sheet-tools], [data-vn-blueprint-trigger='true'], [data-vn-speaker-avatar], button, a, input, select, textarea"
+      ));
     header.addEventListener("pointerdown", event => {
       if (isHeaderInteractive(event.target)) return;
       startPointerDrag(header, event);

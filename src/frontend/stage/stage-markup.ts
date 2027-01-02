@@ -72,6 +72,7 @@ export function isAmbientEffect(value: unknown): value is AmbientEffect {
 export const THEME_MARKUP = `
   <main data-vn-root data-vn-mode="standard" data-vn-phase="idle" tabindex="0" aria-label="Visual novel">
     <div data-vn-scene aria-hidden="true">
+      <div data-vn-fallback-scenery data-vn-hidden="true" aria-hidden="true"></div>
       <img data-vn-scene-backdrop data-vn-empty="true" alt="" aria-hidden="true" />
       <img data-vn-scene-image data-vn-layer="active" data-vn-empty="true" alt="" />
       <img data-vn-scene-image data-vn-layer="incoming" data-vn-empty="true" alt="" />
@@ -114,6 +115,7 @@ export const THEME_MARKUP = `
           </div>
         </div>
         <div class="scroll-copy">
+          <div class="vn-beat-pills" data-vn-beat-pills hidden></div>
           <p data-vn-dialogue-text></p>
         </div>
         <div data-vn-dialogue-live class="sr-only" aria-live="polite" aria-atomic="true"></div>

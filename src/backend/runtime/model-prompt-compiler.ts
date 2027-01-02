@@ -16,6 +16,12 @@ import { getPromptSerializer } from './prompt-serializers/index.js';
 import { filterEmptySceneSuffix } from './prompt-serializers/helpers.js';
 import { fitPromptDocumentToBudget } from './prompt-fit-v2.js';
 import { lintCompiledPrompt, type PromptLintResult } from './prompt-lint.js';
+import {
+  applyContentFidelityToPrompt,
+  inferAttireStateFromNarrative,
+  type CharacterAttireState,
+  type ContentFidelityMode,
+} from '../../shared/content-fidelity.js';
 
 export type SubjectPromptMode = 'delta-only' | 'full-prose';
 
@@ -35,6 +41,8 @@ export interface ModelPromptCompilerInput {
   denoiseStrength?: number | undefined;
   originalReference?: boolean | undefined;
   originalCreationName?: string | undefined;
+  contentFidelityMode?: ContentFidelityMode | undefined;
+  attireState?: CharacterAttireState | null | undefined;
 }
 
 export function resolveSubjectPromptMode(input: {
@@ -377,9 +385,90 @@ export function compileModelPrompt(input: ModelPromptCompilerInput): ModelPrompt
   const positiveTarget = Math.max(100, Math.min(budgetPlan.maxTarget, profile.hardMaxCharacters - negativeLen));
   const fitted = fitPromptDocumentToBudget(enrichedDocument, positiveTarget);
 
+  // 4b. Apply 3-tier Content Fidelity & Reference Outfit Decoupling
+  const fidelityMode = input.contentFidelityMode ?? 'standard';
+  let finalPrompt = fitted.prompt;
+  if (fidelityMode !== 'standard') {
+    const resolvedAttireState =
+      input.attireState ??
+      inferAttireStateFromNarrative(
+        `${effectiveBrief.action} ${effectiveBrief.scene}`,
+        effectiveBrief.subjectPreparation?.attire ?? cue?.attire
+      );
+    const hasRef = Boolean(referencePlan?.references?.length);
+    if (isIdeogramJson && finalPrompt.trim().startsWith('{')) {
+      try {
+        const parsed = JSON.parse(finalPrompt) as Record<string, unknown>;
+        if (typeof parsed.high_level_description === 'string') {
+          parsed.high_level_description = applyContentFidelityToPrompt(parsed.high_level_description, {
+            mode: fidelityMode,
+            attireState: resolvedAttireState,
+            hasReference: hasRef,
+            dialect: profile.dialect,
+          }).prompt;
+        }
+        const softenElements = (arr: unknown[]): unknown[] =>
+          arr.map((el) => {
+            if (!el || typeof el !== 'object') return el;
+            const copy = { ...(el as Record<string, unknown>) };
+            if (typeof copy.description === 'string') {
+              copy.description = applyContentFidelityToPrompt(copy.description, {
+                mode: fidelityMode,
+                attireState: undefined,
+                hasReference: false,
+                dialect: profile.dialect,
+              }).prompt;
+            }
+            if (typeof copy.desc === 'string') {
+              copy.desc = applyContentFidelityToPrompt(copy.desc, {
+                mode: fidelityMode,
+                attireState: undefined,
+                hasReference: false,
+                dialect: profile.dialect,
+              }).prompt;
+            }
+            return copy;
+          });
+        if (Array.isArray(parsed.elements)) {
+          parsed.elements = softenElements(parsed.elements);
+        }
+        if (parsed.compositional_deconstruction && typeof parsed.compositional_deconstruction === 'object') {
+          const comp = { ...(parsed.compositional_deconstruction as Record<string, unknown>) };
+          if (typeof comp.background === 'string') {
+            comp.background = applyContentFidelityToPrompt(comp.background, {
+              mode: fidelityMode,
+              attireState: undefined,
+              hasReference: false,
+              dialect: profile.dialect,
+            }).prompt;
+          }
+          if (Array.isArray(comp.elements)) {
+            comp.elements = softenElements(comp.elements);
+          }
+          parsed.compositional_deconstruction = comp;
+        }
+        finalPrompt = JSON.stringify(parsed);
+      } catch {
+        finalPrompt = applyContentFidelityToPrompt(finalPrompt, {
+          mode: fidelityMode,
+          attireState: resolvedAttireState,
+          hasReference: hasRef,
+          dialect: profile.dialect,
+        }).prompt;
+      }
+    } else {
+      finalPrompt = applyContentFidelityToPrompt(finalPrompt, {
+        mode: fidelityMode,
+        attireState: resolvedAttireState,
+        hasReference: hasRef,
+        dialect: profile.dialect,
+      }).prompt;
+    }
+  }
+
   // 5. Lint the compiled prompt against model-specific rules
   const lint = lintCompiledPrompt({
-    prompt: fitted.prompt,
+    prompt: finalPrompt,
     negativePrompt: effectiveNegativePrompt,
     document: fitted.document,
     profile,
@@ -398,7 +487,7 @@ export function compileModelPrompt(input: ModelPromptCompilerInput): ModelPrompt
 
   return {
     document: fitted.document,
-    prompt: fitted.prompt,
+    prompt: finalPrompt,
     negativePrompt: effectiveNegativePrompt,
     parameterHints: serialized.parameterHints,
     warnings,

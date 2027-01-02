@@ -827,6 +827,13 @@ function renderPresetTokenVariables(spec: ThemePaletteSpec): string {
   --aperture-tts-word-ink: ${spec.mode === "light" ? spec.text : "#ffffff"};
   --aperture-text-shadow: ${spec.mode === "light" ? "none" : "0 1px 3px rgba(0, 0, 0, 0.8)"};
   --vn-shell-danger-ink: ${spec.mode === "light" ? "#991b1b" : "#fca5a5"};
+  --vn-shell-danger: ${spec.mode === "light" ? "#b91c1c" : "#f28b82"};
+  --vn-shell-danger-bg: ${spec.mode === "light" ? "rgba(185, 28, 28, 0.12)" : "rgba(248, 113, 113, 0.16)"};
+  --vn-shell-good: ${spec.mode === "light" ? "#166534" : "#86dbb2"};
+  --vn-shell-good-bg: ${spec.mode === "light" ? "rgba(22, 101, 52, 0.12)" : "rgba(134, 219, 178, 0.16)"};
+  --vn-shell-warn: ${spec.mode === "light" ? "#92400e" : "#f5c462"};
+  --vn-shell-warn-bg: ${spec.mode === "light" ? "rgba(146, 64, 14, 0.12)" : "rgba(245, 196, 98, 0.16)"};
+  --vn-shell-scrim: ${spec.mode === "light" ? "rgba(28, 22, 16, 0.48)" : "rgba(6, 10, 18, 0.72)"};
   --vn-shell-info-ink: ${spec.mode === "light" ? "#1d4ed8" : "#93c5fd"};
   --vn-shell-success-ink: ${spec.mode === "light" ? "#166534" : "#86efac"};
   --vn-shell-bg: ${spec.panel};

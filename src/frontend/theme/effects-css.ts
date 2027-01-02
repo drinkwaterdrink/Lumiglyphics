@@ -758,6 +758,7 @@ export const VN_EFFECTS_CSS = `
   pointer-events: none;
   overflow: hidden;
   container-type: size;
+  contain: layout paint;
 }
 
 [data-vn-ambient] svg {
@@ -998,6 +999,7 @@ export const VN_EFFECTS_CSS = `
   transform: skewX(calc(var(--tilt) * -1));
   transform-origin: 0 0;
   pointer-events: none;
+  contain: layout paint;
 }
 
 [data-vn-ambient] .vn-rain-layer > i {
@@ -1026,7 +1028,6 @@ export const VN_EFFECTS_CSS = `
   margin-left: calc(var(--sz) / -2);
   border-radius: 50%;
   border: 1px solid rgba(214, 230, 252, 0.7);
-  box-shadow: 0 0 5px rgba(196, 220, 255, 0.3);
   opacity: 0;
   animation: vn-rain-splash var(--dur) ease-out var(--dl) infinite;
 }
@@ -1127,7 +1128,8 @@ export const VN_EFFECTS_CSS = `
 
 [data-vn-ambient] .vn-flake--far {
   background: #f4f9ff;
-  box-shadow: 0 0 3px 1px rgba(236, 244, 255, 0.55);
+  /* Soft radial glow baked directly into flake fill for compositor-only snow FPS */
+  background: radial-gradient(circle, #f4f9ff 0%, rgba(236, 244, 255, 0.55) 58%, transparent 100%);
   animation: vn-pt-fall var(--fd) linear var(--dl) infinite;
 }
 
@@ -1438,7 +1440,7 @@ export const VN_EFFECTS_CSS = `
     animation: none !important;
   }
 
-  [data-vn-ambient] .vn-pt {
+  [data-vn-ambient] .vn-pt[style*="--y"] {
     top: var(--y, 50%) !important;
   }
   [data-vn-ambient] *,
@@ -1827,12 +1829,10 @@ export const VN_EFFECTS_CSS = `
   animation: vn-spore-float var(--fd, 9s) ease-in-out var(--dl, 0s) infinite;
 }
 .vn-spore--emerald {
-  background: radial-gradient(circle, rgba(167, 243, 208, 0.96) 0%, rgba(52, 211, 153, 0.45) 55%, transparent 100%);
-  box-shadow: 0 0 8px rgba(52, 211, 153, 0.55);
+  background: radial-gradient(circle, rgba(167, 243, 208, 0.96) 0%, rgba(52, 211, 153, 0.45) 48%, rgba(52, 211, 153, 0.14) 76%, transparent 100%);
 }
 .vn-spore--cyan {
-  background: radial-gradient(circle, rgba(165, 243, 252, 0.96) 0%, rgba(34, 211, 238, 0.45) 55%, transparent 100%);
-  box-shadow: 0 0 8px rgba(34, 211, 238, 0.55);
+  background: radial-gradient(circle, rgba(165, 243, 252, 0.96) 0%, rgba(34, 211, 238, 0.45) 48%, rgba(34, 211, 238, 0.14) 76%, transparent 100%);
 }
 
 @keyframes vn-aurora-wave {
@@ -1872,8 +1872,7 @@ export const VN_EFFECTS_CSS = `
   width: var(--sz, 4px);
   height: var(--sz, 4px);
   border-radius: 50%;
-  background: rgba(236, 253, 245, 0.92);
-  box-shadow: 0 0 6px rgba(167, 243, 208, 0.65);
+  background: radial-gradient(circle, rgba(236, 253, 245, 0.94) 0%, rgba(167, 243, 208, 0.45) 55%, transparent 100%);
   pointer-events: none;
   animation: vn-aurora-twinkle var(--fd, 4s) ease-in-out var(--dl, 0s) infinite;
 }
@@ -1941,12 +1940,10 @@ export const VN_EFFECTS_CSS = `
   animation: vn-neon-prism-drift var(--fd, 7s) ease-in-out var(--dl, 0s) infinite;
 }
 .vn-neon-prism--cyan {
-  background: radial-gradient(circle, rgba(165, 243, 252, 0.95), rgba(6, 182, 212, 0.4) 60%, transparent 100%);
-  box-shadow: 0 0 8px rgba(6, 182, 212, 0.5);
+  background: radial-gradient(circle, rgba(165, 243, 252, 0.95) 0%, rgba(6, 182, 212, 0.42) 52%, rgba(6, 182, 212, 0.12) 78%, transparent 100%);
 }
 .vn-neon-prism--magenta {
-  background: radial-gradient(circle, rgba(251, 207, 232, 0.95), rgba(236, 72, 153, 0.4) 60%, transparent 100%);
-  box-shadow: 0 0 8px rgba(236, 72, 153, 0.5);
+  background: radial-gradient(circle, rgba(251, 207, 232, 0.95) 0%, rgba(236, 72, 153, 0.42) 52%, rgba(236, 72, 153, 0.12) 78%, transparent 100%);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2125,13 +2122,11 @@ export const VN_EFFECTS_CSS = `
   width: var(--sz, 3px);
   height: var(--sz, 3px);
   border-radius: 50%;
-  background: #f8fafc;
-  box-shadow: 0 0 8px rgba(186, 230, 253, 0.82);
+  background: radial-gradient(circle, #f8fafc 0%, rgba(186, 230, 253, 0.55) 55%, transparent 100%);
   animation: vn-starfield-twinkle var(--fd, 3.6s) ease-in-out var(--dl, 0s) infinite;
 }
 .vn-starfield-star--bright {
-  background: #e0f2fe;
-  box-shadow: 0 0 12px rgba(125, 211, 252, 0.95);
+  background: radial-gradient(circle, #e0f2fe 0%, rgba(125, 211, 252, 0.65) 52%, transparent 100%);
 }
 
 @keyframes vn-dandelion-drift {
@@ -2177,8 +2172,7 @@ export const VN_EFFECTS_CSS = `
   animation: vn-ash-fall-drift var(--fd, 8.5s) linear var(--dl, 0s) infinite;
 }
 .vn-ash-flake--ember {
-  background: rgba(251, 146, 60, 0.9);
-  box-shadow: 0 0 8px rgba(249, 115, 22, 0.75);
+  background: radial-gradient(circle, rgba(254, 215, 170, 0.96) 0%, rgba(251, 146, 60, 0.65) 48%, rgba(249, 115, 22, 0.16) 78%, transparent 100%);
 }
 
 @keyframes vn-petal-burst-fly {
@@ -2230,12 +2224,25 @@ export const VN_EFFECTS_CSS = `
   box-shadow: 0 0 24px rgba(186, 230, 253, 0.45);
   animation: vn-iris-ring-pulse 720ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
-[data-vn-root]:not([data-vn-effect-intensity="off"]) [data-vn-scene-image] {
-  transform: translate3d(var(--vn-px, 0px), var(--vn-py, 0px), 0) scale(1.02);
+/* Gentle compositor-only Ken Burns drift on active artwork; paused in menus & reduced motion. */
+@keyframes vn-ken-burns-drift {
+  0% { transform: scale(1) translate3d(0, 0, 0); }
+  100% { transform: scale(1.042) translate3d(0, -0.6%, 0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-vn-root]:not([data-vn-effect-intensity="off"]):not([data-vn-workspace-open="true"]) [data-vn-scene-image][data-vn-layer="active"]:not([data-vn-empty="true"]):not(.vn-zoom-in):not(.vn-zoom-out) {
+    animation: vn-ken-burns-drift 20s ease-in-out infinite alternate;
+  }
+}
+/* Parallax lives on the scene container so scene-image opacity crossfades & zoom_in keep working cleanly. */
+[data-vn-root]:not([data-vn-effect-intensity="off"]) [data-vn-scene] {
+  transform: translate3d(var(--vn-px, 0px), var(--vn-py, 0px), 0) scale(1.015);
   transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 @media (prefers-reduced-motion: reduce) {
+  [data-vn-scene],
   [data-vn-scene-image] {
+    animation: none !important;
     transform: none !important;
     transition: none !important;
   }

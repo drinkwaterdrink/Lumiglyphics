@@ -47,15 +47,21 @@ export function chooseModelOutput(capabilities:ModelOutputCapabilities,parameter
  const pref=resolutionPreference??'standard';
  const isKleinSquare=sizes.includes('768x768')&&sizes.includes('1024x1024')&&sizes.includes('4096x4096');
  const isKlein2=sizes.includes('1024*1024')&&sizes.includes('1280*720')&&sizes.includes('720*1280')&&sizes.includes('1536*1536')&&!sizes.includes('2048*2048');
- const effectivePref=isKleinSquare||isKlein2?'standard':pref;
- const targetArea=isKleinSquare||isKlein2?1024*1024:(effectivePref==='ultra'?4096*4096:effectivePref==='high'?2048*2048:1024*1024);
+ const effectivePref=isKlein2?'standard':pref;
+ const targetArea=isKlein2?1024*1024:(effectivePref==='ultra'?4096*4096:effectivePref==='high'?2048*2048:1024*1024);
  const validCurrent=current&&sizes.includes(current)?current:undefined;
  const keepCurrent=validCurrent&&(pref==='standard'||(area(validCurrent)!==undefined&&area(validCurrent)!<=1024*1024))?validCurrent:undefined;
  const requestedArea=(effectivePref==='standard'&&keepCurrent?area(keepCurrent):undefined)??targetArea;
  const standardSizes=effectivePref==='standard'?sizes.filter(v=>{const a=area(v);return a!==undefined&&a<=1024*1024;}):[];
  const pixelPool=standardSizes.length>0?standardSizes:sizes;
  // Prefer framing, then the nearest existing pixel area. Tier-only routes keep a valid tier.
- if(isKleinSquare){size=keepCurrent??'1024x1024';}
+ if(isKleinSquare){
+  size=effectivePref==='ultra'
+   ?(sizes.includes('4096x4096')?'4096x4096':'2048x2048')
+   :effectivePref==='high'
+    ?(sizes.includes('2048x2048')?'2048x2048':'1024x1024')
+    :(keepCurrent??'1024x1024');
+ }
  else if(requested&&!capabilities.ratios)size=closest(pixelPool,requested.value,requestedArea);
  if(effectivePref==='standard')size??=keepCurrent;
  if(effectivePref==='ultra'){

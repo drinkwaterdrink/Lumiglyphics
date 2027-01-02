@@ -37,8 +37,9 @@ describe("Phase 4A Mobile, Opacity Halo & WCAG 2.2 AA Regressions", () => {
     drawer.destroy();
   });
 
-  test("APERTURE_CSS_ROUTE_BAR_READER includes landscape compaction, low-opacity contrast halos, and asymmetric send hit inset", () => {
-    expect(APERTURE_CSS_ROUTE_BAR_READER).toContain("inset: -9px -9px -9px -4px;");
+  test("APERTURE_CSS_ROUTE_BAR_READER includes landscape compaction, low-opacity contrast halos, and 44px inline send hit box", () => {
+    expect(APERTURE_CSS_ROUTE_BAR_READER).toContain("width: 44px !important;");
+    expect(APERTURE_CSS_ROUTE_BAR_READER).toContain("height: 44px !important;");
     expect(APERTURE_CSS_ROUTE_BAR_READER).toContain('[data-vn-root][data-vn-low-opacity-sheet="true"] [data-vn-dialogue-text]');
     expect(APERTURE_CSS_ROUTE_BAR_READER).toContain('[data-vn-root][data-vn-low-opacity-toolbar="true"] [data-vn-reader-header]');
     expect(APERTURE_CSS_ROUTE_BAR_READER).toContain("@media (max-height: 460px) and (orientation: landscape)");

@@ -157,7 +157,9 @@ describe("Wave 1 reliability & interaction state regressions", () => {
 
   test("Wave 1C UX-04/CIN-05: landscape keyboard inset, 44px send hit box, and reduced-motion sentiment pulses", () => {
     expect(APERTURE_CSS_ROUTE_BAR_READER).toContain("bottom: calc(6px + env(safe-area-inset-bottom, 0px) + var(--reader-keyboard-inset, 0px)) !important;");
-    expect(APERTURE_CSS_ROUTE_BAR_READER).toContain("inset: calc((var(--vn-header-control-height, 32px) - 44px) / 2) -6px;");
+    const send = APERTURE_CSS_ROUTE_BAR_READER.match(/\[data-vn-inline-send\]\s*\{([^}]*)\}/)?.[1];
+    expect(send).toContain("min-width: 44px !important;");
+    expect(send).toContain("min-height: 44px !important;");
     expect(APERTURE_CSS_SHEETS_STAGE_PALETTES).toContain("@media (prefers-reduced-motion: reduce)");
   });
 

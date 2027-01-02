@@ -331,7 +331,7 @@ it('allows setting primary face reference and secondary outfit reference in the 
     expect(savedDna?.referenceImageUrl).toBe('https://example.com/cloak.png');
 
     // Click secondary reference on second card (earlier image: face)
-    const secondOutfitBtn = cards[1].querySelectorAll('.folio-action-btn')[1];
+    const secondOutfitBtn = Array.from<HTMLButtonElement>(f.detailContainer.querySelectorAll('.folio-cg-card')[1].querySelectorAll('.folio-action-btn')).find(button => button.textContent?.includes('Set as Outfit Reference'))!;
     secondOutfitBtn.click();
     expect(char.secondaryReferenceImageUrl).toBe('https://example.com/face.png');
     expect(savedDna?.secondaryReferenceImageUrl).toBe('https://example.com/face.png');
@@ -627,6 +627,30 @@ it('hydrates persistent galleries across VN deactivation and matches subtab badg
     const updatedBtn = folio.detailContainer.querySelector('[data-subtab="cgs"]') as unknown as HTMLButtonElement;
     expect(updatedBtn.textContent).toContain('(2)');
     expect(folio.detailContainer.querySelectorAll('.folio-cg-card').length).toBe(2);
+  } finally {
+    restore();
+  }
+});
+
+it('marks active user persona In Scene when 2nd-person or first-name references appear in the beat', () => {
+  const restore = installFakeDocument();
+  try {
+    const folio: any = new CharacterFolio();
+    const aleister = createEmptyCharacterDNA('Aleister Crowley', 'aleister');
+    aleister.hair.color = 'strawberry blond';
+    folio.setLibrary({ version: 2, revision: 1, characters: { aleister } });
+    folio.syncFromTurn({
+      chatId: 'c1',
+      messageId: 'm1',
+      swipeId: 0,
+      sourceFingerprint: 'fp-00000002',
+      revision: 0,
+      userSpeaker: 'Aleister Crowley',
+      paragraphs: ['Yaga slides the slip across the desk toward you.'],
+      subjectCandidates: [],
+      assets: [],
+    } as any, 0);
+    expect(folio.loreMap['aleister crowley']?.inScene).toBe(true);
   } finally {
     restore();
   }

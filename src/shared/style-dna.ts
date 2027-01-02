@@ -9,6 +9,7 @@ export type StyleLightingOverlay = z.infer<typeof StyleLightingOverlaySchema>;
 
 export const StyleDNASchema = z.object({
   medium: z.string().max(10000).optional(),
+  mediumDerivedFromPrefix: z.boolean().optional(),
   prefix: z.string().max(10000).optional(),
   suffix: z.string().max(10000).optional(),
   negative: z.string().max(10000).optional(),
@@ -392,7 +393,7 @@ export function resolveStyleDNA(
       );
       const mergedDNA: StyleDNA = {
         ...dna,
-        ...(isCustomizedPrefix ? { prefix: cleanedPrefix, ...(dna.medium ? {} : { medium: cleanedPrefix }) } : {}),
+        ...(isCustomizedPrefix ? { prefix: cleanedPrefix, ...(dna.medium ? {} : { medium: cleanedPrefix, mediumDerivedFromPrefix: true }) } : {}),
         ...(isCustomizedSuffix ? { suffix: cleanedSuffix } : {}),
         ...(inferred.cameraHints ? { cameraHints: [...new Set([...(dna.cameraHints ?? []), ...inferred.cameraHints])] } : {})
       };
@@ -420,7 +421,7 @@ export function resolveStyleDNA(
       const cleanedNegative = customPreset.negative?.trim() || '';
       const inferred = inferPhotographicStyleTraits(cleanedPrefix, cleanedSuffix);
       const legacyDNA: StyleDNA = {
-        ...(cleanedPrefix ? { medium: cleanedPrefix, prefix: cleanedPrefix } : {}),
+        ...(cleanedPrefix ? { medium: cleanedPrefix, mediumDerivedFromPrefix: true, prefix: cleanedPrefix } : {}),
         ...(cleanedSuffix ? { suffix: cleanedSuffix } : {}),
         ...(cleanedNegative ? { negative: cleanedNegative } : {}),
         ...inferred,
@@ -455,7 +456,7 @@ export function resolveStyleDNA(
   if (cleanedPrefix.length > 0 || cleanedSuffix.length > 0) {
     const inferred = inferPhotographicStyleTraits(cleanedPrefix, cleanedSuffix);
     const legacyDNA: StyleDNA = {
-      ...(cleanedPrefix ? { medium: cleanedPrefix, prefix: cleanedPrefix } : {}),
+      ...(cleanedPrefix ? { medium: cleanedPrefix, mediumDerivedFromPrefix: true, prefix: cleanedPrefix } : {}),
       ...(cleanedSuffix ? { suffix: cleanedSuffix } : {}),
       ...(cleanedNegative && cleanedNegative !== HISTORICAL_UNTOUCHED_ANIME_PREFIX ? { negative: cleanedNegative } : {}),
       ...inferred,

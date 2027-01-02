@@ -87,7 +87,8 @@ dialog p{margin:12px 0 20px}
   [data-setup] footer button{flex:1 1 auto}
   [data-row]{grid-template-columns:1fr}[data-all-settings] span{display:none}[data-all-settings]{font-size:1.2rem}[data-preset-row]{display:grid;grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-:host([data-vn-workspace-tool]) [data-workspace-header]{position:sticky;top:0;z-index:6;padding:2px 4px}
+:host([data-vn-workspace-tool]) [data-workspace-header]{position:sticky;top:0;z-index:6;padding:2px 4px;min-height:36px}
+:host([data-vn-workspace-tool]) [data-workspace-header]:has([data-all-settings][hidden]):not(:has([data-search]:not([hidden]))){display:none}
 :host([data-vn-workspace-tool]) [data-home] h1{display:none}
 @container(max-width:420px){[data-all-settings] span{display:none}[data-all-settings]{font-size:1.2rem}[data-preset-row]{display:grid;grid-template-columns:1fr}[data-draft-bar] [data-actions]{width:100%}[data-draft-bar] [data-actions] button{flex:1 1 auto}}
 `;

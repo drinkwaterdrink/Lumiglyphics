@@ -1,4 +1,5 @@
 import { sharedStyleWarnings } from "../../shared/image-styles.js";
+import { inferAttireStateFromNarrative, type CharacterAttireState } from "../../shared/content-fidelity.js";
 import { applyAttireOverride } from "./attire.js";
 import type { VisualNovelConfig } from "../../config.js";
 import type { SceneState, VisualCue } from "../../shared/contracts.js";
@@ -242,7 +243,8 @@ export function resolveTemplateIdentity(
   cue: VisualCue,
   appearances?: CharacterAppearanceMap,
   characterDNALibrary?: CharacterDNALibrary | Record<string, CharacterDNA>,
-  storyDNASet?: StoryDNASet
+  storyDNASet?: StoryDNASet,
+  includeTransientConditions = true
 ) {
   const rawName = normalizeCharacterName(cue.character || scene.character || scene.cast[0] || "");
   const deletedChars = (characterDNALibrary && 'deleted' in characterDNALibrary ? characterDNALibrary.deleted : undefined) as Record<string, CharacterDNA> | undefined;
@@ -262,8 +264,11 @@ export function resolveTemplateIdentity(
     }
   }
 
-  const dnaAppearance = lockedDNA ? formatCharacterDNAForImagePrompt(lockedDNA, { includeOutfit: false }) : undefined;
-  const saved = (lockedDNA?.locked && dnaAppearance)
+  const dnaAppearance = lockedDNA ? formatCharacterDNAForImagePrompt(lockedDNA, { includeOutfit: false, includeTransientConditions }) : undefined;
+  // Curated Folio DNA (locked, or saved/edited by the user) is authoritative. Only auto-discovered
+  // DNA yields to a chat-saved appearance, otherwise a partial saved line silently replaced the full DNA.
+  const curatedDna = Boolean(lockedDNA && (lockedDNA.locked || !lockedDNA.autoDiscovered));
+  const saved = (curatedDna && dnaAppearance)
     || Object.entries(appearances ?? {}).find(([key]) => areNamesEquivalent(key, name))?.[1]?.trim()
     || dnaAppearance;
   const resolved = cue.resolvedIdentity?.trim() || (sameCharacter ? scene.identityPrompt?.trim() : "") || "";
@@ -287,6 +292,53 @@ export function resolveTemplateIdentity(
   };
 }
 
+/**
+ * Fit an appearance clause list into a character budget without losing the
+ * features that identify a person. The old tail cut silently removed whatever came
+ * last (eyes, marks, sometimes hair). Clauses are grouped under the feature they
+ * describe, the opening identity group is always kept, and the lowest-value groups
+ * are dropped first while the original order is preserved.
+ */
+export function boundAppearanceByPriority(value: string, limit: number): string {
+  const text = value.trim();
+  if (text.length <= limit) return text;
+  const fragments = text.split(/\s*[,;]\s*/).map(part => part.trim()).filter(Boolean);
+  const classes: Array<[RegExp, number]> = [
+    [/\b(?:hair|bald|ponytail|braids?|curls|waves|bangs|bun)\b/i, 5],
+    [/\b(?:eyes?|eyed|gaze)\b/i, 5],
+    [/\b(?:skin|complexion|fur|scales|feathers|horns?|ears?|tail|wings?)\b/i, 4],
+    [/\b(?:face|jaw|cheek|cheekbones|nose|lips?|mouth|brow|chin)\b/i, 3],
+    [/\b(?:figure|build|frame|physique|stature|slender|athletic|curvy|muscular|tall|petite|short)\b/i, 3],
+    [/\b(?:mark|scar|freckles?|mole|tattoo|pendant|glasses|piercing)\b/i, 2],
+  ];
+  const groups: Array<{ parts: string[]; score: number; lead: boolean }> = [];
+  fragments.forEach((fragment, index) => {
+    const hit = classes.find(([re]) => re.test(fragment));
+    if (index === 0 || (!hit && groups.length)) {
+      if (index === 0) groups.push({ parts: [fragment], score: 9, lead: true });
+      else groups[groups.length - 1]!.parts.push(fragment);
+      return;
+    }
+    groups.push({ parts: [fragment], score: hit ? hit[1] : 1, lead: false });
+  });
+  const join = (kept: typeof groups): string => kept.flatMap(group => group.parts).join(', ');
+  let kept = [...groups];
+  while (join(kept).length > limit) {
+    let worst = -1;
+    kept.forEach((group, index) => {
+      if (group.lead) return;
+      if (worst < 0 || group.score < kept[worst]!.score || (group.score === kept[worst]!.score && index > worst)) worst = index;
+    });
+    if (worst < 0) break;
+    kept.splice(worst, 1);
+  }
+  const result = join(kept);
+  if (result.length <= limit) return result;
+  const clipped = result.slice(0, limit);
+  const boundary = Math.max(clipped.lastIndexOf(','), clipped.lastIndexOf(';'));
+  return (boundary > 0 ? clipped.slice(0, boundary) : clipped.replace(/\s+\S*$/, '')).trim();
+}
+
 export function buildVisualBrief(
   config: VisualNovelConfig,
   scene: SceneState,
@@ -298,11 +350,29 @@ export function buildVisualBrief(
   const template = cue.imageTemplate ?? resolveImageTemplate(config).template;
   const noPeople = template.subjectMode === "none";
   const ensemble = template.subjectMode === "ensemble";
-  const { name, sameCharacter, saved, resolved, identity, lockedDNA } = resolveTemplateIdentity(scene, cue, appearances, characterDNALibrary);
+  const includeTransient = config.transientConditionsEnabled !== false;
+  const { name, sameCharacter, saved, resolved, identity, lockedDNA } = resolveTemplateIdentity(scene, cue, appearances, characterDNALibrary, storyDNASet, includeTransient);
   const dnaAttire = lockedDNA ? ((lockedDNA.activeWardrobeKey && lockedDNA.wardrobeStates?.[lockedDNA.activeWardrobeKey]) || lockedDNA.activeOutfit || lockedDNA.signatureOutfit || null) : null;
+  const matchedSceneAttireState: CharacterAttireState | undefined = (() => {
+    if (!scene.attireStates) return undefined;
+    const key = characterAppearanceKey(name);
+    for (const [entryName, state] of Object.entries(scene.attireStates)) {
+      if (characterAppearanceKey(entryName) === key || areNamesEquivalent(entryName, name)) return state;
+    }
+    return undefined;
+  })();
+  const inferredAttireState = inferAttireStateFromNarrative(
+    `${cue.visualDescription ?? ""} ${compileActionProp(cue.action)}`,
+    cue.resolvedAttire ?? cue.attire ?? (sameCharacter ? scene.attire : null)
+  );
+  const activeAttireState = matchedSceneAttireState && matchedSceneAttireState.mode !== "dressed"
+    ? matchedSceneAttireState
+    : inferredAttireState;
   const attire = (lockedDNA?.lockActiveWardrobe && dnaAttire)
     ? dnaAttire
-    : (cue.resolvedAttire !== undefined ? cue.resolvedAttire : cue.attire ?? (sameCharacter ? scene.attire : null) ?? dnaAttire);
+    : (activeAttireState && activeAttireState.mode !== "dressed")
+      ? (cue.resolvedAttire?.trim() || cue.attire?.trim() || activeAttireState.summary)
+      : (cue.resolvedAttire !== undefined ? cue.resolvedAttire : cue.attire ?? (sameCharacter ? scene.attire : null) ?? dnaAttire);
   const manual = cue.visualSources?.includes("manual subject correction");
   const conflicts = !noPeople && !ensemble && saved && resolved && saved !== resolved
     ? [manual ? "Manual appearance replaces saved appearance for this picture." : lockedDNA?.locked ? "Locked Character DNA takes precedence over story text drift." : "Saved appearance differs from scene evidence; the saved appearance is used."]
@@ -321,21 +391,23 @@ export function buildVisualBrief(
   const deletedLibrary = (characterDNALibrary && 'deleted' in characterDNALibrary ? characterDNALibrary.deleted : undefined) as Record<string, CharacterDNA> | undefined;
   const isMemberExcluded = (n: string) => isScenarioTitle(n) || Boolean(deletedLibrary && (findCharacterDNA(deletedLibrary, n) || findMatchingCharacterId(deletedLibrary, n)));
 
+  const OFF_SCREEN_MENTION_BEFORE_RE = /\b(?:from|about|of|for|remembering|recalling|mentioning|thinking of|dreaming of|missing|letter from|note from|message from|owned by|belonged to|talking about|speaking of|heard from|name of|portrait of|photo of|picture of)\s+$/i;
   // Ground secondary named cast members in solo descriptions so bare real-world/celebrity names
   // (e.g. "Aleister Crowley") never reach image models without their story visual DNA.
-  if (!noPeople && !ensemble && cleanedVisualDescription) {
+  if (!noPeople && !ensemble && cleanedVisualDescription && cue.ensembleSubjects?.length !== 0) {
     const appearanceEntries = Object.entries(appearances ?? {});
-    const candidateMap = new Map<string, { displayName: string; rawAppearance: string }>();
+    const candidateMap = new Map<string, { displayName: string; aliases: string[]; rawAppearance: string }>();
 
     for (const dna of Object.values(chars ?? {})) {
       if (!dna?.name || isMemberExcluded(dna.name) || areNamesEquivalent(dna.name, name)) continue;
-      const formatted = formatCharacterDNAForImagePrompt(dna, { includeOutfit: false });
-      if (formatted) candidateMap.set(characterAppearanceKey(dna.name), { displayName: dna.name, rawAppearance: formatted });
+      const formatted = formatCharacterDNAForImagePrompt(dna, { includeOutfit: false, includeTransientConditions: includeTransient });
+      const personaAliases = dna.isUserPersona ? ['{{user}}', 'User', 'Player'] : [];
+      if (formatted) candidateMap.set(characterAppearanceKey(dna.name), { displayName: dna.name, aliases: [...(dna.aliases ?? []), ...personaAliases], rawAppearance: formatted });
     }
     for (const [appName, appText] of appearanceEntries) {
       if (!appName || !appText?.trim() || isMemberExcluded(appName) || areNamesEquivalent(appName, name)) continue;
       const k = characterAppearanceKey(appName);
-      if (!candidateMap.has(k)) candidateMap.set(k, { displayName: appName, rawAppearance: appText.trim() });
+      if (!candidateMap.has(k)) candidateMap.set(k, { displayName: appName, aliases: [], rawAppearance: appText.trim() });
     }
     for (const castName of scene.cast) {
       if (!castName || isMemberExcluded(castName) || areNamesEquivalent(castName, name)) continue;
@@ -343,40 +415,83 @@ export function buildVisualBrief(
       if (!candidateMap.has(k)) {
         const cont = Object.entries(scene.continuity?.characters ?? {}).find(([cn]) => areNamesEquivalent(cn, castName))?.[1];
         const contApp = cont?.appearance ? Object.entries(cont.appearance).filter(([key])=>key!=="visibleMark"&&key!=="hairCondition").map(([,value])=>value).filter(Boolean).join(", ") : "";
-        if (contApp) candidateMap.set(k, { displayName: castName, rawAppearance: contApp });
+        if (contApp) candidateMap.set(k, { displayName: castName, aliases: [], rawAppearance: contApp });
       }
     }
 
-    const rawVisible = cue.ensembleSubjects?.map(member => member.name) ?? (cue as { visibleCharacters?: readonly string[] }).visibleCharacters;
-    const allowedVisible = rawVisible
-      ? rawVisible.map((v: string) => v.trim()).filter(Boolean)
-      : null;
-    for (const { displayName, rawAppearance } of candidateMap.values()) {
-      if (allowedVisible && !allowedVisible.some((v: string) => areNamesEquivalent(v, displayName))) continue;
-      const escaped = displayName.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      if (!escaped) continue;
-      const nameRe = new RegExp(`\\b${escaped}\\b(?!\\s*\\()`, "i");
-      const match = nameRe.exec(cleanedVisualDescription);
-      if (!match) continue;
+    const firstTokenCounts = new Map<string, number>();
+    const primaryFirst = name.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+    for (const entry of candidateMap.values()) {
+      const parts = entry.displayName.trim().split(/\s+/);
+      if (parts.length >= 2 && parts[0]!.length >= 3) {
+        const first = parts[0]!.toLowerCase();
+        firstTokenCounts.set(first, (firstTokenCounts.get(first) ?? 0) + 1);
+      }
+    }
+
+    for (const { displayName, aliases, rawAppearance } of candidateMap.values()) {
+      const firstPart = displayName.trim().split(/\s+/);
+      const uniqueFirst = firstPart.length >= 2 && firstPart[0]!.length >= 3 && firstPart[0]!.toLowerCase() !== primaryFirst && firstTokenCounts.get(firstPart[0]!.toLowerCase()) === 1
+        ? [firstPart[0]!]
+        : [];
+      const surfaceTerms = [...new Set([displayName, ...aliases, ...uniqueFirst].map(t => t.trim()).filter(Boolean))]
+        .sort((a, b) => b.length - a.length);
+      let matchedRe: RegExp | null = null;
+      let match: RegExpExecArray | null = null;
+      for (const term of surfaceTerms) {
+        const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        if (!escaped) continue;
+        const re = new RegExp(`\\b${escaped}\\b(?!\\s*\\()`, "i");
+        const m = re.exec(cleanedVisualDescription);
+        if (m) {
+          matchedRe = re;
+          match = m;
+          break;
+        }
+      }
+      if (!match || !matchedRe) continue;
       {
         const before = cleanedVisualDescription.slice(Math.max(0, match.index - 40), match.index);
-        if (/\b(?:from|about|of|for|remembering|recalling|mentioning|thinking of|dreaming of|missing|letter from|note from|message from|owned by|belonged to)\s+$/i.test(before)) {
+        if (OFF_SCREEN_MENTION_BEFORE_RE.test(before)) {
           continue;
         }
       }
-      const concise = optimizeAppearanceTextForImagePrompt(rawAppearance).slice(0, 140).replace(/[,\s]+$/, "");
+      const concise = boundAppearanceByPriority(optimizeAppearanceTextForImagePrompt(rawAppearance), 350);
       if (concise && isUsableIdentity(displayName, concise.split(/[,;\n]/))) {
-        cleanedVisualDescription = cleanedVisualDescription.replace(nameRe, (matched) => `${matched} (${concise})`);
+        cleanedVisualDescription = cleanedVisualDescription.replace(matchedRe, (matched) => `${matched} (${concise})`);
       }
     }
   }
 
   const rawPose = noPeople || ensemble ? "" : poseById(POSE_EXPRESSION_CATALOGUE, cue.poseExpressionId).suffix;
-  const pose = sanitizePoseExpression(rawPose, {
+  const hasStagingPosture = Boolean(
+    scene.stagingState &&
+    (scene.stagingState.anchorFurniture || (scene.stagingState.postures && Object.keys(scene.stagingState.postures).length > 0))
+  );
+  const basePose = sanitizePoseExpression(rawPose, {
     keepWeightBrackets: false,
     stripAnimeTropes: true,
-    hasActiveSceneAction: cleanedVisualDescription.length > 40
+    hasActiveSceneAction: cleanedVisualDescription.length > 40 || hasStagingPosture
   });
+  const stagingSummaryText = `${scene.stagingState?.anchorFurniture ?? ""} ${Object.values(scene.stagingState?.postures ?? {}).join(" ")}`;
+  const matchedMicroExpression = (() => {
+    if (config.subtextDirectionEnabled === false || noPeople || ensemble || !scene.microExpressions) return "";
+    const key = characterAppearanceKey(name);
+    for (const [mName, expr] of Object.entries(scene.microExpressions)) {
+      if (characterAppearanceKey(mName) === key || areNamesEquivalent(mName, name)) return expr.trim();
+    }
+    return "";
+  })();
+  const pose = (() => {
+    let p = hasStagingPosture && /\b(?:seat|seated|sit|sitting|reclin|lying|kneel|couch|sofa|chair|bed|bench|booth|stool)\b/i.test(stagingSummaryText)
+      ? basePose.replace(/\bstanding,?\s*/gi, "").trim()
+      : basePose;
+    // When a restrained poker-face/composed subtext micro-expression is active, strip contradictory broad grins/panicked stock expressions.
+    if (matchedMicroExpression && /\b(?:poker-face|frostbound|impassive|composed|controlled|vigilant)\b/i.test(matchedMicroExpression)) {
+      p = p.replace(/\b(?:smiling(?:\s+warmly|\s+brightly)?|grinning|laughing|panicked|crying|weeping),?\s*/gi, "").trim();
+    }
+    return p;
+  })();
   const environment = scene.environment;
   const relevantPersistentElements = selectRelevantPersistentElements(
     environment.description,
@@ -403,6 +518,54 @@ export function buildVisualBrief(
     const staged = recoverStagedCast(visibleNames, cue.shotHint.spatialRelationships, [...folio, ...otherRoster]);
     candidates.push(...staged.slice(visibleNames.length).map(name => ({name,appearance:""})));
   }
+  // Safety net for ensemble/two-shot cues: promote any physically depicted Character DNA member
+  // mentioned in visualDescription who was omitted from visibleCharacters so bare names never leak.
+  if (ensemble && cue.ensembleSubjects?.length !== 0 && !cue.visualSources?.includes("manual visible cast") && cleanedVisualDescription && chars) {
+    const existingKeys = new Set(candidates.map(c => characterAppearanceKey(c.name)));
+    const firstTokenCounts = new Map<string, number>();
+    for (const dna of Object.values(chars)) {
+      if (!dna?.name || isMemberExcluded(dna.name)) continue;
+      const parts = dna.name.trim().split(/\s+/);
+      if (parts.length >= 2 && parts[0]!.length >= 3) {
+        const first = parts[0]!.toLowerCase();
+        firstTokenCounts.set(first, (firstTokenCounts.get(first) ?? 0) + 1);
+      }
+    }
+    for (const dna of Object.values(chars)) {
+      if (!dna?.name || isMemberExcluded(dna.name)) continue;
+      const dnaKey = characterAppearanceKey(dna.name);
+      if (existingKeys.has(dnaKey) || candidates.some(c => c.rosterId === dna.id || areNamesEquivalent(c.name, dna.name))) continue;
+      const formatted = formatCharacterDNAForImagePrompt(dna, { includeOutfit: false, includeTransientConditions: includeTransient });
+      if (!formatted || !isUsableIdentity(dna.name, formatted.split(/[,;\n]/))) continue;
+      const parts = dna.name.trim().split(/\s+/);
+      const uniqueFirst = parts.length >= 2 && parts[0]!.length >= 3 && firstTokenCounts.get(parts[0]!.toLowerCase()) === 1 ? [parts[0]!] : [];
+      const personaAliases = dna.isUserPersona ? ['{{user}}', 'User', 'Player'] : [];
+      const terms = [...new Set([dna.name, ...(dna.aliases ?? []), ...uniqueFirst, ...personaAliases].map(t => t.trim()).filter(Boolean))]
+        .sort((a, b) => b.length - a.length);
+      let matched = false;
+      for (const term of terms) {
+        const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        if (!escaped) continue;
+        const m = new RegExp(`\\b${escaped}\\b`, "i").exec(cleanedVisualDescription);
+        if (m) {
+          const before = cleanedVisualDescription.slice(Math.max(0, m.index - 40), m.index);
+          if (!OFF_SCREEN_MENTION_BEFORE_RE.test(before)) {
+            matched = true;
+            break;
+          }
+        }
+      }
+      if (matched) {
+        existingKeys.add(dnaKey);
+        candidates.push({
+          name: dna.name,
+          appearance: "",
+          rosterId: dna.id,
+          ...(dna.isUserPersona ? { persona: true } : {}),
+        });
+      }
+    }
+  }
   const seen = new Set<string>();
   const members: ResolvedEnsembleMember[] = candidates.filter(member => !isMemberExcluded(member.name)).flatMap((member, candidateIndex): ResolvedEnsembleMember[] => {
     let dnaAppearance: string | undefined;
@@ -413,12 +576,12 @@ export function buildVisualBrief(
         : undefined;
       if (explicitDna) {
         memberDna = explicitDna;
-        dnaAppearance = formatCharacterDNAForImagePrompt(memberDna, { includeOutfit: false });
+        dnaAppearance = formatCharacterDNAForImagePrompt(memberDna, { includeOutfit: false, includeTransientConditions: includeTransient });
       } else {
         const matchId = findMatchingCharacterId(chars, member.name);
         if (matchId && chars[matchId]) {
           memberDna = chars[matchId];
-          dnaAppearance = formatCharacterDNAForImagePrompt(memberDna, { includeOutfit: false });
+          dnaAppearance = formatCharacterDNAForImagePrompt(memberDna, { includeOutfit: false, includeTransientConditions: includeTransient });
         }
       }
     }
@@ -500,11 +663,21 @@ export function buildVisualBrief(
         break;
       }
     }
+    const memberMicroExpr = (() => {
+      if (config.subtextDirectionEnabled === false || !scene.microExpressions) return "";
+      for (const [mName, expr] of Object.entries(scene.microExpressions)) {
+        if (matchesMember(mName)) return expr.trim();
+      }
+      return "";
+    })();
+    const appearanceWithSubtext = memberMicroExpr && resolvedAppearance && !resolvedAppearance.toLowerCase().includes(memberMicroExpr.toLowerCase())
+      ? `${resolvedAppearance}, ${memberMicroExpr}`
+      : resolvedAppearance;
     const slotId = member.slotId || (memberDna?.id ? `roster:${memberDna.id}` : `slot-${candidateIndex}`);
     const rosterId = member.rosterId ?? memberDna?.id;
     return [{
       name: member.name,
-      appearance: resolvedAppearance,
+      appearance: appearanceWithSubtext,
       ...(memberAttire ? { attire: memberAttire } : {}),
       ...(member.persona !== undefined ? { persona: member.persona } : {}),
       slotId,
@@ -520,10 +693,11 @@ export function buildVisualBrief(
   const nameBudget = members.reduce((total, member) => total + member.name.length + 4, 0);
   if (ensemble && nameBudget > 4000) throw new Error("The ensemble names exceed the prompt preview limit. Shorten cast display names before preparing this picture.");
   const isHighCap = Boolean(config.imageModel && /ideogram|recraft|grok|flux|nano-banana|seedream|midjourney|gpt-image/i.test(config.imageModel)) || Boolean(config.imagePromptBudgetOverride);
-  const baseBudget = isHighCap ? (config.imagePromptBudgetOverride ? config.imagePromptBudget : 4000) : 1800;
-  const descriptionBudget = Math.max(0, Math.floor((Math.max(Math.min(baseBudget,4000), nameBudget) - nameBudget) / Math.max(1, members.length)));
-  const boundClause = (value:string, limit:number): string => {
+  const baseBudget = isHighCap ? (config.imagePromptBudgetOverride ? config.imagePromptBudget : 10000) : 1800;
+  const descriptionBudget = Math.max(0, Math.floor((Math.max(Math.min(baseBudget, 12000), nameBudget) - nameBudget) / Math.max(1, members.length)));
+  const boundClause = (value:string, limit:number, byPriority = false): string => {
     if (value.length <= limit) return value;
+    if (byPriority) return boundAppearanceByPriority(value, limit);
     const clipped = value.slice(0, limit);
     const boundary = Math.max(clipped.lastIndexOf(","), clipped.lastIndexOf(";"));
     return (boundary > 0 ? clipped.slice(0,boundary) : clipped.replace(/\s+\S*$/, "")).trim();
@@ -533,7 +707,7 @@ export function buildVisualBrief(
     const identityAllowance = Math.min(descriptionBudget, Math.max(80, Math.ceil(descriptionBudget / 2)));
     const wardrobeAllowance = Math.max(0, descriptionBudget - Math.min(member.appearance.length, identityAllowance) - outfitLead.length);
     const boundedAttire = boundClause(member.attire ?? "", wardrobeAllowance);
-    const boundedAppearance = boundClause(member.appearance, descriptionBudget - (boundedAttire ? outfitLead.length + boundedAttire.length : 0));
+    const boundedAppearance = boundClause(member.appearance, descriptionBudget - (boundedAttire ? outfitLead.length + boundedAttire.length : 0), true);
     const castMember: Member = {
       name: member.name,
       appearance: boundedAppearance,
@@ -561,10 +735,36 @@ export function buildVisualBrief(
   const ensemblePreparation = boundedPairs.map(pair => pair.prep);
   const group = boundedPairs.map(pair => pair.finalWording).join("\n");
   const rawLocDNA = storyDNASet?.locations ? findMatchingLocation(storyDNASet.locations, environment.location) : undefined;
-  const locDNA = rawLocDNA && (!rawLocDNA.autoDiscovered || rawLocDNA.locked || Boolean(rawLocDNA.architecture?.trim()))
+  const locDNA = rawLocDNA && (!rawLocDNA.autoDiscovered || rawLocDNA.locked || (config.atlasMiniMapEnabled !== false && Boolean(rawLocDNA.architecture?.trim())))
     ? rawLocDNA
     : undefined;
   const locClause = locDNA ? formatLocationDNAForImagePrompt(locDNA, { includeLighting: !environment.lighting, includePersistentElements: true }) : undefined;
+  const atlasGeometryClause = (() => {
+    if (config.atlasMiniMapEnabled === false || locDNA?.architecture || !storyDNASet?.atlasMaps) return undefined;
+    const locLow = (environment.location ?? "").trim().toLowerCase();
+    if (!locLow) return undefined;
+    const tail = locLow.split(/\s*(?:[-–—]|→|->)\s*/).pop()?.trim() ?? locLow;
+    for (const map of Object.values(storyDNASet.atlasMaps)) {
+      const room = map.rooms.find((r) => r.name.toLowerCase() === tail || r.name.toLowerCase() === locLow || (map.activeRoomId && r.id === map.activeRoomId && locLow.includes(r.name.toLowerCase())));
+      if (room?.dim) {
+        const doors = room.exits.slice(0, 3).map((e) => `${e.direction} doorway`).join(", ");
+        return `consistent room proportions (${room.dim}${doors ? `, ${doors}` : ""})`;
+      }
+    }
+    return undefined;
+  })();
+  const chekhovBackgroundClause = (() => {
+    if (config.chekhovPropsEnabled === false || !scene.chekhovProps?.length) return undefined;
+    const existingSceneLow = `${environment.description ?? ""} ${cleanedVisualDescription} ${relevantPersistentElements.join(" ")}`.toLowerCase();
+    const unseen = scene.chekhovProps
+      .map((p) => p.trim())
+      .filter((p) => p && !existingSceneLow.includes(p.toLowerCase()))
+      .slice(0, 2);
+    return unseen.length > 0 ? `subtle background detail: ${unseen.join(", ")}` : undefined;
+  })();
+  const relationshipSpacingClause = config.liveRelationshipMatrixEnabled !== false && ensemble && members.length >= 2 && scene.relationshipSpacingHint
+    ? scene.relationshipSpacingHint
+    : "";
 
   const activeItemClauses: string[] = [];
   if (storyDNASet?.items) {
@@ -594,11 +794,38 @@ export function buildVisualBrief(
     scene: (() => {
       const indoorClosed = isEnclosedInterior(environment.location, environment.description)
         && !/\b(?:window|windowsill|skylight|glass|pane|balcony|open roof|collapsed roof|archway|doorway)\b/i.test(`${environment.description ?? ""} ${cleanedVisualDescription}`);
-      return text([environment.location, locClause, environment.description, ...relevantPersistentElements, environment.timeOfDay, indoorClosed ? null : environment.weather]);
+      return text([environment.location, locClause, atlasGeometryClause, environment.description, ...relevantPersistentElements, chekhovBackgroundClause, environment.timeOfDay, indoorClosed ? null : environment.weather]);
     })(),
     subjects: noPeople ? "" : ensemble ? group : text([subjectLabel, appearance, template.category === "portrait" ? pose : ""]),
-    action: noPeople ? (template.category === "detail" || template.category === "custom" ? text([(cue.visualFocus ?? "").slice(0, 1200), ...activeItemClauses], 2400) : text([...activeItemClauses], 2400)) : text([cleanedVisualDescription, ...activeItemClauses, compileActionProp(cue.action), template.category === "portrait" ? "" : pose]),
-    composition: `${cue.shotHint?.preferredShotSize ?? template.framing}; ${cue.shotHint?.preferredAngle ? `${cue.shotHint.preferredAngle} perspective` : template.cameraPolicy === "fixed" ? "eye-level view" : "dynamic narrative perspective"}; ${noPeople ? "no people" : ensemble ? (cue.shotHint?.spatialRelationships?.length ? `${members.length} visible characters staged naturally in the scene (${cue.shotHint.spatialRelationships.slice(0, 4).join("; ")})${cue.shotHint.sceneStagingNote ? `; ${cue.shotHint.sceneStagingNote}` : ""}` : `${members.length} visible characters staged naturally across room depths in active posture, including every listed subject; distinct faces and silhouettes`) : "one visible character"}; keep the lower quarter clear for dialogue`,
+    action: (() => {
+      if (noPeople) {
+        return template.category === "detail" || template.category === "custom"
+          ? text([(cue.visualFocus ?? "").slice(0, 1200), ...activeItemClauses], 2400)
+          : text([...activeItemClauses], 2400);
+      }
+      const stagingPosture = (() => {
+        if (ensemble || !scene.stagingState) return "";
+        const postures = scene.stagingState.postures ?? {};
+        const key = characterAppearanceKey(name);
+        let matched = "";
+        for (const [pName, pText] of Object.entries(postures)) {
+          if (characterAppearanceKey(pName) === key || areNamesEquivalent(pName, name)) {
+            matched = pText.trim();
+            break;
+          }
+        }
+        const furniture = scene.stagingState.anchorFurniture?.trim() ?? "";
+        const baseActionText = `${cleanedVisualDescription} ${pose}`.toLowerCase();
+        const parts: string[] = [];
+        if (matched && !baseActionText.includes(matched.toLowerCase())) parts.push(matched);
+        if (furniture && !baseActionText.includes(furniture.toLowerCase()) && !matched.toLowerCase().includes(furniture.toLowerCase())) {
+          parts.push(`at ${furniture}`);
+        }
+        return parts.join(", ");
+      })();
+      return text([cleanedVisualDescription, matchedMicroExpression, stagingPosture, ...activeItemClauses, compileActionProp(cue.action), template.category === "portrait" ? "" : pose]);
+    })(),
+    composition: `${cue.shotHint?.preferredShotSize ?? template.framing}; ${cue.shotHint?.preferredAngle ? `${cue.shotHint.preferredAngle} perspective` : template.cameraPolicy === "fixed" ? "eye-level view" : "dynamic narrative perspective"}; ${noPeople ? "no people" : ensemble ? (cue.shotHint?.spatialRelationships?.length ? `${members.length} visible characters staged naturally in the scene (${cue.shotHint.spatialRelationships.slice(0, 4).join("; ")})${cue.shotHint.sceneStagingNote ? `; ${cue.shotHint.sceneStagingNote}` : ""}${relationshipSpacingClause ? `; ${relationshipSpacingClause}` : ""}` : `${members.length} visible characters staged naturally across room depths in active posture, including every listed subject${relationshipSpacingClause ? `; ${relationshipSpacingClause}` : ""}; distinct faces and silhouettes`) : "one visible character"}; keep the lower quarter clear for dialogue`,
     lighting: deriveColorScriptKeyframe({
       baseLighting: text([environment.lighting, locDNA?.lighting], 1000),
       location: environment.location,

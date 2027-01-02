@@ -8,7 +8,7 @@ it('matches complete literal Unicode names rather than substrings or regex synta
 });
 it('rejects unsupported output after one format repair and never saves or calls images',async()=>{
  let calls=0;const s:any={connections:{list:async()=>[{id:'t',provider:'openai',model:'m',is_default:true}]},generate:{raw:async()=>{calls++;return{content:'{"changes":[{"path":"id","value":"intruder","classification":"generated","sourceRefs":[]}]}'};}}};
- await expect(proposeCharacterDna(s,{chatId:'c',userId:'u',target:createEmptyCharacterDNA('Nadine'),config:{} as any,signal:new AbortController().signal,revision:0,evidence:{evidence:[],statuses:[]}})).rejects.toThrow('invalid proposal');expect(calls).toBe(2);
+ await expect(proposeCharacterDna(s,{chatId:'c',userId:'u',target:createEmptyCharacterDNA('Nadine'),config:{} as any,signal:new AbortController().signal,revision:0,evidence:{evidence:[],statuses:[]},fields:['hair.color']})).rejects.toThrow('invalid proposal');expect(calls).toBe(2);
  const target=createEmptyCharacterDNA('Nadine');target.locked=true;await expect(proposeCharacterDna(s,{chatId:'c',userId:'u',target,config:{} as any,signal:new AbortController().signal,revision:0,evidence:{evidence:[],statuses:[]}})).rejects.toThrow('Unlock');expect(calls).toBe(2);
 });
 it('does not dispatch a text request when cancellation wins the connection-to-generation boundary',async()=>{
@@ -125,4 +125,87 @@ it('Wave 1B AI-01: characterDnaPromptOverride preserves immutable_output_contrac
   expect(capturedSystem).toContain('<immutable_output_contract>');
   expect(MASTER_CHARACTER_DNA_PROMPT).toContain('"source:0"');
   expect(result.changes[0]?.value).toBe('silver hair');
+});
+
+it('normalizes minor LLM proposal quirks on the first call without failing or retrying', async () => {
+  let calls = 0;
+  const target = createEmptyCharacterDNA('Valentina');
+  const s: any = {
+    connections: { list: async () => [{ id: 'text', provider: 'openai', model: 'gpt-5', is_default: true }] },
+    generate: {
+      raw: async () => {
+        calls++;
+        return {
+          content: JSON.stringify({
+            notes: 'extra metadata key should be ignored',
+            changes: [
+              { path: 'build.age', value: 'mid forties', classification: 'GENERATED', sourceRefs: ['extra'], reason: 'extra key' },
+              { path: 'hair.color', value: 'deep espresso brown', classification: 'Evidence', sourceRefs: ['SimTracker'] },
+              { path: 'eyes.color', value: 'amber', classification: 'inferred', sourceRefs: [] },
+              { path: 'distinguishingFeatures', value: 'beauty mark beneath left eye, gold compass pendant', classification: 'generated', sourceRefs: [] },
+              { path: 'colorPalette', value: ['burgundy', '', 'cream'], classification: 'generated', sourceRefs: [] },
+              { path: 'demeanor', value: '', classification: 'generated', sourceRefs: [] },
+              { path: 'faceFeatures', value: null, classification: 'generated', sourceRefs: [] },
+              { path: 'hair.color', value: 'blonde', classification: 'generated', sourceRefs: [] },
+              { path: 'unknownField', value: 'ignored', classification: 'generated', sourceRefs: [] },
+            ],
+          }),
+        };
+      },
+    },
+  };
+  const result = await proposeCharacterDna(s, {
+    chatId: 'c',
+    userId: 'u',
+    target,
+    config: { plannerConnectionId: 'text' } as any,
+    signal: new AbortController().signal,
+    revision: 0,
+    evidence: {
+      evidence: [{ id: 'source:0', source: 'SimTracker', text: 'Valentina has deep espresso brown hair.', kind: 'context' }],
+      statuses: [],
+    },
+  });
+  // Auto-Fill All now runs one small call per field group (3 batches), none retried.
+  expect(calls).toBe(3);
+  expect(result.changes.find((c) => c.path === 'build.age')?.classification).toBe('generated');
+  expect(result.changes.find((c) => c.path === 'build.age')?.sourceRefs).toEqual([]);
+  expect(result.changes.find((c) => c.path === 'hair.color')?.value).toBe('deep espresso brown');
+  expect(result.changes.find((c) => c.path === 'hair.color')?.sourceRefs).toEqual(['source:0']);
+  expect(result.changes.find((c) => c.path === 'eyes.color')?.classification).toBe('generated');
+  expect(result.changes.find((c) => c.path === 'distinguishingFeatures')?.value).toEqual(['beauty mark beneath left eye', 'gold compass pendant']);
+  expect(result.changes.find((c) => c.path === 'colorPalette')?.value).toEqual(['burgundy', 'cream']);
+  expect(result.changes.some((c) => c.path === 'demeanor' || c.path === 'faceFeatures')).toBe(false);
+});
+it('batches Auto-Fill All into small calls, emits progress with reasoning, and keeps partial results', async () => {
+  const { DNA_FIELDS } = await import('../../shared/character-dna-workflow.js');
+  let calls = 0;
+  const events: any[] = [];
+  const s: any = {
+    connections: { list: async () => [{ id: 'text', provider: 'openai', model: 'm', is_default: true }] },
+    generate: { raw: async () => { calls++; if (calls === 3) throw new Error('Character auto-fill timed out.'); return { content: '<think>checking hair evidence</think>{"changes":[{"path":"' + (calls === 1 ? 'build.age' : 'hair.color') + '","value":"x","classification":"generated","sourceRefs":[]}]}' }; } },
+  };
+  const result = await proposeCharacterDna(s, {
+    chatId: 'c', userId: 'u', target: createEmptyCharacterDNA('Mira'), config: { plannerConnectionId: 'text' } as any,
+    signal: new AbortController().signal, revision: 0, evidence: { evidence: [], statuses: [] },
+    fields: [...DNA_FIELDS], onProgress: (e: any) => events.push(e),
+  } as any);
+  expect(calls).toBe(3);
+  expect(result).toBeDefined();
+  expect(events.length).toBeGreaterThan(0);
+});
+
+it('AI polish retries with a larger token budget when the first reply is empty', async () => {
+  const { compileCharacterDnaPromptWithAi } = await import('./character-dna-autofill.js');
+  const budgets: number[] = [];
+  const s: any = {
+    connections: { list: async () => [{ id: 'text', provider: 'openai', model: 'm', is_default: true }] },
+    generate: { raw: async (r: any) => { budgets.push(r.parameters?.max_tokens ?? r.max_tokens); return { content: budgets.length === 1 ? '<think>only thinking</think>' : 'Mira, silver hair, amber eyes.' }; } },
+  };
+  const dna = createEmptyCharacterDNA('Mira');
+  dna.hair.color = 'silver';
+  const out = await compileCharacterDnaPromptWithAi(s, { userId: 'u', dna, config: { plannerConnectionId: 'text' } as any, signal: new AbortController().signal });
+  expect(out).toContain('silver');
+  expect(budgets).toHaveLength(2);
+  expect(budgets[1]!).toBeGreaterThan(budgets[0]!);
 });

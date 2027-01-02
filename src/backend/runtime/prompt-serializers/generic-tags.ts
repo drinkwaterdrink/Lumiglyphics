@@ -83,7 +83,7 @@ export function serializeGenericTags(input: SerializerInput): SerializerResult {
 
   // Style tags (P2)
   const styleTags: string[] = [];
-  if (styleDNA.medium) styleTags.push(styleDNA.medium.toLowerCase());
+  if (styleDNA.medium && !styleDNA.mediumDerivedFromPrefix) styleTags.push(styleDNA.medium.toLowerCase());
   else if (styleDNA.realism && styleDNA.realism.length > 0) styleTags.push('photographic');
   if (styleDNA.rendering && styleDNA.rendering.length > 0) {
     styleTags.push(...styleDNA.rendering.map((s: string) => s.toLowerCase()));

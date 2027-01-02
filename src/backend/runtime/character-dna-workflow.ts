@@ -1,10 +1,11 @@
 import {isScenarioTitle} from '../../shared/card-role.js';
+import {readChatMessages} from './chat-messages.js';
 import {scanTrackerCastHistory,type TrackerCharacter} from './simtracker.js';
 import type {SpindleAPI} from 'lumiverse-spindle-types';
 import {createEmptyCharacterDNA,findCharacterDNA,extractDNAPartsFromText,isCharacterActiveOnBranch,scrubCharacterDNASwipes,swipeTurnTag,type CharacterDNA,type CharacterDNALibrary} from '../../shared/character-dna.js';
 import {applyDnaChanges,dnaFieldValue,DNA_FIELDS,type DnaRequest,type DnaProposal} from '../../shared/character-dna-workflow.js';
 import {loadCharacterDNALibrary,saveCharacterDNA,mutateCharacterDnaLibrary} from './character-dna-store.js';
-import {collectCharacterDnaEvidence,proposeCharacterDna} from './character-dna-autofill.js';
+import {collectCharacterDnaEvidence,compileCharacterDnaPromptWithAi,proposeCharacterDna} from './character-dna-autofill.js';
 import {collectActiveCharacterGalleries} from './image-library.js';
 import {loadConfig,loadReadingPosition,purgeDeletedCharacterFromStorage} from './storage.js';
 type Session={abort?:AbortController;proposal?:DnaProposal;target?:CharacterDNA;created?:number;contextKey?:string};
@@ -102,19 +103,19 @@ export function upsertTrackerRelationship(
 
 export async function handleCharacterDnaRequest(spindle:SpindleAPI,request:DnaRequest,userId:string):Promise<void>{
  let map=sessions.get(spindle);if(!map){map=new Map();sessions.set(spindle,map);}const scope=JSON.stringify([userId,request.chatId]);for(const[key,state]of map)if(Date.now()-(state.created??0)>300000){state.abort?.abort();map.delete(key);}if(map.size>=64&&!map.has(scope)){const oldest=map.keys().next().value!;map.get(oldest)?.abort?.abort();map.delete(oldest);}const previous=map.get(scope);
- const reply=async(proposal?:DnaProposal)=>{
-  const msgs = typeof spindle.chat?.getMessages === 'function' ? await spindle.chat.getMessages(request.chatId).catch(() => []) : [];
+ const reply=async(extra?: { proposal?: DnaProposal; compiledPrompt?: string; compiledForId?: string })=>{
+  const msgs = typeof spindle.chat?.getMessages === 'function' ? await readChatMessages(spindle, request.chatId, { light: false }).catch(() => []) : [];
   const tags = activeBranchSwipeTags(msgs);
   const rawLib = await loadCharacterDNALibrary(spindle,request.chatId,userId);
   const characterGalleries = await collectActiveCharacterGalleries(spindle, request.chatId, userId, msgs).catch(() => ({}));
-  spindle.sendToFrontend({type:'vn_character_dna',chatId:request.chatId,requestId:request.requestId,library:filterLibraryForActiveBranch(rawLib, tags),...(Object.keys(characterGalleries).length>0?{characterGalleries}:{}),...(proposal?{proposal}:{})},userId);
+  spindle.sendToFrontend({type:'vn_character_dna',chatId:request.chatId,requestId:request.requestId,library:filterLibraryForActiveBranch(rawLib, tags),...(Object.keys(characterGalleries).length>0?{characterGalleries}:{}),...(extra?.proposal?{proposal:extra.proposal}:{}),...(extra?.compiledPrompt?{compiledPrompt:extra.compiledPrompt,compiledForId:extra.compiledForId}:{})},userId);
  };
  try{
   if(request.action==='list'){
     try {
       const config = await loadConfig(spindle, userId);
       if (config.includeSimTrackerContext) {
-        const messages = await spindle.chat?.getMessages?.(request.chatId).catch(() => []);
+        const messages = typeof spindle.chat?.getMessages === 'function' ? await readChatMessages(spindle, request.chatId, { light: false }).catch(() => []) : [];
         if (messages && messages.length > 0) {
           const tracker = scanTrackerCastHistory(messages, undefined, config.simTrackerMappings);
           if (tracker && tracker.length > 0) {
@@ -205,11 +206,29 @@ export async function handleCharacterDnaRequest(spindle:SpindleAPI,request:DnaRe
    if(!active&&findCharacterDNA(library.deleted??{},request.characterId??request.characterName))throw new Error('This character was deleted. Restore it first.');
    const target=active??createEmptyCharacterDNA(request.characterName,request.characterId);
    if(target.locked)throw new Error('Unlock this character’s DNA before auto-filling.');
-   const config=await loadConfig(spindle,userId);const input={chatId:request.chatId,userId,target,config,signal:state.abort!.signal};
+   const emitProgress=(event:{stage:string;detail?:string;reasoning?:string;completed?:number;total?:number})=>{
+    if(map.get(scope)!==state||state.abort!.signal.aborted)return;
+    spindle.sendToFrontend({type:'vn_character_dna_progress',chatId:request.chatId,requestId:request.requestId,characterId:target.id,...event},userId);
+   };
+   emitProgress({stage:'Gathering story, card & tracker evidence…',completed:0,total:1});
+   const config=await loadConfig(spindle,userId);const input={chatId:request.chatId,userId,target,config,signal:state.abort!.signal,onProgress:emitProgress};
    const evidence=await collectCharacterDnaEvidence(spindle,input);state.contextKey=evidence.contextKey??'null';
+   emitProgress({stage:'Evidence collected',detail:`${evidence.evidence.length} excerpt(s) ready.`,completed:0,total:1});
    const proposal=await proposeCharacterDna(spindle,{...input,evidence,revision:library.revision??0,...(request.fields?{fields:request.fields}:{})});
    if(map.get(scope)!==state||state.abort!.signal.aborted)return;
-   state.proposal=proposal;state.target=target;await reply(proposal);return;
+   state.proposal=proposal;state.target=target;await reply({proposal});return;
+  }
+  if(request.action==='compile_prompt'){
+   previous?.abort?.abort();const state:Session={abort:new AbortController(),created:Date.now()};map.set(scope,state);
+   const config=await loadConfig(spindle,userId);
+   const emitProgress=(event:{stage:string;detail?:string;reasoning?:string;completed?:number;total?:number})=>{
+    if(map.get(scope)!==state||state.abort!.signal.aborted)return;
+    spindle.sendToFrontend({type:'vn_character_dna_progress',chatId:request.chatId,requestId:request.requestId,characterId:request.dna.id,...event},userId);
+   };
+   const compiledPrompt=await compileCharacterDnaPromptWithAi(spindle,{userId,dna:request.dna,config,signal:state.abort!.signal,onProgress:emitProgress});
+   if(map.get(scope)!==state||state.abort!.signal.aborted)return;
+   map.delete(scope);
+   await reply({compiledPrompt,compiledForId:request.dna.id});return;
   }
   if(request.action==='apply'){
    const state=previous,p=state?.proposal;if(!p||p.id!==request.proposalId||!state?.target||Date.now()-(state.created??0)>300000)throw new Error('This proposal expired. Auto-fill again to review fresh suggestions.');
@@ -285,5 +304,11 @@ export async function handleCharacterDnaRequest(spindle:SpindleAPI,request:DnaRe
    }
    await reply();
   }
- }catch(error){spindle.sendToFrontend({type:'vn_error',operation:'vn_character_dna',chatId:request.chatId,requestId:request.requestId,error:error instanceof Error?error.message:'Character DNA could not be updated. Your saved profile is unchanged.'},userId);}
+ }catch(error){
+  const issues = (error as { issues?: ReadonlyArray<{ path?: ReadonlyArray<string | number>; message?: string }> } | null)?.issues;
+  const formatted = Array.isArray(issues) && issues.length > 0
+   ? `Could not save Character DNA: ${issues.slice(0, 4).map(i => `${i.path?.join('.') || 'field'}: ${i.message || 'invalid value'}`).join('; ')}. Your saved profile is unchanged.`
+   : error instanceof Error ? error.message : 'Character DNA could not be updated. Your saved profile is unchanged.';
+  spindle.sendToFrontend({type:'vn_error',operation:'vn_character_dna',chatId:request.chatId,requestId:request.requestId,error:formatted},userId);
+ }
 }

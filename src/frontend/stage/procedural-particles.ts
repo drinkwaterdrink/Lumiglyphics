@@ -195,9 +195,8 @@ function rainTile(spec: RainLayerSpec): string {
       if (y + len > spec.h) rects.push(rect(y - spec.h));
     }
   });
-  const filter = spec.blur ? `<filter id="b" x="-50%" y="-5%" width="200%" height="110%"><feGaussianBlur stdDeviation="${spec.blur}"/></filter>` : "";
-  const body = spec.blur ? `<g filter="url(#b)">${rects.join("")}</g>` : rects.join("");
-  return svgDataUri(`<defs>${gradients.join("")}${filter}</defs>${body}`, spec.w, spec.h);
+  // Avoid SVG <feGaussianBlur> on fast-scrolling rain tiles; soft gradient alpha renders smoothly on mobile GPUs.
+  return svgDataUri(`<defs>${gradients.join("")}</defs>${rects.join("")}`, spec.w, spec.h);
 }
 
 function rainLayer(spec: RainLayerSpec, tilt: number): string {

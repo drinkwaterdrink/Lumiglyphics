@@ -1,6 +1,8 @@
-import type { Choice, Paragraph } from "../../shared/contracts.js";
-import { isTextEffectId } from "../../shared/text-effects.js";
-import { escapePanelText, extractPanelSpans, maskPanelSpans, panelHash, MAX_PANELS, MAX_PANEL_HTML, MAX_PANEL_TOTAL, type PanelArtifact, type PanelSpan } from "../../shared/panels.js";
+import type { Choice, FateOutcome, MeanwhileCutaway, Paragraph, SageInsight, ThoughtPeek } from "../../shared/contracts.js";
+import { isTextEffectId, normalizePresetExpressiveTags, normalizeVexaExpressiveTags, prepareSpeechText, resolveVexaColorHex, VEXA_PALETTE_HEX } from "../../shared/text-effects.js";
+import { normalizeSpeechDirections, type SpeechDirection } from "../../shared/speech-direction.js";
+import { escapePanelText, extractMidProseGfxSpans, extractPanelSpans, extractVexaPropSpans, maskPanelSpans, panelHash, MAX_PANELS, MAX_PANEL_HTML, MAX_PANEL_TOTAL, type PanelArtifact, type PanelSpan } from "../../shared/panels.js";
+import { extractPresetTelemetry, type PresetTelemetry } from "./preset-telemetry.js";
 
 export type PrepareNarrativeOptions = {
   ignoredTags?: readonly string[];
@@ -109,6 +111,48 @@ export const BUILTIN_HEURISTIC_TAGS: readonly string[] = [
   "internal-states",
   "internal_state",
   "internal-state",
+  "scene_plan",
+  "scene-plan",
+  "relationships",
+  "threads",
+  "story_threads",
+  "story-threads",
+  "plotlines",
+  "meanwhile",
+  "truths",
+  "hidden_truths",
+  "hidden-truths",
+  "foreshadow",
+  "foreshadowing",
+  "psych",
+  "psychological_states",
+  "psychological-states",
+  "undercurrents",
+  "continuity",
+  "face",
+  "extra",
+  "companions",
+  "diary",
+  "diaries",
+  "outline",
+  "story_arcs",
+  "story-arcs",
+  "momentum",
+  "momentum_engine",
+  "momentum-engine",
+  "conflict",
+  "scratchpad",
+  "exchange",
+  "recap",
+  "story_so_far",
+  "story-so-far",
+  "dem_warning",
+  "format_check",
+  "scenecard",
+  "adventurecard",
+  "dndcard",
+  "loadoutcard",
+  "stellaooc",
 ];
 
 function cleanAttributeOrText(val: string | undefined): string | undefined {
@@ -222,22 +266,27 @@ export function extractDetectedSceneMetadata(content: string): DetectedSceneMeta
     if (parts[1] && !timeOfDay) timeOfDay = cleanAttributeOrText(parts[1]);
   }
 
-  // 4. Spatial / Location indicators in status or continuity blocks (e.g. <b>Spatial</b>: Registry Hall counter — ...)
-  if (!location) {
-    const spatialMatch = content.match(/(?:<b>\s*)?(?:spatial|location|setting)\s*(?:<\/b>)?\s*[:=]\s*([^|\n<;]+)/i);
-    if (spatialMatch && spatialMatch[1]) {
-      const rawLoc = spatialMatch[1].trim();
-      const cleanLoc = rawLoc.split(/[—–\-,;]/)[0]?.trim();
-      if (cleanLoc && cleanLoc.length > 2 && cleanLoc.length < 80) {
-        location = cleanAttributeOrText(cleanLoc);
-      }
+  // 4. ThreadBear <scenecard><sc-scene>...</sc-scene></scenecard> metadata
+  for (const match of content.matchAll(/<scenecard\b[^>]*>([\s\S]*?)<\/scenecard\s*>/gi)) {
+    const scScene = /<sc-scene\b[^>]*>([\s\S]*?)<\/sc-scene\s*>/i.exec(match[1] ?? "")?.[1];
+    if (!scScene) continue;
+    const scLoc = cleanAttributeOrText(/<location\b[^>]*>([\s\S]*?)<\/location\s*>/i.exec(scScene)?.[1]);
+    if (scLoc && !location) location = scLoc;
+    const scTime = cleanAttributeOrText(/<time\b[^>]*>([\s\S]*?)<\/time\s*>/i.exec(scScene)?.[1]);
+    if (scTime) {
+      const cMatch = scTime.match(CLOCK_VAL_RE);
+      if (cMatch && !time) time = cMatch[0];
+      if (!timeOfDay) timeOfDay = scTime;
     }
+    const scMood = cleanAttributeOrText(/<mood\b[^>]*>([\s\S]*?)<\/mood\s*>/i.exec(scScene)?.[1]);
+    if (scMood && !atmosphere) atmosphere = scMood;
   }
 
-  // 5. Pipe-delimited bracket HUD headers (e.g. `[🕰️ 5:15 PM | 🗓️ Monday, Sept 18 | 📍 Lobby | 🌧️ Rain, 52°F]`)
-  for (const match of content.matchAll(/\[([^\]\n]*\|[^\]\n]*)\]/g)) {
-    const segments = match[1]!.split("|").map((s) => s.trim()).filter(Boolean);
-    if (segments.length < 2) continue;
+  // 5. Pipe-delimited HUD headers (`[🕰️ 5:15 PM | ...]` or `<tracker> 🕰️ 11:29 AM | ... </tracker>`)
+  const CALENDAR_DATE_SEGMENT_RE = /^(?:(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\s+)?(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:st|nd|rd|th)?(?:,\s*(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday))?(?:,\s*\d{4})?$/i;
+  const parsePipeHudSegments = (rawHud: string, allowArrowOrUnmarkedLocation: boolean) => {
+    const segments = rawHud.split("|").map((s) => s.trim()).filter(Boolean);
+    if (segments.length < 2) return;
     for (const seg of segments) {
       const hasClockEmoji = /^[🕰🕒⏰🕐-🕧]/u.test(seg);
       const hasCalEmoji = /^[🗓📅📆]/u.test(seg);
@@ -249,10 +298,10 @@ export function extractDetectedSceneMetadata(content: string): DetectedSceneMeta
         const cMatch = val.match(CLOCK_VAL_RE);
         if (cMatch && !time) time = cMatch[0];
         if (!timeOfDay) timeOfDay = cleanAttributeOrText(val);
-      } else if (hasCalEmoji && !date) {
-        date = cleanAttributeOrText(val);
-      } else if (hasPinEmoji && !location) {
-        location = cleanAttributeOrText(val);
+      } else if (hasCalEmoji || (!date && CALENDAR_DATE_SEGMENT_RE.test(val))) {
+        if (!date) date = cleanAttributeOrText(val);
+      } else if (hasPinEmoji || (allowArrowOrUnmarkedLocation && !hasWeatherEmoji && !/[-+]?\d+(?:\.\d+)?\s*°\s*[CF]\b/i.test(val))) {
+        if (!location) location = cleanAttributeOrText(val);
       } else if (hasWeatherEmoji || /[-+]?\d+(?:\.\d+)?\s*°\s*[CF]\b/i.test(val)) {
         const tMatch = val.match(/([-+]?\d+(?:\.\d+)?\s*°\s*[CF])\b/i);
         if (tMatch && !temperature) temperature = tMatch[1]!.replace(/\s+/g, "");
@@ -260,17 +309,36 @@ export function extractDetectedSceneMetadata(content: string): DetectedSceneMeta
         if (wClean && !weather) weather = cleanAttributeOrText(wClean);
       }
     }
+  };
+  for (const match of content.matchAll(/<tracker\b[^>]*>([^<\n]*\|[^<\n]*)<\/tracker\s*>/gi)) {
+    parsePipeHudSegments(match[1]!, true);
+  }
+  for (const match of content.matchAll(/\[([^\]\n]*\|[^\]\n]*)\]/g)) {
+    parsePipeHudSegments(match[1]!, false);
   }
 
-  // 6. Fallback from XML `<state:world>` sub-tags inside GFX / state blocks
-  const worldStateMatch = content.match(/<state:world\b[^>]*>([\s\S]*?)<\/state:world\s*>/i);
+  // 5. Spatial / Location indicators in status or continuity blocks (e.g. <b>Spatial</b>: Registry Hall counter — ...)
+  if (!location) {
+    const spatialMatch = content.match(/(?:<b>\s*)?(?:spatial|location|setting)\s*(?:<\/b>)?\s*[:=]\s*([^|\n<;]+)/i);
+    if (spatialMatch && spatialMatch[1]) {
+      const rawLoc = spatialMatch[1].trim();
+      const cleanLoc = rawLoc.split(/[—–\-,;]/)[0]?.trim();
+      if (cleanLoc && cleanLoc.length > 2 && cleanLoc.length < 80) {
+        location = cleanAttributeOrText(cleanLoc);
+      }
+    }
+  }
+
+  // 6. Fallback from XML `<state:world>` or Vexa `[[state:world]]` sub-tags inside GFX / state blocks
+  const worldStateMatch = content.match(/(?:\[\[|<)state:world\b[^\]>]*(?:\]\]|>)([\s\S]*?)(?:\[\[|<)\/state:world\s*(?:\]\]|>)/i);
   if (worldStateMatch?.[1]) {
     const ws = worldStateMatch[1];
-    const pickTag = (tagName: string) => ws.match(new RegExp(`<${tagName}\\b[^>]*>([^<]+)<\\/${tagName}>`, "i"))?.[1]?.trim();
+    const pickTag = (tagName: string) => ws.match(new RegExp(`(?:\\[\\[|<)${tagName}\\b[^\\]>]*(?:\\]\\]|>)([\\s\\S]*?)(?:\\[\\[|<)\\/${tagName}\\s*(?:\\]\\]|>)`, "i"))?.[1]?.replace(/<[^>]+>/g, "").trim();
     const wsLoc = pickTag("loc");
     const wsTime = pickTag("time");
     const wsDate = pickTag("date");
     const wsWeather = pickTag("weather");
+    const wsLighting = pickTag("lighting");
     if (wsLoc && !location) location = cleanAttributeOrText(wsLoc);
     if (wsTime && !time) {
       const cMatch = wsTime.match(CLOCK_VAL_RE);
@@ -278,6 +346,7 @@ export function extractDetectedSceneMetadata(content: string): DetectedSceneMeta
       if (!timeOfDay) timeOfDay = cleanAttributeOrText(wsTime);
     }
     if (wsDate && !date) date = cleanAttributeOrText(wsDate);
+    if (wsLighting && !lighting) lighting = cleanAttributeOrText(wsLighting);
     if (wsWeather) {
       const tMatch = wsWeather.match(/([-+]?\d+(?:\.\d+)?\s*°\s*[CF])\b/i);
       if (tMatch && !temperature) temperature = tMatch[1]!.replace(/\s+/g, "");
@@ -367,7 +436,8 @@ export function extractStructuredTurnHints(
   // Strip private/secret internal monologue and offscreen agenda blocks first
   // so no hidden character thoughts or secret motives can ever enter hints.
   const publicOnly = rawContent
-    .replace(/<(true[-_]?thoughts?|state:thoughts?|state:vent|state:offscreen[-_]?agendas?|state:hidden|thoughts?|secrets?|agenda|why)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ");
+    .replace(/<(true[-_]?thoughts?|state:thoughts?|state:vent|state:offscreen[-_]?agendas?|state:hidden|thoughts?|secrets?|agenda|why)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/\[\[(state:thoughts?|state:vent|state:offscreen[-_]?agendas?|state:offscreen|state:notebook|vexa_peek)\b[^\]]*\]\][\s\S]*?\[\[\/\1\s*\]\]/gi, " ");
 
   const location = detectedMeta?.location?.trim() || undefined;
   const npcSet = new Map<string, string>();
@@ -378,10 +448,10 @@ export function extractStructuredTurnHints(
     if (!npcSet.has(k)) npcSet.set(k, clean);
   };
 
-  // Onscreen entities (`<state:onscreen>`, `<ent_on>`, `<scene_cast>`)
-  for (const m of publicOnly.matchAll(/<(?:state:onscreen|ent_on|scene_cast)\b[^>]*>([\s\S]*?)<\/(?:state:onscreen|ent_on|scene_cast)\s*>/gi)) {
-    const body = m[1] ?? "";
-    for (const nm of body.matchAll(/<name\b[^>]*>([^<]+)<\/name>/gi)) {
+  // Onscreen entities (`<state:onscreen>`, `[[state:onscreen]]`, `<ent_on>`, `<scene_cast>`)
+  for (const m of publicOnly.matchAll(/(?:\[\[|<)(state:onscreen|ent_on|scene_cast)\b[^\]>]*(?:\]\]|>)([\s\S]*?)(?:\[\[|<)\/\1\s*(?:\]\]|>)/gi)) {
+    const body = m[2] ?? "";
+    for (const nm of body.matchAll(/(?:\[\[|<)name\b[^\]>]*(?:\]\]|>)([^<\[]+)(?:\[\[|<)\/name(?:\]\]|>)/gi)) {
       addNpc(nm[1]);
     }
     for (const line of body.split(/\r?\n/)) {
@@ -406,9 +476,15 @@ export function extractStructuredTurnHints(
     }
   };
 
-  for (const invMatch of publicOnly.matchAll(/<inventory\b[^>]*>([\s\S]*?)<\/inventory\s*>/gi)) {
+  for (const invMatch of publicOnly.matchAll(/(?:\[\[|<)inventory\b[^\]>]*(?:\]\]|>)([\s\S]*?)(?:\[\[|<)\/inventory\s*(?:\]\]|>)/gi)) {
     const body = invMatch[1] ?? "";
     for (const piece of body.split(/[\n,|]+/)) addItem(piece);
+  }
+  for (const vexaInv of publicOnly.matchAll(/\[\[state:inv\b[^\]]*\]\]([\s\S]*?)\[\[\/state:inv\s*\]\]/gi)) {
+    const body = vexaInv[1] ?? "";
+    for (const field of body.matchAll(/\[\[inv\b[^\]]*\]\]([\s\S]*?)\[\[\/inv\s*\]\]/gi)) {
+      for (const piece of (field[1] ?? "").split(/[\n,|;]+/)) addItem(piece);
+    }
   }
   for (const bracketInv of publicOnly.matchAll(/\[Inventory\s*:\s*([^\]]+)\]/gi)) {
     for (const piece of bracketInv[1]!.split(/[|,/]+/)) addItem(piece);
@@ -431,6 +507,13 @@ export function extractStructuredTurnHints(
   };
 }
 
+export type DirectorCueHint = {
+  paragraphIndex: number;
+  shot?: string;
+  mood?: string;
+  sfx?: string;
+};
+
 export type PreparedNarrative = {
   paragraphs: Paragraph[];
   choices: Choice[];
@@ -438,6 +521,13 @@ export type PreparedNarrative = {
   detectedSceneMetadata?: DetectedSceneMetadata;
   detectedSpeakers?: DetectedSpeakerInfo[];
   structuredHints?: StructuredTurnHints;
+  presetTelemetry?: PresetTelemetry;
+  thoughtPeeks?: ThoughtPeek[];
+  sageInsights?: SageInsight[];
+  fateOutcomes?: FateOutcome[];
+  meanwhileCutaways?: MeanwhileCutaway[];
+  presetSpeechDirections?: SpeechDirection[];
+  directorCues?: DirectorCueHint[];
 };
 
 type RawChoice = { id?: string | undefined; label: string; submission: string };
@@ -545,6 +635,8 @@ function stripIgnoredTags(content: string, tags: readonly string[]): string {
     output = output
       .replace(new RegExp(`<${name}\\b[^>]*>[\\s\\S]*?<\\/${name}>`, "gi"), "")
       .replace(new RegExp(`<\\/?${name}\\b[^>]*>`, "gi"), "")
+      .replace(new RegExp(`\\[\\[${name}\\b[^\\]]*\\]\\][\\s\\S]*?\\[\\[\\/${name}\\]\\]`, "gi"), "")
+      .replace(new RegExp(`\\[\\[\\/?${name}\\b[^\\]]*\\]\\]`, "gi"), "")
       .replace(new RegExp(`\\[${name}\\b[^\\]]*\\][\\s\\S]*?\\[\\/${name}\\]`, "gi"), "")
       .replace(new RegExp(`\\[\\/?${name}\\b[^\\]]*\\]`, "gi"), "");
   }
@@ -650,12 +742,24 @@ export function extractInlineCardImagesWithParagraphs(
 /** Tags the reader renders on purpose: basic formatting, image references and
  *  the closed text-effect catalogue (<shake>, <wave>, ...). Anything else that
  *  looks like a preset tag is removed from prose, keeping the text inside. */
-const PROSE_FORMATTING_TAGS = new Set(["b", "i", "em", "strong", "u", "s", "br", "small", "sub", "sup", "mark", "img", "pimg"]);
+const PROSE_FORMATTING_TAGS = new Set(["b", "i", "em", "strong", "u", "s", "br", "small", "sub", "sup", "mark", "font", "img", "pimg"]);
+const SAFE_COLOR_VALUE_RE = /^(?:#[\da-f]{3,8}|[a-z]{3,20}|(?:rgb|rgba|hsl|hsla)\(\s*[\d.,%\s/]+\s*\))$/i;
 
 export function stripUnknownInlineTags(text: string): string {
-  return text.replace(/<\/?([A-Za-z][\w-]*)(?:\s+[\w:-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))*\s*\/?>/g, (match, name: string) => {
+  return text.replace(/<\/?([A-Za-z][\w-]*)((?:\s+[\w:-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))*)\s*\/?>/g, (match, name: string, rawAttrs: string | undefined) => {
     const lower = name.toLowerCase();
-    return PROSE_FORMATTING_TAGS.has(lower) || isTextEffectId(lower) ? match : "";
+    if (PROSE_FORMATTING_TAGS.has(lower) || isTextEffectId(lower)) return match;
+    if (lower === "span") {
+      if (match.startsWith("</")) return "</span>";
+      const styleMatch = rawAttrs ? /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(rawAttrs) : null;
+      const styleVal = (styleMatch?.[1] ?? styleMatch?.[2] ?? "").trim();
+      const colorDecl = /^color\s*:\s*([^;]+?)\s*;?$/i.exec(styleVal);
+      if (colorDecl && SAFE_COLOR_VALUE_RE.test(colorDecl[1]!.trim())) {
+        return `<span style="color:${colorDecl[1]!.trim()}">`;
+      }
+      return "";
+    }
+    return "";
   });
 }
 
@@ -665,9 +769,12 @@ function cleanNarrativeBlock(block: string, smartProseFilter = true): string {
 
   // Strip inline card expression tags so they don't count as narrative lines
   const { text: withoutInlineImages } = extractInlineCardImages(text);
+  // Normalize Vexa bracket colors/tones (`[[periwinkle:bite]]`, `[[heavy]]`) and
+  // Deus Ex expressive dialogue tags (`<whispering>`, `<trembling>`, etc.).
+  const normalizedExpressive = normalizePresetExpressiveTags(normalizeVexaExpressiveTags(withoutInlineImages));
   // Preset tags wrapped around a sentence (for example a note-bearing action tag) carry no
   // story text of their own, so the smart filter drops the tag and keeps the words.
-  const withoutInlineTags = smartProseFilter ? stripUnknownInlineTags(withoutInlineImages) : withoutInlineImages;
+  const withoutInlineTags = smartProseFilter ? stripUnknownInlineTags(normalizedExpressive) : normalizedExpressive;
   return withoutInlineTags
     .replace(/CARDDATA:.*$/gim, "")
     .replace(/<Update Log\b[\s\S]*?<\/Update Log>/gi, "")
@@ -723,8 +830,12 @@ const SIDECAR_EXEMPT_TAGS = new Set([
   ...DIEGETIC_DOCUMENT_TAGS,
 ]);
 
+/** Outer story/visual wrapper tags whose inner prose must never be dropped as a sidecar block. */
+const NARRATIVE_WRAPPER_TAGS = new Set(["prose", "narrative", "story", "visuals"]);
+
 const STRUCTURED_LINE_PATTERNS: readonly RegExp[] = [
   /^\s*[-*+]?\s*\[[ xX~-]\]\s/,                       // checklist item: - [x] Check: PASS
+  /^\s*[-*+]?\s*\[(?:World|Lore|Canon|Fact|Secret|Major|Small|Unresolved|Resolved|Seed|Character|Event|Hold|Subtle|Overt|Decisive|Turn)\]\s+\S/i, // preset ledger/codex entry
   /^\s*\[[^\]\n]{1,120}\](\s*\([^)\n]*\))?\s*$/,        // bracketed heading: [I. Staging & Continuity]
   /^\s*[A-Za-z][A-Za-z0-9 &/'().-]{0,40}:\s*\S/,         // short "Key: value" line
   /^\s*"[^"\n]{1,60}"\s*:/,                             // JSON-style key
@@ -741,7 +852,8 @@ function isStructuredLine(line: string): boolean {
  *  least 60% of them structured. Lines that are only tags are ignored, so a
  *  sidecar that nests other tags is judged on its content. */
 export function isStructuredSidecarBody(body: string): boolean {
-  const lines = body.split("\n").map((line) => line.trim()).filter((line) => line && !/^<\/?[A-Za-z][\w:-]*(?:\s[^<>]*)?\/?>$/.test(line));
+  const withoutStyle = body.replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, "\n");
+  const lines = withoutStyle.split("\n").map((line) => line.trim()).filter((line) => line && !/^<\/?[A-Za-z][\w:-]*(?:\s[^<>]*)?\/?>$/.test(line));
   if (lines.length < 2) return false;
   const structured = lines.filter(isStructuredLine).length;
   return structured / lines.length >= 0.6;
@@ -754,7 +866,7 @@ export function findStructuredSidecarRanges(content: string): Array<{ start: num
   const ranges: Array<{ start: number; end: number }> = [];
   for (const match of content.matchAll(/<([A-Za-z][\w:-]*)(\s[^<>]*)?>([\s\S]*?)<\/\1\s*>/g)) {
     const name = match[1]!.toLowerCase();
-    if (SIDECAR_EXEMPT_TAGS.has(name) || BUILTIN_HEURISTIC_TAGS.includes(name)) continue;
+    if (SIDECAR_EXEMPT_TAGS.has(name) || NARRATIVE_WRAPPER_TAGS.has(name) || BUILTIN_HEURISTIC_TAGS.includes(name)) continue;
     if (!isStructuredSidecarBody(match[3] ?? "")) continue;
     ranges.push({ start: match.index, end: match.index + match[0].length });
   }
@@ -837,8 +949,8 @@ function splitBalancedSentences(paragraph: string): string[] {
 }
 
 function chunkSingleParagraph(paragraph: string): string[] {
-  const quotePairs = paragraph.match(/(?:^|[\s(])["“][^"”\n]{2,}["”]/g)?.length ?? 0;
-  const hasActionToQuoteShift = quotePairs >= 1 && /[.!?]\s+["“][^"”\n]{2,}["”]/.test(paragraph);
+  const quotePairs = paragraph.match(/(?:^|[\s(>])["“][^"”\n]{2,}["”]/g)?.length ?? 0;
+  const hasActionToQuoteShift = quotePairs >= 1 && /[.!?]\s+(?:<[a-z]+(?:\s+[^>]*)?>)*["“][^"”\n]{2,}["”]/i.test(paragraph);
   if (paragraph.length <= BEAT_TRIGGER_CHARS && quotePairs < 2 && !hasActionToQuoteShift) return [paragraph];
   const sentences = splitBalancedSentences(paragraph);
   if (sentences.length <= 1) return [paragraph];
@@ -853,7 +965,7 @@ function chunkSingleParagraph(paragraph: string): string[] {
     const nextHasQuote = /["“”]/.test(next);
     const combinedLength = current.length + 1 + next.length;
     const shouldSplitForSpeakerShift =
-      (!currentHasQuote && /^["“]/.test(next) && current.length >= 24 && next.length >= 8) ||
+      (!currentHasQuote && /^(?:<[a-z]+(?:\s+[^>]*)?>)*["“]/i.test(next) && current.length >= 24 && next.length >= 8) ||
       (currentHasQuote !== nextHasQuote && (current.length >= 65 || next.length >= 65)) ||
       (currentHasQuote && nextHasQuote && current.length >= 50);
 
@@ -991,11 +1103,312 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
   const smartDialogueExtraction = options.smartDialogueExtraction !== false;
   const smartBeatSegmentation = options.smartBeatSegmentation !== false;
 
+  // Resolve <fate odds="50" roll="34"><pass>...</pass><fail>...</fail></fate> deterministically before paragraphing.
+  const rawFateOutcomes: Array<{
+    start: number;
+    odds: number;
+    roll: number;
+    passed: boolean;
+    label?: string;
+    die?: string;
+    dc?: number;
+    modifier?: number;
+    total?: number;
+    tier?: FateOutcome["tier"];
+    source?: FateOutcome["source"];
+    note?: string;
+  }> = [];
+  if (/<fate\b/i.test(content)) {
+    let shift = 0;
+    content = content.replace(/<fate\b([^>]*)>([\s\S]*?)<\/fate\s*>/gi, (full, attrSrc: string, body: string, offset: number) => {
+      const attrs = parseAttributes(attrSrc);
+      const parsedOdds = Number.parseInt(attrs.odds ?? "50", 10);
+      const odds = Number.isFinite(parsedOdds) ? Math.max(0, Math.min(100, parsedOdds)) : 50;
+      let roll: number;
+      if (attrs.roll !== undefined && Number.isFinite(Number.parseInt(attrs.roll, 10))) {
+        roll = Math.max(0, Math.min(100, Number.parseInt(attrs.roll, 10)));
+      } else {
+        let hash = 0x811c9dc5;
+        for (let i = 0; i < full.length; i += 1) {
+          hash ^= full.charCodeAt(i);
+          hash = Math.imul(hash, 0x01000193) >>> 0;
+        }
+        roll = hash % 100;
+      }
+      const passed = roll < odds;
+      const passMatch = /<pass\b[^>]*>([\s\S]*?)<\/pass\s*>/i.exec(body);
+      const failMatch = /<fail\b[^>]*>([\s\S]*?)<\/fail\s*>/i.exec(body);
+      const chosen = (passed ? passMatch?.[1] : failMatch?.[1]) ?? body;
+      const out = chosen.trim();
+      if (rawFateOutcomes.length < 16) {
+        rawFateOutcomes.push({ start: Math.max(0, offset + shift), odds, roll, passed });
+      }
+      shift += out.length - full.length;
+      return out;
+    });
+  }
+
+  // Extract inline Vexa lore definitions (`[[vexa_lore term="..."]]Definition[[/vexa_lore]]`),
+  // replacing each marker with just its visible term so prose stays natural and clickable.
+  const sageInsights: SageInsight[] = [];
+  const seenSagePhrases = new Set<string>();
+  const addSageInsight = (tag: "World" | "Character", rawPhrase: string, rawTitle: string, rawInsight: string) => {
+    const phrase = rawPhrase.replace(/<[^>]+>/g, "").trim().slice(0, 160);
+    const title = rawTitle.replace(/<[^>]+>/g, "").trim().slice(0, 160);
+    const insight = rawInsight.replace(/<[^>]+>/g, "").trim().slice(0, 1000);
+    if (!phrase || !title || !insight || seenSagePhrases.has(phrase.toLowerCase()) || sageInsights.length >= 24) return;
+    seenSagePhrases.add(phrase.toLowerCase());
+    sageInsights.push({ tag, phrase, title, insight });
+  };
+  if (/vexa_lore\b/i.test(content)) {
+    content = content.replace(
+      /(?:\[\[|<)vexa_lore\b([^\]>]*)(?:\]\]|>)([\s\S]*?)(?:\[\[|<)\/vexa_lore\s*(?:\]\]|>)/gi,
+      (_full, attrSrc: string, body: string) => {
+        const attrs = parseAttributes(attrSrc);
+        const term = (attrs.term || attrs.title || attrs.word || "").trim();
+        const definition = body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        if (term && definition) addSageInsight("World", term, term, definition);
+        return term || "";
+      },
+    );
+  }
+  if (/<gloss\b/i.test(content)) {
+    content = content.replace(
+      /<gloss\b[^>]*>([\s\S]*?)<\/gloss\s*>/gi,
+      (_full, body: string) => {
+        const pipeIdx = body.indexOf("|");
+        if (pipeIdx === -1) return body.replace(/<[^>]+>/g, "").trim();
+        const term = body.slice(0, pipeIdx).replace(/<[^>]+>/g, "").trim();
+        const definition = body.slice(pipeIdx + 1).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        if (term && definition) {
+          addSageInsight("World", term, term, definition);
+          return term;
+        }
+        return term || body.replace(/<[^>]+>/g, "").trim();
+      },
+    );
+  }
+
   let controls = presetControlBlocks(content);
   const dateline = smartProseFilter ? presetDateline(controls.publicSource) : undefined;
   const detected = extractDetectedSceneMetadata(controls.publicSource);
   const detectedSceneMetadata = dateline ? { date: dateline.date, time: dateline.time, ...detected } : detected;
   const structuredHints = extractStructuredTurnHints(controls.publicSource, detectedSceneMetadata);
+
+  // Extract @True Thoughts (<true_thoughts>) and Vexa mid-prose Mind-Peeks (`[[vexa_peek]]`)
+  // for optional Mind-Peek pill, while keeping them strictly hidden from prose, hints, and planner.
+  const rawThoughtPeeks: Array<{ start: number; character: string; color?: string; text: string }> = [];
+  const vexaHiddenRanges: Array<{ start: number; end: number }> = [];
+  for (const match of controls.publicSource.matchAll(/<true[-_]?thoughts?\b([^>]*)>([\s\S]*?)<\/true[-_]?thoughts?\s*>/gi)) {
+    const attrs = parseAttributes(match[1] ?? "");
+    const character = (attrs.character || attrs.speaker || attrs.name || "Character").trim().slice(0, 120);
+    const rawColor = (attrs.color ?? "").trim();
+    const color = rawColor && SAFE_COLOR_VALUE_RE.test(rawColor) ? rawColor.slice(0, 32) : resolveVexaColorHex(rawColor);
+    const text = (match[2] ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 2000);
+    if (text && rawThoughtPeeks.length < 32) {
+      rawThoughtPeeks.push({ start: match.index ?? 0, character, ...(color ? { color } : {}), text });
+    }
+  }
+  for (const match of controls.publicSource.matchAll(/(?:\[\[|<)vexa_peek\b([^\]>]*)(?:\]\]|>)([\s\S]*?)(?:\[\[|<)\/vexa_peek\s*(?:\]\]|>)/gi)) {
+    const mStart = match.index ?? 0;
+    vexaHiddenRanges.push({ start: mStart, end: mStart + match[0].length });
+    const attrs = parseAttributes(match[1] ?? "");
+    const character = (attrs.character || attrs.speaker || attrs.name || "Character").trim().slice(0, 120);
+    const rawColor = (attrs.color ?? "").trim();
+    const color = resolveVexaColorHex(rawColor) ?? (rawColor && SAFE_COLOR_VALUE_RE.test(rawColor) ? rawColor.slice(0, 32) : undefined);
+    const text = (match[2] ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 2000);
+    if (text && rawThoughtPeeks.length < 32) {
+      rawThoughtPeeks.push({ start: mStart, character, ...(color ? { color } : {}), text });
+    }
+  }
+
+  // Extract Vexa surfaced rolls (`[[vexa_roll ...]]note[[/vexa_roll]]` or self-closing `[[vexa_roll ...]]`)
+  const VALID_ROLL_TIERS = new Set<NonNullable<FateOutcome["tier"]>>([
+    "crit_success", "success", "near_miss", "failure", "crit_failure",
+  ]);
+  for (const match of controls.publicSource.matchAll(/(?:\[\[|<)vexa_roll\b([^\]>]*?)(?:\s*\/?(?:\]\]|>)(?:([\s\S]*?)(?:\[\[|<)\/vexa_roll\s*(?:\]\]|>))?)/gi)) {
+    const mStart = match.index ?? 0;
+    vexaHiddenRanges.push({ start: mStart, end: mStart + match[0].length });
+    if (rawFateOutcomes.length >= 16) continue;
+    const attrs = parseAttributes(match[1] ?? "");
+    const parsedRoll = Number.parseInt(attrs.roll ?? "", 10);
+    const roll = Number.isFinite(parsedRoll) ? Math.max(0, Math.min(100, parsedRoll)) : 0;
+    const parsedMod = attrs.mod !== undefined ? Number.parseInt(attrs.mod, 10) : (attrs.modifier !== undefined ? Number.parseInt(attrs.modifier, 10) : NaN);
+    const modifier = Number.isFinite(parsedMod) ? Math.max(-100, Math.min(100, parsedMod)) : undefined;
+    const parsedDc = attrs.dc !== undefined ? Number.parseInt(attrs.dc, 10) : NaN;
+    const dc = Number.isFinite(parsedDc) ? Math.max(-100, Math.min(200, parsedDc)) : undefined;
+    const parsedTotal = attrs.total !== undefined ? Number.parseInt(attrs.total, 10) : NaN;
+    const total = Number.isFinite(parsedTotal) ? Math.max(-200, Math.min(400, parsedTotal)) : (roll + (modifier ?? 0));
+    const die = (attrs.die || "d20").trim().slice(0, 16);
+    const rawTier = (attrs.tier ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_") as NonNullable<FateOutcome["tier"]>;
+    const tier = VALID_ROLL_TIERS.has(rawTier) ? rawTier : undefined;
+    const rawPassed = (attrs.passed ?? "").trim().toLowerCase();
+    const passed = rawPassed === "true" || rawPassed === "pass" || rawPassed === "yes"
+      ? true
+      : rawPassed === "false" || rawPassed === "fail" || rawPassed === "no"
+        ? false
+        : tier
+          ? tier === "crit_success" || tier === "success"
+          : dc !== undefined
+            ? total >= dc
+            : roll >= 10;
+    const parsedOdds = attrs.odds !== undefined ? Number.parseInt(attrs.odds, 10) : NaN;
+    const odds = Number.isFinite(parsedOdds)
+      ? Math.max(0, Math.min(100, parsedOdds))
+      : dc !== undefined && /d20/i.test(die)
+        ? Math.max(5, Math.min(95, (21 - dc + (modifier ?? 0)) * 5))
+        : 50;
+    const label = (attrs.label || attrs.check || (attrs.type === "world" ? "World Sim" : "Skill Check")).trim().slice(0, 120);
+    const note = (match[2] ?? attrs.note ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 240);
+    rawFateOutcomes.push({
+      start: mStart,
+      odds,
+      roll,
+      passed,
+      label,
+      die,
+      ...(dc !== undefined ? { dc } : {}),
+      ...(modifier !== undefined ? { modifier } : {}),
+      total,
+      ...(tier ? { tier } : {}),
+      source: "vexa_roll",
+      ...(note ? { note } : {}),
+    });
+  }
+
+  // Extract optional <director_cue ... /> and Vexa [[director_cue ...]] beat hints before masking.
+  const rawDirectorCues: Array<{ start: number; shot?: string; mood?: string; sfx?: string }> = [];
+  for (const match of controls.publicSource.matchAll(/<director[-_]?cue\b([^>]*)(?:\/>|>[\s\S]*?<\/director[-_]?cue\s*>)/gi)) {
+    const attrs = parseAttributes(match[1] ?? "");
+    const shot = attrs.shot?.trim().slice(0, 80);
+    const mood = attrs.mood?.trim().slice(0, 80);
+    const sfx = attrs.sfx?.trim().slice(0, 80);
+    if ((shot || mood || sfx) && rawDirectorCues.length < 16) {
+      rawDirectorCues.push({ start: match.index ?? 0, ...(shot ? { shot } : {}), ...(mood ? { mood } : {}), ...(sfx ? { sfx } : {}) });
+    }
+  }
+  for (const match of controls.publicSource.matchAll(/\[\[director[-_]?cue\b([^\]]*?)\s*\/?\]\](?:[\s\S]*?\[\[\/director[-_]?cue\s*\]\])?/gi)) {
+    const mStart = match.index ?? 0;
+    vexaHiddenRanges.push({ start: mStart, end: mStart + match[0].length });
+    const attrs = parseAttributes(match[1] ?? "");
+    const shot = attrs.shot?.trim().slice(0, 80);
+    const mood = attrs.mood?.trim().slice(0, 80);
+    const sfx = attrs.sfx?.trim().slice(0, 80);
+    if ((shot || mood || sfx) && rawDirectorCues.length < 16) {
+      rawDirectorCues.push({ start: mStart, ...(shot ? { shot } : {}), ...(mood ? { mood } : {}), ...(sfx ? { sfx } : {}) });
+    }
+  }
+
+  // Extract Vexa Reader Choices (`[[vexa_choices]]...[[/vexa_choices]]`) before masking.
+  const vexaChoices: RawChoice[] = [];
+  for (const match of controls.publicSource.matchAll(/(?:\[\[|<)vexa_choices\b[^\]>]*(?:\]\]|>)([\s\S]*?)(?:\[\[|<)\/vexa_choices\s*(?:\]\]|>)/gi)) {
+    const mStart = match.index ?? 0;
+    vexaHiddenRanges.push({ start: mStart, end: mStart + match[0].length });
+    const body = match[1] ?? "";
+    const choiceMatches = [...body.matchAll(/(?:\[\[|<)vexa_choice\b([^\]>]*)(?:\]\]|>)([\s\S]*?)(?:\[\[|<)\/vexa_choice\s*(?:\]\]|>)/gi)];
+    if (choiceMatches.length > 0) {
+      for (const cm of choiceMatches) {
+        if (vexaChoices.length >= 8) break;
+        const attrs = parseAttributes(cm[1] ?? "");
+        const action = (cm[2] ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        if (!action) continue;
+        const tag = (attrs.tag || attrs.kind || "").trim().slice(0, 32);
+        const label = (tag ? `[${tag}] — ${action}` : action).slice(0, 160);
+        vexaChoices.push({ label, submission: action.slice(0, 1500) });
+      }
+    } else {
+      for (const rawLine of body.split(/\r?\n/)) {
+        if (vexaChoices.length >= 8) break;
+        const cleaned = cleanChoiceLine(rawLine.replace(/<[^>]+>/g, ""));
+        if (cleaned) vexaChoices.push({ label: cleaned.slice(0, 160), submission: cleaned.slice(0, 1500) });
+      }
+    }
+  }
+
+  // Extract public <meanwhile> and optional [[vexa_meanwhile]] cutaway postcards (strictly never reading secret offscreen_agendas).
+  const meanwhileCutaways: MeanwhileCutaway[] = [];
+  const pushMeanwhile = (kindRaw: string | undefined, subjectRaw: string | undefined, textRaw: string | undefined, locationRaw?: string) => {
+    if (meanwhileCutaways.length >= 12) return;
+    const subject = (subjectRaw ?? "").replace(/<[^>]+>/g, "").trim().slice(0, 120);
+    const text = (textRaw ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 600);
+    if (!subject || !text || /^(?:none|∅|n\/a)$/i.test(subject) || /^(?:none|∅|n\/a)$/i.test(text)) return;
+    const kind: MeanwhileCutaway["kind"] = /^event$/i.test((kindRaw ?? "").trim()) ? "Event" : "Character";
+    const location = locationRaw?.replace(/<[^>]+>/g, "").trim().slice(0, 120);
+    if (meanwhileCutaways.some((c) => c.subject.toLowerCase() === subject.toLowerCase() && c.text === text)) return;
+    meanwhileCutaways.push({ kind, subject, ...(location ? { location } : {}), text });
+  };
+  for (const match of controls.publicSource.matchAll(/<meanwhile\b[^>]*>([\s\S]*?)<\/meanwhile\s*>/gi)) {
+    const body = (match[1] ?? "").replace(/<\/?(?:summary|details)\b[^>]*>/gi, "\n");
+    for (const rawLine of body.split(/\r?\n/)) {
+      const m = /^(?:[-*+•]\s*)?\[(Character|Event)\]\s*([^:\n]+?)\s*:\s*(.+)$/i.exec(rawLine.trim());
+      if (m) pushMeanwhile(m[1], m[2], m[3]);
+    }
+  }
+  for (const match of controls.publicSource.matchAll(/(?:\[\[|<)vexa_meanwhile\b[^\]>]*(?:\]\]|>)([\s\S]*?)(?:\[\[|<)\/vexa_meanwhile\s*(?:\]\]|>)/gi)) {
+    const mStart = match.index ?? 0;
+    vexaHiddenRanges.push({ start: mStart, end: mStart + match[0].length });
+    const body = match[1] ?? "";
+    const cutMatches = [...body.matchAll(/(?:\[\[|<)vexa_cutaway\b([^\]>]*)(?:\]\]|>)([\s\S]*?)(?:\[\[|<)\/vexa_cutaway\s*(?:\]\]|>)/gi)];
+    if (cutMatches.length > 0) {
+      for (const cm of cutMatches) {
+        const attrs = parseAttributes(cm[1] ?? "");
+        pushMeanwhile(attrs.kind, attrs.subject || attrs.character || attrs.title, cm[2], attrs.location || attrs.loc);
+      }
+    } else {
+      for (const rawLine of body.split(/\r?\n/)) {
+        const m = /^(?:[-*+•]\s*)?\[(Character|Event)\]\s*([^:\n]+?)\s*:\s*(.+)$/i.exec(rawLine.trim());
+        if (m) pushMeanwhile(m[1], m[2], m[3]);
+      }
+    }
+  }
+
+  // Capture inline tone-tagged dialogue quotes from raw source before tag normalization so we can emit zero-LLM TTS speechDirections.
+  const rawInlineToneCues: Array<{ quote: string; event: SpeechDirection["event"] }> = [];
+  const INLINE_TONE_TO_SPEECH: Record<string, SpeechDirection["event"]> = {
+    whisper: "whispers",
+    whispering: "whispers",
+    quiet: "whispers",
+    tremble: "trembling",
+    trembling: "trembling",
+    anxious: "trembling",
+    bite: "bitterly",
+    angry: "bitterly",
+    shout: "shout",
+    crying: "whimper",
+    hurt: "whimper",
+    excited: "excited",
+    heavy: "serious",
+    stretch: "softly",
+  };
+  const vexaColorsPat = Object.keys(VEXA_PALETTE_HEX).join("|");
+  const vexaToneRe = new RegExp(`\\[\\[(?:${vexaColorsPat}):([a-zA-Z_-]+)\\]\\]([\\s\\S]*?)\\[\\[\\/(?:${vexaColorsPat})(?::\\1)?\\]\\]`, "gi");
+  for (const tm of controls.publicSource.matchAll(vexaToneRe)) {
+    const ev = INLINE_TONE_TO_SPEECH[(tm[1] ?? "").toLowerCase()];
+    const cleanQuote = prepareSpeechText(tm[2] ?? "").replace(/^["']+|["']+$/g, "").trim();
+    if (ev && cleanQuote.length >= 3 && rawInlineToneCues.length < 24) {
+      rawInlineToneCues.push({ quote: cleanQuote.slice(0, 140), event: ev });
+    }
+  }
+  for (const tm of controls.publicSource.matchAll(/<(whispering|quiet|trembling|angry|excited|crying|anxious|hurt|shout)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)) {
+    const ev = INLINE_TONE_TO_SPEECH[(tm[1] ?? "").toLowerCase()];
+    const cleanQuote = prepareSpeechText(tm[2] ?? "").replace(/^["']+|["']+$/g, "").trim();
+    if (ev && cleanQuote.length >= 3 && rawInlineToneCues.length < 24) {
+      rawInlineToneCues.push({ quote: cleanQuote.slice(0, 140), event: ev });
+    }
+  }
+
+  // Extract @Sage inline lore insights (- [World|Character] Phrase | Title | Insight) before <sage> blocks are hidden.
+  for (const match of controls.publicSource.matchAll(/^[ \t]*<sage(?:\s[^<>]*)?>([\s\S]*?)<\/sage[ \t]*>[ \t]*(?=\n|$)/gim)) {
+    const body = (match[1] ?? "").replace(/<\/?(?:summary|details)\b[^>]*>/gi, "\n");
+    for (const rawLine of body.split(/\r?\n/)) {
+      const m = /^(?:[-*+]\s*)?\[(World|Character)\]\s*([^|\n]+?)\s*\|\s*([^|\n]+?)\s*\|\s*(.+)$/i.exec(rawLine.trim());
+      if (!m) continue;
+      const tag = m[1]!.toLowerCase() === "character" ? "Character" : "World";
+      addSageInsight(tag, m[2]!, m[3]!, m[4]!);
+      if (sageInsights.length >= 24) break;
+    }
+    if (sageInsights.length >= 24) break;
+  }
 
   // 1. Extract custom preset dialogue/thought tags before masking/tag-stripping
   const extractedSpeakers = new Map<string, string>();
@@ -1052,15 +1465,31 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
     content = unwrapped;
   }
 
-  const spans: PanelSpan[] = extractPanelSpans(controls.publicSource);
+  const basePanelSpans: PanelSpan[] = extractPanelSpans(controls.publicSource);
+  const vexaPropSpans: PanelSpan[] = extractVexaPropSpans(controls.publicSource);
+  const midProseGfxSpans: PanelSpan[] = extractMidProseGfxSpans(controls.publicSource);
+  const spans: PanelSpan[] = [...midProseGfxSpans, ...vexaPropSpans];
+  for (const candidate of basePanelSpans) {
+    if (!spans.some((existing) => existing.start < candidate.end && candidate.start < existing.end)) {
+      spans.push(candidate);
+    }
+  }
   const currentDateline = dateline ? presetDateline(controls.publicSource) : undefined;
-  const hidden: Array<{ start: number; end: number }> = [...controls.ranges];
+  const hidden: Array<{ start: number; end: number }> = [...controls.ranges, ...vexaHiddenRanges];
   if (currentDateline) hidden.push(currentDateline);
 
   // 2. Structural & pattern-based metadata masking if smartProseFilter is active
   if (smartProseFilter) {
-    // Strip trailing GFX state sections (`<!-- GFX_START --> ... <!-- GFX_END -->` or through EOF)
+    // Strip trailing GFX state sections (`<!-- GFX_START --> ... <!-- GFX_END -->` containing internal_states)
+    // while keeping mid-prose GFX Engine visual cards intact inside `spans`.
     for (const match of content.matchAll(/(?:<!--\s*GFX[-_\s]*START\s*-->|\[GFX[-_\s]*START\]|<GFX[-_\s]*START\b[^>]*>)[\s\S]*?(?:<!--\s*GFX[-_\s]*END\s*-->|\[GFX[-_\s]*END\]|<\/GFX[-_\s]*START>|<\/GFX[-_\s]*END>|$)/gi)) {
+      const mStart = match.index;
+      const mEnd = mStart + match[0].length;
+      const capturedAsCard = midProseGfxSpans.some((s) => s.start === mStart && s.end === mEnd);
+      if (!capturedAsCard) hidden.push({ start: mStart, end: mEnd });
+    }
+    // Always hide standalone Vexa `[[internal_states]] ... [[/internal_states]]` blocks even without GFX comments.
+    for (const match of content.matchAll(/\[\[internal[-_]?states?\b[^\]]*\]\][\s\S]*?(?:\[\[\/internal[-_]?states?\s*\]\]|$)/gi)) {
       hidden.push({ start: match.index, end: match.index + match[0].length });
     }
     for (const match of content.matchAll(/<!--[\s\S]*?-->/g)) {
@@ -1076,10 +1505,20 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
       if (range.tagName && DIEGETIC_DOCUMENT_TAGS.has(range.tagName)) continue;
       hidden.push({ start: range.start, end: range.end });
     }
+    // Hide standalone <sage>...</sage> lore blocks without touching inline <sage:whisper> text-effect tags.
+    for (const match of content.matchAll(/^[ \t]*<sage(?:\s[^<>]*)?>([\s\S]*?)<\/sage[ \t]*>[ \t]*(?=\n|$)/gim)) {
+      hidden.push({ start: match.index!, end: match.index! + match[0].length });
+    }
+    for (const match of content.matchAll(/<cyoa\b[^>]*>[\s\S]*?<\/cyoa\s*>/gi)) {
+      hidden.push({ start: match.index!, end: match.index! + match[0].length });
+    }
+    for (const match of content.matchAll(/<director[-_]?cue\b[^>]*(?:\/>|>[\s\S]*?<\/director[-_]?cue\s*>)/gi)) {
+      hidden.push({ start: match.index!, end: match.index! + match[0].length });
+    }
   }
 
   if (smartProseFilter) {
-    for (const range of findStructuredSidecarRanges(controls.publicSource)) hidden.push(range);
+    for (const range of findStructuredSidecarRanges(maskPanelSpans(controls.publicSource, spans))) hidden.push(range);
   }
 
   const effectiveIgnoredTags = Array.from(new Set([
@@ -1096,7 +1535,7 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
     });
     const tagRanges: MatchedXmlTagRange[] = [...balancedXml];
     const standaloneAndBracket = new RegExp(
-      `<\\/?${name}\\b[^>]*>|\\[${name}\\b[^\\]]*\\][\\s\\S]*?\\[\\/${name}\\]|\\[\\/?${name}\\b[^\\]]*\\]`,
+      `<\\/?${name}\\b[^>]*>|\\[\\[${name}\\b[^\\]]*\\]\\][\\s\\S]*?\\[\\[\\/${name}\\]\\]|\\[\\[\\/?${name}\\b[^\\]]*\\]\\]|\\[${name}\\b[^\\]]*\\][\\s\\S]*?\\[\\/${name}\\]|\\[\\/?${name}\\b[^\\]]*\\]`,
       "gi"
     );
     for (const match of controls.publicSource.matchAll(standaloneAndBracket)) {
@@ -1116,7 +1555,14 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
       const rawSlice = controls.publicSource.slice(range.start, range.end);
       if (!range.isBoundaryClose && !isNestedInsideBalanced && /^(?:status|stats|inventory|hero|world_voice|tracker)$/i.test(tag)
         && rawSlice.length < MAX_PANEL_HTML / 6 && spans.length < MAX_PANELS) {
-        spans.push({ start: range.start, end: range.end, html: nestedCards.length ? nestedCards.map((card) => card.html).join("\n") : `<pre>${escapePanelText(rawSlice)}</pre>`, title: tag, followKey: `tag:${tag.toLowerCase()}` });
+        spans.push({
+          start: range.start,
+          end: range.end,
+          html: nestedCards.length ? nestedCards.map((card) => card.html).join("\n") : `<pre>${escapePanelText(rawSlice)}</pre>`,
+          title: tag,
+          followKey: `tag:${tag.toLowerCase()}`,
+          kind: "status_card",
+        });
       }
     }
   }
@@ -1187,10 +1633,70 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
     html: span.html,
     paragraphIndex: Math.min(Math.max(0, paragraphs.length - 1), paragraphEnds.filter((end) => end <= span.start).length),
     ...(span.followKey ? { followKey: span.followKey } : {}),
+    ...(span.kind ? { kind: span.kind } : {}),
+    ...(span.preset ? { preset: span.preset } : {}),
+    ...(span.plainTextExcerpt ? { plainTextExcerpt: span.plainTextExcerpt } : {}),
   }));
   const unlocksAfterParagraph = Math.max(0, paragraphs.length - 1);
   const usedIds = new Set<string>();
-  const selectedChoices = rawChoices.length ? rawChoices : controls.oracle.flatMap(match => oracleChoices(match[1] ?? "")).slice(0, 8);
+  const cyoaChoices: RawChoice[] = [];
+  if (rawChoices.length === 0) {
+    for (const match of controls.publicSource.matchAll(/<cyoa\b[^>]*>([\s\S]*?)<\/cyoa\s*>/gi)) {
+      const body = (match[1] ?? "").replace(/<\/?(?:summary|details)\b[^>]*>/gi, "\n");
+      for (const rawLine of body.split(/\r?\n/)) {
+        const numbered = /^\s*\d+[.)]\s*(.+)$/.exec(rawLine.trim());
+        if (!numbered) continue;
+        const text = numbered[1]!.replace(/<[^>]+>/g, "").trim();
+        if (!text) continue;
+        const colonIdx = text.indexOf(":");
+        const label = (colonIdx > 0 && colonIdx <= 80
+          ? `${text.slice(0, colonIdx).trim()} — ${text.slice(colonIdx + 1).trim()}`
+          : text).slice(0, 160);
+        cyoaChoices.push({ label, submission: text.slice(0, 1500) });
+        if (cyoaChoices.length >= 8) break;
+      }
+      if (cyoaChoices.length >= 8) break;
+    }
+  }
+  const threadBearChoices: RawChoice[] = [];
+  if (rawChoices.length === 0 && vexaChoices.length === 0 && /<(?:adventurecard|dndcard)\b/i.test(controls.publicSource)) {
+    const pickXml = (block: string, tag: string) =>
+      block.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}\\s*>`, "i"))?.[1]
+        ?.replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    for (const cardMatch of controls.publicSource.matchAll(/<(adventurecard|dndcard)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)) {
+      const cardBody = cardMatch[2] ?? "";
+      for (const optMatch of cardBody.matchAll(/<opt\b[^>]*>([\s\S]*?)<\/opt\s*>/gi)) {
+        if (threadBearChoices.length >= 8) break;
+        const opt = optMatch[1] ?? "";
+        const action = pickXml(opt, "action");
+        if (!action) continue;
+        const align = pickXml(opt, "align");
+        const stakes = pickXml(opt, "stakes");
+        const skill = pickXml(opt, "skill");
+        const difficulty = pickXml(opt, "difficulty");
+        const prefix = skill && difficulty
+          ? `[${skill} DC ${difficulty}] `
+          : align
+            ? `[${align.charAt(0).toUpperCase()}${align.slice(1).toLowerCase()}] `
+            : "";
+        const label = `${prefix}${action}`.slice(0, 160);
+        const submission = (stakes ? `${action} — ${stakes}` : action).slice(0, 1500);
+        threadBearChoices.push({ label, submission });
+      }
+      if (threadBearChoices.length >= 8) break;
+    }
+  }
+  const selectedChoices = rawChoices.length
+    ? rawChoices
+    : vexaChoices.length
+      ? vexaChoices
+      : threadBearChoices.length
+        ? threadBearChoices
+        : cyoaChoices.length
+          ? cyoaChoices
+          : controls.oracle.flatMap(match => oracleChoices(match[1] ?? "")).slice(0, 8);
   const choices = selectedChoices.map((choice, index): Choice => {
     const baseId = choice.id || stableChoiceId(choice.label, index);
     let id = baseId;
@@ -1199,12 +1705,220 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
     usedIds.add(id);
     return { id, label: choice.label, submission: choice.submission, source: "authored", unlocksAfterParagraph };
   });
+  const presetTelemetry = smartProseFilter
+    ? extractPresetTelemetry(controls.publicSource, paragraphs.map((p) => p.text).join("\n"))
+    : undefined;
+  const mergedStructuredHints: StructuredTurnHints | undefined = (() => {
+    if (!presetTelemetry) return structuredHints;
+    const offSet = new Set(presetTelemetry.offSceneCharacters.map((n) => n.toLowerCase()));
+    const npcs = [...(structuredHints?.presentNpcs ?? []).filter((n) => !offSet.has(n.toLowerCase()))];
+    for (const c of presetTelemetry.onSceneCharacters) {
+      if (!npcs.some((n) => n.toLowerCase() === c.name.toLowerCase())) npcs.push(c.name);
+    }
+    const items = [...(structuredHints?.inventoryItems ?? [])];
+    for (const c of presetTelemetry.onSceneCharacters) {
+      for (const item of c.inventoryItems) {
+        if (!items.some((x) => x.toLowerCase() === item.toLowerCase())) items.push(item);
+      }
+    }
+    const docs = structuredHints?.knownDocuments ?? [];
+    const loc = structuredHints?.location;
+    if (!loc && npcs.length === 0 && items.length === 0 && docs.length === 0) return undefined;
+    return {
+      ...(loc ? { location: loc } : {}),
+      presentNpcs: npcs.slice(0, 24),
+      inventoryItems: items.slice(0, 24),
+      knownDocuments: docs,
+    };
+  })();
+
+  const mapOffsetToParagraph = (pos: number): number =>
+    Math.min(Math.max(0, paragraphs.length - 1), paragraphEnds.filter((end) => end <= pos).length);
+
+  // Bridge Vexa end-of-turn `[[state:thoughts]]` into `thoughtPeeks` without duplicating mid-prose peeks.
+  const vexaEntityColors = new Map<string, string>();
+  for (const esMatch of controls.publicSource.matchAll(/(?:\[\[|<)state:entity_state\b[^\]>]*(?:\]\]|>)([\s\S]*?)(?:\[\[|<)\/state:entity_state\s*(?:\]\]|>)/gi)) {
+    for (const entMatch of (esMatch[1] ?? "").matchAll(/(?:\[\[|<)ent_col\b[^\]>]*(?:\]\]|>)([\s\S]*?)(?:\[\[|<)\/ent_col\s*(?:\]\]|>)/gi)) {
+      const entBody = entMatch[1] ?? "";
+      const eName = entBody.match(/(?:\[\[|<)name\b[^\]>]*(?:\]\]|>)([\s\S]*?)(?:\[\[|<)\/name\s*(?:\]\]|>)/i)?.[1]?.trim();
+      const eCol = entBody.match(/(?:\[\[|<)fontColor\b[^\]>]*(?:\]\]|>)([\s\S]*?)(?:\[\[|<)\/fontColor\s*(?:\]\]|>)/i)?.[1]?.trim();
+      const hex = resolveVexaColorHex(eCol);
+      if (eName && hex) vexaEntityColors.set(eName.toLowerCase(), hex);
+    }
+  }
+  const peekedNamesLower = new Set(rawThoughtPeeks.map((p) => p.character.toLowerCase()));
+  const thoughtPeeks: ThoughtPeek[] = rawThoughtPeeks.map((item) => ({
+    paragraphIndex: mapOffsetToParagraph(item.start),
+    character: item.character,
+    ...(item.color ? { color: item.color } : {}),
+    text: item.text,
+  }));
+  const pickVexaField = (block: string, field: string) =>
+    block.match(new RegExp(`(?:\\[\\[|<)${field}\\b[^\\]>]*(?:\\]\\]|>)([\\s\\S]*?)(?:\\[\\[|<)\\/${field}\\s*(?:\\]\\]|>)`, "i"))?.[1]
+      ?.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  for (const thMatch of controls.publicSource.matchAll(/(?:\[\[|<)state:thoughts\b[^\]>]*(?:\]\]|>)([\s\S]*?)(?:\[\[|<)\/state:thoughts\s*(?:\]\]|>)/gi)) {
+    for (const entMatch of (thMatch[1] ?? "").matchAll(/(?:\[\[|<)ent_think\b[^\]>]*(?:\]\]|>)([\s\S]*?)(?:\[\[|<)\/ent_think\s*(?:\]\]|>)/gi)) {
+      if (thoughtPeeks.length >= 32) break;
+      const body = entMatch[1] ?? "";
+      const character = pickVexaField(body, "name")?.slice(0, 120);
+      if (!character || peekedNamesLower.has(character.toLowerCase())) continue;
+      const tQ2 = pickVexaField(body, "tQ2");
+      const tQ3 = pickVexaField(body, "tQ3");
+      const tQ5 = pickVexaField(body, "tQ5");
+      const parts: string[] = [];
+      if (tQ5 && !/^\[.*\]$/.test(tQ5)) parts.push(tQ5);
+      if ((!tQ5 || tQ5.length < 36) && tQ2 && !/^\[.*\]$/.test(tQ2)) parts.push(`Feeling: ${tQ2}`);
+      if ((!tQ5 || tQ5.length < 24) && tQ3 && !/^\[.*\]$/.test(tQ3)) parts.push(`Mind: ${tQ3}`);
+      const text = parts.join(" — ").trim().slice(0, 2000);
+      if (!text) continue;
+      // Anchor to the last paragraph mentioning this character, else the final beat.
+      const charLower = character.toLowerCase();
+      const firstToken = charLower.split(/\s+/)[0] ?? charLower;
+      let anchorIdx = Math.max(0, paragraphs.length - 1);
+      for (let i = paragraphs.length - 1; i >= 0; i--) {
+        const pLow = paragraphs[i]!.text.toLowerCase();
+        if (pLow.includes(charLower) || (firstToken.length >= 3 && pLow.includes(firstToken))) {
+          anchorIdx = i;
+          break;
+        }
+      }
+      const color = vexaEntityColors.get(charLower);
+      peekedNamesLower.add(charLower);
+      thoughtPeeks.push({
+        paragraphIndex: anchorIdx,
+        character,
+        ...(color ? { color } : {}),
+        text,
+      });
+    }
+  }
+  // Surface ThreadBear <sc-stella> and <stellaooc> commentary as a 🐻 Stella pill on the final beat.
+  if (thoughtPeeks.length < 32 && /<(?:sc-stella|stellaooc)\b/i.test(controls.publicSource)) {
+    const stellaNotes: string[] = [];
+    const pushStella = (raw: string | undefined) => {
+      if (!raw) return;
+      const cleaned = raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      if (!cleaned || /^(?:none|∅|n\/a|-)$/i.test(cleaned)) return;
+      if (!stellaNotes.some((n) => n.toLowerCase() === cleaned.toLowerCase())) {
+        stellaNotes.push(cleaned);
+      }
+    };
+    for (const scMatch of controls.publicSource.matchAll(/<sc-stella\b[^>]*>([\s\S]*?)<\/sc-stella\s*>/gi)) {
+      pushStella(scMatch[1]);
+    }
+    for (const oocMatch of controls.publicSource.matchAll(/<stellaooc\b[^>]*>([\s\S]*?)<\/stellaooc\s*>/gi)) {
+      pushStella(oocMatch[1]);
+    }
+    const stellaText = stellaNotes.join("\n\n").trim().slice(0, 2000);
+    if (stellaText) {
+      thoughtPeeks.push({
+        paragraphIndex: Math.max(0, paragraphs.length - 1),
+        character: "Stella",
+        color: "#FF69B4",
+        icon: "🐻",
+        text: stellaText,
+      });
+    }
+  }
+  const fateOutcomes: FateOutcome[] = rawFateOutcomes.map((item) => ({
+    paragraphIndex: mapOffsetToParagraph(item.start),
+    odds: item.odds,
+    roll: item.roll,
+    passed: item.passed,
+    ...(item.label ? { label: item.label } : {}),
+    ...(item.die ? { die: item.die } : {}),
+    ...(item.dc !== undefined ? { dc: item.dc } : {}),
+    ...(item.modifier !== undefined ? { modifier: item.modifier } : {}),
+    ...(item.total !== undefined ? { total: item.total } : {}),
+    ...(item.tier ? { tier: item.tier } : {}),
+    ...(item.source ? { source: item.source } : {}),
+    ...(item.note ? { note: item.note } : {}),
+  }));
+  const directorCues: DirectorCueHint[] = rawDirectorCues.map((item) => ({
+    paragraphIndex: mapOffsetToParagraph(item.start),
+    ...(item.shot ? { shot: item.shot } : {}),
+    ...(item.mood ? { mood: item.mood } : {}),
+    ...(item.sfx ? { sfx: item.sfx } : {}),
+  }));
+
+  // Synthesize deterministic zero-LLM TTS speechDirections from inline tone tags + subtext vocal masks.
+  const rawSpeechDirectionCandidates: Array<{ paragraphIndex: number; anchor: string; event: SpeechDirection["event"]; position: "before" }> = [];
+  for (const p of paragraphs) {
+    const spoken = prepareSpeechText(p.text);
+    if (!spoken) continue;
+    let matchedInline = false;
+    for (const cue of rawInlineToneCues) {
+      if (spoken.includes(cue.quote)) {
+        rawSpeechDirectionCandidates.push({
+          paragraphIndex: p.index,
+          anchor: cue.quote,
+          event: cue.event,
+          position: "before",
+        });
+        matchedInline = true;
+        break;
+      }
+    }
+    if (!matchedInline && presetTelemetry?.vocalTones) {
+      const qMatch = /"([^"\n]{4,140})"/.exec(spoken);
+      if (qMatch?.[1]) {
+        const speakerEntry = detectedSpeakers.find((s) => s.paragraphIndex === p.index)?.speaker;
+        let resolvedEvent: SpeechDirection["event"] | undefined;
+        if (speakerEntry) {
+          const matchKey = Object.keys(presetTelemetry.vocalTones).find((k) => k.toLowerCase() === speakerEntry.toLowerCase());
+          if (matchKey) resolvedEvent = presetTelemetry.vocalTones[matchKey];
+        } else {
+          // Match character mentioned in the same or immediately preceding beat, or locked Vexa dialogue hex color
+          const colorMatch = /style="color:(#[0-9a-fA-F]{3,8})"/i.exec(p.text);
+          if (colorMatch?.[1]) {
+            const hexLow = colorMatch[1].toLowerCase();
+            for (const [charLow, cHex] of vexaEntityColors.entries()) {
+              if (cHex.toLowerCase() === hexLow) {
+                const matchKey = Object.keys(presetTelemetry.vocalTones).find((k) => k.toLowerCase() === charLow);
+                if (matchKey) resolvedEvent = presetTelemetry.vocalTones[matchKey];
+                break;
+              }
+            }
+          }
+          if (!resolvedEvent) {
+            const contextLow = `${paragraphs[p.index - 1]?.text ?? ""} ${p.text}`.toLowerCase();
+            for (const [charName, ev] of Object.entries(presetTelemetry.vocalTones)) {
+              const first = charName.toLowerCase().split(/\s+/)[0] ?? charName.toLowerCase();
+              if (first.length >= 3 && contextLow.includes(first)) {
+                resolvedEvent = ev;
+                break;
+              }
+            }
+          }
+        }
+        if (resolvedEvent) {
+          rawSpeechDirectionCandidates.push({
+            paragraphIndex: p.index,
+            anchor: qMatch[1].trim(),
+            event: resolvedEvent,
+            position: "before",
+          });
+        }
+      }
+    }
+  }
+  const presetSpeechDirections = rawSpeechDirectionCandidates.length > 0
+    ? normalizeSpeechDirections(rawSpeechDirectionCandidates, paragraphs)
+    : [];
+
   return {
     paragraphs,
     choices,
     panels,
     ...(detectedSceneMetadata ? { detectedSceneMetadata } : {}),
     ...(detectedSpeakers.length > 0 ? { detectedSpeakers } : {}),
-    ...(structuredHints ? { structuredHints } : {}),
+    ...(mergedStructuredHints ? { structuredHints: mergedStructuredHints } : {}),
+    ...(presetTelemetry ? { presetTelemetry } : {}),
+    ...(thoughtPeeks.length > 0 ? { thoughtPeeks } : {}),
+    ...(sageInsights.length > 0 ? { sageInsights } : {}),
+    ...(fateOutcomes.length > 0 ? { fateOutcomes } : {}),
+    ...(meanwhileCutaways.length > 0 ? { meanwhileCutaways } : {}),
+    ...(presetSpeechDirections.length > 0 ? { presetSpeechDirections } : {}),
+    ...(directorCues.length > 0 ? { directorCues } : {}),
   };
 }

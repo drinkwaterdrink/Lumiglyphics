@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import {
   createSpeechTransport,
@@ -214,12 +214,22 @@ describe("synthesis timeout", () => {
           reject(Object.assign(new Error("The operation timed out."), { name: "TimeoutError" }));
         });
       });
-    const transport = createSpeechTransport({ fetchImpl: hanging, timeoutMs: 20 });
-    const error = await transport.synthesize({ ref, text: "Hi" }, new AbortController().signal)
-      .catch((e: SpeechTransportError) => e);
-    expect(error).toBeInstanceOf(SpeechTransportError);
-    expect((error as SpeechTransportError).kind).toBe("timeout");
-    expect((error as SpeechTransportError).message).toMatch(/timed out/i);
+    // Drive the deadline explicitly so a pending mock fetch needs no real timer.
+    const deadline = new AbortController();
+    const timeout = spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+    try {
+      const transport = createSpeechTransport({ fetchImpl: hanging, timeoutMs: 20 });
+      const pending = transport.synthesize({ ref, text: "Hi" }, new AbortController().signal)
+        .catch((e: SpeechTransportError) => e);
+      expect(timeout).toHaveBeenCalledWith(20);
+      deadline.abort(new DOMException("Deadline reached", "TimeoutError"));
+      const error = await pending;
+      expect(error).toBeInstanceOf(SpeechTransportError);
+      expect((error as SpeechTransportError).kind).toBe("timeout");
+      expect((error as SpeechTransportError).message).toMatch(/timed out/i);
+    } finally {
+      timeout.mockRestore();
+    }
   });
 
   test("a user abort before the timeout still reports kind aborted", async () => {

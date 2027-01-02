@@ -152,6 +152,7 @@ export interface VnTurnInput {
   referenceHistory?:ReferenceHistory;
   presentation?: ReaderPresentation;
   initialParagraphIndex?: number;
+  suppressResumeNotice?: boolean;
   mode: VnMode;
   paragraphs: readonly VnParagraph[];
   choices?: readonly VnChoice[];

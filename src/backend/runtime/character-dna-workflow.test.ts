@@ -155,3 +155,42 @@ it('isolates loadCharacterAppearance by activeBranchTags so Swipe 1 NPCs do not 
   const backToSwipe1 = await loadCharacterAppearance(spindle, 'u', 'chat-branch-appear', new Set([swipe0]));
   expect(Object.keys(backToSwipe1).sort()).toEqual(['Jeff', 'Keeper']);
 });
+
+it('accepts and clamps verbose auto-fill build.bodyType and build.age proposals without ZodError', async () => {
+  const { spindle } = fixture();
+  const longBody = 'Athletic, softly curved silhouette with poised upright carriage, slender waist, defined collarbones, toned shoulders, and relaxed natural posture across everyday movement';
+  const longAge = 'Late twenties to early thirties, youthful sharp cheekbones with subtle laugh lines around the eyes, carrying the steady bearing of someone who has already weathered a long career and several difficult winters, calm and observant under pressure, unmistakably an experienced young adult rather than a teenager or middle-aged elder, with weathered poise that reads immediately in every frame';
+  expect(longBody.length).toBeGreaterThan(100);
+  expect(longAge.length).toBeGreaterThan(300);
+
+  spindle.connections = { list: async () => [{ id: 'writer', provider: 'openai', model: 'm', is_default: true }] };
+  spindle.generate = {
+    raw: async () => ({
+      content: JSON.stringify({
+        changes: [
+          { path: 'build.bodyType', value: longBody, classification: 'generated', sourceRefs: [] },
+          { path: 'build.age', value: longAge, classification: 'generated', sourceRefs: [] },
+        ],
+      }),
+    }),
+  };
+
+  const { proposeCharacterDna } = await import('./character-dna-autofill.js');
+  const { normalizeConfig } = await import('../../config.js');
+  const target = createEmptyCharacterDNA('Jennifer', 'jennifer');
+  const proposal = await proposeCharacterDna(spindle, {
+    chatId: 'chat-verbose',
+    userId: 'u',
+    target,
+    config: normalizeConfig({}),
+    signal: new AbortController().signal,
+    revision: 0,
+    evidence: { evidence: [], statuses: [] },
+    fields: ['build.bodyType', 'build.age'],
+  });
+  expect(proposal.changes).toHaveLength(2);
+  const bodyChange = proposal.changes.find(c => c.path === 'build.bodyType');
+  const ageChange = proposal.changes.find(c => c.path === 'build.age');
+  expect(typeof bodyChange?.value === 'string' && bodyChange.value.length > 100 && bodyChange.value.length <= 300).toBe(true);
+  expect(typeof ageChange?.value === 'string' && ageChange.value.length <= 300).toBe(true);
+});

@@ -48,6 +48,8 @@ button:disabled { opacity: .55; cursor: default; }
 input[type="text"], input[type="number"], input[type="url"], input[type="password"], input[type="search"], select, textarea {
   width: 100%; min-height: var(--set-control); padding: .55rem .75rem; border: 1px solid var(--set-border); border-radius: .6rem; background: var(--set-field); transition: border-color .15s;
 }
+select option { background: var(--vn-shell-panel, #111a1e); color: var(--set-text); }
+::selection { background: color-mix(in srgb, var(--set-accent) 32%, transparent); color: var(--set-text); }
 :is(input, select, textarea):hover:not(:disabled) { border-color: color-mix(in srgb, var(--set-accent) 40%, var(--set-border)); }
 input:disabled { opacity: .6; }
 textarea { min-height: 8rem; resize: vertical; font-family: var(--lumiverse-font-mono, ui-monospace, "Cascadia Mono", Consolas, monospace); font-size: .82rem; line-height: 1.45; }

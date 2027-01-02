@@ -4,11 +4,13 @@ import {
   buildRpgPromptGuidance,
   computePacingFrustrationMultiplier,
   computeQuestUrgency,
+  computeRpgTensionLevel,
   evaluateChoiceGate,
   evaluateContextualSkillCheck,
   evaluateContextualSkillCheckDetailed,
   formatSkillCheckSubmission,
   normalizeRpgMode,
+  projectDocumentCluesForChoiceGate,
   reduceRpgState,
   resolveSkillCheck,
 } from "./rpg-state.js";
@@ -219,5 +221,40 @@ describe("RPG & Adventure Mode (AdventureTime-inspired systems)", () => {
     assert.ok(detailed.sources.some((s) => s.label === "Gear: Silver Pass" && s.delta === 1));
     assert.equal(detailed.check.modifier, 3);
     assert.equal(detailed.check.rollMode, "advantage");
+  });
+
+  it("projectDocumentCluesForChoiceGate unlocks document clues without mutating state or resurrecting removed items", () => {
+    const base = reduceRpgState(null, {
+      vitals: { inventory: ["Lantern"] },
+      rpgDeltas: { itemsRemoved: ["Burned Note"] },
+    });
+    const projected = projectDocumentCluesForChoiceGate(
+      base,
+      [{ title: "Station Locker Receipt" }, { title: "Burned Note" }],
+      ["Burned Note"],
+    );
+    assert.ok(projected);
+    assert.deepEqual(base.vitals.inventory, ["Lantern"], "original RpgState must remain unmutated");
+    assert.deepEqual(projected!.vitals.inventory, ["Lantern", "Station Locker Receipt"]);
+    assert.equal(projected!.flags["doc:station_locker_receipt"], true);
+    assert.deepEqual(
+      evaluateChoiceGate({ items: ["Station Locker Receipt"], flags: ["doc:station_locker_receipt"] }, "Locked", projected),
+      { locked: false, lockedReason: null },
+    );
+    assert.deepEqual(
+      evaluateChoiceGate({ items: ["Burned Note"] }, "Missing", projected),
+      { locked: true, lockedReason: "Missing" },
+    );
+  });
+
+  it("computeRpgTensionLevel returns calm, elevated, and critical accurately", () => {
+    const calm = reduceRpgState(null, { vitals: { hp: 20, maxHp: 20, stress: 10 } });
+    assert.equal(computeRpgTensionLevel(calm), "calm");
+
+    const elevated = reduceRpgState(null, { vitals: { hp: 20, maxHp: 20, stress: 65 } });
+    assert.equal(computeRpgTensionLevel(elevated), "elevated");
+
+    const critical = reduceRpgState(null, { vitals: { hp: 4, maxHp: 20, stress: 20 } });
+    assert.equal(computeRpgTensionLevel(critical), "critical");
   });
 });

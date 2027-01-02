@@ -69,7 +69,7 @@ describe('Wave 7 Council A, B & C: Document Reader & World Clock Strip', () => {
     expect(genBtn).not.toBeNull();
     genBtn?.click();
     expect(generated).toBe(true);
-    expect(panel.querySelector('[data-document-empty-text]')?.textContent).toContain('No verbatim text transcribed yet');
+    expect(panel.querySelector('[data-document-empty-text]')?.textContent).toContain('No verbatim text written in the story yet');
   });
 
   test('TrackerMappingsPanel renders every field in TRACKER_MAPPING_FIELDS without throwing at startup', () => {
@@ -114,7 +114,7 @@ describe('Wave 7 Council A, B & C: Document Reader & World Clock Strip', () => {
     expect(copyBtn).not.toBeNull();
     expect(copyBtn?.disabled).toBe(false);
     expect(copyBtn?.textContent).toBe('Copy observations');
-    expect(panel.querySelector('[data-document-empty-text]')?.textContent).toContain('No verbatim text transcribed yet');
+    expect(panel.querySelector('[data-document-empty-text]')?.textContent).toContain('No verbatim text written in the story yet');
     expect(panel.querySelector('[data-document-custom-note]')?.textContent).toContain('Room 47 stamped for autumn term.');
 
     const examineBtn = panel.querySelector<HTMLButtonElement>('[data-document-examine-closer]');

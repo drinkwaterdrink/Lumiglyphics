@@ -502,6 +502,63 @@ export function evaluateChoiceGate(
   return { locked: false, lockedReason: null };
 }
 
+/**
+ * Projects revealed StoryDocument titles and `doc:<slug>` flags into a shallow copy
+ * of RpgState for choice gating without mutating canonical state or resurrecting
+ * items explicitly removed in the current turn.
+ */
+export function projectDocumentCluesForChoiceGate(
+  state: RpgState | null | undefined,
+  documents: ReadonlyArray<{ title: string }> | undefined,
+  removedItems?: readonly string[] | undefined,
+): RpgState | null | undefined {
+  if (!state || !documents || documents.length === 0) return state;
+  const removed = new Set((removedItems ?? []).map((item) => item.trim().toLowerCase()).filter(Boolean));
+  const existingInv = new Set(state.vitals.inventory.map((item) => item.trim().toLowerCase()));
+  const addedInventory: string[] = [];
+  const addedFlags: Record<string, boolean> = {};
+
+  for (const doc of documents) {
+    const title = doc.title?.trim();
+    if (!title) continue;
+    const lower = title.toLowerCase();
+    const slug = lower.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+    if (slug) addedFlags[`doc:${slug}`] = true;
+    if (!removed.has(lower) && !existingInv.has(lower)) {
+      existingInv.add(lower);
+      addedInventory.push(title);
+    }
+  }
+
+  if (addedInventory.length === 0 && Object.keys(addedFlags).length === 0) return state;
+  return {
+    ...state,
+    flags: { ...state.flags, ...addedFlags },
+    vitals: {
+      ...state.vitals,
+      inventory: [...state.vitals.inventory, ...addedInventory],
+    },
+  };
+}
+
+export type RpgTensionLevel = "calm" | "elevated" | "critical";
+
+/** Computes tension tier from quest deadlines, stress, low HP, and pacing stalls. */
+export function computeRpgTensionLevel(state: RpgState | null | undefined): RpgTensionLevel {
+  if (!state) return "calm";
+  const activeQuests = (state.quests ?? []).filter((q) => q.status === "active");
+  let elevated = false;
+  for (const quest of activeQuests) {
+    const urgency = computeQuestUrgency(quest);
+    if (urgency === "due_now" || urgency === "overdue") return "critical";
+    if (urgency === "imminent") elevated = true;
+  }
+  if (state.vitals.stress >= 80) return "critical";
+  if (state.vitals.maxHp > 0 && state.vitals.hp / state.vitals.maxHp <= 0.25) return "critical";
+  if (elevated || state.vitals.stress >= 60 || (state.turnsSinceProgress ?? 0) >= 4) return "elevated";
+  return "calm";
+}
+
 /** Static RPG schema & choice instructions (KV-cache safe for system prompt). */
 export function buildRpgStaticRules(mode: RpgMode): string {
   if (mode === "off") return "";

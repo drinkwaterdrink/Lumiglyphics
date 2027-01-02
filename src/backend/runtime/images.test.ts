@@ -869,3 +869,49 @@ test("an unreadable DNA library is distinguished from an empty library before re
    expect(warning??'').not.toContain("private storage details");
  }
 });
+
+test("review rebuild reloads newly saved Character DNA so missing appearance resolves without replanning", async () => {
+  const { createEmptyCharacterDNA } = await import("../../shared/character-dna.js");
+  let savedDnaLibrary: any = { version: 2, revision: 1, characters: {} };
+  const spindle: any = {
+    userStorage: {
+      getJson: async (path: string, o: any) => {
+        if (path.endsWith("character-dna.json")) return savedDnaLibrary;
+        return o.fallback;
+      },
+    },
+    imageGen: { generate: async () => ({ imageId: "mock-img" }) },
+  };
+  const cfg = normalizeConfig({ referenceAnchoring: false, reviewImages: true });
+  const twoShot = templateSnapshot(cfg.imageTemplates.find((t) => t.id === "two-shot")!);
+  const turn = plan([
+    {
+      ...cue("idle"),
+      character: "Yaga",
+      resolvedIdentity: "broad-shouldered man with dark hair and sunglasses",
+      imageTemplate: twoShot,
+      ensembleSubjects: [
+        { name: "Yaga", appearance: "broad-shouldered man with dark hair and sunglasses" },
+        { name: "Ijichi", appearance: "" },
+      ],
+    },
+  ]);
+
+  let rebuiltPrompt = "";
+  await generateAssets(spindle, turn, createAssetJobs(turn, cfg), cfg, new AbortController().signal, () => {}, "user", {
+    beforeGenerate: async (_job, request, metadata) => {
+      // Simulate user saving Ijichi's DNA in Character Folio while picture is held for review
+      const ijichi = createEmptyCharacterDNA("Ijichi", "ijichi");
+      ijichi.build.gender = "man";
+      ijichi.hair.color = "dark brown";
+      ijichi.eyes.color = "hazel";
+      savedDnaLibrary = { version: 2, revision: 2, characters: { ijichi } };
+
+      const replacement = await metadata.rebuildTemplate!("two-shot");
+      rebuiltPrompt = replacement.request.prompt;
+      return replacement.request;
+    },
+  });
+  expect(rebuiltPrompt).toContain("Ijichi");
+  expect(rebuiltPrompt).toContain("dark brown");
+});

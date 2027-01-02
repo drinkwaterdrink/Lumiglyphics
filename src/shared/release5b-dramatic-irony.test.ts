@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildDramaticIronyGroups } from "./dramatic-irony.js";
+import { buildDramaticIronyGroups, buildPlayerEpistemicLeverageOptions } from "./dramatic-irony.js";
 import { normalizeReaderPreferences } from "./reader-preferences.js";
 
 describe("Release 5B: Epistemic Fog-of-War & Dramatic Irony Lens", () => {
@@ -49,5 +49,36 @@ describe("Release 5B: Epistemic Fog-of-War & Dramatic Irony Lens", () => {
     expect(buildDramaticIronyGroups(undefined)).toEqual([]);
     expect(buildDramaticIronyGroups(null)).toEqual([]);
     expect(buildDramaticIronyGroups({})).toEqual([]);
+  });
+
+  test("buildPlayerEpistemicLeverageOptions blocks NPC-only secrets and surfaces options only when playerKnows or document matches", () => {
+    const npcOnly = buildPlayerEpistemicLeverageOptions({
+      revision: 1,
+      locations: {},
+      items: {},
+      npcBeliefs: {
+        Mara: [{ topic: "Locker 14", belief: "Brass key opens locker 14", knowledgeStatus: "knows", knowsSecret: true, updatedAt: 1 }],
+        Mira: [{ topic: "Locker 14", belief: "Knows nothing about locker 14", knowledgeStatus: "unaware", knowsSecret: false, updatedAt: 1 }],
+      },
+    });
+    expect(npcOnly).toEqual([]);
+
+    const unlockedByDoc = buildPlayerEpistemicLeverageOptions(
+      {
+        revision: 2,
+        locations: {},
+        items: {},
+        documents: {
+          doc1: { id: "doc1", name: "Locker 14 Receipt", kind: "document", aliases: [], summary: "Receipt for Locker 14", tags: [], lastUpdated: 1 } as any,
+        },
+        npcBeliefs: {
+          Mara: [{ topic: "Locker 14", belief: "Brass key opens locker 14", knowledgeStatus: "knows", knowsSecret: true, updatedAt: 1 }],
+          Mira: [{ topic: "Locker 14", belief: "Knows nothing", knowledgeStatus: "unaware", knowsSecret: false, updatedAt: 1 }],
+        },
+      },
+      { activeSpeaker: "Mira" },
+    );
+    expect(unlockedByDoc.length).toBe(1);
+    expect(unlockedByDoc[0]).toMatchObject({ mode: "reveal", targetNpc: "Mira", topic: "Locker 14" });
   });
 });

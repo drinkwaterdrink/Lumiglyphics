@@ -54,8 +54,9 @@ try{
  assert.match(await setupHint.innerText(),/Scene-aware delivery is enabled/);
  await settings.locator('[data-toggle-search]').click();
  await page.evaluate(()=>(window as any).settingsFixture.panel.openPage('reading'));
- const relationship=settings.locator('[name="relationshipTrackerEnabled"]');assert.equal(await relationship.isChecked(),false);await relationship.check();assert.equal(await page.evaluate(()=>(window as any).settingsFixture.patches.at(-1).relationshipTrackerEnabled),true);
- await page.evaluate(()=>(window as any).settingsFixture.panel.openPage('appearance'));await page.evaluate(()=>(window as any).settingsFixture.panel.openPage('reading'));assert.equal(await relationship.isChecked(),true);await relationship.uncheck();assert.equal(await page.evaluate(()=>(window as any).settingsFixture.patches.at(-1).relationshipTrackerEnabled),false);
+ const relationship=settings.locator('[name="relationshipTrackerEnabled"]');assert.equal(await relationship.isVisible(),false,'inactive relationship tracker toggle stays hidden');
+ const collectRefs=settings.locator('[name="collectEntityReferences"]');const beforeCollectRefs=await collectRefs.isChecked();await collectRefs.setChecked(!beforeCollectRefs);assert.equal(await page.evaluate(()=>(window as any).settingsFixture.patches.at(-1).collectEntityReferences),!beforeCollectRefs);
+ await page.evaluate(()=>(window as any).settingsFixture.panel.openPage('appearance'));await page.evaluate(()=>(window as any).settingsFixture.panel.openPage('reading'));assert.equal(await collectRefs.isChecked(),!beforeCollectRefs);await collectRefs.setChecked(beforeCollectRefs);assert.equal(await page.evaluate(()=>(window as any).settingsFixture.patches.at(-1).collectEntityReferences),beforeCollectRefs);
  await page.evaluate(()=>(window as any).settingsFixture.panel.openPage('home'));
  await mkdir('.cache/settings-workspace',{recursive:true});
  await page.screenshot({path:'.cache/settings-workspace/home-mobile.png',fullPage:true});

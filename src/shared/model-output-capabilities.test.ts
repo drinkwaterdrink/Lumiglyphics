@@ -52,14 +52,33 @@ test('raw nulls cannot hide unsupported outgoing fields behind valid visible val
 });
 
 
-test('FLUX Klein models auto-select 1K standard sizes under high/ultra preferences or unsupported portrait template dimensions',()=>{
+test('FLUX.3 Klein supports 1K/2K/4K square sizes while legacy FLUX.2 Klein remains at standard 1K',()=>{
  const flux3Caps=parseOutputCapabilities({resolutions:['768x768','1024x1024','1536x1536','2048x2048','4096x4096']})!;
- expect(chooseModelOutput(flux3Caps,{size:'864x1536'},'9:16','high').parameters.size).toBe('1024x1024');
- expect(chooseModelOutput(flux3Caps,{size:'1536x1536'},'1:1','ultra').parameters.size).toBe('1024x1024');
+ expect(chooseModelOutput(flux3Caps,{size:'864x1536'},'9:16','standard').parameters.size).toBe('1024x1024');
+ expect(chooseModelOutput(flux3Caps,{size:'864x1536'},'9:16','high').parameters.size).toBe('2048x2048');
+ expect(chooseModelOutput(flux3Caps,{size:'1536x1536'},'1:1','ultra').parameters.size).toBe('4096x4096');
  expect(chooseModelOutput(flux3Caps,{size:'1536x1536'},'9:16','standard').parameters.size).toBe('1536x1536');
 
  const flux2Caps=parseOutputCapabilities({resolutions:['1024*1024','1280*720','720*1280','1536*1536']})!;
  expect(chooseModelOutput(flux2Caps,{size:'1536*1536'},'9:16','high').parameters.size).toBe('720*1280');
  expect(chooseModelOutput(flux2Caps,{size:'1536*1536'},'16:9','ultra').parameters.size).toBe('1280*720');
  expect(chooseModelOutput(flux2Caps,{size:'1536*1536'},'1:1','high').parameters.size).toBe('1024*1024');
+
+ const flux3KleinCaps=parseOutputCapabilities({resolutions:['768x768','1024x1024','1536x1536','2048x2048','4096x4096']})!;
+ expect(chooseModelOutput(flux3KleinCaps,{},'9:16','standard').parameters.size).toBe('1024x1024');
+ expect(chooseModelOutput(flux3KleinCaps,{},'9:16','high').parameters.size).toBe('2048x2048');
+ expect(chooseModelOutput(flux3KleinCaps,{},'1:1','ultra').parameters.size).toBe('4096x4096');
+});
+
+test('resolveImageOutputPlan unlocks 2K and 4K for FLUX.3 Klein while keeping legacy FLUX.2 Klein at standard',async()=>{
+ const {resolveImageOutputPlan}=await import('./image-output-plan.js');
+ const caps=parseOutputCapabilities({resolutions:['768x768','1024x1024','1536x1536','2048x2048','4096x4096']})!;
+ const highPlan=resolveImageOutputPlan({capabilities:caps,requestedRatio:'1:1',resolutionPreference:'high',modelId:'blackforestlabs/flux-3/klein/text-to-image'});
+ expect(highPlan.size).toBe('2048x2048');
+ expect(highPlan.warnings.some(w=>w.includes('2048x2048'))).toBe(true);
+ const ultraPlan=resolveImageOutputPlan({capabilities:caps,requestedRatio:'1:1',resolutionPreference:'ultra',modelId:'blackforestlabs/flux-3/klein/text-to-image'});
+ expect(ultraPlan.size).toBe('4096x4096');
+ const flux2Caps=parseOutputCapabilities({resolutions:['1024*1024','1280*720','720*1280','1536*1536']})!;
+ const legacyPlan=resolveImageOutputPlan({capabilities:flux2Caps,requestedRatio:'1:1',resolutionPreference:'high',modelId:'flux-2-klein-4b'});
+ expect(legacyPlan.size).toBe('1024*1024');
 });

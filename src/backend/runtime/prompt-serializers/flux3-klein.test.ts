@@ -189,4 +189,46 @@ describe('FLUX.3 Image Klein Native Prompting Engine', () => {
     expect(result.prompt).toContain('wire-thin build, chopped black hair, green eyes');
     expect(result.prompt).toContain('frayed linen tunic');
   });
+
+  it('AI-002: resolves depth-of-field once without conflicting deep/moderate/out-of-focus clauses on OTS and explicit deep shots', () => {
+    const base = createMockInput();
+    base.brief.subjectMode = 'ensemble';
+    base.brief.subjects = 'Aleister: strawberry-blonde hair; wearing dark coat\nMarseline: black raven hair; wearing crimson gown';
+
+    // Default OTS (moderate/selective): no "Deep edge-to-edge focus" or "moderate depth of field" contradiction
+    const ots = serializeFlux3Klein({
+      ...base,
+      shotSpec: {
+        ...base.shotSpec,
+        camera: { ...base.shotSpec.camera, angle: 'over-the-shoulder', depthOfField: 'moderate', focusTarget: 'Marseline' },
+      },
+    });
+    expect(ots.prompt).toContain('Selective focus on the focal subject');
+    expect(ots.prompt).toContain('out-of-focus foreground frame edge');
+    expect(ots.prompt).not.toContain('Deep edge-to-edge focus');
+    expect(ots.prompt).not.toContain('moderate depth of field');
+
+    // Explicit deep focus OTS: omits out-of-focus foreground blur
+    const deepOts = serializeFlux3Klein({
+      ...base,
+      shotSpec: {
+        ...base.shotSpec,
+        camera: { ...base.shotSpec.camera, angle: 'over-the-shoulder', depthOfField: 'deep', focusTarget: 'Aleister' },
+      },
+    });
+    expect(deepOts.prompt).toContain('Deep edge-to-edge focus across all depth planes');
+    expect(deepOts.prompt).not.toContain('out-of-focus');
+    expect(deepOts.prompt).toContain('dorsal over-the-shoulder silhouette');
+
+    // Explicit shallow: single shallow clause
+    const shallow = serializeFlux3Klein({
+      ...base,
+      shotSpec: {
+        ...base.shotSpec,
+        camera: { ...base.shotSpec.camera, angle: 'eye-level', depthOfField: 'shallow' },
+      },
+    });
+    expect(shallow.prompt).toContain('Shallow depth of field, shot at f/1.4');
+    expect(shallow.prompt).not.toContain('Deep edge-to-edge focus');
+  });
 });

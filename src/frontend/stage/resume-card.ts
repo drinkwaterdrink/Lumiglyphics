@@ -10,9 +10,28 @@ function resumeExcerpt(text:string|undefined):string {
  return (text??'').slice(0,8000).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,'').replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim().slice(0,240);
 }
 /** Previous paragraph only: the saved current paragraph may not have finished revealing. */
-export function resumeCardModel(saved:unknown,turn:TurnView):ResumeCardModel|null {
+export function resumeCardModel(
+  saved: unknown,
+  turn: TurnView,
+  options?: { allowOpeningBeatOnHiatus?: boolean; isLongHiatus?: boolean },
+): ResumeCardModel | null {
  const parsed=ReadingPositionSchema.safeParse(saved),index=restoreReadingPosition(saved,turn);
- if(!parsed.success||turn.status!=='ready'||index===null||index===0)return null;
+ if(!parsed.success||turn.status!=='ready'||index===null)return null;
+ if(index===0){
+  if(!options?.allowOpeningBeatOnHiatus)return null;
+  let longHiatus=Boolean(options.isLongHiatus);
+  if(!longHiatus){
+   try{
+    const prev=Number(globalThis.localStorage?.getItem(`lumiglyphics.lastVisit.${parsed.data.key.chatId}`)??0);
+    if(prev>0 && Date.now()-prev>24*60*60*1000) longHiatus=true;
+   }catch{}
+  }
+  if(!longHiatus)return null;
+  const location=locationForPosition(turn,0);
+  const recap=buildChapterRecap(turn,0);
+  const thumbnailUrl=(turn.assets??[]).filter(a=>a.paragraphIndex===0&&(a.status==='generated'||a.status==='browser_ready')&&Boolean(a.imageUrl)&&!a.previousImage).at(-1)?.imageUrl;
+  return {key:parsed.data.key,paragraphIndex:0,excerpt:'',speaker:(turn.paragraphSpeakers?.[0]??turn.speaker).slice(0,160),...(location?{location:location.slice(0,160)}:{}),...(thumbnailUrl?{thumbnailUrl}:{}),...(recap?.cast.length?{cast:recap.cast}:{}),...(recap?.decisions.length?{decisions:recap.decisions}:{}),...(recap?.clues.length?{clues:recap.clues}:{})};
+ }
  const previous=index-1;
  const excerpt=resumeExcerpt(turn.paragraphs[previous]);
  const firstEarlier=Math.max(0,previous-2);

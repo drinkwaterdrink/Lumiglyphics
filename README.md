@@ -2,6 +2,195 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Testing release 0.2.82-beta.249
+
+- Merged Antigravity through beta.248 into Testing-(Codex), retaining the Codex fixes, UI refinements, Preset Synergy settings, and native ThreadBear v15.1 XML support.
+- Render Character Folio tab labels as plain text and update regression checks for Story DNA, gallery actions, settings, and the Send button.
+
+## Testing release 0.2.82-beta.248
+
+Added native **ThreadBear v15.1** XML support across the reader, telemetry, and choices pipeline:
+- **Inline `<font>` dialogue styling preserved**: Added `"font"` to `PROSE_FORMATTING_TAGS` so styled dialogue (`color`, `style`) survives backend filtering and reaches `rich-text.ts` sanitization.
+- **`<gloss>term|definition</gloss>` tooltips**: Unwraps cleanly to the visible surface term in prose and registers a clickable codex popover (`sageInsights`) instead of leaking raw `|definition` text.
+- **`<scenecard>` telemetry & scene HUD**: Hidden from VN prose while feeding `detectedSceneMetadata` (`location`, `time`, `atmosphere`) and `presetTelemetry` (on-scene cast, user/NPC attire, posture, anchor furniture).
+- **`<adventurecard>` / `<dndcard>` CYOA choices**: Hidden from VN prose and parsed into clickable Lumiglyphics choices (with `[Align]` or `[Skill DC X]` labels); `<loadoutcard>` is hidden cleanly.
+- **`🐻 Stella` commentary pill**: Surfaces `<sc-stella>` and `<stellaooc>` notes as an optional `🐻 Stella` pill on the final beat (`ThoughtPeek.icon`).
+
+## Testing release 0.2.82-beta.245
+
+Fixed Character Folio **Auto-Fill All** failing with a raw `ZodError` (`too_big` > 100 characters on `build.bodyType` / `build.age`):
+- Raised `CharacterBuildDNASchema`, `CharacterHairDNASchema`, and `CharacterEyesDNASchema` field ceilings from `100` to `300` characters (`faceFeatures` and `demeanor` from `200` to `400`).
+- Added boundary-aware clamping (`DNA_FIELD_MAX_LENGTH` + `clampAtBoundary`) in `character-dna-autofill.ts` before validation so verbose model descriptions never abort an entire proposal.
+- Formatted `ZodError` messages in `character-dna-workflow.ts` into readable `field: message` feedback instead of raw JSON arrays.
+
+## Testing release 0.2.82-beta.244
+
+Completed **4 waves of UI/UX, accessibility, performance, and visual-effects polish** (`beta.241` → `beta.244`):
+- **Wave 1 (`beta.241`) — Foundation, Crossfades, Lightbox & Reader Ergonomics**: Moved parallax onto `[data-vn-scene]` to restore smooth opacity crossfades & `.vn-zoom-in`; gated `blur(28px)` backdrop to letterboxed modes; fixed Lightbox preset token regex, viewport padding, Info Drawer overlap, initial zoom label, and `window` listener leak; disabled auto-dismiss on interactive RPG `Push Effort` rolls; capped desktop dialogue measure to `760px`, collapsed empty sheet headers to `28px`, reconnected `--vn-text-scale` + `line-height: 1.5`, added landscape safe-area insets, fixed topbar hitbox overlap, and eliminated the docked Settings double header.
+- **Wave 2 (`beta.242`) — Tokens, Light-Theme Parity, Accessibility & Icons**: Added semantic `--vn-shell-good/warn/danger/scrim` tokens for light & dark presets; themed `<select> option` & `::selection`; fixed rain-mode `backdrop-filter` bypass on alternate dialogue styles; replaced nuclear reduced-motion overrides and fixed inline-`top` particle collapse; added `:focus-visible` across Quick Director, RPG HUD, Aperture nav, Library, and Folio; wired SVG icons + `role="tablist"` Arrow-key navigation on Folio tabs and keyboard support on Constellation SVG nodes; fixed `.btn-field-autofill` input overlap.
+- **Wave 3 (`beta.243`) — De-Cluttering & Hierarchy**: Single primary accent CTA in Character Folio hero; compact `Face Ref` + `More actions ▾` disclosure on gallery cards; removed duplicate Studio CSS injection & Scene `Replan` button; pinned Quick Director's live status + `Prepare revised prompt` in a sticky footer; moved `Inspect handwriting` to Document Reader footer; grouped Reading's 13 checkboxes into 3 disclosures; indexed all `SETTINGS_FIELD_PAGES` keys in the `/` Command Palette.
+- **Wave 4 (`beta.244`) — Signature Visual Effects & Motion**: Gentle compositor-only Ken Burns drift (auto-paused in menus & reduced motion), `--vn-scene-rim-tint` dialogue edge hairline, 4-stop theme-tinted `[data-vn-scrim]`, GPU opacity-only `vapor-glow`/`neon-pulse`/`voice-pulse`, soft radial-gradient particles (zero per-particle `box-shadow`), and crisp `160ms` beat-advance + tactile `:active` micro-interactions.
+
+## Testing release 0.2.82-beta.240
+
+Completed the **LumiSwarm-inspired reliability, accessibility, export, and scalability upgrades** (`beta.237` → `beta.240`):
+- **Mobile Foreground / Tab-Wake Recovery (`beta.237`)**: Read-only `vn_get_state` (`prepare: false`) recovery controller syncs in-flight generation state cleanly after locking a phone screen, switching apps, or returning online.
+- **WCAG >= 4.5:1 Chrome Contrast Guard, Procedural SVG Fallback Backdrops & What's New Notice (`beta.238`)**: Guarantees readable reader chrome across custom/built-in themes, adds zero-network theme-matched SVG stage backdrops when artwork is empty or paused, and shows a dismissible per-user update notice in Settings.
+- **Lumiverse Square Avatar Cropper & Native Gallery Export (`beta.239`)**: One-click `Set as character avatar` (with 512×512 1:1 drag/zoom crop dialog uploading both cropped and original image) and idempotent `Save to Lumiverse gallery` actions in Artwork Studio and Character Folio.
+- **Optional WebP Storage Optimization & Lean Chat Reads (`beta.240`)**: Opt-in PNG-to-WebP conversion (`optimizeSavedImagesWebp`, off by default, quality `70–100`) and feature-detected paginated `chat-lean-messages-v1` reads across Character DNA and Story DNA workflows.
+
+## Testing release 0.2.82-beta.228
+
+Added **5 toggleable Vexa-inspired reader & director systems** (working across Vexa v1.5, Deus Ex v5, and regular presets):
+- **Interactive Blueprint Mini-Map & Spatial Room Consistency (`atlasMiniMapEnabled`)**: Parses Vexa `[[state:locations]]` floorplans (with topological graph fallback from `StoryDNASet.locations` on other presets), turns the reader `[data-vn-caption-scene]` location pin into an interactive multi-floor SVG Blueprint Mini-Map drawer showing rooms, doorways, landmarks, occupants, and `YOU [X,Y]`, and feeds saved room dimensions & exits into `visual-brief.ts` for consistent architecture across shots.
+- **"Poker Face vs. Inner Feeling" Subtext Micro-Expressions & Vocal Masks (`subtextDirectionEnabled`)**: Synthesizes restrained camera-visible facial composure paired with subtle eye/jaw micro-tells from Vexa Inner Weather (`IW`) + `TFDY`/`Parrott`, Deus Ex `<psych>`, or masked-emotion prose (preventing overacted stock grins/panic in portraits), and derives zero-LLM Gemini TTS `speechDirections` from inline tone tags and vocal masks.
+- **Live Relationship Matrix, Emotional Dams & Two-Shot Spacing (`liveRelationshipMatrixEnabled`)**: Syncs Vexa `[[state:pair]]` (12 Greek axes, expectations, boundaries) + `[[state:dam]]` (`sealed`/`straining`/`cracking`/`open` sluices) and Deus Ex `<relationships>` into Character Folio's Relationships tab (with editable Unspoken/Obstacle fields, Dam badges, and active axes summary), and guides body-language spacing in multi-character shots.
+- **Temporary Physical Conditions Layer (`transientConditionsEnabled`)**: Tracks temporary visual tells (rain-soaked hair, alcohol/emotional flush, wrapped bandages, bruises, fatigue) across turns—clearing weather tells on room shifts and durable tells on recovery or via Character Folio's interactive add/remove condition strip.
+- **Chekhov Visual Foreshadowing & "Meanwhile…" Cutaway Postcards (`chekhovPropsEnabled`, `meanwhileCutawaysEnabled`)**: Quietly weaves concrete room-planted Chekhov props/seeds into background scene prompts while filtering out abstract plot spoilers, and surfaces public `<meanwhile>` / opt-in `[[vexa_meanwhile]]` vignettes as a final-beat **"Meanwhile…"** postcard modal (never exposing secret `[[state:offscreen_agendas]]`).
+
+## Testing release 0.2.82-beta.227
+
+Added native **`[Lumi] Vexa v1.5` Preset Synergy** and an **animated dice roll stage visual**:
+- **Vexa Double-Bracket Expressive Tags & Lore**: `text-effects.ts` now converts Vexa's 16-color `[[color:tone]]` dialogue spans, legacy `[[font color="#HEX"]]`, and standalone kinetic tags (`[[heavy]]`, `[[stretch]]`, `[[echo]]`, `[[fracture]]`); `paragraphs.ts` extracts inline `[[vexa_lore term="..."]]` into clickable `@Sage` tooltips and Chapter Codex entries while keeping prose natural.
+- **Vexa Readable Props & Mid-Prose GFX Cards**: `panels.ts` now parses `[[vexa_sms]]`, `[[vexa_discord]]`, `[[vexa_parchment]]`, `[[vexa_terminal]]`, `[[vexa_notification]]`, and mid-prose `<!-- GFX_START -->` visual cards (separate from trailing `[[internal_states]]`) as Beat Prop Chips and Stage Prop Overlay cards.
+- **Vexa `[[internal_states]]` Telemetry, Peeks, Director Cues & Choices**: `preset-telemetry.ts` extracts live `[[clothes]]`/`[[pose]]`, `[[user_clothes]]`/`[[lighting]]`, off-screen cast, anti-spoiler `newFaces` (excluding `[[private]]`), `[[state:entityMem]]` beliefs, and `[[state:story_notes]]`/`[[state:chekhov]]` threads; `paragraphs.ts` bridges `[[state:thoughts]]` and optional `[[vexa_peek]]` to Mind-Peek pills, `[[director_cue]]` to camera/mood hints, and `[[vexa_choices]]` to reader buttons.
+- **Animated Dice Roll Visual (`<fate>` & `[[vexa_roll]]`)**: Upgraded the beat roll pill in `vn-stage.ts` into a tappable button that triggers a faceted inline SVG `d20`/`d100` tumble animation with rolling number ticks, tier-colored impact glow, modifier/DC breakdown, optional note, and full `prefers-reduced-motion` support.
+
+## Testing release 0.2.82-beta.226
+
+Fixed stale Character DNA on held picture rebuilds, persona DNA grounding, and the `In Scene` indicator for the active user persona:
+- **Live Character DNA Reload on Picture Review/Rebuild**: `images.ts` now reloads fresh `characterDNALibrary` and `storyDNASet` on **Prepare replacement** (and before final dispatch if an ensemble member's appearance was empty) and passes the rebuilt brief into `metadataFor`, so saving a character's DNA in Character Folio resolves `"No usable appearance was resolved"` without replanning the whole turn.
+- **Consistent User Persona Detection & First-Name Grounding**: `planner.ts` now matches first-name persona references (e.g., `"Aleister"` → `"Aleister Crowley"`) and auto-includes the persona in `ensembleSubjects` when over-the-shoulder or camera-relative framing puts them in frame; `visual-brief.ts` grounds aliases and unique first-name mentions inside solo/OTS visual descriptions.
+- **Persona `In Scene` Glowing Dot**: `character-folio.ts` now resolves `loreMap` across canonical IDs/aliases and marks the active `userSpeaker` persona as `inScene` when referenced by name, first name, alias, or 2nd-person (`"you"`/`"your"`).
+
+## Testing release 0.2.82-beta.225
+
+Made Character DNA **Auto-fill All** faster and resilient to minor LLM formatting quirks:
+- **Resilient Proposal Normalization**: Added `normalizeRawDnaChanges` in `character-dna-autofill.ts` so valid Character DNA proposals succeed on the first attempt instead of failing/retrying on harmless LLM JSON quirks (case differences like `"GENERATED"`, extra metadata keys, comma-separated array fields, blank/null empty fields, source names instead of `source:0` IDs, or missing `sourceRefs` on inferred fields), while still failing closed if zero valid fields are returned.
+- **Faster Evidence Collection & Prompting**: Parallelized `chat.getMessages`/`loadReadingPosition` and `loadVisualContext`/`collectContextSources`, tightened the evidence character budget (`24k` → `14k`) and passage window, and reduced the output token budget (`3500` → `2400`) to cut Auto-fill All latency.
+
+## Testing release 0.2.82-beta.224
+
+Fixed `@Sage` inline lore highlights and popovers:
+- **Visible Fixed Popovers**: Updated `showSagePopover` in `dossiers.ts` to use `.vn-inline-tooltip-popover.vn-sage-popover` (`position: fixed; z-index: 260;`) and `.vn-inline-tooltip-body`, plus toggle-on-reclick so tapping `@Sage` terms opens the insight card cleanly on-screen.
+- **Clean Inline Highlight Styling**: Added `[data-vn-root] [data-vn-sage-term]` and `.vn-inline-tooltip-badge` styling in `dossier-css.ts` so `@Sage` terms render as crisp dotted-underline inline lore links instead of browser-default grey buttons.
+- **Chromium Viewport Assertion**: Tightened `scripts/test-preset-synergy-browser.ts` to assert `position === "fixed"`, `borderTopWidth === "0px"`, and full vertical/horizontal bounds inside `360×800`.
+
+## Testing release 0.2.82-beta.223
+
+Implemented **Preset-Agnostic Diegetic Story Documents & Maps**:
+- **Clean Document Sensing**: Stripped inline HTML style attributes (`color:#CC79A7`) and masked spoken dialogue metaphors (`"stamps files"`, `"whole file cabinets"`, `"slides a pen or a ledger"`) so only real narrative documents, explicit quoted text, maps, and `<visuals>` props are surfaced.
+- **Beat Prop Chips (No Noisy Prose Boxes)**: Replaced inline `[data-vn-entity]` word boxes on document terms in prose with clean clickable Beat Prop Chips (`🗺️`, `✉️`, `📱`, `💻`, `📖`, `📜`) in the beat header bar that open the Document Reader directly.
+- **AI Document Composer & Main Story AI Canon Sync**: Added `✨ Compose Contents (AI)` (with optional steering hint + inline edit/save) for unwritten readable props, `🗺️ Generate Map / Close-Up` for maps, and automatic branch-scoped injection of composed document canon into Main Story AI context via `narrative-director.ts` even when Narrative Director is off.
+
+## Testing release 0.2.82-beta.222
+
+Polished **Preset Synergy** readability, persistence, and mobile visual QA:
+- **Automatic `@Dialogue Color` Contrast Clamping**: Added `clampDialogueColorForContrast` in `rich-text.ts` (wired to each preset's light/dark dialogue surface in `vn-stage.ts`) so dark speaker colors lift cleanly on dark themes and pale colors darken cleanly on light/paper themes while preserving hue.
+- **`@Sage` → Chapter Codex Persistence**: `harvestTurnStoryDNA` now upserts `<sage>` `[World]` and `[Character]` insights into branch-scoped `chapterCodex` entries so lore notes persist across turns and clean up on swipes/deletions.
+- **Live Chromium Mobile Visual QA**: Added `scripts/preset-synergy-browser-fixture.ts` and `scripts/test-preset-synergy-browser.ts`, verifying `StagePropOverlay`, `Quote in Reply →`, Mind-Peek pill/popover, `@Sage` inline tooltips, and contrast-clamped dialogue at `360×800` and `320×568` viewports.
+
+## Testing release 0.2.82-beta.221
+
+Implemented **Preset Synergy Phase 4 (Bidirectional Spindle Macros, `<director_cue>` Hints & Preset Authoring Kit)**:
+- **Bidirectional Spindle Macros (`preset-macros.ts`)**: Registered `{{lumiglyphics_cast_dna}}`, `{{lumiglyphics_scene_wardrobe}}`, and `{{lumiglyphics_author_guide}}` on Spindle's macro registry (`updateMacroValue` cached for instant zero-RPC prompt assembly) so roleplay presets can pull live Character Folio DNA, active outfits, spatial anchors, and postures straight into their prompt blocks.
+- **Optional `<director_cue>` Beat Hints**: Presets can emit `<director_cue shot="..." mood="..." sfx="..." />` to hint shot templates and SFX cues directly to the planner at zero extra LLM cost (automatically stripped from reader prose).
+- **In-App Authoring Kit**: Added a collapsible *Preset Synergy & HTML Prop Authoring Guide* card with a one-click Copy button in Settings → Text filtering.
+
+## Testing release 0.2.82-beta.220
+
+Implemented **Preset Synergy Phase 3 (Native VN Stage Interactive Preset Mechanics)**:
+- **`@True Thoughts` Mind-Peek Pill**: Private `<true_thoughts>` blocks stay 100% excluded from visible prose, hints, and planner prompts while surfacing an optional character-tinted `💭 <Character>` beat pill and inline popover (controlled by Reading → *Character private thoughts*: `peek` or `hidden`).
+- **`@Sage` Inline Lore Tooltips**: Extracts `- [World|Character] Phrase | Title | Insight` entries from hidden `<sage>` blocks and highlights matching phrases directly in stage dialogue with tappable lore popovers.
+- **`@Expressive Dialogue` & `@Dialogue Color`**: Maps preset expressive tags (`<whispering>`, `<trembling>`, `<angry>`, `<excited>`, `<dizzy>`, `<crying>`, `<anxious>`, `<hurt>`, `<intoxicated>`, `<deadpan>`, `<shout>`) onto Lumiglyphics's per-letter/style text-effect engine and preserves safe color-only `<span style="color:...">` / `<font color="...">` dialogue styling.
+- **`@CYOA` & `@Fate` Resolution**: Parses numbered `<cyoa>` choices into native stage choice buttons and deterministically resolves `<fate odds="..." roll="..."><pass>...</pass><fail>...</fail></fate>` branches onto the winning outcome with a compact `[🎲 Fate · <odds>% — Passed/Failed]` beat badge.
+
+## Testing release 0.2.82-beta.219
+
+Implemented **Preset Synergy Phase 2 (Zero-Call Preset Telemetry Sync & 3-Layer Hybrid Continuity)**:
+- **Zero-Call Preset Telemetry Parser (`preset-telemetry.ts`)**: Deterministically extracts `<status>` (Clothes, Physical, Inventory, and `(Off-scene)`/`(Departed)` exclusions), `<continuity>` (`Stage:` furniture anchors, proximity, postures), `<truths>`/`<hidden_truths>` (`Knows:`/`Suspects:`/`Misled:` epistemic beliefs), `<threads>`/`<story_threads>`, and `@New Faces` (`<face>`/`<extra>` with `(secret)` stripping and unrevealed true-name spoiler guards) at zero extra LLM cost.
+- **3-Layer Hybrid Continuity**: Merged `reusedScene` → `presetTelemetry` → `proposal`/`inferAttireStateFromNarrative` in `planner.ts` and hydrated unlocked Character DNA fields in `controller.ts` so clothing, physical state, and spatial posture tracking seamlessly persist even when switching mid-chat from a tracker-rich preset to a plain-prose preset.
+
+## Testing release 0.2.82-beta.218
+
+Implemented **Preset Synergy Phase 1 (On-Stage Diegetic HTML Visual Props & Built-In Prop Skin Kit)**:
+- **On-Stage Diegetic Prop Overlay (`StagePropOverlay`) & Beat Pills**: In-story HTML `<visuals>` props now surface automatically on the exact story beat where they appear (configurable in Reading settings as `auto_open`, `pill`, or `off`), with a compact `📜 <Title>` inspect pill, timeline scrub pip, one-tap `"Quote in Reply →"` draft insertion, and automatic `StoryDocument` clue projection into CYOA/RPG choice gates—no manual Panels drawer hunting needed.
+- **6 Built-In Responsive Prop Skins**: Added `parchment`, `terminal`, `phone`, `dossier`, `relic`, and `clipping` skins via `<visuals preset="..." title="...">` inside the strict `script-src 'none'` sandbox, with smart heading title extraction and plain-text excerpting.
+
+## Testing release 0.2.82-beta.217
+
+Fixed **Deux Ex Machina 5** (and similar multi-section XML roleplay presets) narrative parsing so `<prose>` is never dropped when it embeds `<visuals><style>...</style><div>...</div></visuals>` HTML/CSS cards, standalone `<sage>` lore blocks and preset sidecar sections (`<scene_plan>`, `<relationships>`, `<threads>`, `<plotlines>`, `<meanwhile>`, `<truths>`, `<foreshadow>`, `<psych>`, `<undercurrents>`, `<continuity>`) never leak into reader dialogue, and pipe-delimited `<tracker>` HUD headers populate scene time, date, location, weather, and temperature.
+
+## Testing release 0.2.82-beta.216
+
+Added 6 new built-in cinematic framing templates (`Intimate closeness`, `Low-angle power`, `High-angle vulnerability`, `Hands & gesture insert`, `Doorway / Window frame`, and `Mirror / Reflection beat`), migrated them automatically into existing saved configs via `upgradeImageTemplates`, and wired all 6 into the Framing Director, anti-`two-shot` shot-reverse-shot rotation, and Planner dynamic selection heuristics.
+
+## Testing release 0.2.82-beta.215
+
+Implemented **Audit Roadmap Release 3** experimental mechanics:
+1. **Epistemic Leverage (`playerKnows`-Gated Dramatic Irony)**: `buildPlayerEpistemicLeverageOptions` surfaces optional `Reveal <topic> to <NPC>` / `Probe <NPC> on <topic>` chips directly in the stage reply bar—strictly gated on secrets the player/persona actually knows in-story or unlocked in a revealed `StoryDocument` (zero fourth-wall leaks, works 100% in pure text with media/RPG disabled).
+2. **Tension-Synced Rim Lighting**: `computeRpgTensionLevel` feeds critical RPG urgency (`due_now`/`overdue` quest deadlines, `stress >= 80`, or `<= 25%` HP) into stage atmospheric rim lighting (`danger_crimson`) when no stronger explicit living-atmosphere or text-mood override is active.
+
+## Testing release 0.2.82-beta.214
+
+Implemented **Audit Roadmap Release 2** cross-feature upgrades:
+1. **Clue-Chain Synthesis (Simplified)**: Revealed `StoryDocument` titles and `doc:<slug>` flags in `StoryDNASet` now project cleanly into `evaluateChoiceGate` without mutating canonical `RpgState` or resurrecting items removed by `rpgDeltas.itemsRemoved`.
+2. **Cross-Turn `ResumeCard` on Opening Beat & Deduplicated Notice**: Returning to paragraph 1 (`index === 0`) after a >24-hour hiatus now shows a compact cross-turn `ResumeCard` recap, and `suppressResumeNotice` prevents the duplicate `"Resumed at paragraph X"` toast from stacking underneath `ResumeCard`.
+3. **Forward-Seek SFX & Timeline Audio Markers**: Seeking forward to an already-revealed beat now triggers `onSeekForward` so its SFX cues play (while backward seeks stay quiet), and timeline scrub dots display spoiler-safe `BGM` / `SFX` cue markers for revealed beats.
+4. **Read-Only `[Scene: ...]` Outfit Chip in Quick Director**: Quick Director now surfaces scene-inferred `wardrobeStates` deltas (`Scene: <Name>`) for the current picture without mutating Character Folio.
+
+## Testing release 0.2.82-beta.213
+
+Implemented **Audit Roadmap Release 1 (Quick Wins)** from the comprehensive playtest and engineering audit: eliminated the simultaneous dual reply composers by hiding the bottom `Message…` bar whenever `YOUR TURN` is active (keeping mid-turn drafting intact), gave `Send →` a full `44px` unclipped touch target and wrapped steering/context chips cleanly, fixed `320px` narrow-mobile nameplate truncation and dialogue height clamping so speaker names and `>= 2.5` lines stay readable without scrub-dot hit interception, added Clean-View (`h`) focus capture and restoration, expanded speaker avatar touch targets to `44×44px` and fixed `1 / 4` badge overflow, prioritized unfinished Artwork Studio retry queues around the reader's current paragraph, and repaired `scripts/character-dna-browser-fixture.ts`.
+
+## Testing release 0.2.82-beta.212
+
+Audited and upgraded the **Picture Direction / Framing Director** to eliminate repetitive `Two-shot dialogue` overuse and deliver genuine scene-aware shot variety: migrated the four newer built-in templates (`Over-the-shoulder dialogue`, `First-person POV`, `Back-view / Silhouette reveal`, and `Dutch-angle tension`) into existing saved configs, fed full whole-scene context (location, scene transitions, cast, staging postures, and attire state) plus multi-turn 4-shot history (with template ID + shot scale/angle) into the Framing Director, replaced `two-shot`-biased prompt instructions with shot-reverse-shot cinematic grammar, added an anti-loop guard against consecutive `two-shot` runs, and reordered the deterministic fallback so emotional close-ups, POV moments, tension, action, and departures are no longer hijacked by 2-character cast counts.
+
+## Testing release 0.2.82-beta.211
+
+Scoped the Artwork Studio cast selector (`[data-cast-chips]`, roster dropdown, and subject suggestions) strictly to active, non-deleted, active-branch **Character DNA** profiles so deleted characters, swiped-away NPCs, and stale chat-roster ghosts no longer appear when picking cast members for prompts. Deleting, merging, or adding a character in Character Folio now updates Artwork Studio immediately.
+
+## Testing release 0.2.82-beta.210
+
+Added stateful scene continuity (`attireStates` and `stagingState` persisted across turns, swipes, and rewinds), a 3-tier **Content & attire fidelity** setting (`Standard`, `Edge-Safe` cinematic editorial, and `Unfiltered` literal), reference outfit decoupling so `@Image1` face references stop overriding scene wardrobe changes, posture-locked dynamic cuts so seated characters stay seated on solo close-ups, and an on-demand **Soften wording & retry** button in Artwork Studio when a conservative provider refuses an image for safety/content filtering.
+
+## Testing release 0.2.82-beta.209
+
+Added first-class **Meta Muse Image 2** prompting support: a new **Muse Image 2 prompting style** setting (`Auto`, `Muse 2 Native Brief`, `Off`), published `meta/muse-image-2/...` catalogue sizes (including `auto`, `1:1`, `16:9`, `9:16`, `21:9`, etc.), and an upgraded 5-part connected-paragraph Muse prompt engine with `@Image1`–`@Image10` reference tags, positive-only framing, typography locks (`"..."` or `No lettering.`), diffusion buzzword stripping, and fashion false-positive sanitization (`nude` → `warm beige`, `sheer` → `translucent gauzy`).
+
+## Testing release 0.2.82-beta.208
+
+Unlocked **High (2K)** (`2048x2048`) and **Ultra (4K)** (`4096x4096`) resolution options for **FLUX.3 Image Klein** (`blackforestlabs/flux-3/klein/...`) in Settings and the output planner while keeping **Standard (1K)** (`1024x1024`) as the recommended default, preserving square-only enforcement, and keeping older FLUX.2 Klein models locked to Standard.
+
+## Testing release 0.2.82-beta.207
+
+Fixed the Character DNA appearance prompt compiler so rich multi-word hair, eye, and build descriptions anchor their noun first (for example, `deep espresso brown hair, long, falling past the shoulder blades...` instead of trailing behind `elegant oval face`), and added an optional **Polish with AI** + **Lock appearance prompt** workflow in Character Folio so users can synthesize a clean, locked base appearance prompt while keeping scene outfits dynamic.
+
+## Testing release 0.2.82-beta.206
+
+Hardened Library-to-Studio routing so missing or expired live jobs keep History open with an explicit status message instead of silently opening Studio on an unrelated picture, and added Phase 6 consolidation parity tests covering Quick Director draft preservation, non-local prompt fit cost disclosure, Quick Tuner preference normalization, and unified Director routing.
+
+## Testing release 0.2.82-beta.205
+
+Hidden the unimplemented Relationship & presence history toggle from the Reading settings page and search index while preserving its configuration key, saved preferences, and compatibility modules for future development. Also clarified documentation authority in `docs/README.md`, added historical banners to `STATUS.md` and `ARCHITECTURE.md`, and added an automated documentation-authority and version-sync test.
+
+## Testing release 0.2.82-beta.204
+
+Slimmed the visual novel dialogue reader chrome in Aperture by removing bulky capsule borders and dividers around the Play/Hide and Previous/Next controls, enlarging their optical glyphs to 18px while preserving 44×44px touch targets and visible keyboard focus rings, tightening header spacing to recover story space, and expanding the inline composer Send button hit box to 44×44px.
+
+## Testing release 0.2.82-beta.203
+
+Custom style prefixes are no longer duplicated as synthetic style mediums across Ideogram, NovelAI/Anima, Grok Imagine 2, and Qwen serializers, while independently configured mediums continue to emit normally. FLUX.3 Klein also now resolves depth of field once per shot so over-the-shoulder and explicit deep-focus prompts never emit conflicting focus clauses.
+
+## Testing release 0.2.82-beta.202
+
+Settings now features a unified Director destination separating Story Direction (pre-reply continuity and pacing) and Picture Direction (Off, Standard, or Enhanced AI framing), with dedicated Narrative and Framing prompt slots in Brain Profiles. Enhanced AI framing is now enabled by default for clean installs while preserving saved opt-outs and skipping automatically when image generation is off, Native-only, or Data Saver is active. Standard picture planning also now receives recent shot labels independent of RPG mode.
+
+## Testing release 0.2.82-beta.201
+
+Story ancestry checks now distinguish matching, changed, and unavailable history (such as conversations beyond 1,024 messages or 4M characters) without automatically spending on unverified history. When an earlier message is edited or deleted on a long branch, a durable branch-scoped invalidation marker ensures affected turns replan and hold replacement artwork for review while earlier unaffected turns and sibling branches stay intact.
+
 ## Testing release 0.2.82-beta.200
 
 Settings export now defaults to a share-safe file that omits provider parameters, connection IDs, custom prompts, CSS, regex rules, and story-specific overrides, with a separate Private backup option for full local recovery. Imports merge partial shared settings without resetting unspecified preferences, and export, file picker, and parser now enforce the same 256 KiB UTF-8 byte limit. Also stabilized intermittent macro and scene-interaction test timing using observable readiness checks.

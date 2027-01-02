@@ -1,8 +1,8 @@
 import {CharacterFolio} from '../src/frontend/stage/character-folio.js';
 import {createEmptyCharacterDNA,type CharacterDNALibrary} from '../src/shared/character-dna.js';
 import {applyDnaChanges} from '../src/shared/character-dna-workflow.js';
-import {APERTURE_THEME_CSS} from '../src/frontend/theme/aperture-theme.js';
-const style=document.createElement('style');style.textContent=APERTURE_THEME_CSS;document.head.append(style);document.body.className='theme-dark';document.body.style.height='100dvh';
+import {APERTURE_OUTER_CSS} from '../src/frontend/theme/aperture-theme.js';
+const style=document.createElement('style');style.textContent=APERTURE_OUTER_CSS;document.head.append(style);document.body.className='theme-dark';document.body.style.height='100dvh';
 const dna=createEmptyCharacterDNA('Nadine Pruitt');dna.avatarUrl='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect width="60" height="60" fill="#365b67"/></svg>');
 let library:CharacterDNALibrary={version:2,revision:0,characters:{[dna.id]:dna},deleted:{}};
 const proposal:any={id:'p',characterId:dna.id,baseRevision:0,changes:[{path:'build.gender',value:'woman',classification:'inferred',sourceRefs:['s']},{path:'hair.color',value:'auburn',classification:'generated',sourceRefs:[]}],evidence:[{id:'s',source:'Story',text:'Nadine enters. She greets Darby.',kind:'context'}],statuses:[{source:'Story',status:'available'}]};

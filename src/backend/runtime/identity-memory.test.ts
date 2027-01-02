@@ -95,6 +95,7 @@ function plan(
     recentMessages: [],
     config: {
       ...DEFAULT_CONFIG,
+      imageFramingDirector: false,
       parserConnectionId: "conn",
       includeCharacterContext: true,
       includePersonaContext: true,

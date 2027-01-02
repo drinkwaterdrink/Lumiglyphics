@@ -60,6 +60,7 @@ export type PlannerEnvironmentProposal = {
   changes?: PlannerEnvironmentChanges | null | undefined;
 };
 
+import { CharacterAttireStateSchema, SceneStagingStateSchema } from "../../../shared/content-fidelity.js";
 export const PlannerSceneSchema = z.object({
   startParagraph: z.number().int().nonnegative(),
   boundary: SceneBoundaryProposalSchema,
@@ -69,6 +70,8 @@ export const PlannerSceneSchema = z.object({
   character: z.string().trim().nullable().optional(),
   characterId: z.string().trim().nullable().optional(),
   attire: z.string().trim().nullable().optional(),
+  attireStates: z.record(z.string().trim().max(120), CharacterAttireStateSchema).optional(),
+  stagingState: SceneStagingStateSchema.optional(),
   ambient: z.string().trim().nullable().optional(),
   basePrompt: z.string().trim().min(1),
   compositionLock: z.string().trim().min(1).default("Character centered with clear negative space behind the dialogue window.")
