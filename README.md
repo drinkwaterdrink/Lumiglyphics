@@ -2,6 +2,11 @@
 
 Lumiglyphics is a Lumiverse Spindle extension for reading chat stories as a visual novel. Start with a text-only reader, then enable optional artwork, narration, or CYOA as your story needs them.
 
+## Blueprint development checkpoint 0.2.82-beta.252
+
+- Restored the Artwork Studio's picture-specific correction menu and subject editor, and made the existing quick retry action reachable from Picture.
+- Updated browser coverage to follow the current Studio and story-document entry points.
+
 ## Blueprint development checkpoint 0.2.82-beta.251
 
 - Settings search identifies the destination page and opens existing controls, including setup, import, backup and preset-guide actions.

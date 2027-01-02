@@ -32,3 +32,7 @@
 ## Follow-ups from the specification
 
 Recheck active cast selection before the macro cap and distinguish the revealed reader scene from the confirmed story scene before replacing first-scene lookups. Inventory harvest call sites and prove idempotence against a replayed turn. Establish the installed host's hook ordering, permission denial and quotas before adding automatic context injection. Keep saved artwork, Scene rehearsal, legacy games and campaign exports accessible during navigation changes.
+
+## Beta.252 follow-up
+
+The four failures above describe the original beta.249 run. The beta.252 navigation checkpoint restores the masked Artwork Studio controls and updates older fixture paths. The document suite now enters through beat document chips. See the [navigation verification](NAVIGATION.md) for the latest result. This follow-up does not change the pinned baseline evidence.

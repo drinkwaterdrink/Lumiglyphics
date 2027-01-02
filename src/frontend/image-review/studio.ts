@@ -158,9 +158,10 @@ export class ImageStudio {
     const scope=document.createElement('small');scope.dataset.correctionScope='';scope.setAttribute('role','status');
     this.el('[data-save-appearance]').closest('label')!.after(scope);
     this.el<HTMLInputElement>('[data-save-appearance]').onchange=()=>this.updateCorrectionScope();
-    const quick=document.createElement('button');quick.type='button';quick.dataset.queueRetry='';quick.textContent='Retry picture';
+    const quick=document.createElement('button');quick.type='button';quick.dataset.queueRetry='';quick.textContent='Retry picture';quick.setAttribute('aria-describedby','studio-quick-retry-help');
     const batchApprove=document.createElement('button');batchApprove.type='button';batchApprove.dataset.batchApprove='';batchApprove.textContent='Approve all held';batchApprove.hidden=true;
-    this.el('[data-secondary-actions]').append(quick,batchApprove);
+    this.el('[data-picture-quick-actions]').append(quick);
+    this.el('[data-secondary-actions]').append(batchApprove);
     quick.onclick=()=>{if(!quick.disabled)this.queuePictures([this.selectedJob]);};
     batchApprove.onclick=()=>this.approveUnedited();
     this.el<HTMLSelectElement>('[data-artwork-connection]').onchange = () => {
@@ -1415,7 +1416,13 @@ export class ImageStudio {
     const pictureGrid = document.createElement('div');
     pictureGrid.className = 'picture-grid';
     pictureGrid.append(leftCol, rightCol);
-    panelPicture.append(pictureGrid);
+    const quickActions = document.createElement('div');
+    quickActions.dataset.pictureQuickActions = '';
+    const quickHelp = document.createElement('small');
+    quickHelp.setAttribute('id', 'studio-quick-retry-help');
+    quickHelp.textContent = 'Starts an image request without prompt review. Local prompt edits are excluded.';
+    quickActions.append(quickHelp);
+    panelPicture.append(pictureGrid, quickActions);
 
     const panelScene = document.createElement('div');
     panelScene.className = 'studio-tab-panel';
@@ -1544,13 +1551,16 @@ export class ImageStudio {
     // Keep legacy hidden controls mounted so scene-wide actions and existing handlers stay intact.
     const legacyHidden = document.createElement('div');
     legacyHidden.hidden = true;
-    legacyHidden.append(styleTools, modelTools, fixEnsembleBtn, corrections, this.el('[data-recovery]').closest('details')!, outputOptions);
+    legacyHidden.append(styleTools, modelTools, outputOptions);
 
     const panelAdvanced = document.createElement('div');
     panelAdvanced.className = 'studio-tab-panel';
     panelAdvanced.dataset.tabPanel = 'advanced';
     panelAdvanced.hidden = true;
     panelAdvanced.append(
+      corrections,
+      fixEnsembleBtn,
+      this.el('[data-recovery]'),
       generationCard,
       cameraTools,
       historyCard,
@@ -2119,6 +2129,7 @@ export class ImageStudio {
     if(goal==='replacement'){
       const action=this.replacementAction();if(!action)return;
       help.textContent='Review the selected picture and prompt. The action below states whether it prepares a preview or starts an image request.';
+      this.switchTab('picture');
       action.scrollIntoView({block:'nearest'});action.focus({preventScroll:true});return;
     }
     if(goal==='subject'&&!this.el('[data-recovery]').hidden){

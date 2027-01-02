@@ -8,14 +8,9 @@ await mkdir('.cache/documents',{recursive:true});const browser=await chromium.la
 try{for(const viewport of [{width:360,height:800},{width:844,height:390}]){
  const page=await browser.newPage({viewport,reducedMotion:'reduce'});page.setDefaultTimeout(5000);let external=0;page.on('request',r=>{if(!r.url().startsWith(`http://127.0.0.1:${server.port}`))external++;});
  await page.goto(`http://127.0.0.1:${server.port}/`);
- const anchor=()=>page.getByRole('button',{name:'About sealed letter',exact:true});
- const openLetter=async()=>{
-  await anchor().click();
-  await page.getByRole('dialog',{name:'sealed letter quick summary',exact:true}).getByRole('button',{name:/Inspect \/ Read Document/}).click();
- };
- const card=page.getByRole('dialog',{name:'About sealed letter',exact:true});
+ const anchor=()=>page.locator('[data-vn-doc-pill]').filter({hasText:'sealed letter'});
+ const openLetter=()=>anchor().click();
  const reader=()=>page.getByRole('dialog',{name:'Read Sealed Letter',exact:true});
- const readFromItem=card.getByRole('button',{name:/Read revealed text/});
  const back=page.getByRole('button',{name:'Go back to previous screen',exact:true});
  const openDocumentDirectory=async()=>{
   await page.getByRole('button',{name:'World Lens',exact:true}).click();
@@ -24,7 +19,7 @@ try{for(const viewport of [{width:360,height:800},{width:844,height:390}]){
   return lens;
  };
  await openLetter();
- assert.match(await reader().innerText(),/No verbatim text transcribed yet/);
+ assert.match(await reader().innerText(),/No verbatim text written in the story yet./);
  assert.doesNotMatch(await reader().innerText(),/Meet me at dawn|blue key/);
  assert.equal(await reader().getByRole('button',{name:'Copy revealed text',exact:true}).count(),0);
  await page.locator('[data-workspace-close]').click();await page.locator('[data-vn-continue]').click();
@@ -32,7 +27,7 @@ try{for(const viewport of [{width:360,height:800},{width:844,height:390}]){
  assert.match(await reader().innerText(),/Meet me at dawn/);assert.doesNotMatch(await reader().innerText(),/blue key/);
  assert.equal(await reader().locator('[data-document-body]').evaluate(e=>getComputedStyle(e).userSelect),'text');
  const progress=await page.locator('[data-vn-progress]').innerText();await page.keyboard.press('ArrowRight');assert.equal(await page.locator('[data-vn-progress]').innerText(),progress);
- await back.click();assert.equal(await card.isVisible(),true);
+ await back.click();assert.equal(await page.getByRole('dialog',{name:'World Lens',exact:true}).isVisible(),true);
  await page.locator('[data-workspace-close]').click();assert.equal(await anchor().evaluate(e=>(e.getRootNode() as ShadowRoot).activeElement===e),true);
  await page.locator('[data-vn-continue]').click();await openLetter();
  assert.match(await reader().innerText(),/blue key/);assert.equal(await reader().locator('img,script').count(),0);assert.equal(await page.evaluate(()=>(window as any).hacked),undefined);
@@ -72,7 +67,7 @@ try{for(const viewport of [{width:360,height:800},{width:844,height:390}]){
   }
   await page.screenshot({path:`.cache/documents/${theme}-${viewport.width}.png`});await page.locator('[data-workspace-close]').click();
  }
- await openLetter();await back.click();await readFromItem.evaluate(e=>(window as any).oldDocumentButton=e);await readFromItem.click();await page.evaluate(()=>{const f=(window as any).documentsFixture;f.stage.loadTurn({...f.turn,paragraphs:f.turn.paragraphs.map((p:any)=>({...p,text:'Nothing remains.'}))});});assert.equal(await reader().count(),0);await page.evaluate(()=>(window as any).oldDocumentButton.click());assert.equal(await page.evaluate(()=>(window as any).documentsFixture.stage.panelMount.dataset.vnDocumentOpen),undefined,'detached document actions cannot reopen a stale scope');
+ await anchor().evaluate(e=>(window as any).oldDocumentButton=e);await openLetter();await page.evaluate(()=>{const f=(window as any).documentsFixture;f.stage.loadTurn({...f.turn,paragraphs:f.turn.paragraphs.map((p:any)=>({...p,text:'Nothing remains.'}))});});assert.equal(await reader().count(),0);await page.evaluate(()=>(window as any).oldDocumentButton.click());assert.equal(await page.evaluate(()=>(window as any).documentsFixture.stage.panelMount.dataset.vnDocumentOpen),undefined,'detached document actions cannot reopen a stale scope');
  await page.evaluate(()=>(window as any).documentsFixture.loadLong());await page.locator('[data-vn-continue]').click();await openDocumentDirectory();await lens.getByLabel('Search references').fill('');await lens.getByRole('button',{name:'Journal',exact:true}).click();
  const long=page.getByRole('dialog',{name:'Read Journal',exact:true}),body=long.locator('[data-document-body]');
  assert.equal(await body.evaluate(e=>e.scrollHeight>e.clientHeight),true,'long documents scroll inside the viewer');await body.evaluate(e=>e.scrollTop=e.scrollHeight);

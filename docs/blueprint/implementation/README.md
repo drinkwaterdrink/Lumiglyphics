@@ -5,7 +5,7 @@ The [product and engineering specification](Lumiglyphics_Blueprint.md) and [sett
 | PR | State | Depends on | Acceptance checkpoint |
 | --- | --- | --- | --- |
 | 00 Baseline | Local baseline recorded | None | Reproduce the offline fixture and baseline suite. Record browser failures and host evidence gaps. |
-| 01 Navigation | beta.251 checkpoint, gate open | 00 | Resolve old links and exact controls. Account for non-config actions. Verify search, Back, focus and fallback. |
+| 01 Navigation | beta.252 checkpoint, device gate open | 00 | Resolve old links and exact controls. Account for non-config actions. Verify search, Back, focus and fallback. |
 | 02 Reader shell | Queued | 01 | Four destinations. Five phone and keyboard tasks pass without hidden gestures. |
 | 03 State foundation | Queued | 00 | Versioned reducer, visibility projections, ancestry replay and quota rollback pass offline. |
 | 04 Compatibility | Queued | 01, 03 | Plain fallback and preset swaps, multi-scene macro selection and two-chat isolation pass. |

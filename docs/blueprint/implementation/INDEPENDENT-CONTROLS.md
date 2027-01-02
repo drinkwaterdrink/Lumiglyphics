@@ -28,6 +28,27 @@ This supplements the [config route crosswalk](config-route-crosswalk.csv). Route
 | rules | Condition and action operands, priority, enable, scope, save and simulate | presentation-rules.ts, data-cond-val, data-target, data-priority, data-preference-enabled, data-preference-save and data-sim-results | Per-rule. Keep current priority, scope, validation and test actions. |
 | reader | Restore chrome, step, continue, passage picker, backlog and return | stage-markup.ts, data-vn-clean-restore, data-vn-step-left/right, data-vn-continue, data-vn-passage-picker and data-vn-backlog-return | Preserve with Read shell. Progress and selected history remain reader state. |
 | reader | Reply, send, authored choice and RPG choice | stage-markup.ts, data-vn-inline-composer, data-vn-inline-send, data-vn-choice-list and data-vn-game-choices | Retain all composer paths and RPG separation. Command execution remains explicit. |
+| Artwork Studio, Advanced | Person or outfit, camera or framing, edit wording, another image | studio.ts, data-picture-corrections and data-correction-goal | Correction buttons focus existing editors or the existing primary action. Opening them does not dispatch. |
+| Artwork Studio, Advanced | Character or environment, ensemble member, roster, appearance and scoped preview | studio.ts, data-recovery | Preserve picture-only correction by default and the separate named appearance-save choice. |
+| Artwork Studio, Picture and Scene | Retry or regenerate saved picture, retry unfinished, clear queue | studio.ts, data-queue-retry and data-retry-queue | Keep the existing explicit quick request and scoped queue. Picture explains that quick retry skips draft wording and review. |
+| Reader document chip and World Lens | Read revealed text, Back, resume dialogue | vn-stage.ts data-vn-doc-pill, dossiers.ts openDocumentById | Current beat opens its visible document. Earlier beats and replaced sources do not expose later text. |
 | picture lightbox | Compare, face/outfit references, keepsake, fit, and prompt info | fullscreen-lightbox.ts, data-action values compare, face-ref, outfit-ref, keepsake, zoom-toggle, info-toggle | Keep associated with the active image. No broad search results for private content. |
 
 Dynamic item actions and overflow need a state-by-state walkthrough before moving their owning surface. This inventory records known destinations and contextual exclusions. It does not certify that every action is available under every provider, chat state or host permission.
+
+## Reader overflow routes to preserve in PR 02
+
+The APERTURE menu in src/frontend/stage/reader-workspace.ts owns these current routes. The shell migration can reuse the registered workspace destinations and keep each command reachable by its visible name.
+
+| Current label | Dispatch or workspace | Preservation check |
+| --- | --- | --- |
+| Read | Close active workspace | Restore the invoking beat and reader focus. |
+| World Lens | story | Keep visible documents, references and their previous filter or focus. |
+| Character folio | character | Keep the selected character and draft protections. |
+| Art studio | artwork | Keep selected picture, request and draft. Opening is local. |
+| History | history | Keep the selected reply and saved reading position. |
+| Settings | settings | Keep search return and embedded Back. |
+| Back to Lumiverse chat | Host exit callback, with local exit fallback | Preserve unsent reply and host return behavior. |
+| Skip | lumiglyphics:skip-toggle | Preserve existing skip scope and state. The menu action and reader Skip button use the same behavior. |
+
+Quick Director is wired separately through the lumiglyphics:quick-director event. It stays available as its current tool during the shell migration. World Lens, Folio, and Studio remain distinct destinations even when a new shell links to them from a shared top-level navigation.

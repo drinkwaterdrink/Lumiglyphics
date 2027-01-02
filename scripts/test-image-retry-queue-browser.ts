@@ -19,10 +19,13 @@ try{
   const studio=page.locator('[data-image-studio]');
   await studio.getByRole('tab',{name:'Picture',exact:true}).click();
   if (await studio.locator('[data-live-expand]').isVisible() && (await studio.locator('[data-live-expand]').innerText()).includes('Expand')) await studio.locator('[data-live-expand]').click();
-  await studio.locator('[data-prompt-actions] > summary').click();
   const pickPicture=(index:number)=>studio.getByRole('button',{name:
     new RegExp('^Picture '+(index+1)+', paragraph ')}).click();
   await pickPicture(2);
+  const retry = studio.getByRole('button',{name:'Retry picture',exact:true});
+  assert.match(await retry.getAttribute('aria-describedby') ?? '', /studio-quick-retry-help/);
+  assert.ok((await retry.boundingBox())!.height>=44,'quick retry has a 44px target');
+  assert.match(await studio.locator('#studio-quick-retry-help').innerText(),/without prompt review/);
   await studio.getByRole('button',{name:'Retry picture',exact:true}).click();
   let actions=await page.evaluate(()=>(window as any).imageFixture.actions);
   assert.equal(actions.at(-1).type,'vn_queue_image_retries');assert.deepEqual(actions.at(-1).jobIds,['job-2']);

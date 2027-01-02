@@ -37,10 +37,9 @@ try{
   const pictures=studio.getByRole('group',{name:'Pictures in this reply',exact:true});
   assert.equal(await pictures.getByRole('button',{name:/^Picture [1-4], paragraph /}).count(),4,'four pictures stay accessible in the strip');
   assert.equal(await pictures.getByRole('button',{pressed:true}).count(),1,'the selected picture is exposed to assistive technology');
-  await studio.locator('[data-prompt-actions] summary').click();
   await page.evaluate(()=>{const f=(window as any).imageFixture;const t=structuredClone(f.multi);t.imageRequests[1].imagePromptMetadata={...f.metadata,brief:{...f.metadata.brief,action:'Picture two draft'}};f.studio.setTurn(t);});
-  await studio.getByRole('button',{name:'Rewrite prompt',exact:true}).click();
-  assert.equal((await page.evaluate(()=>(window as any).imageFixture.actions.at(-1))).type,'vn_regenerate_image_prompt');
+  await studio.getByRole('button',{name:/Auto Polish/}).click();
+  assert.equal((await page.evaluate(()=>(window as any).imageFixture.actions.at(-1))).type,'vn_enrich_image_prompt');
   await page.evaluate(()=>{const f=(window as any).imageFixture;const t=structuredClone(f.multi);t.imageRequests.push({...t.imageRequests[1],requestId:'rewritten',prompt:'New wording'});f.studio.setTurn(t);});
   assert.equal(await positive.inputValue(),'New wording');
   const revision=studio.locator('[data-rewrite-changed]');
