@@ -189,6 +189,32 @@ describe("Vexa-Inspired Feature Suite (#1 Atlas, #2 Subtext, #3 Matrix/Dam, #4 C
     expect(JSON.stringify(prepared.meanwhileCutaways)).not.toContain("Secret Assassin");
   });
 
+  test("extractPresetTelemetry syncs Vexa Chekhov chamber, locked, and fired bullets into threadUpdates", () => {
+    const raw = `She unlocks the drawer.
+<!-- GFX_START -->
+[[internal_states]]
+[[state:chekhov]]
+  [[chamber]]
+    [[bullet]]Tarnished brass key on the oak sill | w2 age1[[/bullet]]
+  [[/chamber]]
+  [[locked]]
+    [[bullet]]Sealed red wax envelope | w3 age2 [C:Valentina][[/bullet]]
+  [[/locked]]
+  [[fired]]
+    [[bullet]]Broken window latch | w1 age4[[/bullet]]
+  [[/fired]]
+[[/state:chekhov]]
+[[/internal_states]]
+<!-- GFX_END -->`;
+
+    const prepared = prepareNarrative(raw);
+    expect(prepared.presetTelemetry?.threadUpdates).toEqual([
+      { title: "Tarnished brass key on the oak sill", action: "open" },
+      { title: "Sealed red wax envelope", action: "open" },
+      { title: "Broken window latch", action: "resolve" },
+    ]);
+  });
+
   test("buildVisualBrief weaves Atlas geometry, subtext micro-expressions, two-shot spacing, physical conditions, and Chekhov props — and cleanly omits each when toggled off", () => {
     const maraDna = createEmptyCharacterDNA("Mara");
     maraDna.hair = { color: "black", length: "shoulder-length", style: "wavy" };

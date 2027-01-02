@@ -227,4 +227,99 @@ describe("Phase 3: Native VN Stage Preset Mechanics (Thought Peek, Fate Badge, S
       stage.destroy();
     }
   });
+
+  test("clicking blueprint trigger in location header opens floorplan drawer and survives patchLore", () => {
+    const { stage } = createStage();
+    try {
+      stage.setAtlasMiniMapEnabled(true);
+      stage.setStoryDna({
+        locations: {},
+        items: {},
+        atlasMaps: {
+          safehouse: {
+            id: "safehouse",
+            name: "Harbor Safe House",
+            activeLevel: 0,
+            levels: [{ z: 0, name: "Ground Floor" }],
+            activeRoomId: "study",
+            rooms: [
+              {
+                id: "study",
+                name: "Study",
+                dim: "15x10x4m",
+                bbox: [0, 0, 15, 10],
+                level: 0,
+                features: ["oak desk"],
+                adj: ["E:hall"],
+                occupants: [],
+                exits: [{ direction: "E", targetId: "hall" }],
+              },
+              {
+                id: "hall",
+                name: "Hallway",
+                dim: "10x5x4m",
+                bbox: [15, 0, 25, 5],
+                level: 0,
+                features: [],
+                adj: ["W:study"],
+                occupants: [],
+                exits: [{ direction: "W", targetId: "study" }],
+              },
+            ],
+            updatedAt: 1,
+          },
+        },
+        revision: 1,
+      } as any);
+      stage.loadTurn({
+        mode: "standard",
+        paragraphs: [
+          { id: "p0", text: "Rain taps against the study glass.", speaker: "Mara" },
+        ],
+        choices: [],
+        initialParagraphIndex: 0,
+        presentation: {
+          version: 2,
+          key: { chatId: "chat1", assistantMessageId: "m3", swipeId: 0, sourceFingerprint: "fp123456", revision: 0 },
+          paragraphCount: 1,
+          availableThrough: 0,
+          entities: [
+            { id: "loc-study", name: "Harbor Safe House → Study", kind: "place", aliases: ["Study"], firstParagraph: 0, facts: [] },
+          ],
+          baseline: {},
+          changes: [],
+          beats: [{ paragraphIndex: 0, locationId: "loc-study", drawableEntityId: null, speakerEntityId: null }],
+        },
+      } as any);
+
+      // Re-run patchTurnLore to simulate late Split-Horizon lore arrival
+      stage.patchTurnLore({
+        presentation: {
+          version: 2,
+          key: { chatId: "chat1", assistantMessageId: "m3", swipeId: 0, sourceFingerprint: "fp123456", revision: 0 },
+          paragraphCount: 1,
+          availableThrough: 0,
+          entities: [
+            { id: "loc-study", name: "Harbor Safe House → Study", kind: "place", aliases: ["Study"], firstParagraph: 0, facts: [] },
+          ],
+          baseline: {},
+          changes: [],
+          beats: [{ paragraphIndex: 0, locationId: "loc-study", drawableEntityId: null, speakerEntityId: null }],
+        },
+      } as any);
+
+      const root = (stage as unknown as { themeRoot: FakeNode }).themeRoot;
+      const sceneSpan = root.querySelector("[data-vn-caption-scene]") as FakeNode | null;
+      expect(sceneSpan).not.toBeNull();
+      expect(sceneSpan!.getAttribute("data-vn-blueprint-trigger")).toBe("true");
+      expect(sceneSpan!.title).toContain("floorplan");
+
+      sceneSpan!.dispatchEvent(new FakeEvent("click"));
+      const drawer = root.querySelector("[data-vn-blueprint-drawer]") as FakeNode | null;
+      expect(drawer).not.toBeNull();
+      expect(drawer!.textContent).toContain("Harbor Safe House");
+    } finally {
+      stage.destroy();
+    }
+  });
 });

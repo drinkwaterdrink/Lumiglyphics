@@ -312,12 +312,16 @@ const VEXA_TONE_EFFECT_MAP: Readonly<Record<string, TextEffectId | null>> = {
   fracture: "glitch",
 };
 
-const VEXA_STANDALONE_KINETIC_RE = /\[\[(heavy|stretch|echo|fracture)\]\]([\s\S]*?)\[\[\/\1\]\]/gi;
+const VEXA_STANDALONE_KINETIC_RE = /\[{1,2}\s*(heavy|stretch|echo|fracture)\s*\]{1,2}([\s\S]*?)\[{1,2}\s*\/\1\s*\]{1,2}/gi;
 const VEXA_COLORED_DIALOGUE_RE = new RegExp(
-  `\\[\\[(${VEXA_COLOR_NAMES})(?::([a-zA-Z_-]+))?\\]\\]([\\s\\S]*?)\\[\\[\\/\\1(?::\\2)?\\]\\]`,
+  `\\[{1,2}\\s*(${VEXA_COLOR_NAMES})(?:\\s*:\\s*([a-zA-Z_-]+))?\\s*\\]{1,2}([\\s\\S]*?)\\[{1,2}\\s*\\/\\1(?:\\s*:\\s*[a-zA-Z_-]+)?\\s*\\]{1,2}`,
   "gi",
 );
-const VEXA_LEGACY_FONT_RE = /\[\[font\s+color\s*=\s*(?:"(#[0-9a-fA-F]{3,8})"|'(#[0-9a-fA-F]{3,8})'|(#[0-9a-fA-F]{3,8}))\s*\]\]([\s\S]*?)\[\[\/font\]\]/gi;
+const VEXA_LEGACY_FONT_RE = /\[{1,2}\s*font\s+color\s*=\s*(?:"(#[0-9a-fA-F]{3,8})"|'(#[0-9a-fA-F]{3,8})'|(#[0-9a-fA-F]{3,8}))\s*\]{1,2}([\s\S]*?)\[{1,2}\s*\/font\s*\]{1,2}/gi;
+const VEXA_ORPHAN_TAG_RE = new RegExp(
+  `\\[{1,2}\\s*\\/?\\s*(?:(?:${VEXA_COLOR_NAMES})(?:\\s*:\\s*[a-zA-Z_-]+)?|heavy|stretch|echo|fracture|font(?:\\s+color\\s*=\\s*(?:"[^"]*"|'[^']*'|#[0-9a-fA-F]{3,8}))?)\\s*\\]{2}|\\[{2}\\s*\\/?\\s*(?:(?:${VEXA_COLOR_NAMES})(?:\\s*:\\s*[a-zA-Z_-]+)?|heavy|stretch|echo|fracture|font(?:\\s+color\\s*=\\s*(?:"[^"]*"|'[^']*'|#[0-9a-fA-F]{3,8}))?)\\s*\\]{1,2}`,
+  "gi",
+);
 
 /**
  * Resolves a Vexa palette name (e.g. `"periwinkle"`), `"periwinkle #8FA8FF"`, or raw hex
@@ -340,7 +344,7 @@ export function resolveVexaColorHex(raw: string | undefined): string | undefined
  * `<span style="color:#HEX">` and text-effect markup.
  */
 export function normalizeVexaExpressiveTags(text: string): string {
-  if (!text || text.indexOf("[[") === -1) return text;
+  if (!text || text.indexOf("[") === -1) return text;
   let out = text.replace(VEXA_COLORED_DIALOGUE_RE, (_match, rawColor: string, rawTone: string | undefined, body: string) => {
     const hex = VEXA_PALETTE_HEX[rawColor.toLowerCase()];
     if (!hex) return body;
@@ -361,5 +365,8 @@ export function normalizeVexaExpressiveTags(text: string): string {
     const mapped = VEXA_TONE_EFFECT_MAP[rawKinetic.toLowerCase()];
     return mapped ? `<${mapped}>${body}</${mapped}>` : body;
   });
+  if (out.indexOf("[") !== -1) {
+    out = out.replace(VEXA_ORPHAN_TAG_RE, "");
+  }
   return out;
 }

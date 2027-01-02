@@ -614,6 +614,8 @@ function stripIgnoredTags(content: string, tags: readonly string[]): string {
     output = output
       .replace(new RegExp(`<${name}\\b[^>]*>[\\s\\S]*?<\\/${name}>`, "gi"), "")
       .replace(new RegExp(`<\\/?${name}\\b[^>]*>`, "gi"), "")
+      .replace(new RegExp(`\\[\\[${name}\\b[^\\]]*\\]\\][\\s\\S]*?\\[\\[\\/${name}\\]\\]`, "gi"), "")
+      .replace(new RegExp(`\\[\\[\\/?${name}\\b[^\\]]*\\]\\]`, "gi"), "")
       .replace(new RegExp(`\\[${name}\\b[^\\]]*\\][\\s\\S]*?\\[\\/${name}\\]`, "gi"), "")
       .replace(new RegExp(`\\[\\/?${name}\\b[^\\]]*\\]`, "gi"), "");
   }
@@ -1496,7 +1498,7 @@ export function prepareNarrative(content: string, options: PrepareNarrativeOptio
     });
     const tagRanges: MatchedXmlTagRange[] = [...balancedXml];
     const standaloneAndBracket = new RegExp(
-      `<\\/?${name}\\b[^>]*>|\\[${name}\\b[^\\]]*\\][\\s\\S]*?\\[\\/${name}\\]|\\[\\/?${name}\\b[^\\]]*\\]`,
+      `<\\/?${name}\\b[^>]*>|\\[\\[${name}\\b[^\\]]*\\]\\][\\s\\S]*?\\[\\[\\/${name}\\]\\]|\\[\\[\\/?${name}\\b[^\\]]*\\]\\]|\\[${name}\\b[^\\]]*\\][\\s\\S]*?\\[\\/${name}\\]|\\[\\/?${name}\\b[^\\]]*\\]`,
       "gi"
     );
     for (const match of controls.publicSource.matchAll(standaloneAndBracket)) {

@@ -873,4 +873,26 @@ Mara lifts the parcel beneath the [[vexa_lore term="harbor beacon"]]Green signal
     expect(prepared.choices[0]!.label).toBe("[Hold] — Wait for her to speak first.");
     expect(prepared.detectedSceneMetadata?.lighting).toBe("Amber lantern rim light from left");
   });
+
+  test("strips malformed, mismatched, and double-bracketed Vexa tags without leaking stray '[' characters", () => {
+    const raw = [
+      `[[periwinkle:bite]]"Watch your step."[[/periwinkle:steady]]`,
+      `[orchid:whisper]]"Don't wake him."[[/orchid]`,
+      `[[marigold:tremble]]"I didn't mean to—"`,
+      `[[status]]hidden status line[[/status]]`,
+      `[[heavy]]CLANG.[[/heavy]] [[/rust]]`,
+      `Normal bracketed [note] stays untouched.`,
+    ].join("\n\n");
+
+    const prepared = prepareNarrative(raw, { ignoredTags: ["status"] });
+    const prose = prepared.paragraphs.map((p) => p.text).join("\n");
+
+    expect(prose).toContain('<shake><span style="color:#8FA8FF">"Watch your step."</span></shake>');
+    expect(prose).toContain('<whisper><span style="color:#CC79A7">"Don\'t wake him."</span></whisper>');
+    expect(prose).toContain("I didn't mean to—");
+    expect(prose).toContain("<slam>CLANG.</slam>");
+    expect(prose).toContain("Normal bracketed [note] stays untouched.");
+    expect(prose).not.toMatch(/\[\[|\]\]|periwinkle|orchid|marigold|rust|hidden status/i);
+    expect(prose).not.toMatch(/\[(?:\s|"|$)/);
+  });
 });

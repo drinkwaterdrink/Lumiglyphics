@@ -2458,7 +2458,7 @@ export class VnStage {
     const activePlace=this.dossiers.sceneHudEntries().find(e=>e.kind==="place")?.name;
     if (sceneSpan && activePlace) {
       sceneSpan.textContent = activePlace.trim();
-      sceneSpan.title = sceneSpan.textContent;
+      this.syncCaptionBlueprintAffordance();
     }
     if (currentParagraphChanged && !this.isReadingUserParagraph()) {
       if (this.isTyping) {

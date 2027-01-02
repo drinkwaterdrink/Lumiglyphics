@@ -2611,7 +2611,7 @@ async function processAssistantMessage(
             .then((dnaLibrary) => syncPresetSynergyMacros(spindle, { dnaLibrary }))
             .catch(() => {});
         }
-        await mutateStoryDNASet(spindle, chatId, userId, undefined, (set) => {
+        const updatedStoryDna = await mutateStoryDNASet(spindle, chatId, userId, undefined, (set) => {
           if (operation.controller.signal.aborted || (intakeEpochs.get(intakeKey) ?? 0) !== intakeEpoch) {
             throw new Error("A newer reply superseded the Story DNA harvest.");
           }
@@ -2686,6 +2686,14 @@ async function processAssistantMessage(
             set.npcBeliefs = scrubbed.npcBeliefs;
           }
         });
+        if (!operation.controller.signal.aborted && (intakeEpochs.get(intakeKey) ?? 0) === intakeEpoch && views.isOpen(userId, chatId)) {
+          const readingPos = await loadReadingPosition(spindle, chatId, userId).catch(() => null);
+          spindle.sendToFrontend({
+            type: "vn_story_dna",
+            chatId,
+            storyDna: filterStoryDnaForActiveBranch(updatedStoryDna, activeBranchSwipeTags(messages), readingPos ?? undefined),
+          }, userId);
+        }
       } catch {}
     }
   }, dedupeId);

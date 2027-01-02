@@ -1998,8 +1998,8 @@ export function setupVisualNovelFrontend(baseContext: SpindleFrontendContext): (
       return;
     }
     if (type === 'vn_story_dna' && message.type === 'vn_story_dna') {
-      if (message.chatId !== chatId() || !message.requestId) return;
-      if (message.requestId === latestStoryDnaRequestId) {
+      if (message.chatId !== chatId()) return;
+      if (!message.requestId || message.requestId === latestStoryDnaRequestId) {
         stage.setStoryDna(message.storyDna);
         characterFolio.setStoryDna(message.storyDna);
       }

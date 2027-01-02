@@ -556,6 +556,15 @@ function parseVexaState(rawContent: string, proseText?: string): {
     }
   }
   for (const chkSec of matchVexaSections(rawContent, "state:chekhov")) {
+    for (const secName of ["chamber", "locked", "fired"] as const) {
+      const action: "open" | "resolve" = secName === "fired" ? "resolve" : "open";
+      for (const secBody of matchVexaSections(chkSec, secName)) {
+        for (const bullet of matchVexaSections(secBody, "bullet")) {
+          const desc = cleanValue(bullet.split("|")[0]);
+          if (desc) threadUpdates.push({ title: desc.slice(0, 160), action });
+        }
+      }
+    }
     for (const item of matchVexaSections(chkSec, "item")) {
       const rawItem = cleanValue(item);
       if (!rawItem) continue;
