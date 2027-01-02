@@ -26,3 +26,11 @@ Only use records parsed at the evidence/restore boundary. The replay input is a 
 - saveTurnRecordIfCurrent rechecks before and after its awaited file write. A post-write freshness result does not undo an already-written record. Measure the host's pointer replacement behavior and serialize it with chat branch selection before making the experimental scene pointer authoritative.
 
 Final beta.253 bun run verify passed status, 2,821 tests across 305 files, typecheck, build and bundle validation.
+
+## Beta.254 saved-turn comparison
+
+The [expanded specification](Lumiglyphics_Blueprint_v2.md) and [feature tracker](FEATURE-TRACKER.md) now govern roadmap acceptance. The saved-turn probe supports the F06 visible cast, F12 scene revisit and F20 no-leak foundations. It loads via loadTurnRecord with a user scope and intake check, builds a bounded single-turn comparison from existing scene starts and explicit presence deltas, and compares against the legacy reader at the requested paragraph. The only output is match, different or unavailable per the result contract. It performs no writes, automatic runtime invocation, logging or provider calls.
+
+The synthetic library tests exercise the arrival, courtyard, rewind, visible cast versus an offstage speaker, missing and version 1/2 saved presentation, an unsupported future version, a stale swipe, an intake change during the read, and a cursor beyond the event cap. They inject location and cast mismatches without returning private names. Broader branch integration and the full ten-beat journey remain open.
+
+Final beta.254 bun run verify passed status, 2,827 tests across 306 files, typecheck, build and bundle validation.

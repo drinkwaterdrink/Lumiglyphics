@@ -1,13 +1,13 @@
 # Lumiglyphics blueprint implementation
 
-The [product and engineering specification](Lumiglyphics_Blueprint.md) and [settings migration map](Lumiglyphics_Settings_Map.csv) are the source of product requirements. PR numbers below identify roadmap slices. Implementation starts from Testing-(Codex) beta.249 at 60f71699923dd027957113907e90bd1a616c005e. See [baseline evidence](BASELINE.md) and the [navigation inventory](NAVIGATION.md).
+The [expanded v2 blueprint](Lumiglyphics_Blueprint_v2.md) is the source of product requirements. Its embedded settings index matches the [companion CSV](Lumiglyphics_Settings_Map.csv). The [feature tracker](FEATURE-TRACKER.md) maps F01–F21 to delivery phases and acceptance evidence. The [original blueprint](Lumiglyphics_Blueprint.md) is retained as baseline history. PR numbers below identify roadmap slices. Implementation starts from Testing-(Codex) beta.249 at 60f71699923dd027957113907e90bd1a616c005e. See [baseline evidence](BASELINE.md) and the [navigation inventory](NAVIGATION.md).
 
 | PR | State | Depends on | Acceptance checkpoint |
 | --- | --- | --- | --- |
 | 00 Baseline | Local baseline recorded | None | Reproduce the offline fixture and baseline suite. Record browser failures and host evidence gaps. |
 | 01 Navigation | beta.252 checkpoint, device gate open | 00 | Resolve old links and exact controls. Account for non-config actions. Verify search, Back, focus and fallback. |
 | 02 Reader shell | Queued | 01 | Four destinations. Five phone and keyboard tasks pass without hidden gestures. |
-| 03 State foundation | beta.253 offline checkpoint | 00 | Versioned reducer, visibility projections, ancestry replay and quota rollback pass offline. |
+| 03 State foundation | beta.254 saved-turn comparison checkpoint | 00 | Versioned reducer, visibility projections, ancestry replay and quota rollback pass offline. |
 | 04 Compatibility | Queued | 01, 03 | Plain fallback and preset swaps, multi-scene macro selection and two-chat isolation pass. |
 | 05 Automation | Queued | 02, 03 | Separate consent and usage caps. Two concurrent jobs under a one-job cap dispatch once. |
 | 06 Continuity | Queued | 03–05 | Preserve blazer removal, letter ownership and unseen guard across prose and structured replies. |
