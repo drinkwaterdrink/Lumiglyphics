@@ -215,6 +215,67 @@ describe("Vexa-Inspired Feature Suite (#1 Atlas, #2 Subtext, #3 Matrix/Dam, #4 C
     ]);
   });
 
+  test("config normalizes the 4 new synergy toggles and extractPresetTelemetry parses arc, weather/lighting, acoustics, and inventory", () => {
+    const def = normalizeConfig({});
+    expect(def.arcPacingSynergyEnabled).toBe(true);
+    expect(def.worldWeatherLightingSynergyEnabled).toBe(true);
+    expect(def.spatialAcousticsSynergyEnabled).toBe(true);
+    expect(def.stageInventoryPillEnabled).toBe(true);
+
+    const off = normalizeConfig({
+      arcPacingSynergyEnabled: false,
+      worldWeatherLightingSynergyEnabled: false,
+      spatialAcousticsSynergyEnabled: false,
+      stageInventoryPillEnabled: false,
+    });
+    expect(off.arcPacingSynergyEnabled).toBe(false);
+    expect(off.worldWeatherLightingSynergyEnabled).toBe(false);
+    expect(off.spatialAcousticsSynergyEnabled).toBe(false);
+    expect(off.stageInventoryPillEnabled).toBe(false);
+
+    const raw = `Rain hammers the glass.
+<!-- GFX_START -->
+[[internal_states]]
+[[state:world]]
+  [[weather]]Heavy Rain, 54°F[[/weather]]
+  [[lighting]]Warm amber lantern glow from the left[[/lighting]]
+  [[audio]]Muffled behind the deadbolted oak door[[/audio]]
+  [[pacing]]PUSH[[/pacing]]
+[[/state:world]]
+[[state:arc]]
+  [[info]]The Returner Legacy | Ten | Noir Thriller | focus:Aleister | user role:focus[[/info]]
+[[/state:arc]]
+[[state:inv]]
+  [[inv]]Brass key, Sealed vellum notice, Lighter[[/inv]]
+  [[titles]]Returner Heir, Deferred Initiate[[/titles]]
+  [[status]]Cold hands, Slightly buzzed[[/status]]
+  [[wealth]]Struggling[[/wealth]]
+[[/state:inv]]
+[[/internal_states]]
+<!-- GFX_END -->`;
+
+    const prepared = prepareNarrative(raw);
+    const t = prepared.presetTelemetry!;
+    expect(t.arcPacing).toEqual({
+      arc: "The Returner Legacy",
+      act: "Ten",
+      genre: "Noir Thriller",
+      pacing: "PUSH",
+    });
+    expect(t.atmosphereHint).toMatchObject({
+      weather: "Heavy Rain, 54°F",
+      ambientEffect: "rain",
+      rimTint: "#f5b971",
+      acousticMode: "muffled",
+    });
+    expect(t.inventorySnapshot).toEqual({
+      items: ["Brass key", "Sealed vellum notice", "Lighter"],
+      titles: ["Returner Heir", "Deferred Initiate"],
+      status: ["Cold hands", "Slightly buzzed"],
+      wealth: "Struggling",
+    });
+  });
+
   test("buildVisualBrief weaves Atlas geometry, subtext micro-expressions, two-shot spacing, physical conditions, and Chekhov props — and cleanly omits each when toggled off", () => {
     const maraDna = createEmptyCharacterDNA("Mara");
     maraDna.hair = { color: "black", length: "shoulder-length", style: "wavy" };

@@ -65,7 +65,7 @@ import { RpgStageController, RPG_HUD_CSS } from "./rpg-hud.js";
 import { computeRpgTensionLevel, type RpgMode, type RpgState } from "../../shared/rpg-state.js";
 import { buildPlayerEpistemicLeverageOptions } from "../../shared/dramatic-irony.js";
 import type { PanelArtifact, StageVisualPropsMode } from "../../shared/panels.js";
-import type { FateOutcome, MeanwhileCutaway, SageInsight, ThoughtPeek } from "../../shared/contracts.js";
+import type { FateOutcome, MeanwhileCutaway, PresetAtmosphereHint, PresetInventorySnapshot, SageInsight, ThoughtPeek } from "../../shared/contracts.js";
 import type { CharacterThoughtsMode } from "../../config.js";
 import { StagePropOverlay } from "./stage-prop-overlay.js";
 import { BlueprintMiniMapDrawer } from "./blueprint-minimap.js";
@@ -288,6 +288,12 @@ export class VnStage {
   private characterThoughtsMode: CharacterThoughtsMode = "peek";
   private atlasMiniMapEnabled = true;
   private meanwhileCutawaysEnabled = true;
+  private worldWeatherLightingSynergyEnabled = true;
+  private stageInventoryPillEnabled = true;
+  private presetRimTint: string | null = null;
+  private presetAmbientEffect: AmbientEffect | null = null;
+  private turnInventorySnapshot: PresetInventorySnapshot | null = null;
+  private inventoryOverlayEl: HTMLDivElement | null = null;
   private turnVisualProps: PanelArtifact[] = [];
   private turnThoughtPeeks: ThoughtPeek[] = [];
   private turnFateOutcomes: FateOutcome[] = [];
@@ -1765,6 +1771,106 @@ export class VnStage {
     if (!this.meanwhileCutawaysEnabled) this.closeMeanwhileOverlay();
     this.renderBeatVisualProps(false);
   }
+  setWorldWeatherLightingSynergyEnabled(enabled: boolean): void {
+    this.worldWeatherLightingSynergyEnabled = enabled !== false;
+    if (!this.worldWeatherLightingSynergyEnabled) {
+      this.presetAmbientEffect = null;
+      this.applyAmbient(this.ambientOverride !== undefined ? this.ambientOverride : this.state.ambient);
+    } else if (this.presetAmbientEffect && !this.ambientOverride && !this.state.ambient) {
+      this.applyAmbient(this.presetAmbientEffect);
+    }
+    this.updateChromaticRim();
+  }
+  setStageInventoryPillEnabled(enabled: boolean): void {
+    this.stageInventoryPillEnabled = enabled !== false;
+    if (!this.stageInventoryPillEnabled) this.closeInventoryOverlay();
+    this.renderBeatVisualProps(false);
+  }
+  private closeInventoryOverlay(restoreTrigger?: HTMLElement | null): void {
+    this.inventoryOverlayEl?.remove();
+    this.inventoryOverlayEl = null;
+    restoreTrigger?.focus?.();
+  }
+  private openInventoryOverlay(snapshot: PresetInventorySnapshot, trigger?: HTMLElement | null): void {
+    this.closeInventoryOverlay();
+    this.closeMeanwhileOverlay();
+    this.closeThoughtPopover();
+    this.closeDiceStage();
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "vn-meanwhile-backdrop vn-inv-backdrop";
+    backdrop.setAttribute("data-vn-inventory-overlay", "");
+    backdrop.setAttribute("role", "dialog");
+    backdrop.setAttribute("aria-modal", "true");
+    backdrop.setAttribute("aria-label", "Pack and status");
+    backdrop.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (e.target === backdrop) this.closeInventoryOverlay(trigger);
+    });
+    backdrop.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        this.closeInventoryOverlay(trigger);
+      }
+    });
+
+    const card = document.createElement("div");
+    card.className = "vn-meanwhile-sheet vn-inv-sheet";
+    card.addEventListener("click", (e) => e.stopPropagation());
+
+    const head = document.createElement("div");
+    head.className = "vn-meanwhile-head";
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "vn-meanwhile-title-wrap";
+    const iconEl = document.createElement("span");
+    iconEl.className = "vn-meanwhile-icon";
+    iconEl.setAttribute("aria-hidden", "true");
+    iconEl.textContent = "🎒";
+    const titleEl = document.createElement("h3");
+    titleEl.className = "vn-meanwhile-title";
+    titleEl.textContent = snapshot.wealth ? `Pack · ${snapshot.wealth}` : "Pack & Status";
+    titleWrap.append(iconEl, titleEl);
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "vn-meanwhile-close";
+    closeBtn.setAttribute("aria-label", "Close pack");
+    closeBtn.textContent = "×";
+    closeBtn.onclick = () => this.closeInventoryOverlay(trigger);
+    head.append(titleWrap, closeBtn);
+    card.append(head);
+
+    const body = document.createElement("div");
+    body.className = "vn-meanwhile-list";
+    const addSection = (label: string, entries: readonly string[], tone = "") => {
+      if (!entries.length) return;
+      const section = document.createElement("div");
+      section.className = "vn-inv-section";
+      const heading = document.createElement("div");
+      heading.className = "vn-inv-label";
+      heading.textContent = label;
+      const chips = document.createElement("div");
+      chips.className = "vn-inv-chips";
+      for (const entry of entries) {
+        const chip = document.createElement("span");
+        chip.className = `vn-inv-chip${tone ? ` is-${tone}` : ""}`;
+        chip.textContent = entry;
+        chips.append(chip);
+      }
+      section.append(heading, chips);
+      body.append(section);
+    };
+    if (snapshot.wealth) addSection("Wealth tier", [snapshot.wealth], "wealth");
+    addSection("Inventory", snapshot.items);
+    addSection("Active status & conditions", snapshot.status, "status");
+    addSection("Titles & traits", snapshot.titles, "title");
+    card.append(body);
+    backdrop.append(card);
+    this.root.appendChild(backdrop);
+    this.inventoryOverlayEl = backdrop;
+    closeBtn.focus?.();
+  }
   private syncCaptionBlueprintAffordance(): void {
     const sceneSpan = this.themeRoot.querySelector<HTMLElement>("[data-vn-caption-scene]");
     if (!sceneSpan) return;
@@ -1860,12 +1966,23 @@ export class VnStage {
     sageInsights?: ReadonlyArray<SageInsight> | undefined;
     fateOutcomes?: ReadonlyArray<FateOutcome> | undefined;
     meanwhileCutaways?: ReadonlyArray<MeanwhileCutaway> | undefined;
+    atmosphereHint?: PresetAtmosphereHint | undefined;
+    inventorySnapshot?: PresetInventorySnapshot | undefined;
   }): void {
     this.turnThoughtPeeks = mechanics?.thoughtPeeks ? [...mechanics.thoughtPeeks] : [];
     this.turnFateOutcomes = mechanics?.fateOutcomes ? [...mechanics.fateOutcomes] : [];
     this.turnMeanwhileCutaways = mechanics?.meanwhileCutaways ? [...mechanics.meanwhileCutaways] : [];
+    this.turnInventorySnapshot = mechanics?.inventorySnapshot ?? null;
+    this.presetRimTint = mechanics?.atmosphereHint?.rimTint ?? null;
+    const rawAmbient = mechanics?.atmosphereHint?.ambientEffect;
+    this.presetAmbientEffect = rawAmbient && isAmbientEffect(rawAmbient) ? rawAmbient : null;
     this.closeThoughtPopover();
     this.closeMeanwhileOverlay();
+    this.closeInventoryOverlay();
+    this.updateChromaticRim();
+    if (this.worldWeatherLightingSynergyEnabled && this.presetAmbientEffect && !this.ambientOverride && !this.state.ambient) {
+      this.applyAmbient(this.presetAmbientEffect);
+    }
     this.dossiers.setSageInsights(mechanics?.sageInsights);
     this.renderBeatVisualProps(false);
   }
@@ -1875,8 +1992,12 @@ export class VnStage {
       this.turnThoughtPeeks = [];
       this.turnFateOutcomes = [];
       this.turnMeanwhileCutaways = [];
+      this.turnInventorySnapshot = null;
+      this.presetRimTint = null;
+      this.presetAmbientEffect = null;
       this.closeThoughtPopover();
       this.closeMeanwhileOverlay();
+      this.closeInventoryOverlay();
       this.dossiers.setSageInsights(undefined);
     }
     this.turnVisualPropIdentity = turnIdentity;
@@ -2101,6 +2222,13 @@ export class VnStage {
     const fates = this.turnFateOutcomes.filter((f) => f.paragraphIndex === beatIndex);
     const isFinalBeat = beatIndex >= Math.max(0, this.state.paragraphs.length - 1);
     const meanwhiles = this.meanwhileCutawaysEnabled && isFinalBeat ? this.turnMeanwhileCutaways : [];
+    const inv = this.stageInventoryPillEnabled && this.turnInventorySnapshot
+      && (this.turnInventorySnapshot.items.length > 0
+        || this.turnInventorySnapshot.status.length > 0
+        || this.turnInventorySnapshot.titles.length > 0
+        || Boolean(this.turnInventorySnapshot.wealth))
+      ? this.turnInventorySnapshot
+      : null;
     const propTitles = new Set(props.map((p) => (p.title ?? "").trim().toLowerCase()).filter(Boolean));
     const beatDocs = this.dossiers.beatDocuments(beatIndex).filter(
       (doc) => !propTitles.has(doc.name.trim().toLowerCase()),
@@ -2108,7 +2236,7 @@ export class VnStage {
     this.closeThoughtPopover();
     this.closeDiceStage();
     if (this.beatPillsEl) {
-      if ((props.length === 0 && beatDocs.length === 0 && peeks.length === 0 && fates.length === 0 && meanwhiles.length === 0) || this.narrative.hidden) {
+      if ((props.length === 0 && beatDocs.length === 0 && peeks.length === 0 && fates.length === 0 && meanwhiles.length === 0 && !inv) || this.narrative.hidden) {
         this.beatPillsEl.hidden = true;
         this.beatPillsEl.replaceChildren();
       } else {
@@ -2186,6 +2314,21 @@ export class VnStage {
             this.openMeanwhileOverlay(meanwhiles, mwBtn);
           };
           nodes.push(mwBtn);
+        }
+        if (inv) {
+          const invBtn = document.createElement("button");
+          invBtn.type = "button";
+          invBtn.className = "vn-beat-prop-pill vn-beat-inv-pill";
+          invBtn.setAttribute("data-vn-inventory-pill", String(inv.items.length));
+          invBtn.textContent = inv.wealth
+            ? (inv.items.length > 0 ? `🎒 ${inv.wealth} (${inv.items.length})` : `🎒 ${inv.wealth}`)
+            : `🎒 Pack${inv.items.length > 0 ? ` (${inv.items.length})` : ""}`;
+          invBtn.title = "Inspect pack, status, titles, and wealth";
+          invBtn.onclick = (event) => {
+            event.stopPropagation();
+            this.openInventoryOverlay(inv, invBtn);
+          };
+          nodes.push(invBtn);
         }
         this.beatPillsEl.replaceChildren(...nodes);
         if (
@@ -2634,7 +2777,9 @@ export class VnStage {
 
   private updateChromaticRim(): void {
     const enabled = this.readerPreferences?.adaptiveTint !== false && this.effectIntensity !== "off";
-    const tint = enabled ? extractSceneRimTint(this.activeImageEl) : null;
+    const tint = enabled
+      ? (extractSceneRimTint(this.activeImageEl) ?? (this.worldWeatherLightingSynergyEnabled ? this.presetRimTint : null))
+      : null;
     const shell = this.root.closest<HTMLElement>("[data-vn-shell]");
     if (tint) {
       if (typeof this.root.style.setProperty === "function") this.root.style.setProperty("--vn-scene-rim-tint", tint);
@@ -2649,6 +2794,7 @@ export class VnStage {
     this.closeDiceStage();
     this.closeThoughtPopover();
     this.closeMeanwhileOverlay();
+    this.closeInventoryOverlay();
     this.blueprintMiniMap?.destroy();
     this.speechReadAlong.clear();
     this.resetDisplayEvaluation();this.displayExecutor.dispose();
@@ -4215,7 +4361,10 @@ export class VnStage {
       this.clearSceneImages();
     }
 
-    this.applyAmbient(this.ambientOverride !== undefined ? this.ambientOverride : this.state.ambient);
+    const effectiveAmbient = this.ambientOverride !== undefined
+      ? this.ambientOverride
+      : (this.state.ambient ?? (this.worldWeatherLightingSynergyEnabled ? this.presetAmbientEffect : null));
+    this.applyAmbient(effectiveAmbient);
 
     this.narrative.hidden = view.paragraph === null;
     this.emptyState.hidden = view.paragraph !== null || this.state.phase !== "idle";

@@ -3274,6 +3274,28 @@ export async function planTurn(spindle: SpindleAPI, input: PlanTurnInput): Promi
     ...(input.config.meanwhileCutawaysEnabled !== false && narrative.meanwhileCutaways?.length
       ? { meanwhileCutaways: narrative.meanwhileCutaways }
       : {}),
+    ...(input.config.arcPacingSynergyEnabled !== false && narrative.presetTelemetry?.arcPacing
+      ? { arcPacing: narrative.presetTelemetry.arcPacing }
+      : {}),
+    ...((input.config.worldWeatherLightingSynergyEnabled !== false || input.config.spatialAcousticsSynergyEnabled !== false) && narrative.presetTelemetry?.atmosphereHint
+      ? {
+          atmosphereHint: {
+            ...(input.config.worldWeatherLightingSynergyEnabled !== false ? {
+              ...(narrative.presetTelemetry.atmosphereHint.weather ? { weather: narrative.presetTelemetry.atmosphereHint.weather } : {}),
+              ...(narrative.presetTelemetry.atmosphereHint.lighting ? { lighting: narrative.presetTelemetry.atmosphereHint.lighting } : {}),
+              ...(narrative.presetTelemetry.atmosphereHint.ambientEffect ? { ambientEffect: narrative.presetTelemetry.atmosphereHint.ambientEffect } : {}),
+              ...(narrative.presetTelemetry.atmosphereHint.rimTint ? { rimTint: narrative.presetTelemetry.atmosphereHint.rimTint } : {}),
+            } : {}),
+            ...(input.config.spatialAcousticsSynergyEnabled !== false ? {
+              ...(narrative.presetTelemetry.atmosphereHint.audioZone ? { audioZone: narrative.presetTelemetry.atmosphereHint.audioZone } : {}),
+              ...(narrative.presetTelemetry.atmosphereHint.acousticMode ? { acousticMode: narrative.presetTelemetry.atmosphereHint.acousticMode } : {}),
+            } : {}),
+          },
+        }
+      : {}),
+    ...(input.config.stageInventoryPillEnabled !== false && narrative.presetTelemetry?.inventorySnapshot
+      ? { inventorySnapshot: narrative.presetTelemetry.inventorySnapshot }
+      : {}),
     createdAt: new Date().toISOString()
   }));
   plan = await freshPlanPreferences(spindle,plan,input.config,input.previousScene,input.characterAppearance,input.userId);

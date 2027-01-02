@@ -322,4 +322,57 @@ describe("Phase 3: Native VN Stage Preset Mechanics (Thought Peek, Fate Badge, S
       stage.destroy();
     }
   });
+
+  test("renders inventory pill and overlay, applies preset rim tint and ambient weather, and respects synergy toggles", () => {
+    const { stage } = createStage();
+    try {
+      stage.loadTurn({
+        mode: "standard",
+        paragraphs: [{ id: "p0", text: "You check your coat pockets.", speaker: "Narrator" }],
+        choices: [],
+        initialParagraphIndex: 0,
+      });
+      stage.setTurnPanels([], "chat1:m4:0:fp4");
+      stage.setPresetMechanics({
+        atmosphereHint: {
+          weather: "Heavy rain",
+          ambientEffect: "rain",
+          lighting: "Warm amber lantern",
+          rimTint: "#f5b971",
+        },
+        inventorySnapshot: {
+          items: ["Brass key", "Vault disc"],
+          titles: ["Returner Heir"],
+          status: ["Cold hands"],
+          wealth: "Struggling",
+        },
+      });
+
+      const root = (stage as unknown as { themeRoot: FakeNode }).themeRoot;
+      const vnRoot = (stage as unknown as { root: FakeNode }).root;
+      expect(vnRoot.style.getPropertyValue("--vn-scene-rim-tint")).toBe("#f5b971");
+      expect(stage.getCurrentAmbient()).toBe("rain");
+
+      const invPill = root.querySelector("[data-vn-inventory-pill]") as FakeNode | null;
+      expect(invPill).not.toBeNull();
+      expect(invPill!.textContent).toContain("Struggling (2)");
+
+      invPill!.dispatchEvent(new FakeEvent("click"));
+      const overlay = root.querySelector("[data-vn-inventory-overlay]") as FakeNode | null;
+      expect(overlay).not.toBeNull();
+      expect(overlay!.textContent).toContain("Vault disc");
+      expect(overlay!.textContent).toContain("Cold hands");
+      expect(overlay!.textContent).toContain("Returner Heir");
+
+      stage.setStageInventoryPillEnabled(false);
+      expect(root.querySelector("[data-vn-inventory-pill]")).toBeNull();
+      expect(root.querySelector("[data-vn-inventory-overlay]")).toBeNull();
+
+      stage.setWorldWeatherLightingSynergyEnabled(false);
+      expect(stage.getCurrentAmbient()).toBeNull();
+      expect(vnRoot.style.getPropertyValue("--vn-scene-rim-tint")).toBe("");
+    } finally {
+      stage.destroy();
+    }
+  });
 });

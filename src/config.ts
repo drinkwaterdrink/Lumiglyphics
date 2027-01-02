@@ -143,6 +143,14 @@ export type VisualNovelConfig = {
   chekhovPropsEnabled: boolean;
   /** Surface public <meanwhile> / [[vexa_meanwhile]] off-screen vignettes as cutaway postcards. */
   meanwhileCutawaysEnabled: boolean;
+  /** Map preset [[state:arc]] / [[pacing]] to automatic chapter cards and subtle BGM pacing. */
+  arcPacingSynergyEnabled: boolean;
+  /** Map preset [[weather]] / [[lighting]] to procedural ambient particles and fallback rim tint. */
+  worldWeatherLightingSynergyEnabled: boolean;
+  /** Map preset [[audio]] occlusion zones to indoor/outdoor muffling for ambient & BGM audio. */
+  spatialAcousticsSynergyEnabled: boolean;
+  /** Surface preset [[state:inv]] items, status, titles, and wealth tier as a stage pack pill. */
+  stageInventoryPillEnabled: boolean;
   narrativeDirectorEnabled: boolean;
   narrativeDirectorMode: VisualNovelNarrativeDirectorMode;
   imagePromptDetail?: "auto" | "compact" | "standard" | "detailed";
@@ -312,6 +320,10 @@ export const DEFAULT_CONFIG: VisualNovelConfig = {
   transientConditionsEnabled: true,
   chekhovPropsEnabled: true,
   meanwhileCutawaysEnabled: true,
+  arcPacingSynergyEnabled: true,
+  worldWeatherLightingSynergyEnabled: true,
+  spatialAcousticsSynergyEnabled: true,
+  stageInventoryPillEnabled: true,
   narrativeDirectorEnabled: false,
   narrativeDirectorMode: "deterministic",
   imagePromptDetail: "auto",
@@ -635,6 +647,10 @@ function normalizeConfigUncached(input: Record<string, unknown>): VisualNovelCon
     transientConditionsEnabled: bool(input.transientConditionsEnabled, DEFAULT_CONFIG.transientConditionsEnabled),
     chekhovPropsEnabled: bool(input.chekhovPropsEnabled, DEFAULT_CONFIG.chekhovPropsEnabled),
     meanwhileCutawaysEnabled: bool(input.meanwhileCutawaysEnabled, DEFAULT_CONFIG.meanwhileCutawaysEnabled),
+    arcPacingSynergyEnabled: bool(input.arcPacingSynergyEnabled, DEFAULT_CONFIG.arcPacingSynergyEnabled),
+    worldWeatherLightingSynergyEnabled: bool(input.worldWeatherLightingSynergyEnabled, DEFAULT_CONFIG.worldWeatherLightingSynergyEnabled),
+    spatialAcousticsSynergyEnabled: bool(input.spatialAcousticsSynergyEnabled, DEFAULT_CONFIG.spatialAcousticsSynergyEnabled),
+    stageInventoryPillEnabled: bool(input.stageInventoryPillEnabled, DEFAULT_CONFIG.stageInventoryPillEnabled),
     narrativeDirectorEnabled: bool(input.narrativeDirectorEnabled, DEFAULT_CONFIG.narrativeDirectorEnabled),
     narrativeDirectorMode: narrativeDirectorMode(input.narrativeDirectorMode),
     imagePromptDetail: input.imagePromptDetail === "compact" || input.imagePromptDetail === "standard" || input.imagePromptDetail === "detailed" ? input.imagePromptDetail : "auto",

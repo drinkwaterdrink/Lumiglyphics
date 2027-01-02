@@ -6,6 +6,11 @@ import {
 } from "../../shared/content-fidelity.js";
 import type { AtlasMap, AtlasOccupant, AtlasRoom, AtlasRoomExit } from "../../shared/story-dna.js";
 import type { SpeechDirection } from "../../shared/speech-direction.js";
+import type {
+  PresetArcPacing,
+  PresetAtmosphereHint,
+  PresetInventorySnapshot,
+} from "../../shared/contracts.js";
 
 export type PresetStatusCharacter = {
   name: string;
@@ -55,6 +60,9 @@ export type PresetTelemetry = {
   transientConditions?: Record<string, string[]>;
   clearedConditionCharacters?: string[];
   chekhovProps?: string[];
+  arcPacing?: PresetArcPacing;
+  atmosphereHint?: PresetAtmosphereHint;
+  inventorySnapshot?: PresetInventorySnapshot;
 };
 
 const EMPTY_VALUE_RE = /^(?:∅|none|null|empty|n\/a|unknown|-)$/i;
@@ -1299,6 +1307,174 @@ function parseChekhovProps(rawContent: string): string[] {
   return props;
 }
 
+function parseArcAndPacing(rawContent: string): PresetArcPacing | undefined {
+  let arc: string | undefined;
+  let act: string | undefined;
+  let genre: string | undefined;
+  let pacing: PresetArcPacing["pacing"];
+
+  const arcSecs = matchVexaSections(rawContent, "state:arc");
+  if (arcSecs.length > 0) {
+    const info = matchVexaField(arcSecs[arcSecs.length - 1]!, "info");
+    if (info) {
+      const parts = info.split("|").map((p) => cleanValue(p));
+      if (parts[0] && !/^\[.*\]$/.test(parts[0])) arc = parts[0].slice(0, 120);
+      if (parts[1] && !/^\[.*\]$/.test(parts[1])) act = parts[1].slice(0, 40);
+      if (parts[2] && !/^\[.*\]$/.test(parts[2])) genre = parts[2].slice(0, 60);
+    }
+  }
+
+  const worldSecs = matchVexaSections(rawContent, "state:world");
+  if (worldSecs.length > 0) {
+    const rawPacing = matchVexaField(worldSecs[worldSecs.length - 1]!, "pacing")?.toUpperCase();
+    if (rawPacing === "SLOW" || rawPacing === "FLOW" || rawPacing === "PUSH") pacing = rawPacing;
+  }
+
+  if (!arc) {
+    for (const match of rawContent.matchAll(/<plotlines\b[^>]*>([\s\S]*?)<\/plotlines\s*>/gi)) {
+      const body = (match[1] ?? "").replace(/<\/?(?:summary|details)\b[^>]*>/gi, "\n");
+      const m = /(?:^|\n)\s*(?:[-*•]\s*)?Main\s+Plot\s*:\s*([^\n]+)/i.exec(body);
+      const val = cleanValue(m?.[1]);
+      if (val) {
+        arc = val.slice(0, 120);
+        break;
+      }
+    }
+  }
+
+  if (!arc && !act && !genre && !pacing) return undefined;
+  return {
+    ...(arc ? { arc } : {}),
+    ...(act ? { act } : {}),
+    ...(genre ? { genre } : {}),
+    ...(pacing ? { pacing } : {}),
+  };
+}
+
+function mapWeatherToAmbientEffect(weather: string | undefined): string | undefined {
+  if (!weather) return undefined;
+  const w = weather.toLowerCase();
+  if (/\b(?:rain|storm|thunder|drizzle|downpour|sleet)\b/.test(w)) return "rain";
+  if (/\b(?:snow|blizzard|flurries)\b/.test(w)) return "snow";
+  if (/\b(?:fog|mist|haze)\b/.test(w)) return "fog";
+  if (/\b(?:ember|wildfire|blaze|inferno)\b/.test(w)) return "embers";
+  if (/\b(?:ash|smoke|cinder)\b/.test(w)) return "ash";
+  if (/\b(?:petal|blossom|sakura)\b/.test(w)) return "petals";
+  if (/\b(?:firefl)/i.test(w)) return "fireflies";
+  return undefined;
+}
+
+function mapLightingToRimTint(lighting: string | undefined): string | undefined {
+  if (!lighting) return undefined;
+  const l = lighting.toLowerCase();
+  if (/\b(?:neon|cyan|electric|terminal|hologram)\b/.test(l)) return "#52d5ff";
+  if (/\b(?:crimson|red|blood|alarm|emergency)\b/.test(l)) return "#f07178";
+  if (/\b(?:emerald|jade|forest|green\s+glow)\b/.test(l)) return "#6ee7b7";
+  if (/\b(?:violet|amethyst|purple|magenta)\b/.test(l)) return "#c084fc";
+  if (/\b(?:warm|amber|candle|golden|hearth|lantern|sunset|firelight|tungsten)\b/.test(l)) return "#f5b971";
+  if (/\b(?:cool|moon|overcast|blue|twilight|silver|rain|fluorescent)\b/.test(l)) return "#8bb8e8";
+  return undefined;
+}
+
+function mapAudioZoneToAcousticMode(audioZone: string | undefined): PresetAtmosphereHint["acousticMode"] {
+  if (!audioZone) return undefined;
+  const a = audioZone.toLowerCase();
+  if (/\b(?:closed\s+door|thick\s+wall|deadbolt|through\s+(?:the\s+)?(?:wall|glass|door)|soundproof|sealed|muffled)\b/.test(a)) return "muffled";
+  if (/\b(?:echo|vaulted|cavern|cathedral|marble\s+hall|empty\s+corridor|stairwell|subterranean)\b/.test(a)) return "echo";
+  if (/\b(?:whisper|close\s+quarters|hushed|quiet\s+room|small\s+room|booth|tent)\b/.test(a)) return "intimate";
+  if (/\b(?:outdoor|open\s+air|courtyard|street|wind|rooftop|field)\b/.test(a)) return "open";
+  return undefined;
+}
+
+function parseAtmosphereAndAcoustics(rawContent: string): PresetAtmosphereHint | undefined {
+  let weather: string | undefined;
+  let lighting: string | undefined;
+  let audioZone: string | undefined;
+
+  const worldSecs = matchVexaSections(rawContent, "state:world");
+  if (worldSecs.length > 0) {
+    const ws = worldSecs[worldSecs.length - 1]!;
+    weather = matchVexaField(ws, "weather")?.slice(0, 120);
+    lighting = matchVexaField(ws, "lighting")?.slice(0, 200);
+    audioZone = matchVexaField(ws, "audio")?.slice(0, 200);
+  }
+
+  if (!weather) {
+    for (const match of rawContent.matchAll(/<tracker\b[^>]*>([\s\S]*?)<\/tracker\s*>/gi)) {
+      const parts = (match[1] ?? "").split("|").map((p) => cleanValue(p));
+      const candidate = parts.find((p) => p && /\b(?:rain|storm|snow|fog|mist|overcast|clear|sunny|wind|drizzle|cloud)\b/i.test(p));
+      if (candidate) {
+        weather = candidate.replace(/^[^\w]+/, "").trim().slice(0, 120);
+        break;
+      }
+    }
+  }
+
+  const ambientEffect = mapWeatherToAmbientEffect(weather);
+  const rimTint = mapLightingToRimTint(lighting);
+  const acousticMode = mapAudioZoneToAcousticMode(audioZone);
+
+  if (!weather && !lighting && !audioZone && !ambientEffect && !rimTint && !acousticMode) return undefined;
+  return {
+    ...(weather ? { weather } : {}),
+    ...(lighting ? { lighting } : {}),
+    ...(ambientEffect ? { ambientEffect } : {}),
+    ...(rimTint ? { rimTint } : {}),
+    ...(audioZone ? { audioZone } : {}),
+    ...(acousticMode ? { acousticMode } : {}),
+  };
+}
+
+function parseInventorySnapshot(
+  rawContent: string,
+  statusChars: readonly PresetStatusCharacter[],
+): PresetInventorySnapshot | undefined {
+  const items: string[] = [];
+  const titles: string[] = [];
+  const status: string[] = [];
+  let wealth: string | undefined;
+
+  const invSecs = matchVexaSections(rawContent, "state:inv");
+  if (invSecs.length > 0) {
+    const sec = invSecs[invSecs.length - 1]!;
+    const rawInv = matchVexaField(sec, "inv");
+    if (rawInv && !/^\[.*\]$/.test(rawInv)) {
+      for (const piece of rawInv.split(/[\n,|;]+/)) {
+        const cleaned = cleanValue(piece);
+        if (cleaned && cleaned.length <= 120 && !items.includes(cleaned) && items.length < 32) items.push(cleaned);
+      }
+    }
+    const rawTitles = matchVexaField(sec, "titles");
+    if (rawTitles && !/^\[.*\]$/.test(rawTitles)) {
+      for (const piece of rawTitles.split(/[\n,|;]+/)) {
+        const cleaned = cleanValue(piece);
+        if (cleaned && cleaned.length <= 100 && !titles.includes(cleaned) && titles.length < 16) titles.push(cleaned);
+      }
+    }
+    const rawStatus = matchVexaField(sec, "status");
+    if (rawStatus && !/^\[.*\]$/.test(rawStatus)) {
+      for (const piece of rawStatus.split(/[\n,|;]+/)) {
+        const cleaned = cleanValue(piece);
+        if (cleaned && cleaned.length <= 140 && !status.includes(cleaned) && status.length < 16) status.push(cleaned);
+      }
+    }
+    const rawWealth = matchVexaField(sec, "wealth");
+    if (rawWealth && !/^\[.*\]$/.test(rawWealth)) wealth = rawWealth.slice(0, 60);
+  } else if (statusChars[0]?.inventoryItems?.length) {
+    for (const item of statusChars[0].inventoryItems) {
+      if (item && !items.includes(item) && items.length < 32) items.push(item.slice(0, 120));
+    }
+  }
+
+  if (items.length === 0 && titles.length === 0 && status.length === 0 && !wealth) return undefined;
+  return {
+    items,
+    titles,
+    status,
+    ...(wealth ? { wealth } : {}),
+  };
+}
+
 /**
  * Deterministically extracts structured continuity, attire, epistemic truths,
  * story threads, newcomer drafts, Atlas floorplans, subtext micro-expressions,
@@ -1360,6 +1536,9 @@ export function extractPresetTelemetry(rawContent: string, proseText?: string): 
   const rels = parseRelationshipTelemetry(rawContent, onSceneCharacters.map((c) => c.name));
   const conds = parsePhysicalConditions(rawContent, status.onSceneCharacters, vexa.onSceneCharacters, proseText);
   const chekhovProps = parseChekhovProps(rawContent);
+  const arcPacing = parseArcAndPacing(rawContent);
+  const atmosphereHint = parseAtmosphereAndAcoustics(rawContent);
+  const inventorySnapshot = parseInventorySnapshot(rawContent, status.onSceneCharacters);
 
   const hasMicroExpressions = Object.keys(subtext.microExpressions).length > 0;
   const hasVocalTones = Object.keys(subtext.vocalTones).length > 0;
@@ -1381,6 +1560,9 @@ export function extractPresetTelemetry(rawContent: string, proseText?: string): 
     && !rels.relationshipSpacingHint
     && !hasConditions
     && chekhovProps.length === 0
+    && !arcPacing
+    && !atmosphereHint
+    && !inventorySnapshot
   ) {
     return undefined;
   }
@@ -1402,5 +1584,8 @@ export function extractPresetTelemetry(rawContent: string, proseText?: string): 
     ...(Object.keys(conds.transientConditions).length > 0 ? { transientConditions: conds.transientConditions } : {}),
     ...(conds.clearedConditionCharacters.length > 0 ? { clearedConditionCharacters: conds.clearedConditionCharacters } : {}),
     ...(chekhovProps.length > 0 ? { chekhovProps } : {}),
+    ...(arcPacing ? { arcPacing } : {}),
+    ...(atmosphereHint ? { atmosphereHint } : {}),
+    ...(inventorySnapshot ? { inventorySnapshot } : {}),
   };
 }

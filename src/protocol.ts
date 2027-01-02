@@ -287,6 +287,9 @@ export type TurnView = {
   sageInsights?: import("./shared/contracts.js").SageInsight[];
   fateOutcomes?: import("./shared/contracts.js").FateOutcome[];
   meanwhileCutaways?: import("./shared/contracts.js").MeanwhileCutaway[];
+  arcPacing?: import("./shared/contracts.js").PresetArcPacing;
+  atmosphereHint?: import("./shared/contracts.js").PresetAtmosphereHint;
+  inventorySnapshot?: import("./shared/contracts.js").PresetInventorySnapshot;
   assets: AssetView[];
   imageRequests?: ImageRequestRecord[];
   audioCues?: AudioCueView[];

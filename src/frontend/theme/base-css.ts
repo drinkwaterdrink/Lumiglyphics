@@ -2998,6 +2998,37 @@ ${VN_TEXT_EFFECTS_CSS}
   line-height: 1.48;
   opacity: 0.94;
 }
+.vn-inv-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.vn-inv-label {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.72;
+}
+.vn-inv-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.vn-inv-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1.3;
+  border: 1px solid var(--vn-shell-border, rgba(255, 255, 255, 0.16));
+  background: var(--vn-shell-field, rgba(18, 25, 40, 0.72));
+}
+.vn-inv-chip.is-wealth {
+  border-color: color-mix(in srgb, var(--vn-shell-accent, #86dbb2) 55%, transparent);
+  font-weight: 650;
+}
+.vn-inv-chip.is-status {
+  border-color: rgba(251, 191, 36, 0.45);
+}
 `;
 
 export const VN_BASE_CSS = LEGACY_BASE_CSS + READER_STAGE_CSS + APERTURE_STAGE_CSS;

@@ -910,6 +910,7 @@ export class VisualNovelSettingsPanel {
             </div>
             <div data-home-shortcuts aria-label="Quick settings shortcuts">
               <button type="button" data-page-link="director">🎬 Director</button>
+              <button type="button" data-page-link="synergy">🔗 Preset Synergy</button>
               <button type="button" data-page-link="style">✨ Styles</button>
               <button type="button" data-page-link="templates">🎭 Templates</button>
               <button type="button" data-page-link="speech">🔊 Voice &amp; Speech</button>
@@ -962,16 +963,11 @@ export class VisualNovelSettingsPanel {
                 <label data-check ${find("Smart preset dialogue extraction", "smart dialogue extract tags eidos dialogue speech thought attribute speaker nameplate")}><input name="smartDialogueExtraction" type="checkbox" /><span>Smart preset dialogue extraction<small>Automatically extracts custom preset tags (&lt;dialogue&gt;, &lt;eidos_dialogue&gt;, &lt;thought&gt;) and assigns the correct speaker nameplate</small></span></label>
                 <label data-check ${find("Stage beat pacing", "smart beat segmentation chunk split long paragraphs dialogue pacing mobile")}><input name="smartBeatSegmentation" type="checkbox" /><span>Stage beat pacing<small>Breaks dense prose walls and multi-speaker lines into visual novel beats on dialogue and scene transitions</small></span></label>
               </details>
-              <details ${find("World and memory systems", "mind ledger chapter codex blueprint minimap relationships conditions chekhov meanwhile")}>
+              <details ${find("World and memory systems", "mind ledger chapter codex memory lore")}>
                 <summary style="cursor:pointer;font-weight:600;padding:4px 0;">World &amp; memory systems</summary>
                 <label data-check ${find("Mind ledger & thought cabinet", "mind ledger thought cabinet secrets known facts false beliefs theory of mind mystery")}><input name="mindLedgerEnabled" type="checkbox" /><span>Mind ledger &amp; thought cabinet<small>Track character secrets, known facts, false beliefs, and narrative mysteries inside Character Folio and World Lens</small></span></label>
                 <label data-check ${find("Chapter codex auto-archive", "chapter codex auto archive timeline scene memory summary world lens")}><input name="chapterCodexEnabled" type="checkbox" /><span>Chapter codex auto-archive<small>Automatically archive completed scene locations and key visual moments into the World Lens Chapter Codex</small></span></label>
-                <label data-check ${find("Interactive blueprint mini-map", "atlas floorplan blueprint minimap room map coordinates exits architecture consistency location pin")}><input name="atlasMiniMapEnabled" type="checkbox" /><span>Interactive blueprint mini-map &amp; spatial rooms<small>Tap the reader location pin to inspect connected room layouts and ground saved room dimensions &amp; doorways in scene artwork</small></span></label>
-                <label data-check ${find("Subtext micro-expressions and vocal mask", "subtext poker face inner weather micro expressions voice acting tts mask composure tfdy psych")}><input name="subtextDirectionEnabled" type="checkbox" /><span>Subtext micro-expressions &amp; vocal masks<small>Direct portraits from outward composure plus subtle eye/jaw tells instead of overacting hidden emotions, and drive TTS vocal delivery automatically</small></span></label>
-                <label data-check ${find("Live relationship matrix and body-language spacing", "relationships aether matrix emotional dam unspoken tension two shot spacing folio bonds")}><input name="liveRelationshipMatrixEnabled" type="checkbox" /><span>Live relationship matrix &amp; two-shot spacing<small>Sync preset relationship dynamics, unspoken tension, and emotional dams into Character Folio and guide body-language spacing in multi-character shots</small></span></label>
-                <label data-check ${find("Temporary physical conditions", "temporary physical conditions rain soaked wet hair flush buzz injuries bandages fatigue dna")}><input name="transientConditionsEnabled" type="checkbox" /><span>Temporary physical conditions<small>Carry wet hair, injuries, bandages, exhaustion, or an intoxicated flush across pictures until healed, dried, or cleared in Character Folio</small></span></label>
-                <label data-check ${find("Chekhov visual foreshadowing props", "chekhov gun foreshadowing planted props seeds background details scene art")}><input name="chekhovPropsEnabled" type="checkbox" /><span>Visual foreshadowing ("Chekhov props")<small>Quietly weave planted physical room details and seeds into background scene compositions before they pay off</small></span></label>
-                <label data-check ${find("Meanwhile cutaway postcards", "meanwhile cutaway postcards off screen vignettes world turns polaroid")}><input name="meanwhileCutawaysEnabled" type="checkbox" /><span>"Meanwhile…" cutaway postcards<small>Surface public off-scene character &amp; world vignettes as an optional cutaway postcard chip on the final beat of a turn</small></span></label>
+                <div data-actions><button type="button" data-page-link="synergy">Open Preset Synergy controls</button></div>
               </details>
               <details ${find("Experimental storytelling", "dramatic irony commute mode hands free audio drama experimental")}>
                 <summary style="cursor:pointer;font-weight:600;padding:4px 0;">Experimental storytelling</summary>
@@ -990,6 +986,26 @@ export class VisualNovelSettingsPanel {
                 <div data-actions><button type="button" data-page-link="context">Customize Director brain prompts</button></div>
               `, { id: "director-pictures", find: find("Picture Direction", "picture direction framing director ai camera shot selection synthesizer") })}
             </section>
+            <section data-workspace-page="synergy">
+              ${group("Stage & reader mechanics", `
+                <label data-field ${find("In-story HTML visuals and props", "visuals html props artifacts cards auto open inspect pill panels")}><span data-label="In-story HTML visuals &amp; props">In-story HTML visuals &amp; props</span><select name="stageVisualPropsMode"><option value="auto_open">Open automatically on the story beat (with inspect pill)</option><option value="pill">Show compact inspect pill on the beat only</option><option value="off">Off (manual Panels menu only)</option></select><small>Automatically surfaces letters, notices, SMS threads, screens, and HTML props right on the paragraph where they appear</small></label>
+                <label data-field ${find("Character private thoughts", "true thoughts mind peek spoiler pill")}><span data-label="Character private thoughts">Character private thoughts</span><select name="characterThoughtsMode"><option value="peek">Mind-peek pill on the story beat (default)</option><option value="hidden">Hidden (never shown on stage)</option></select><small>Lets you optionally peek at hidden &lt;true_thoughts&gt; / [[state:thoughts]] / [[vexa_peek]] blocks without leaking into prose or planning</small></label>
+                <label data-check ${find("Interactive blueprint mini-map", "atlas floorplan blueprint minimap room map coordinates exits architecture consistency location pin")}><input name="atlasMiniMapEnabled" type="checkbox" /><span>Interactive blueprint mini-map &amp; spatial rooms<small>Tap the reader location pin to inspect connected room layouts and ground saved room dimensions &amp; doorways in scene artwork</small></span></label>
+                <label data-check ${find("Meanwhile cutaway postcards", "meanwhile cutaway postcards off screen vignettes world turns polaroid")}><input name="meanwhileCutawaysEnabled" type="checkbox" /><span>"Meanwhile…" cutaway postcards<small>Surface public off-scene character &amp; world vignettes as an optional cutaway postcard chip on the final beat of a turn</small></span></label>
+                <label data-check ${find("Stage inventory and wealth pill", "inventory pack wallet wealth status titles state inv vexa")}><input name="stageInventoryPillEnabled" type="checkbox" /><span>Stage inventory &amp; wealth pill<small>Shows a compact Pack chip from [[state:inv]] or &lt;status&gt; inventory to inspect carried items, active conditions, titles, and wealth tier</small></span></label>
+              `, { id: "synergy-stage", find: find("Stage and reader mechanics", "synergy stage props thoughts minimap meanwhile inventory pack") })}
+              ${group("Atmosphere, pacing & audio synergy", `
+                <label data-check ${find("Arc and pacing BGM and chapter cards", "arc act pacing chapter card bgm intensity slow flow push vexa plotlines")}><input name="arcPacingSynergyEnabled" type="checkbox" /><span>Arc &amp; pacing chapter cards &amp; BGM intensity<small>Triggers chapter cards when [[state:arc]] or &lt;plotlines&gt; advances and subtly eases BGM gain for SLOW / PUSH pacing</small></span></label>
+                <label data-check ${find("World weather and lighting rim tint", "weather lighting rim tint ambient particles rain snow fog embers vexa tracker")}><input name="worldWeatherLightingSynergyEnabled" type="checkbox" /><span>World weather &amp; lighting rim tint<small>Maps preset [[weather]] and [[lighting]] directly to procedural stage particles and fallback chromatic rim tint</small></span></label>
+                <label data-check ${find("Spatial acoustics from audio zones", "audio occlusion zone muffled echo intimate open indoor outdoor bgm ambient vexa")}><input name="spatialAcousticsSynergyEnabled" type="checkbox" /><span>Spatial acoustics from audio zones<small>Uses preset [[audio]] occlusion zones (closed doors, corridors, open air) to muffle or open ambient sound and BGM</small></span></label>
+              `, { id: "synergy-atmosphere", find: find("Atmosphere pacing and audio synergy", "synergy weather lighting rim audio acoustics arc pacing bgm") })}
+              ${group("Director & story continuity", `
+                <label data-check ${find("Subtext micro-expressions and vocal mask", "subtext poker face inner weather micro expressions voice acting tts mask composure tfdy psych")}><input name="subtextDirectionEnabled" type="checkbox" /><span>Subtext micro-expressions &amp; vocal masks<small>Direct portraits from outward composure plus subtle eye/jaw tells instead of overacting hidden emotions, and drive TTS vocal delivery automatically</small></span></label>
+                <label data-check ${find("Live relationship matrix and body-language spacing", "relationships aether matrix emotional dam unspoken tension two shot spacing folio bonds")}><input name="liveRelationshipMatrixEnabled" type="checkbox" /><span>Live relationship matrix &amp; two-shot spacing<small>Sync preset relationship dynamics, unspoken tension, and emotional dams into Character Folio and guide body-language spacing in multi-character shots</small></span></label>
+                <label data-check ${find("Temporary physical conditions", "temporary physical conditions rain soaked wet hair flush buzz injuries bandages fatigue dna")}><input name="transientConditionsEnabled" type="checkbox" /><span>Temporary physical conditions<small>Carry wet hair, injuries, bandages, exhaustion, or an intoxicated flush across pictures until healed, dried, or cleared in Character Folio</small></span></label>
+                <label data-check ${find("Chekhov visual foreshadowing props", "chekhov gun foreshadowing planted props seeds background details scene art")}><input name="chekhovPropsEnabled" type="checkbox" /><span>Visual foreshadowing ("Chekhov props")<small>Quietly weave planted physical room details and seeds into background scene compositions before they pay off</small></span></label>
+              `, { id: "synergy-continuity", find: find("Director and story continuity", "synergy subtext relationships conditions chekhov continuity") })}
+            </section>
             ${group("Your turn", `
               <label data-field ${find("How you reply", "reply mode cyoa choose suggestions write standard")}><span>How you reply</span><select name="mode"><option value="standard">Write your own reply</option><option value="cyoa">Choose from suggestions</option></select></label>
               <label data-check ${find("Suggest choices", "choices options cyoa generate")}><input name="generateChoices" type="checkbox" /><span>Suggest choices when the reply has none</span></label>
@@ -1000,8 +1016,6 @@ export class VisualNovelSettingsPanel {
             ${group("Starting", `
               <label data-check ${find("Open automatically", "auto enter open novel view chat start")}><input name="autoEnter" type="checkbox" /><span>Open the novel view automatically when a chat opens</span></label>
               <label data-check ${find("Show reply cost", "cost tokens price billing reply usage estimated")}><input name="showReplyCost" type="checkbox" /><span>Show reply cost<small>Display estimated token usage and model cost for each generated reply</small></span></label>
-              <label data-field ${find("In-story HTML visuals and props", "visuals html props artifacts cards auto open inspect pill panels")}><span>In-story HTML visuals &amp; props</span><select name="stageVisualPropsMode"><option value="auto_open">Open automatically on the story beat (with inspect pill)</option><option value="pill">Show compact inspect pill on the beat only</option><option value="off">Off (manual Panels menu only)</option></select><small>Automatically surfaces letters, notices, screens, and HTML props right on the paragraph where they appear</small></label>
-              <label data-field ${find("Character private thoughts", "true thoughts mind peek spoiler pill")}><span>Character private thoughts</span><select name="characterThoughtsMode"><option value="peek">Mind-peek pill on the story beat (default)</option><option value="hidden">Hidden (never shown on stage)</option></select><small>Lets you optionally peek at hidden &lt;true_thoughts&gt; blocks on the beat they belong to without leaking into prose or planning</small></label>
               <label data-check ${find("Show pin card panels menu", "panels pin card reply menu topbar reader")}><input name="showPanelsMenu" type="checkbox" /><span>Show "Pin a card" menu<small>Display the Panels button next to Voice in the reader top bar to pin cards from a reply</small></span></label>
             `)}
           `)}
@@ -2571,6 +2585,10 @@ export class VisualNovelSettingsPanel {
       case "transientConditionsEnabled": return { transientConditionsEnabled: checked };
       case "chekhovPropsEnabled": return { chekhovPropsEnabled: checked };
       case "meanwhileCutawaysEnabled": return { meanwhileCutawaysEnabled: checked };
+      case "arcPacingSynergyEnabled": return { arcPacingSynergyEnabled: checked };
+      case "worldWeatherLightingSynergyEnabled": return { worldWeatherLightingSynergyEnabled: checked };
+      case "spatialAcousticsSynergyEnabled": return { spatialAcousticsSynergyEnabled: checked };
+      case "stageInventoryPillEnabled": return { stageInventoryPillEnabled: checked };
       case "narrativeDirectorEnabled": return { narrativeDirectorEnabled: checked };
       case "narrativeDirectorMode": return { narrativeDirectorMode: target.value === "ai-assisted" ? "ai-assisted" : "deterministic" };
       case "pictureDirectionMode": {
@@ -3300,6 +3318,10 @@ export class VisualNovelSettingsPanel {
     this.control<HTMLInputElement>("transientConditionsEnabled").checked = config.transientConditionsEnabled !== false;
     this.control<HTMLInputElement>("chekhovPropsEnabled").checked = config.chekhovPropsEnabled !== false;
     this.control<HTMLInputElement>("meanwhileCutawaysEnabled").checked = config.meanwhileCutawaysEnabled !== false;
+    this.control<HTMLInputElement>("arcPacingSynergyEnabled").checked = config.arcPacingSynergyEnabled !== false;
+    this.control<HTMLInputElement>("worldWeatherLightingSynergyEnabled").checked = config.worldWeatherLightingSynergyEnabled !== false;
+    this.control<HTMLInputElement>("spatialAcousticsSynergyEnabled").checked = config.spatialAcousticsSynergyEnabled !== false;
+    this.control<HTMLInputElement>("stageInventoryPillEnabled").checked = config.stageInventoryPillEnabled !== false;
     this.control<HTMLInputElement>("narrativeDirectorEnabled").checked = config.narrativeDirectorEnabled === true;
     const directorModeSelect = this.control<HTMLSelectElement>("narrativeDirectorMode");
     directorModeSelect.value = config.narrativeDirectorMode === "ai-assisted" ? "ai-assisted" : "deterministic";

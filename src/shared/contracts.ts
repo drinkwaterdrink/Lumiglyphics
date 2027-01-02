@@ -435,6 +435,32 @@ export const MeanwhileCutawaySchema = z.object({
 }).strict();
 export type MeanwhileCutaway = z.infer<typeof MeanwhileCutawaySchema>;
 
+export const PresetArcPacingSchema = z.object({
+  arc: z.string().trim().min(1).max(120).optional(),
+  act: z.string().trim().min(1).max(40).optional(),
+  genre: z.string().trim().min(1).max(60).optional(),
+  pacing: z.enum(["SLOW", "FLOW", "PUSH"]).optional(),
+}).strict();
+export type PresetArcPacing = z.infer<typeof PresetArcPacingSchema>;
+
+export const PresetAtmosphereHintSchema = z.object({
+  weather: z.string().trim().min(1).max(120).optional(),
+  lighting: z.string().trim().min(1).max(200).optional(),
+  ambientEffect: z.string().trim().min(1).max(32).optional(),
+  rimTint: z.string().trim().min(1).max(32).optional(),
+  audioZone: z.string().trim().min(1).max(200).optional(),
+  acousticMode: z.enum(["muffled", "echo", "intimate", "open"]).optional(),
+}).strict();
+export type PresetAtmosphereHint = z.infer<typeof PresetAtmosphereHintSchema>;
+
+export const PresetInventorySnapshotSchema = z.object({
+  items: z.array(z.string().trim().min(1).max(120)).max(32).default([]),
+  titles: z.array(z.string().trim().min(1).max(100)).max(16).default([]),
+  status: z.array(z.string().trim().min(1).max(140)).max(16).default([]),
+  wealth: z.string().trim().min(1).max(60).optional(),
+}).strict();
+export type PresetInventorySnapshot = z.infer<typeof PresetInventorySnapshotSchema>;
+
 export const TurnPlanSchema = z.object({
   schemaVersion: z.literal(1),
   storyReferences: z.array(StoryReferenceSchema).max(32).optional(),
@@ -485,6 +511,9 @@ export const TurnPlanSchema = z.object({
   sageInsights: z.array(SageInsightSchema).max(24).optional(),
   fateOutcomes: z.array(FateOutcomeSchema).max(16).optional(),
   meanwhileCutaways: z.array(MeanwhileCutawaySchema).max(12).optional(),
+  arcPacing: PresetArcPacingSchema.optional(),
+  atmosphereHint: PresetAtmosphereHintSchema.optional(),
+  inventorySnapshot: PresetInventorySnapshotSchema.optional(),
   replyUsage: ReplyUsageSchema.optional(),
   createdAt: TimestampSchema
 }).strict().superRefine((plan, context) => {
