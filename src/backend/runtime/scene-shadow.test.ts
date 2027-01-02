@@ -130,7 +130,7 @@ test("published evidence reads through the ready saved turn and refuses revised 
       return { version: 1, parentId: null, id: "arrival", turn: key, paragraphCount, events: [] };
     },
   };
-  const read = () => readSavedSceneProjection(spindle, storage, "reader", key, "arrival", 1, "reader", () => true);
+  const read = () => readSavedSceneProjection(spindle, "reader", key, "arrival", 1, "reader", () => true, storage);
   expect((await read())?.conditions.size).toBe(0);
   expect(reads).toBe(2);
   paragraphCount += 1;

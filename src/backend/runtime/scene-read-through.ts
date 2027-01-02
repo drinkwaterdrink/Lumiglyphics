@@ -1,7 +1,8 @@
 import type { SpindleAPI } from "lumiverse-spindle-types";
 import { sameTurn, type SceneAudience } from "../../shared/scene-intelligence/schema.js";
 import type { TurnKey } from "../../shared/turn-key.js";
-import { readPublishedScene } from "./scene-storage.js";
+import { readPublishedScene, type SceneReader } from "./scene-storage.js";
+import { createSpindleSceneReader } from "./spindle-scene-reader.js";
 import { loadTurnRecord, turnPath } from "./storage.js";
 
 /** Gate experimental evidence against the same saved turn the reader loaded.
@@ -10,15 +11,15 @@ import { loadTurnRecord, turnPath } from "./storage.js";
  */
 export async function readSavedSceneProjection(
   spindle: SpindleAPI,
-  storage: Parameters<typeof readPublishedScene>[0],
   userId: string | undefined,
   turn: TurnKey,
   ancestryId: string,
   paragraphIndex: number,
   audience: SceneAudience,
   isCurrent: () => boolean,
+  storage: SceneReader = createSpindleSceneReader(spindle),
 ): ReturnType<typeof readPublishedScene> {
-  if (!isCurrent() || !Number.isSafeInteger(paragraphIndex) || paragraphIndex < 0) return null;
+  if (!isCurrent() || (userId !== undefined && !userId.trim()) || !Number.isSafeInteger(paragraphIndex) || paragraphIndex < 0) return null;
 
   let saved: Awaited<ReturnType<typeof loadTurnRecord>>;
   try {

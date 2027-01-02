@@ -7,7 +7,7 @@ The [expanded v2 blueprint](Lumiglyphics_Blueprint_v2.md) is the source of produ
 | 00 Baseline | Local baseline recorded | None | Reproduce the offline fixture and baseline suite. Record browser failures and host evidence gaps. |
 | 01 Navigation | beta.252 checkpoint, device gate open | 00 | Resolve old links and exact controls. Account for non-config actions. Verify search, Back, focus and fallback. |
 | 02 Reader shell | Queued | 01 | Four destinations. Five phone and keyboard tasks pass without hidden gestures. |
-| 03 State foundation | beta.255 saved-turn read-through checkpoint | 00 | Versioned reducer, visibility projections, ancestry replay and quota rollback pass offline. |
+| 03 State foundation | beta.256 scoped archive read checkpoint | 00 | Versioned reducer, visibility projections, ancestry replay and quota rollback pass offline. |
 | 04 Compatibility | Queued | 01, 03 | Plain fallback and preset swaps, multi-scene macro selection and two-chat isolation pass. |
 | 05 Automation | Queued | 02, 03 | Separate consent and usage caps. Two concurrent jobs under a one-job cap dispatch once. |
 | 06 Continuity | Queued | 03–05 | Preserve blazer removal, letter ownership and unseen guard across prose and structured replies. |

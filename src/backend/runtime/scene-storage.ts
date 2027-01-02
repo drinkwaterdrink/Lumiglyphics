@@ -63,7 +63,7 @@ export async function publishSceneTurn(
   });
 }
 
-type SceneReader = Pick<SceneStorage, "readManifest" | "readRecord">;
+export type SceneReader = Pick<SceneStorage, "readManifest" | "readRecord">;
 type SceneCursor = Parameters<typeof projectScene>[1] & { expectedParagraphCount?: number };
 
 /** Read the published chain without exposing a partially loaded or replaced

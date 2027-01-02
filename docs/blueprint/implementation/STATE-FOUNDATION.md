@@ -44,3 +44,11 @@ Fixture evidence covers a published sibling swipe, an old sibling request, a rea
 The installed Spindle type declarations expose scoped getJson, setJson and move operations. They do not specify compare-and-swap or rollback semantics for a failed replacement. Validate that guarantee against the actual host before wiring publication.
 
 Final beta.255 bun run verify passed status, 2,830 tests across 306 files, typecheck, build and bundle validation.
+
+## Beta.256 scoped archive reads
+
+The existing saved-turn read-through now defaults to a Spindle reader for an isolated scene-intelligence archive. Paths contain fixed-length digests of chat and record IDs, and each read carries the same explicit user scope as the legacy turn. Missing files fall back with no migration. The archive reader exposes no write API and has no automatic reader or provider invocation.
+
+The Spindle fixture checks separate users, legacy path aliases such as slash versus underscore-encoded names, absent or unsupported manifests, and a reader-only synthetic canary that appears after its beat and remains excluded from the visual view. The fixture exercises the installed SDK interface through a mock, while actual host path acceptance and atomic manifest publication still need host verification.
+
+Final beta.256 bun run verify passed status, 2,834 tests across 307 files, typecheck, build and bundle validation.
