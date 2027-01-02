@@ -7,7 +7,7 @@ The [product and engineering specification](Lumiglyphics_Blueprint.md) and [sett
 | 00 Baseline | Local baseline recorded | None | Reproduce the offline fixture and baseline suite. Record browser failures and host evidence gaps. |
 | 01 Navigation | beta.252 checkpoint, device gate open | 00 | Resolve old links and exact controls. Account for non-config actions. Verify search, Back, focus and fallback. |
 | 02 Reader shell | Queued | 01 | Four destinations. Five phone and keyboard tasks pass without hidden gestures. |
-| 03 State foundation | Queued | 00 | Versioned reducer, visibility projections, ancestry replay and quota rollback pass offline. |
+| 03 State foundation | beta.253 offline checkpoint | 00 | Versioned reducer, visibility projections, ancestry replay and quota rollback pass offline. |
 | 04 Compatibility | Queued | 01, 03 | Plain fallback and preset swaps, multi-scene macro selection and two-chat isolation pass. |
 | 05 Automation | Queued | 02, 03 | Separate consent and usage caps. Two concurrent jobs under a one-job cap dispatch once. |
 | 06 Continuity | Queued | 03–05 | Preserve blazer removal, letter ownership and unseen guard across prose and structured replies. |
@@ -23,6 +23,12 @@ The [product and engineering specification](Lumiglyphics_Blueprint.md) and [sett
 | 16 Future GM | Separate signoff | 15 | Reversible migration and campaign parity before retiring any legacy path. |
 
 The launch milestones are 00–02 navigation, 03–07 continuity and costs, 08–10 cinematic presentation, 11–13 interactive world, and 14–15 stabilization. PR 11 can run after its listed dependencies. Each runtime slice must build and work independently. Add schemas before consumers, shadow with local fixtures, and verify the older read path before enabling a new one.
+
+## Roadmap progress
+
+17 parts total. PR 00 is recorded. PR 01 and PR 03 are in progress. 14 parts are queued, including the separately approved future GM in PR 16. That leaves 16 parts open.
+
+PR 03 can proceed from PR 00 while the PR 01 device gate stays open. PR 02 remains queued behind navigation. See [PR 03 state foundation](STATE-FOUNDATION.md) for the offline checks and host integration work.
 
 ## Decision log
 
