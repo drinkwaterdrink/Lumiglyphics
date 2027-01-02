@@ -21,6 +21,7 @@ import { compileDisplayRules } from '../../shared/display-rules.js';
 import { escapeHtml as esc } from '../../shared/html-escape.js';
 import { createUiId } from "../request-id.js";
 import {SETTINGS_PAGES,SETTINGS_HOME_GROUPS,SETTINGS_FIELD_PAGES,settingsPage,resolveSettingsDestination,type SettingsDestination,type SettingsPageId} from "./routes.js";
+import { SETTINGS_WORKSPACES } from './workspaces.js';
 import {WORKSPACE_CSS} from "./workspace-css.js";
 import { APERTURE_SETTINGS_CSS } from "../theme/aperture-theme.js";
 import {PresentationRulesPanel} from './presentation-rules.js';
@@ -919,8 +920,22 @@ export class VisualNovelSettingsPanel {
               <button type="button" data-page-link="filtering">🧹 Text Filtering</button>
               <button type="button" data-cleanup-lore-home>🧹 Rescan Lore</button>
             </div>
-            <div class="section-head" style="margin: 14px 0 11px; font-weight:650; font-size:12px;">Adjust your experience <span class="micro" style="opacity:0.7;">4 GROUPS</span></div>
+            <div class="section-head" style="margin: 14px 0 11px; font-weight:650; font-size:12px;">Settings workspaces</div>
+            <div data-settings-workspaces aria-label="Settings workspaces">
+              ${SETTINGS_WORKSPACES.map(({ id, title, links }) => `
+                <details data-settings-workspace="${id}">
+                  <summary>${esc(title)}</summary>
+                  <div class="settings-menu">
+                    ${links.map(({ label, page, field }) => `
+                      <button type="button" data-workspace-shortcut data-page-link="${page}" ${field ? `data-goto-target="${field}"` : ""}>${esc(label)}</button>
+                    `).join("")}
+                  </div>
+                </details>
+              `).join("")}
+            </div>
+            <details data-legacy-settings open><summary>Previous settings layout</summary>
             <div data-home-categories>${SETTINGS_HOME_GROUPS.map(group=>`<section data-settings-home-group><h2 style="font-size:1rem;margin:1.2rem 0 .5rem">${esc(group.title)}</h2><div class="settings-menu">${group.sections.map(id=>{const section=SETTINGS_SECTIONS.find(s=>s.id===id)!;return `<button type="button" data-page-link="${id==='sound'?'audio':id}">${icon(ICONS[id])}<span><b>${esc(section.label)}</b><small>${esc(section.blurb)}</small></span><span aria-hidden="true">›</span></button>`;}).join('')}</div></section>`).join('')}</div>
+            </details>
             <div style="margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><button type="button" data-open-preview>Open reader</button></div><small data-cleanup-lore-status role="status" style="display:block;margin-top:6px;opacity:0.8"></small><small style="display:block;margin-top:4px;opacity:0.75">Opening the reader can prepare the current reply using your existing settings. Rescan prunes deleted-message or swiped-away NPCs and lore.</small>
           </section>
           ${pane("reading", `
@@ -1107,7 +1122,7 @@ export class VisualNovelSettingsPanel {
               <label data-field ${find("Scene cache reuse", "image reuse policy off exact smart delta scene only cache save calls")}><span>Scene image reuse</span><select name="imageReusePolicy"><option value="off">Off (Skip scene cache)</option><option value="exact">Exact match (Default)</option><option value="smart-delta">Smart delta (Reuse same character &amp; room across minor pose/action shifts)</option><option value="scene-only">Scene only (Backgrounds only, protect character identity)</option></select><small>Saved cast and location artwork can still be reused when enabled. Use Regenerate on one picture to request a fresh version.</small></label>
               ${group("Prompt review", `<label data-check><input name="reviewImages" type="checkbox" /><span>Review before generating<small data-image-review-state></small></span></label>`, { find: find("Prompt review", "inspect approve preview prompts automatic") })}
               ${group("Pictures per reply", `
-                <fieldset aria-label="Pictures per reply">
+                <fieldset aria-label="Pictures per reply" tabindex="-1">
                   ${segments("budgetPreset", BUDGET_PRESETS.map((preset) => ({ label: preset.label, value: preset.id })), true)}
                   <small data-budget-help></small>
                   <label data-check data-fill-image-target><input name="fillImageTarget" type="checkbox"><span>Aim for this picture count<small>Use more distinct passages when the planner suggests fewer. This can add image requests within your limit.</small></span></label>
@@ -1497,10 +1512,20 @@ export class VisualNovelSettingsPanel {
     this.deferredNavigation=null;this.afterSaveNavigation=null;
     for(const dialog of this.root.querySelectorAll<HTMLDialogElement>('dialog[open]'))dialog.close();
   }
+  private homeShortcut: { page: SettingsPageId; button: HTMLElement } | null = null;
+
   backWithinWorkspace():boolean {
     if (this.enteredFromExternalTool) {
       this.enteredFromExternalTool = false;
       return false;
+    }
+    if (this.homeShortcut?.page === this.page) {
+      const { button } = this.homeShortcut;
+      this.openPage("home", { after: () => {
+        this.homeShortcut = null;
+        button.focus({ preventScroll: true });
+      } });
+      return true;
     }
     const parent=settingsPage(this.page).parent;if(!parent)return false;this.openPage(parent,{focus:true});return true;
   }
@@ -1527,7 +1552,10 @@ export class VisualNovelSettingsPanel {
         return;
       }
       if (field) {
-        const target = this.root.querySelector<HTMLElement>(`[name="${field}"]`)
+        const budgetPreset = field === "maxImagesPerTurn" && this.control("maxImagesPerTurn").closest("[hidden]")
+          ? this.root.querySelector<HTMLElement>('[aria-label="Pictures per reply"]')
+          : null;
+        const target = budgetPreset ?? this.root.querySelector<HTMLElement>(`[name="${field}"]`)
           ?? this.root.querySelector<HTMLElement>(`[data-field="${field}"]`);
         if (target) {
           this.revealTargetOnCurrentPage(target);
@@ -1570,10 +1598,11 @@ export class VisualNovelSettingsPanel {
     const next=settingsPage(id),owner=this.scrollOwner();
     this.pageScroll.set(this.page,owner.scrollTop);
     this.page=next.id;this.section=next.section;
+    if (id !== this.homeShortcut?.page) this.homeShortcut = null;
     this.renderSetupVisibility();
     this.root.querySelector<HTMLElement>('[data-page-label]')!.textContent=next.title;
     this.root.querySelector<HTMLElement>('[data-all-settings]')!.hidden=next.id==='home';
-    const back=this.root.querySelector<HTMLElement>('[data-all-settings]')!,backTitle=next.id==='speech'&&this.voiceReturn?'Character':settingsPage(next.parent??'home').title;
+    const back=this.root.querySelector<HTMLElement>('[data-all-settings]')!,backTitle=next.id==='speech'&&this.voiceReturn?'Character':settingsPage(this.homeShortcut?.page === id ? 'home' : next.parent??'home').title;
     back.querySelector('span')!.textContent=backTitle;back.setAttribute('aria-label',`Back to ${backTitle}`);
     const category=next.section==='characters'?'advanced':next.section==='voice'?'sound':next.section;
     for(const tab of this.root.querySelectorAll<HTMLButtonElement>('[data-tab]')){
@@ -1634,7 +1663,7 @@ export class VisualNovelSettingsPanel {
     leave.oncancel=()=>{this.deferredNavigation=null;this.afterSaveNavigation=null;};
     this.root.querySelector<HTMLElement>('[data-leave-discard]')!.onclick=()=>{const next=this.deferredNavigation;cancelLeave();this.discardAdvanced();next?.();};
     this.root.querySelector<HTMLElement>('[data-leave-save]')!.onclick=()=>{const next=this.deferredNavigation;cancelLeave();this.afterSaveNavigation=next;this.applyAdvanced();};
-    this.root.querySelector<HTMLElement>('[data-all-settings]')!.onclick=()=>{this.enteredFromExternalTool=false;if(this.page==='speech'&&this.voiceReturn){this.voiceReturn=false;this.openPage('characters');}else this.openPage(settingsPage(this.page).parent??'home');};
+    this.root.querySelector<HTMLElement>('[data-all-settings]')!.onclick=()=>{this.enteredFromExternalTool=false;if(this.page==='speech'&&this.voiceReturn){this.voiceReturn=false;this.openPage('characters');}else this.backWithinWorkspace();};
     this.root.querySelector<HTMLElement>('[data-category-picker]')!.onclick=()=>categories.showModal();
     this.root.querySelector<HTMLElement>('[data-close-categories]')!.onclick=()=>categories.close();
     this.root.querySelector<HTMLElement>('[data-toggle-search]')!.onclick=()=>{
@@ -1646,6 +1675,12 @@ export class VisualNovelSettingsPanel {
       if(!element)return;
       this.enteredFromExternalTool=false;
       categories.close();
+      if (element.hasAttribute("data-workspace-shortcut")) {
+        const page = settingsPage(element.dataset.pageLink).id;
+        this.homeShortcut = { page, button: element };
+        this.openDestination({ page, ...(element.dataset.gotoTarget ? { field: element.dataset.gotoTarget } : {}) });
+        return;
+      }
       if(element.dataset.gotoTarget){const target=this.root.querySelector<HTMLElement>(`[name="${element.dataset.gotoTarget}"]`);if(target){this.reveal(target);return;}}
       this.openPage(element.dataset.pageLink??(element.dataset.tab==='sound'?'audio':element.dataset.tab)??element.dataset.goto??element.dataset.jumpTo??'home',{focus:!element.matches('[data-tab]')});
     });
@@ -1694,7 +1729,7 @@ export class VisualNovelSettingsPanel {
       this.flashTimer = setTimeout(() => flashTarget.removeAttribute("data-flash"), 1700);
     }
     if (options.focus !== false) {
-      const focusable = target.matches("input, select, textarea, button")
+      const focusable = target.matches("input, select, textarea, button, [tabindex]")
         ? target
         : target.querySelector<HTMLElement>("input:checked, input:not([type=hidden]), select, textarea, button");
       focusable?.focus({ preventScroll: true });

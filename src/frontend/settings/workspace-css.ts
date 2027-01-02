@@ -91,4 +91,11 @@ dialog p{margin:12px 0 20px}
 :host([data-vn-workspace-tool]) [data-workspace-header]:has([data-all-settings][hidden]):not(:has([data-search]:not([hidden]))){display:none}
 :host([data-vn-workspace-tool]) [data-home] h1{display:none}
 @container(max-width:420px){[data-all-settings] span{display:none}[data-all-settings]{font-size:1.2rem}[data-preset-row]{display:grid;grid-template-columns:1fr}[data-draft-bar] [data-actions]{width:100%}[data-draft-bar] [data-actions] button{flex:1 1 auto}}
+
+[data-settings-workspaces]{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:8px;align-items:start}
+[data-settings-workspace]{min-width:0;border:1px solid var(--set-border);border-radius:var(--set-radius);background:var(--set-field)}
+[data-settings-workspace] summary,[data-legacy-settings] summary{min-height:48px;padding:12px;box-sizing:border-box;cursor:pointer}
+[data-settings-workspace] .settings-menu{padding:0 8px 8px}
+[data-settings-workspace] [data-workspace-shortcut]{min-height:48px;width:100%;display:block;text-align:start;white-space:normal;overflow-wrap:anywhere}
+[data-settings-workspace] :focus-visible,[data-legacy-settings] summary:focus-visible{outline:2px solid var(--set-accent);outline-offset:-2px}
 `;

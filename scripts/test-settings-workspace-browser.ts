@@ -16,6 +16,38 @@ try{
  assert.deepEqual(await settings.locator('[data-settings-home-group] h2').allTextContents(),['Reading','Look & sound','Artwork','Setup & advanced']);
  assert.equal(await settings.locator('[data-tablist] [data-tab="characters"]').count(),0);
  assert.equal(await settings.locator('[data-category-options] [data-page-link="characters"]').count(),0);
+ const workspaces=settings.locator('[data-settings-workspace]');
+ assert.deepEqual(await workspaces.locator('summary').allTextContents(),['Reader','Director','Cast','Scene','Atmosphere','World','Intelligence']);
+ await settings.locator('[data-settings-workspace="director"] summary').click();
+ const imageCapLink=settings.getByRole('button',{name:'Image cap',exact:true});
+ await imageCapLink.click();
+ const imageCap=settings.locator('fieldset[aria-label="Pictures per reply"]');
+ await imageCap.waitFor();
+ async function assertFocused(target: typeof imageCap) {
+  await target.evaluate(el => new Promise<void>((resolve, reject) => {
+   const deadline = performance.now() + 1500;
+   const check = () => {
+    if (el.getRootNode().activeElement === el) resolve();
+    else if (performance.now() > deadline) reject(Error('Expected focus on ' + el.outerHTML.slice(0, 150)));
+    else requestAnimationFrame(check);
+   };
+   check();
+  }));
+ }
+ await assertFocused(imageCap);
+ await settings.getByRole('button',{name:'Back to All settings',exact:true}).click();
+ await imageCapLink.waitFor();
+ await assertFocused(imageCapLink);
+ assert.equal(await page.evaluate(()=>(window as any).settingsFixture.patches.length),0,'shortcuts do not save settings');
+ await mkdir('.cache/settings-workspace',{recursive:true});
+ await page.screenshot({path:'.cache/settings-workspace/blueprint-home-mobile.png',fullPage:true});
+ await page.setViewportSize({width:1440,height:900});
+ await page.screenshot({path:'.cache/settings-workspace/blueprint-home-desktop.png',fullPage:true});
+ for(const width of [320,360,412,768]){
+  await page.setViewportSize({width,height:844});
+  assert.equal(await settings.locator('[data-settings-workspaces]').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true,`workspace links fit at ${width}px`);
+ }
+ await page.setViewportSize({width:390,height:844});
  await settings.locator('[data-home-categories] [data-page-link="advanced"]').click();
  await settings.getByRole('button',{name:/^Saved cast & location artwork/}).click();
  assert.equal(await settings.locator('[data-cast-mount]').isVisible(),true);
